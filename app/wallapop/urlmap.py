@@ -1,0 +1,40 @@
+"""Converte a URL de busca do site em parametros da API interna.
+
+A varredura completa e a baseline removem time_filter: se ficasse, a busca
+so veria a ultima semana e marcaria como vendido tudo que e mais antigo.
+"""
+from __future__ import annotations
+
+from urllib.parse import parse_qsl, urlparse
+
+DEFAULT_LAT = "40.4168"
+DEFAULT_LON = "-3.7038"
+
+_DROP = {"filters_source"}
+
+
+def search_url_to_params(url: str) -> dict[str, str]:
+    parsed = urlparse(url.strip())
+    host = (parsed.hostname or "").lower()
+    if not host.endswith("wallapop.com"):
+        raise ValueError("a URL precisa ser do wallapop.com")
+    if not parsed.path.rstrip("/").endswith("/search"):
+        raise ValueError("a URL precisa ser de uma busca (caminho /search)")
+    params: dict[str, str] = {}
+    for key, value in parse_qsl(parsed.query, keep_blank_values=False):
+        if key not in _DROP:
+            params[key] = value
+    if not params.get("keywords") and not params.get("category_ids"):
+        raise ValueError("a busca precisa ter palavras-chave ou categoria")
+    params.setdefault("source", "search_box")
+    params.setdefault("latitude", DEFAULT_LAT)
+    params.setdefault("longitude", DEFAULT_LON)
+    return params
+
+
+def params_for_sweep(params: dict[str, str], incremental: bool) -> dict[str, str]:
+    result = dict(params)
+    result["order_by"] = "newest"
+    if not incremental:
+        result.pop("time_filter", None)
+    return result

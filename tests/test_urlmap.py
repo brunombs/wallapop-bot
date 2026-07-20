@@ -1,0 +1,43 @@
+import pytest
+
+from app.wallapop.urlmap import params_for_sweep, search_url_to_params
+
+URL = ("https://es.wallapop.com/search?is_shippable=true&time_filter=lastWeek"
+       "&min_sale_price=150&max_sale_price=300&keywords=iphone+13+pro&order_by=newest")
+
+
+def test_converte_url_do_site():
+    p = search_url_to_params(URL)
+    assert p["keywords"] == "iphone 13 pro"
+    assert p["min_sale_price"] == "150"
+    assert p["max_sale_price"] == "300"
+    assert p["is_shippable"] == "true"
+    assert p["source"] == "search_box"
+    assert p["latitude"] == "40.4168"
+    assert p["longitude"] == "-3.7038"
+
+
+def test_preserva_lat_long_da_url():
+    p = search_url_to_params(URL + "&latitude=41.38&longitude=2.17")
+    assert p["latitude"] == "41.38"
+    assert p["longitude"] == "2.17"
+
+
+def test_rejeita_url_que_nao_e_busca():
+    with pytest.raises(ValueError):
+        search_url_to_params("https://es.wallapop.com/item/iphone-123")
+    with pytest.raises(ValueError):
+        search_url_to_params("https://google.com/search?keywords=x")
+    with pytest.raises(ValueError):
+        search_url_to_params("https://es.wallapop.com/search?order_by=newest")
+
+
+def test_params_for_sweep():
+    p = search_url_to_params(URL)
+    inc = params_for_sweep(p, incremental=True)
+    assert inc["order_by"] == "newest"
+    assert inc["time_filter"] == "lastWeek"
+    full = params_for_sweep(p, incremental=False)
+    assert "time_filter" not in full
+    assert full["order_by"] == "newest"
+    assert p["time_filter"] == "lastWeek"  # original intacto
