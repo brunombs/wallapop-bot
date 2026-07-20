@@ -30,6 +30,19 @@ def test_rejeita_url_que_nao_e_busca():
         search_url_to_params("https://google.com/search?keywords=x")
     with pytest.raises(ValueError):
         search_url_to_params("https://es.wallapop.com/search?order_by=newest")
+    with pytest.raises(ValueError):
+        search_url_to_params("https://notwallapop.com/search?keywords=x")
+    with pytest.raises(ValueError):
+        search_url_to_params("https://es.wallapop.com/anything/search?keywords=x")
+
+
+def test_descarta_filters_source_e_aceita_so_categoria():
+    p = search_url_to_params(
+        "https://es.wallapop.com/search?keywords=x&filters_source=quick_filters"
+    )
+    assert "filters_source" not in p
+    p_cat = search_url_to_params("https://es.wallapop.com/search?category_ids=24200")
+    assert p_cat["category_ids"] == "24200"
 
 
 def test_params_for_sweep():

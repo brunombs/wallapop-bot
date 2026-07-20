@@ -16,9 +16,10 @@ _DROP = {"filters_source"}
 def search_url_to_params(url: str) -> dict[str, str]:
     parsed = urlparse(url.strip())
     host = (parsed.hostname or "").lower()
-    if not host.endswith("wallapop.com"):
+    if host != "wallapop.com" and not host.endswith(".wallapop.com"):
         raise ValueError("a URL precisa ser do wallapop.com")
-    if not parsed.path.rstrip("/").endswith("/search"):
+    path_clean = parsed.path.rstrip("/")
+    if path_clean not in ("/search", "/app/search"):
         raise ValueError("a URL precisa ser de uma busca (caminho /search)")
     params: dict[str, str] = {}
     for key, value in parse_qsl(parsed.query, keep_blank_values=False):
