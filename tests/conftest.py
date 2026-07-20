@@ -1,0 +1,23 @@
+import pytest
+
+from app.config import Config
+from app.db import init_db, make_engine, make_session_factory
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Config:
+    return Config(
+        db_path=str(tmp_path / "test.db"),
+        backup_dir=str(tmp_path / "backups"),
+        request_delay_min=0.0,
+        request_delay_max=0.0,
+    )
+
+
+@pytest.fixture
+def sf(cfg):
+    engine = make_engine(cfg.db_path)
+    init_db(engine)
+    factory = make_session_factory(engine)
+    yield factory
+    engine.dispose()
