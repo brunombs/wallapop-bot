@@ -1,0 +1,119 @@
+"""Varreduras: baseline silenciosa, incremental (para no conhecido) e completa diaria."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.ai.stats import model_key_heuristic
+from app.config import Config
+from app.db import utcnow
+from app.models import Analysis, Listing, PricePoint, Search
+from app.wallapop.client import WallapopBlocked, WallapopError
+from app.wallapop.urlmap import params_for_sweep
+
+_STOP_AFTER_KNOWN = 5
+
+
+@dataclass
+class SweepResult:
+    pages: int = 0
+    new: int = 0
+    drops: int = 0
+    gone: int = 0
+    completed: bool = False
+
+
+def _posted_at(ms: int | None) -> datetime | None:
+    if not ms:
+        return None
+    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).replace(tzinfo=None)
+
+
+def has_pending_analysis(session: Session, listing_id: str) -> bool:
+    row = session.execute(select(Analysis.id).where(
+        Analysis.listing_id == listing_id,
+        Analysis.status == "pending")).first()
+    return row is not None
+
+
+def upsert_listing(session: Session, search: Search,
+                   item: dict) -> tuple[Listing, bool, float | None]:
+    listing = session.get(Listing, item["id"])
+    if listing is None:
+        listing = Listing(
+            id=item["id"], search_id=search.id, title=item["title"],
+            description=item["description"], price=item["price"],
+            currency=item["currency"],
+            model_key=model_key_heuristic(item["title"], {}),
+            shipping=item["shipping"], refurbished=item["refurbished"],
+            reserved=item["reserved"], city=item["city"],
+            seller_id=item["user_id"],
+            web_url=(f"https://es.wallapop.com/item/{item['web_slug']}"
+                     if item["web_slug"] else ""),
+            image_url=item["image_url"],
+            posted_at=_posted_at(item["posted_at_ms"]),
+        )
+        session.add(listing)
+        session.add(PricePoint(listing_id=listing.id, price=item["price"]))
+        return listing, True, None
+    prev_price: float | None = None
+    if abs(listing.price - item["price"]) >= 0.01:
+        prev_price = listing.price
+        listing.price = item["price"]
+        session.add(PricePoint(listing_id=listing.id, price=item["price"]))
+    listing.title = item["title"]
+    listing.reserved = item["reserved"]
+    listing.last_seen_at = utcnow()
+    if listing.status == "gone":
+        listing.status = "active"
+    return listing, False, prev_price
+
+
+def apply_detail(listing: Listing, detail: dict) -> None:
+    if detail.get("description"):
+        listing.description = detail["description"]
+    listing.attrs = json.dumps(detail["attrs"], ensure_ascii=False)
+    listing.condition = detail["attrs"].get("condition") or listing.condition
+    listing.views = detail["views"]
+    listing.favorites = detail["favorites"]
+    better = model_key_heuristic(listing.title, detail["attrs"])
+    if better:
+        listing.model_key = better
+    listing.detail_fetched = True
+
+
+def _fetch_detail_safe(client, listing_id: str) -> dict | None:
+    try:
+        return client.item_detail(listing_id)
+    except WallapopBlocked:
+        raise
+    except WallapopError:
+        return None
+
+
+def run_baseline(sf, client, search_id: int, cfg: Config) -> SweepResult:
+    with sf() as s:
+        search = s.get(Search, search_id)
+        params = params_for_sweep(json.loads(search.api_params), incremental=False)
+    result = SweepResult()
+    next_page = None
+    while result.pages < cfg.max_pages:
+        items, next_page = client.search_page(params, next_page)
+        result.pages += 1
+        with sf() as s:
+            search = s.get(Search, search_id)
+            for it in items:
+                _, created, _ = upsert_listing(s, search, it)
+                result.new += int(created)
+            s.commit()
+        if not items or not next_page:
+            result.completed = True
+            break
+    with sf() as s:
+        s.get(Search, search_id).baseline_done = True
+        s.commit()
+    return result
