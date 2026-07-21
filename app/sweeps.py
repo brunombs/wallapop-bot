@@ -61,7 +61,7 @@ def upsert_listing(session: Session, search: Search,
         session.add(PricePoint(listing_id=listing.id, price=item["price"]))
         return listing, True, None
     prev_price: float | None = None
-    if abs(listing.price - item["price"]) >= 0.01:
+    if round(listing.price, 2) != round(item["price"], 2):
         prev_price = listing.price
         listing.price = item["price"]
         session.add(PricePoint(listing_id=listing.id, price=item["price"]))

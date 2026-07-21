@@ -62,3 +62,15 @@ def test_upsert_registra_mudanca_de_preco_e_reaparecimento(sf):
         assert listing.status == "active"
         s.commit()
         assert s.query(PricePoint).filter_by(listing_id="z1").count() == 2
+
+
+def test_upsert_detecta_queda_de_um_centavo(sf):
+    with sf() as s:
+        search = make_search(s)
+        upsert_listing(s, search, item("c1", price=250.0))
+        s.commit()
+        listing, created, prev = upsert_listing(s, search, item("c1", price=249.99))
+        assert (created, prev) == (False, 250.0)
+        assert listing.price == 249.99
+        s.commit()
+        assert s.query(PricePoint).filter_by(listing_id="c1").count() == 2
