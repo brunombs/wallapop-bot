@@ -1,0 +1,235 @@
+"""Telegram: renderizacao dos alertas, fila persistida no banco, remetente e /status."""
+from __future__ import annotations
+
+import html
+import json
+import logging
+import threading
+import time
+
+import httpx
+from sqlalchemy import func, select
+
+from app.db import utcnow
+from app.models import Analysis, Listing, Notification, PricePoint, Search
+from app.settings_store import get_setting, set_setting
+
+log = logging.getLogger(__name__)
+
+API_BASE = "https://api.telegram.org/bot{token}/{method}"
+SEND_SPACING_S = 3.0
+MAX_SEND_ATTEMPTS = 5
+
+
+def _api(http, token: str, method: str, payload: dict) -> dict:
+    resp = http.post(API_BASE.format(token=token, method=method), json=payload)
+    try:
+        return resp.json()
+    except Exception:
+        return {"ok": False, "description": f"HTTP {resp.status_code}"}
+
+
+def send_test(token: str, chat_id: str, http=None) -> tuple[bool, str]:
+    http = http or httpx.Client(timeout=30)
+    data = _api(http, token, "sendMessage", {
+        "chat_id": chat_id, "text": "Teste do bot Wallapop: funcionou."})
+    if data.get("ok"):
+        return True, "mensagem enviada"
+    return False, str(data.get("description") or "falha desconhecida")
+
+
+def _emoji(score: int | None) -> str:
+    value = score or 0
+    if value >= 85:
+        return "🔥"
+    if value >= 70:
+        return "✨"
+    return "ℹ️"
+
+
+def render_alert(listing: Listing, analysis: Analysis, st, reason: str,
+                 prev_price: float | None = None) -> str:
+    title = html.escape(listing.title)
+    lines = [f"{_emoji(analysis.score)} <b>{analysis.score}/100</b> "
+             f"<a href=\"{listing.web_url}\">{title}</a>"]
+    price_line = f"<b>{listing.price:.0f}€</b>"
+    if st is not None and st.median is not None:
+        price_line += (f" (mediana {st.median:.0f}€, {st.pct_below}% abaixo, "
+                       f"amostra {st.n})")
+    lines.append(price_line)
+    if reason == "price_drop":
+        if prev_price:
+            lines.append(f"Queda de preco: {prev_price:.0f}€ para {listing.price:.0f}€")
+        else:
+            lines.append("Queda de preco")
+    if analysis.condition:
+        lines.append(f"Estado: {html.escape(analysis.condition)}")
+    defects = json.loads(analysis.defects or "[]")
+    if defects:
+        lines.append("Defeitos: " + html.escape("; ".join(defects)))
+    red_flags = json.loads(analysis.red_flags or "[]")
+    if red_flags:
+        lines.append("Alertas: " + html.escape("; ".join(red_flags)))
+    extras = []
+    if listing.shipping:
+        extras.append("envio disponivel")
+    if listing.city:
+        extras.append(html.escape(listing.city))
+    extras.append(f"{listing.views} views, {listing.favorites} favs")
+    lines.append(" | ".join(extras))
+    if analysis.summary:
+        lines.append(html.escape(analysis.summary))
+    if not analysis.confirmed:
+        lines.append("(score nao confirmado, cota premium esgotada)")
+    return "\n".join(lines)
+
+
+def _previous_price(session, listing_id: str) -> float | None:
+    rows = session.execute(
+        select(PricePoint.price)
+        .where(PricePoint.listing_id == listing_id)
+        .order_by(PricePoint.observed_at.desc(), PricePoint.id.desc())
+        .limit(2)).scalars().all()
+    return rows[1] if len(rows) == 2 else None
+
+
+def enqueue_alert(session, listing: Listing, analysis: Analysis, st,
+                  reason: str, search: Search) -> None:
+    prev = _previous_price(session, listing.id) if reason == "price_drop" else None
+    text = render_alert(listing, analysis, st, reason, prev_price=prev)
+    session.add(Notification(listing_id=listing.id, chat_id=search.chat_id,
+                             reason=reason, text=text,
+                             photo_url=listing.image_url,
+                             score=analysis.score, price_at=listing.price))
+
+
+def notify_ops(session, text: str) -> None:
+    chat = get_setting(session, "error_chat_id")
+    if not chat:
+        return
+    session.add(Notification(chat_id=chat, reason="ops", text=text[:3900]))
+
+
+def build_status_text(session, quotas: list[dict]) -> str:
+    searches = session.execute(select(Search).where(
+        Search.archived.is_(False))).scalars().all()
+    backlog = session.execute(select(func.count()).select_from(Analysis).where(
+        Analysis.status == "pending")).scalar()
+    lines = ["<b>Status do bot Wallapop</b>"]
+    for search in searches:
+        state = "ativa" if search.active else "pausada"
+        last = (search.last_incremental_at.strftime("%d/%m %H:%M")
+                if search.last_incremental_at else "nunca")
+        lines.append(f"- {html.escape(search.name)}: {state}, "
+                     f"ultima varredura {last} UTC")
+    lines.append(f"Fila de IA: {backlog} pendentes")
+    for quota in quotas:
+        lines.append(f"- {quota['model']}: {quota['used']}/{quota['rpd']} hoje")
+    return "\n".join(lines)
+
+
+class TelegramSender(threading.Thread):
+    def __init__(self, sf, http=None, sleep=time.sleep, stop_event=None):
+        super().__init__(daemon=True, name="telegram-sender")
+        self._sf = sf
+        self._http = http or httpx.Client(timeout=30)
+        self._sleep = sleep
+        self.stop_event = stop_event or threading.Event()
+
+    def run(self) -> None:
+        while not self.stop_event.wait(2.0):
+            try:
+                self.step()
+            except Exception:
+                log.exception("erro no remetente do telegram")
+
+    def step(self) -> int:
+        with self._sf() as s:
+            token = get_setting(s, "telegram_token")
+            if not token:
+                return 0
+            ids = s.execute(
+                select(Notification.id)
+                .where(Notification.status == "pending")
+                .order_by(Notification.score.desc().nullslast(),
+                          Notification.created_at)
+                .limit(5)).scalars().all()
+        sent = 0
+        for notification_id in ids:
+            with self._sf() as s:
+                notification = s.get(Notification, notification_id)
+                data = self._send(token, notification)
+                if data.get("ok"):
+                    notification.status = "sent"
+                    notification.sent_at = utcnow()
+                    notification.error = None
+                    sent += 1
+                    s.commit()
+                else:
+                    retry_after = (data.get("parameters") or {}).get("retry_after")
+                    if retry_after:
+                        s.commit()
+                        self._sleep(float(retry_after))
+                        return sent
+                    notification.attempts += 1
+                    notification.error = str(data.get("description") or "falha")
+                    if notification.attempts >= MAX_SEND_ATTEMPTS:
+                        notification.status = "failed"
+                    s.commit()
+            self._sleep(SEND_SPACING_S)
+        return sent
+
+    def _send(self, token: str, notification: Notification) -> dict:
+        if notification.photo_url:
+            data = _api(self._http, token, "sendPhoto", {
+                "chat_id": notification.chat_id,
+                "photo": notification.photo_url,
+                "caption": notification.text,
+                "parse_mode": "HTML"})
+            if data.get("ok") or (data.get("parameters") or {}).get("retry_after"):
+                return data
+        return _api(self._http, token, "sendMessage", {
+            "chat_id": notification.chat_id,
+            "text": notification.text,
+            "parse_mode": "HTML"})
+
+
+class CommandPoller(threading.Thread):
+    def __init__(self, sf, quotas_fn=None, http=None, stop_event=None):
+        super().__init__(daemon=True, name="telegram-commands")
+        self._sf = sf
+        self._quotas_fn = quotas_fn or (lambda: [])
+        self._http = http or httpx.Client(timeout=40)
+        self.stop_event = stop_event or threading.Event()
+
+    def run(self) -> None:
+        while not self.stop_event.wait(1.0):
+            try:
+                self.step()
+            except Exception:
+                log.exception("erro no poller de comandos do telegram")
+
+    def step(self) -> None:
+        with self._sf() as s:
+            token = get_setting(s, "telegram_token")
+            offset = get_setting(s, "tg_offset", "0")
+        if not token:
+            return
+        data = _api(self._http, token, "getUpdates", {
+            "offset": int(offset) + 1, "timeout": 25,
+            "allowed_updates": ["message"]})
+        if not data.get("ok"):
+            return
+        updates = data.get("result") or []
+        if not updates:
+            return
+        with self._sf() as s:
+            for update in updates:
+                message = update.get("message") or {}
+                text = (message.get("text") or "").strip()
+                chat_id = str((message.get("chat") or {}).get("id") or "")
+                if text.startswith("/status") and chat_id:
+                    s.add(Notification(chat_id=chat_id, reason="ops",
+                                       text=build_status_text(s, self._quotas_fn())))
+            set_setting(s, "tg_offset", str(updates[-1]["update_id"]))
+            s.commit()
