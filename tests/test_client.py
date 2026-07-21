@@ -34,6 +34,8 @@ def test_normalize_search_item_contra_fixture_real():
     # sinalizador (e nao a mera presenca da chave no payload).
     assert raw["is_refurbished"] == {"flag": False}
     assert item["refurbished"] is False
+    assert item["reserved"] == bool((raw.get("reserved") or {}).get("flag"))
+    assert item["shipping"] == bool((raw.get("shipping") or {}).get("item_is_shippable"))
 
 
 def test_normalize_search_item_rejeita_sem_campos():
@@ -53,6 +55,18 @@ def test_normalize_detail_contra_fixture_real():
     assert isinstance(raw["description"], dict)
     assert isinstance(det["description"], str)
     assert det["description"]
+
+
+def test_item_detail_monta_url_e_normaliza(cfg):
+    payload = load("item_detail.json")
+    client = make_client(cfg, [_Resp(200, payload)])
+    detail = client.item_detail("abc123")
+    assert client._session.calls[-1]["url"].endswith("/api/v3/items/abc123")
+    assert "id" in detail
+    assert isinstance(detail["description"], str)
+    assert isinstance(detail["attrs"], dict)
+    assert isinstance(detail["views"], int)
+    assert isinstance(detail["favorites"], int)
 
 
 class _Resp:

@@ -35,14 +35,14 @@ def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
     try:
         price = float(raw["price"]["amount"])
         currency = raw["price"].get("currency", "EUR")
-    except (TypeError, KeyError) as exc:
+    except (TypeError, KeyError, ValueError) as exc:
         raise WallapopSchemaError(f"preco em formato inesperado: {exc}")
     images = raw.get("images") or []
     urls = (images[0].get("urls") if images else {}) or {}
     return {
         "id": str(raw["id"]),
         "title": raw.get("title") or "",
-        "description": raw.get("description") or "",
+        "description": _extract_description(raw.get("description")),
         "price": price,
         "currency": currency,
         "reserved": bool((raw.get("reserved") or {}).get("flag")),
@@ -57,13 +57,12 @@ def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _extract_description(raw: dict[str, Any]) -> str:
+def _extract_description(value: Any) -> str:
     # No detalhe do item, a API real embrulha a descricao em
     # {"original": "..."} (visto na fixture gravada), ao contrario do item
     # de busca, onde description ja vem como string solta. "translated" nao
     # foi observado, mas e tentado como fallback razoavel (mesmo padrao
     # de campo com nome traduzido usado em outras APIs de i18n).
-    value = raw.get("description")
     if isinstance(value, str):
         return value
     if isinstance(value, dict):
@@ -87,12 +86,17 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
     for key in ("brand", "model", "storage_capacity", "color", "condition"):
         if attr(key):
             attrs[key] = str(attr(key))
+    try:
+        views = int(counters.get("views") or 0)
+        favorites = int(counters.get("favorites") or 0)
+    except (ValueError, TypeError):
+        raise WallapopSchemaError("contadores em formato inesperado")
     return {
         "id": str(raw["id"]),
-        "description": _extract_description(raw),
+        "description": _extract_description(raw.get("description")),
         "attrs": attrs,
-        "views": int(counters.get("views") or 0),
-        "favorites": int(counters.get("favorites") or 0),
+        "views": views,
+        "favorites": favorites,
     }
 
 
@@ -105,12 +109,12 @@ class WallapopClient:
         self._session = curl_requests.Session(impersonate="chrome")
 
     def _request(self, url: str, params: dict[str, str]) -> dict:
-        self._sleep(random.uniform(self._cfg.request_delay_min,
-                                   self._cfg.request_delay_max))
         last_error: Exception | None = None
         for wait in _RETRY_WAITS:
             if wait:
                 self._sleep(wait)
+            self._sleep(random.uniform(self._cfg.request_delay_min,
+                                       self._cfg.request_delay_max))
             try:
                 resp = self._session.get(url, params=params,
                                          headers=HEADERS, timeout=30)
