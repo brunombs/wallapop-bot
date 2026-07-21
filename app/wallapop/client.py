@@ -1,0 +1,147 @@
+"""Cliente da API interna do Wallapop. Toda chamada ao Wallapop passa por aqui."""
+from __future__ import annotations
+
+import random
+import time
+from typing import Any
+
+from app.config import Config
+
+API_SEARCH = "https://api.wallapop.com/api/v3/search"
+API_ITEM = "https://api.wallapop.com/api/v3/items/{item_id}"
+HEADERS = {
+    "Accept": "application/json",
+    "Accept-Language": "es-ES,es;q=0.9",
+    "X-DeviceOS": "0",
+}
+_RETRY_WAITS = (0, 5, 15)
+
+
+class WallapopError(Exception):
+    pass
+
+
+class WallapopBlocked(WallapopError):
+    pass
+
+
+class WallapopSchemaError(WallapopError):
+    pass
+
+
+def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
+    if "id" not in raw or "title" not in raw or "price" not in raw:
+        raise WallapopSchemaError("item de busca sem id, titulo ou preco")
+    try:
+        price = float(raw["price"]["amount"])
+        currency = raw["price"].get("currency", "EUR")
+    except (TypeError, KeyError) as exc:
+        raise WallapopSchemaError(f"preco em formato inesperado: {exc}")
+    images = raw.get("images") or []
+    urls = (images[0].get("urls") if images else {}) or {}
+    return {
+        "id": str(raw["id"]),
+        "title": raw.get("title") or "",
+        "description": raw.get("description") or "",
+        "price": price,
+        "currency": currency,
+        "reserved": bool((raw.get("reserved") or {}).get("flag")),
+        "shipping": bool((raw.get("shipping") or {}).get("item_is_shippable")),
+        "refurbished": bool((raw.get("is_refurbished") or {}).get("flag")),
+        "bumped": ((raw.get("bump") or {}).get("type") or "none") != "none",
+        "posted_at_ms": raw.get("created_at"),
+        "web_slug": raw.get("web_slug") or "",
+        "user_id": raw.get("user_id"),
+        "city": (raw.get("location") or {}).get("city"),
+        "image_url": urls.get("medium") or urls.get("small"),
+    }
+
+
+def _extract_description(raw: dict[str, Any]) -> str:
+    # No detalhe do item, a API real embrulha a descricao em
+    # {"original": "...", "translated": "..."} (ao contrario do item de
+    # busca, onde description ja vem como string solta).
+    value = raw.get("description")
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return value.get("original") or value.get("translated") or ""
+    return ""
+
+
+def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
+    if "id" not in raw:
+        raise WallapopSchemaError("detalhe sem id")
+    type_attrs = raw.get("type_attributes") or {}
+
+    def attr(key: str) -> str | None:
+        value = type_attrs.get(key) or {}
+        if isinstance(value, dict):
+            return value.get("text") or value.get("value")
+        return None
+
+    counters = raw.get("counters") or {}
+    attrs = {}
+    for key in ("brand", "model", "storage_capacity", "color", "condition"):
+        if attr(key):
+            attrs[key] = str(attr(key))
+    return {
+        "id": str(raw["id"]),
+        "description": _extract_description(raw),
+        "attrs": attrs,
+        "views": int(counters.get("views") or 0),
+        "favorites": int(counters.get("favorites") or 0),
+    }
+
+
+class WallapopClient:
+    def __init__(self, cfg: Config, sleep=time.sleep):
+        from curl_cffi import requests as curl_requests
+
+        self._cfg = cfg
+        self._sleep = sleep
+        self._session = curl_requests.Session(impersonate="chrome")
+
+    def _request(self, url: str, params: dict[str, str]) -> dict:
+        self._sleep(random.uniform(self._cfg.request_delay_min,
+                                   self._cfg.request_delay_max))
+        last_error: Exception | None = None
+        for wait in _RETRY_WAITS:
+            if wait:
+                self._sleep(wait)
+            try:
+                resp = self._session.get(url, params=params,
+                                         headers=HEADERS, timeout=30)
+            except Exception as exc:  # rede caiu, timeout, etc
+                last_error = exc
+                continue
+            if resp.status_code in (403, 429):
+                raise WallapopBlocked(f"HTTP {resp.status_code} do Wallapop")
+            if resp.status_code >= 500:
+                last_error = WallapopError(f"HTTP {resp.status_code}")
+                continue
+            if resp.status_code != 200:
+                raise WallapopError(f"HTTP {resp.status_code} inesperado")
+            try:
+                return resp.json()
+            except Exception as exc:
+                raise WallapopSchemaError(f"resposta nao é JSON: {exc}")
+        raise WallapopError(f"falha apos retries: {last_error}")
+
+    def search_page(self, params: dict[str, str],
+                    next_page: str | None = None) -> tuple[list[dict], str | None]:
+        query = dict(params)
+        if next_page:
+            query["next_page"] = next_page
+        raw = self._request(API_SEARCH, query)
+        try:
+            raw_items = raw["data"]["section"]["payload"]["items"]
+        except (KeyError, TypeError):
+            raise WallapopSchemaError("busca sem data.section.payload.items")
+        items = [normalize_search_item(item) for item in raw_items]
+        token = (raw.get("meta") or {}).get("next_page") or None
+        return items, token
+
+    def item_detail(self, item_id: str) -> dict:
+        raw = self._request(API_ITEM.format(item_id=item_id), {})
+        return normalize_detail(raw)

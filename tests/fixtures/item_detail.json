@@ -1,0 +1,135 @@
+{
+ "id": "anuncio00001",
+ "title": {
+  "original": "iPhone 13 Pro Max 256GB Dorado"
+ },
+ "description": {
+  "original": "Este iPhone 13 Pro Max en color dorado ofrece una gran capacidad de almacenamiento.\n\n- Pantalla Super Retina XDR.\n- Sistema de cámaras Pro avanzado.\n- Chip A15 Bionic."
+ },
+ "taxonomy": [
+  {
+   "id": "24200",
+   "name": "Tecnología y electrónica",
+   "icon": "robot",
+   "link": "https://wallapop.com/discover-content?query=aW5pdGlhdGl2ZU5hbWU9Y2F0ZWdvcnlfbmF2aWdhdGlvbiZzb3VyY2U9Y2F0ZWdvcnktcGFnZSZjYXRlZ29yeUlkPTI0MjAw"
+  },
+  {
+   "id": "24201",
+   "name": "Telefonía: móviles y smartwatches",
+   "link": "https://wallapop.com/discover-content?query=aW5pdGlhdGl2ZU5hbWU9Y2F0ZWdvcnlfbmF2aWdhdGlvbiZzb3VyY2U9Y2F0ZWdvcnktcGFnZSZjYXRlZ29yeUlkPTI0MjAx"
+  },
+  {
+   "id": "9447",
+   "name": "Smartphones",
+   "link": "https://wallapop.com/search?category_id=24200&subcategory_ids=9447"
+  }
+ ],
+ "type": "consumer_goods",
+ "user": {
+  "id": "vendedor0001",
+  "is_top_profile": false
+ },
+ "slug": "iphone-13-pro-max-256gb-dorado-1000000001",
+ "share_url": "https://wallapop.com/item/iphone-13-pro-max-256gb-dorado-1000000001",
+ "modified_date": 1786030149,
+ "images": [
+  {
+   "id": "imagem000001",
+   "average_color": "13C1AC",
+   "urls": {
+    "small": "https://cdn.wallapop.com/images/10420/lb/bm/__/c10420p1000000001/i1000000002.jpg?pictureSize=W320",
+    "medium": "https://cdn.wallapop.com/images/10420/lb/bm/__/c10420p1000000001/i1000000002.jpg?pictureSize=W640",
+    "big": "https://cdn.wallapop.com/images/10420/lb/bm/__/c10420p1000000001/i1000000002.jpg?pictureSize=W800"
+   }
+  }
+ ],
+ "price": {
+  "cash": {
+   "amount": 280.0,
+   "currency": "EUR"
+  }
+ },
+ "location": {
+  "latitude": 40.4168,
+  "longitude": -3.7038,
+  "approximated": true,
+  "country_code": "ES",
+  "city": "Madrid",
+  "postal_code": "28013"
+ },
+ "type_attributes": {
+  "brand": {
+   "value": "Apple",
+   "title": "Marca",
+   "text": "Apple",
+   "icon_text": "Apple"
+  },
+  "model": {
+   "value": "iPhone 13 Pro Max",
+   "title": "Modelo",
+   "text": "iPhone 13 Pro Max",
+   "icon_text": "iPhone 13 Pro Max"
+  },
+  "color": {
+   "value": "gold",
+   "title": "Color",
+   "text": "Dorado",
+   "icon_text": "Dorado"
+  },
+  "storage_capacity": {
+   "value": "256gb",
+   "title": "Capacidad de almacenamiento",
+   "text": "256 GB",
+   "icon_text": "256 GB"
+  },
+  "condition": {
+   "value": "as_good_as_new",
+   "title": "Estado",
+   "text": "Como nuevo",
+   "icon_text": "Como nuevo"
+  },
+  "up_to_kg": {
+   "value": "1.0",
+   "title": "Kg",
+   "text": "1.0",
+   "icon_text": "1.0"
+  }
+ },
+ "supports_shipping": {
+  "flag": true
+ },
+ "shipping": {
+  "item_is_shippable": true,
+  "user_allows_shipping": true,
+  "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+ },
+ "hashtags": {
+  "values": []
+ },
+ "favorited": {
+  "flag": false
+ },
+ "counters": {
+  "views": 29,
+  "favorites": 2,
+  "conversations": 4
+ },
+ "characteristics": {
+  "text": "Como nuevo · Apple · iPhone 13 Pro Max · 256 GB · Dorado",
+  "original": "Como nuevo · Apple · iPhone 13 Pro Max · 256 GB · Dorado"
+ },
+ "characteristics_details": [
+  {
+   "attribute": "Modelo",
+   "value": "iPhone 13 Pro Max"
+  },
+  {
+   "attribute": "Color",
+   "value": "Dorado"
+  },
+  {
+   "attribute": "Capacidad de almacenamiento",
+   "value": "256 GB"
+  }
+ ]
+}
