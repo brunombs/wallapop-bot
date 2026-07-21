@@ -1,0 +1,78 @@
+"""App FastAPI: dashboard e inicio das threads de trabalho no lifespan."""
+from __future__ import annotations
+
+import logging
+import os
+import threading
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+
+from app.config import Config, load_config
+from app.db import init_db, make_engine, make_session_factory
+
+
+def create_app(cfg: Config | None = None,
+               start_threads: bool | None = None) -> FastAPI:
+    cfg = cfg or load_config()
+    logging.basicConfig(level=cfg.log_level)
+    engine = make_engine(cfg.db_path)
+    init_db(engine)
+    sf = make_session_factory(engine)
+    if start_threads is None:
+        start_threads = os.environ.get("RUN_WORKER", "1") != "0"
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        threads = []
+        stop = threading.Event()
+        if start_threads:
+            from app.ai.providers import ProviderPool
+            from app.telegram import CommandPoller, TelegramSender
+            from app.wallapop.client import WallapopClient
+            from app.worker import Worker
+
+            client = WallapopClient(cfg)
+            pool = ProviderPool(cfg, sf)
+            worker = Worker(sf, cfg, client, pool, stop_event=stop)
+            sender = TelegramSender(sf, stop_event=stop)
+            poller = CommandPoller(sf, quotas_fn=pool.quotas_today,
+                                   stop_event=stop)
+            app.state.worker = worker
+            app.state.pool = pool
+            threads = [worker, sender, poller]
+            for thread in threads:
+                thread.start()
+        yield
+        stop.set()
+        for thread in threads:
+            thread.join(timeout=10)
+
+    app = FastAPI(title="Wallapop Bot", lifespan=lifespan)
+    app.state.cfg = cfg
+    app.state.sf = sf
+    app.state.worker = None
+    app.state.pool = None
+    app.state.client_factory = None
+    app.state.send_test_fn = None
+
+    from app.api.routes import router
+
+    app.include_router(router)
+    static_dir = Path(__file__).parent / "static"
+    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+    return app
+
+
+_app: FastAPI | None = None
+
+
+def __getattr__(name: str):
+    if name == "app":
+        global _app
+        if _app is None:
+            _app = create_app()
+        return _app
+    raise AttributeError(name)

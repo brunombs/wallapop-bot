@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wallapop Bot</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<nav>
+  <strong>Wallapop Bot</strong>
+  <a href="/searches">Buscas</a>
+  <a href="/listings">Anuncios</a>
+  <a href="/system">Sistema</a>
+</nav>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+<main>{% block content %}{% endblock %}</main>
+</body>
+</html>

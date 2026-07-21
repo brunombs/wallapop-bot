@@ -21,3 +21,14 @@ def sf(cfg):
     factory = make_session_factory(engine)
     yield factory
     engine.dispose()
+
+
+@pytest.fixture
+def web(cfg):
+    from fastapi.testclient import TestClient
+
+    from app.api.main import create_app
+
+    app = create_app(cfg=cfg, start_threads=False)
+    with TestClient(app) as client:
+        yield client, app
