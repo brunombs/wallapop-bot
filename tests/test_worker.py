@@ -148,3 +148,16 @@ def test_watchdog_encerra_processo_quando_travado(sf, cfg):
     worker.last_loop_at = utcnow()
     dog.check()
     assert exits == [1]  # saudavel: nao mata de novo
+
+
+def test_watchdog_cobre_travamento_antes_do_primeiro_loop(sf, cfg):
+    from datetime import timedelta
+    from app.worker import Watchdog
+    worker, _t = _worker(sf, cfg)
+    exits = []
+    dog = Watchdog(worker, exit_fn=lambda: exits.append(1))
+    dog.check()
+    assert exits == []  # recem-criado: dentro da carencia
+    dog._started_at = utcnow() - timedelta(seconds=601)
+    dog.check()
+    assert exits == [1]  # nunca completou 1 loop e passou da carencia: mata

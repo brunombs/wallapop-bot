@@ -193,6 +193,9 @@ class Watchdog(threading.Thread):
 
     O healthcheck do Docker so marca unhealthy (compose nao reinicia por
     healthcheck); quem garante a volta e este watchdog encerrando o processo.
+
+    Um worker que nunca completou o primeiro loop tambem e coberto (referencia
+    = inicio do watchdog).
     """
 
     def __init__(self, worker: Worker, exit_fn=None, stop_event=None,
@@ -202,6 +205,7 @@ class Watchdog(threading.Thread):
         self._exit_fn = exit_fn or (lambda: os._exit(1))
         self._check_every_s = check_every_s
         self.stop_event = stop_event or threading.Event()
+        self._started_at = utcnow()
 
     def run(self) -> None:
         while not self.stop_event.wait(self._check_every_s):
@@ -211,7 +215,8 @@ class Watchdog(threading.Thread):
                 log.exception("erro no watchdog")
 
     def check(self) -> None:
-        if watchdog_stale(self._worker.last_loop_at, utcnow()):
+        reference = self._worker.last_loop_at or self._started_at
+        if watchdog_stale(reference, utcnow()):
             log.critical("worker travado ha mais de %.0fs, encerrando o "
                          "processo para o Docker reiniciar", WATCHDOG_STALE_S)
             self._exit_fn()
