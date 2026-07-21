@@ -180,3 +180,21 @@ def test_status_e_command_poller(sf):
         assert n.chat_id == "-42"
         assert "Status do bot" in n.text
         assert get_setting(s, "tg_offset") == "7"
+
+
+def test_render_alert_escapa_url_com_ampersand(sf):
+    with sf() as s:
+        search = make_search(s)
+        listing = make_listing(s, search,
+                               web_url="https://es.wallapop.com/item/x?a=1&b=2")
+        text = render_alert(listing, _analysis(listing), ST, "new")
+    assert 'href="https://es.wallapop.com/item/x?a=1&amp;b=2"' in text
+
+
+def test_notify_ops_escapa_html(sf):
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        notify_ops(s, "erro <class 'ConnectionError'> & timeout")
+        s.commit()
+        n = s.query(Notification).one()
+        assert "&lt;class" in n.text and "&amp;" in n.text

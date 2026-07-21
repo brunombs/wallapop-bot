@@ -51,7 +51,7 @@ def render_alert(listing: Listing, analysis: Analysis, st, reason: str,
                  prev_price: float | None = None) -> str:
     title = html.escape(listing.title)
     lines = [f"{_emoji(analysis.score)} <b>{analysis.score}/100</b> "
-             f"<a href=\"{listing.web_url}\">{title}</a>"]
+             f"<a href=\"{html.escape(listing.web_url, quote=True)}\">{title}</a>"]
     price_line = f"<b>{listing.price:.0f}€</b>"
     if st is not None and st.median is not None:
         price_line += (f" (mediana {st.median:.0f}€, {st.pct_below}% abaixo, "
@@ -107,7 +107,7 @@ def notify_ops(session, text: str) -> None:
     chat = get_setting(session, "error_chat_id")
     if not chat:
         return
-    session.add(Notification(chat_id=chat, reason="ops", text=text[:3900]))
+    session.add(Notification(chat_id=chat, reason="ops", text=html.escape(text)[:3900]))
 
 
 def build_status_text(session, quotas: list[dict]) -> str:
