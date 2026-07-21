@@ -139,10 +139,10 @@ def run_incremental(sf, client, search_id: int, cfg: Config) -> list[str]:
                     known_streak = 0
                     new_ids.append(listing.id)
                     if details_left > 0:
+                        details_left -= 1
                         det = _fetch_detail_safe(client, listing.id)
                         if det is not None:
                             apply_detail(listing, det)
-                            details_left -= 1
                     if not has_pending_analysis(s, listing.id):
                         s.add(Analysis(listing_id=listing.id, trigger="new",
                                        price_at=listing.price))

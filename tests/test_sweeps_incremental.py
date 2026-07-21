@@ -69,3 +69,24 @@ def test_bloqueio_propaga(sf, cfg):
     client.raise_blocked = True
     with pytest.raises(WallapopBlocked):
         run_incremental(sf, client, search_id, cfg)
+
+
+def test_orcamento_conta_tentativas_mesmo_com_falha(sf, cfg):
+    small = type(cfg)(**{**cfg.__dict__, "detail_budget_per_cycle": 2})
+    search_id = _setup(sf, small, [item("k0")])
+    client = FakeWallapopClient(
+        pages=[[item("n1"), item("n2"), item("n3"), item("k0")]], details={})
+    new_ids = run_incremental(sf, client, search_id, small)
+    assert set(new_ids) == {"n1", "n2", "n3"}
+    assert len(client.detail_calls) == 2
+
+
+def test_reexecutar_nao_duplica_analise(sf, cfg):
+    search_id = _setup(sf, cfg, [item("k0")])
+    page = [item("novo9"), item("k0")]
+    client = FakeWallapopClient(pages=[page], details={"novo9": detail("novo9")})
+    assert run_incremental(sf, client, search_id, cfg) == ["novo9"]
+    client2 = FakeWallapopClient(pages=[page], details={"novo9": detail("novo9")})
+    assert run_incremental(sf, client2, search_id, cfg) == []
+    with sf() as s:
+        assert s.query(Analysis).filter_by(listing_id="novo9").count() == 1
