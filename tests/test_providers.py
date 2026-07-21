@@ -1,0 +1,129 @@
+from dataclasses import replace
+
+import pytest
+
+from app.ai.providers import (
+    AllProvidersExhausted,
+    MalformedResponse,
+    ModelSpec,
+    ProviderPool,
+    parse_chain,
+)
+from app.db import today_madrid
+from app.models import ProviderState
+
+
+class _R:
+    def __init__(self, status_code, payload=None, text=""):
+        self.status_code = status_code
+        self._payload = payload or {}
+        self.text = text
+
+    def json(self):
+        return self._payload
+
+
+def _gem(text):
+    return _R(200, {"candidates": [{"content": {"parts": [{"text": text}]}}]})
+
+
+def _groq(text):
+    return _R(200, {"choices": [{"message": {"content": text}}]})
+
+
+class _FakeHttp:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def post(self, url, json=None, headers=None):
+        self.calls.append({"url": url, "json": json, "headers": headers or {}})
+        return self.responses.pop(0)
+
+
+def _pool(cfg, sf, responses, **cfg_over):
+    over = dict(gemini_api_key="gk",
+                gemini_analyze_models="m1:2:0,m2:2:0",
+                gemini_confirm_models="c1:2:0")
+    over.update(cfg_over)
+    pool = ProviderPool(replace(cfg, **over), sf, http=_FakeHttp(responses),
+                        sleep=lambda _s: None)
+    return pool
+
+
+def test_parse_chain_ignora_campos_extras_do_formato_olx():
+    chain = parse_chain("gemma-4-31b-it:14400:30:16:120,x:5:1")
+    assert chain[0] == ModelSpec("gemma-4-31b-it", 14400, 30.0, "gemini")
+    assert chain[1].name == "x"
+    with pytest.raises(ValueError):
+        parse_chain("so-nome")
+
+
+def test_sucesso_conta_uso_persistido(cfg, sf):
+    pool = _pool(cfg, sf, [_gem('{"score": 80}')])
+    data, model = pool.complete_json(pool.chain_analyze, "sys", "user")
+    assert (data, model) == ({"score": 80}, "m1")
+    with sf() as s:
+        state = s.get(ProviderState, "m1")
+        assert (state.used, state.day) == (1, today_madrid())
+
+
+def test_sem_cota_pula_para_o_proximo(cfg, sf):
+    with sf() as s:
+        s.add(ProviderState(model="m1", day=today_madrid(), used=2))
+        s.commit()
+    pool = _pool(cfg, sf, [_gem('{"ok": 1}')])
+    _data, model = pool.complete_json(pool.chain_analyze, "s", "u")
+    assert model == "m2"
+    assert "m2" in pool._http.calls[0]["url"]
+
+
+def test_429_perday_queima_o_dia_e_cai_para_o_proximo(cfg, sf):
+    pool = _pool(cfg, sf, [_R(429, text="Quota exceeded: GenerateRequestsPerDay"),
+                           _gem('{"ok": 1}')])
+    _data, model = pool.complete_json(pool.chain_analyze, "s", "u")
+    assert model == "m2"
+    with sf() as s:
+        assert s.get(ProviderState, "m1").used == 2  # rpd inteiro queimado
+
+
+def test_exclude_e_exaustao_total(cfg, sf):
+    pool = _pool(cfg, sf, [_gem('{"ok": 1}')])
+    _d, model = pool.complete_json(pool.chain_analyze, "s", "u", exclude={"m1"})
+    assert model == "m2"
+    with pytest.raises(AllProvidersExhausted):
+        pool.complete_json(pool.chain_analyze, "s", "u", exclude={"m1", "m2"})
+
+
+def test_resposta_sem_json_levanta_malformed_com_modelo(cfg, sf):
+    pool = _pool(cfg, sf, [_gem("desculpe, nao posso ajudar")])
+    with pytest.raises(MalformedResponse) as exc:
+        pool.complete_json(pool.chain_analyze, "s", "u")
+    assert exc.value.model == "m1"
+
+
+def test_json_com_cerca_de_codigo_e_aceito(cfg, sf):
+    pool = _pool(cfg, sf, [_gem('```json\n{"score": 9}\n```')])
+    data, _ = pool.complete_json(pool.chain_analyze, "s", "u")
+    assert data == {"score": 9}
+
+
+def test_gemma_nao_usa_system_instruction(cfg, sf):
+    pool = _pool(cfg, sf, [_gem('{"ok": 1}')],
+                 gemini_analyze_models="gemma-4-31b-it:10:0")
+    pool.complete_json(pool.chain_analyze, "SISTEMA", "usuario")
+    body = pool._http.calls[0]["json"]
+    assert "system_instruction" not in body
+    assert "response_mime_type" not in body["generationConfig"]
+    assert "SISTEMA" in body["contents"][0]["parts"][0]["text"]
+
+
+def test_groq_na_cauda_quando_gemini_esgota(cfg, sf):
+    pool = _pool(cfg, sf, [_groq('{"ok": 1}')],
+                 gemini_analyze_models="m1:2:0", groq_api_key="grk",
+                 groq_model="llama-3.3-70b-versatile")
+    _d, model = pool.complete_json(pool.chain_analyze, "s", "u", exclude={"m1"})
+    assert model == "llama-3.3-70b-versatile"
+    call = pool._http.calls[0]
+    assert call["headers"]["Authorization"] == "Bearer grk"
+    assert call["json"]["response_format"] == {"type": "json_object"}
