@@ -163,9 +163,11 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None) -> int
                 analysis.summary = "pulado: anuncio descartado ou fora do ar"
                 analysis.analyzed_at = utcnow()
                 s.commit()
+                done += 1
                 continue
             st = comparables(s, listing.search_id, listing.model_key, listing.price)
             exclude = {analysis.last_provider} if analysis.last_provider else set()
+            model = None
             try:
                 data, model = pool.complete_json(
                     pool.chain_analyze, SYSTEM_PROMPT,
@@ -175,7 +177,7 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None) -> int
                 break
             except (MalformedResponse, VerdictParseError) as exc:
                 analysis.attempts += 1
-                analysis.last_provider = getattr(exc, "model", None) or analysis.last_provider
+                analysis.last_provider = getattr(exc, "model", None) or model or analysis.last_provider
                 analysis.error = str(exc)
                 if analysis.attempts >= MAX_ATTEMPTS:
                     analysis.status = "failed"

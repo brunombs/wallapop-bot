@@ -155,3 +155,21 @@ def test_descartado_fecha_sem_gastar_ia(sf, cfg):
     assert pool.calls == []
     with sf() as s:
         assert s.query(Analysis).one().status == "done"
+
+
+def test_verdict_invalido_exclui_provedor_na_retentativa(sf, cfg):
+    _pending(sf)
+    pool = FakePool([verdict_dict(score=999), verdict_dict(score=50)])
+    process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
+    process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
+    assert pool.calls[1]["exclude"] == {"fake-analyze"}
+    with sf() as s:
+        from app.models import Analysis
+        analysis = s.query(Analysis).one()
+        assert (analysis.status, analysis.score) == ("done", 50)
+        assert analysis.attempts == 1
+
+
+def test_pulados_contam_no_retorno(sf, cfg):
+    _pending(sf, discarded=True)
+    assert process_pending(sf, FakePool([]), cfg, enqueue=EnqueueRecorder()) == 1
