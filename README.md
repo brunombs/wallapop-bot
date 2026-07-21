@@ -75,7 +75,7 @@ o dashboard não tem login.
 - GEMINI_CONFIRM_MODELS: modelos premium que revalidam só os candidatos a
   alerta antes de notificar. Se esgotarem, o alerta sai marcado
   "score não confirmado" (nunca se perde negócio por cota).
-- Formato: modelo:requisições_por_dia:segundos_entre_chamadas.
+- Formato: modelo:req_por_dia:segundos_entre_chamadas (igual ao .env.example).
 - A página Sistema mostra o uso do dia e a fila pendente.
 
 ## Backup e restauração
@@ -101,5 +101,6 @@ o dashboard não tem login.
   app/wallapop/client.py.
 - Fila de IA crescendo: cotas do dia esgotaram; ela processa sozinha
   quando renovar (meia-noite em Madri). Nada se perde.
-- O container reinicia sozinho (healthcheck) se o worker travar por mais
-  de 10 minutos.
+- Se o worker travar por mais de 10 minutos, um watchdog interno encerra
+  o processo e o restart always do Docker sobe o container de novo; o
+  healthcheck do Docker mostra unhealthy no docker ps enquanto isso.

@@ -123,3 +123,28 @@ def test_backup_diario_uma_vez(sf, cfg):
     worker.loop_once()
     from pathlib import Path
     assert len(list(Path(cfg.backup_dir).glob("wallapop-*.db"))) == 1
+
+
+def test_watchdog_stale():
+    from datetime import timedelta
+    from app.worker import watchdog_stale
+    now = utcnow()
+    assert watchdog_stale(None, now) is False
+    assert watchdog_stale(now - timedelta(seconds=599), now) is False
+    assert watchdog_stale(now - timedelta(seconds=600), now) is True
+
+
+def test_watchdog_encerra_processo_quando_travado(sf, cfg):
+    from datetime import timedelta
+    from app.worker import Watchdog
+    worker, _t = _worker(sf, cfg)
+    exits = []
+    dog = Watchdog(worker, exit_fn=lambda: exits.append(1))
+    dog.check()
+    assert exits == []  # nunca rodou: nao mata
+    worker.last_loop_at = utcnow() - timedelta(seconds=601)
+    dog.check()
+    assert exits == [1]
+    worker.last_loop_at = utcnow()
+    dog.check()
+    assert exits == [1]  # saudavel: nao mata de novo

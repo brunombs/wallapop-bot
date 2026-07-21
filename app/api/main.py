@@ -32,7 +32,7 @@ def create_app(cfg: Config | None = None,
             from app.ai.providers import ProviderPool
             from app.telegram import CommandPoller, TelegramSender
             from app.wallapop.client import WallapopClient
-            from app.worker import Worker
+            from app.worker import Watchdog, Worker
 
             client = WallapopClient(cfg)
             pool = ProviderPool(cfg, sf)
@@ -40,9 +40,10 @@ def create_app(cfg: Config | None = None,
             sender = TelegramSender(sf, stop_event=stop)
             poller = CommandPoller(sf, quotas_fn=pool.quotas_today,
                                    stop_event=stop)
+            watchdog = Watchdog(worker, stop_event=stop)
             app.state.worker = worker
             app.state.pool = pool
-            threads = [worker, sender, poller]
+            threads = [worker, sender, poller, watchdog]
             for thread in threads:
                 thread.start()
         yield

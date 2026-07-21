@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 import threading
 import time
@@ -175,3 +176,42 @@ class Worker(threading.Thread):
         with self._sf() as s:
             set_setting(s, "last_backup_date", today_madrid())
             s.commit()
+
+
+WATCHDOG_STALE_S = 600.0
+
+
+def watchdog_stale(last_loop_at, now, threshold_s: float = WATCHDOG_STALE_S) -> bool:
+    """True quando o loop do worker esta travado alem do limite."""
+    if last_loop_at is None:
+        return False
+    return (now - last_loop_at).total_seconds() >= threshold_s
+
+
+class Watchdog(threading.Thread):
+    """Encerra o processo se o worker travar; o restart do Docker ressuscita.
+
+    O healthcheck do Docker so marca unhealthy (compose nao reinicia por
+    healthcheck); quem garante a volta e este watchdog encerrando o processo.
+    """
+
+    def __init__(self, worker: Worker, exit_fn=None, stop_event=None,
+                 check_every_s: float = 60.0):
+        super().__init__(daemon=True, name="watchdog")
+        self._worker = worker
+        self._exit_fn = exit_fn or (lambda: os._exit(1))
+        self._check_every_s = check_every_s
+        self.stop_event = stop_event or threading.Event()
+
+    def run(self) -> None:
+        while not self.stop_event.wait(self._check_every_s):
+            try:
+                self.check()
+            except Exception:
+                log.exception("erro no watchdog")
+
+    def check(self) -> None:
+        if watchdog_stale(self._worker.last_loop_at, utcnow()):
+            log.critical("worker travado ha mais de %.0fs, encerrando o "
+                         "processo para o Docker reiniciar", WATCHDOG_STALE_S)
+            self._exit_fn()
