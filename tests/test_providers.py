@@ -129,6 +129,33 @@ def test_groq_na_cauda_quando_gemini_esgota(cfg, sf):
     assert call["json"]["response_format"] == {"type": "json_object"}
 
 
+def test_erro_de_rede_rotaciona_para_o_proximo(cfg, sf):
+    import httpx
+
+    class _FakeHttpComErro(_FakeHttp):
+        """Mesma interface do _FakeHttp, mas uma resposta pode ser uma
+        Exception: nesse caso post() a levanta em vez de retorna-la (simula
+        ConnectError/ReadTimeout do httpx, que antes escapavam sem rotacao)."""
+
+        def post(self, url, json=None, headers=None):
+            self.calls.append({"url": url, "json": json, "headers": headers or {}})
+            result = self.responses.pop(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+    http = _FakeHttpComErro([httpx.ConnectError("boom"), _gem('{"ok": 1}')])
+    pool = ProviderPool(replace(cfg, gemini_api_key="gk",
+                                gemini_analyze_models="m1:2:0,m2:2:0",
+                                gemini_confirm_models="c1:2:0"),
+                        sf, http=http, sleep=lambda _s: None)
+    data, model = pool.complete_json(pool.chain_analyze, "s", "u")
+    assert (data, model) == ({"ok": 1}, "m2")
+    assert "m1" in pool._disabled_until  # desabilitado em memoria, sem derrubar o lote
+    with pytest.raises(AllProvidersExhausted):
+        pool.complete_json(pool.chain_analyze, "s", "u", exclude={"m2"})
+
+
 def test_pool_nao_cria_http_client_sem_uso(cfg, sf):
     pool = ProviderPool(cfg, sf)
     assert pool._http is None

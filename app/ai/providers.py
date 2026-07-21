@@ -181,7 +181,10 @@ class ProviderPool:
             body["system_instruction"] = {"parts": [{"text": system}]}
             body["generationConfig"]["response_mime_type"] = "application/json"
         url = GEMINI_URL.format(model=spec.name, key=self._cfg.gemini_api_key)
-        resp = self._client().post(url, json=body)
+        try:
+            resp = self._client().post(url, json=body)
+        except httpx.HTTPError:
+            raise _Transient()
         if resp.status_code == 429:
             if "perday" in resp.text.lower().replace(" ", ""):
                 raise _QuotaExceeded()
@@ -202,8 +205,11 @@ class ProviderPool:
             "temperature": 0.2,
             "response_format": {"type": "json_object"},
         }
-        resp = self._client().post(GROQ_URL, json=body, headers={
-            "Authorization": f"Bearer {self._cfg.groq_api_key}"})
+        try:
+            resp = self._client().post(GROQ_URL, json=body, headers={
+                "Authorization": f"Bearer {self._cfg.groq_api_key}"})
+        except httpx.HTTPError:
+            raise _Transient()
         if resp.status_code != 200:
             raise _Transient()
         data = resp.json()
