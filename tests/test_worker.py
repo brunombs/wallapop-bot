@@ -99,11 +99,10 @@ def test_bloqueio_ativa_cooldown_e_alerta(sf, cfg):
 
 def test_backlog_alerta_uma_vez_por_dia(sf, cfg):
     from app.ai.providers import AllProvidersExhausted
-    from app.db import now_madrid
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
         search = make_search(s)
-        search.last_full_sweep_at = now_madrid()
+        search.last_full_sweep_at = utcnow()
         for i in range(3):
             listing = make_listing(s, search)
             s.add(Analysis(listing_id=listing.id, trigger="new"))
