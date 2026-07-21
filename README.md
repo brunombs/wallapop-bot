@@ -1,0 +1,105 @@
+# Wallapop Bot: garimpo de oportunidades na Espanha
+
+Bot que monitora buscas do Wallapop 24/7, salva os anúncios em SQLite,
+analisa cada um com IA (score de oportunidade de compra para revenda) e
+avisa no Telegram somente quando vale a pena. Dashboard web simples para
+gerenciar tudo, sem login (feito para rodar atrás de Tailscale).
+
+## Como funciona
+
+1. Você cadastra uma busca colando a URL do site (es.wallapop.com/search?...).
+2. Baseline: o bot percorre todas as páginas e salva tudo em silêncio
+   (vira o histórico de preços para a mediana).
+3. A cada 5 minutos ele olha os mais recentes e para ao encontrar
+   anúncios conhecidos. Anúncio novo passa pela IA: mediana calculada do
+   próprio banco, leitura da descrição em busca de defeitos e golpes,
+   score de 0 a 100 confirmado por um segundo modelo quando promete.
+4. Score acima do limiar da busca: alerta no grupo do Telegram daquela
+   busca, com foto, preço vs mediana e defeitos encontrados.
+5. Uma vez por dia ele revisita tudo: registra quedas de preço (pode
+   virar alerta), marca vendidos e faz backup do banco.
+
+## Subir em 5 minutos (local)
+
+    cp .env.example .env       # preencha GEMINI_API_KEY (e GROQ_API_KEY se tiver)
+    docker compose up -d --build
+    open http://localhost:8000
+
+Sem Docker (desenvolvimento):
+
+    python3 -m venv .venv
+    .venv/bin/pip install -r requirements-dev.txt
+    .venv/bin/uvicorn app.api.main:app --port 8000
+
+## Telegram (uma vez só)
+
+1. No @BotFather: /newbot, guarde o token.
+2. Crie um grupo para ERROS e um grupo por assunto de alertas
+   (ex: "Wallapop iPhones"). Adicione o bot em todos.
+3. Descubra o chat id de cada grupo: mande uma mensagem qualquer no grupo
+   e abra https://api.telegram.org/bot<TOKEN>/getUpdates no navegador;
+   o id do grupo aparece em "chat":{"id":-100...}.
+4. No dashboard, página Sistema: cole o token e o chat id do grupo de
+   erros, salve e use "Enviar mensagem de teste".
+5. Ao criar cada busca, informe o chat id do grupo que recebe os alertas
+   daquela busca (buscas podem compartilhar grupo).
+
+## Criar uma busca
+
+1. No site do Wallapop, monte a busca com os filtros que quiser
+   (palavras, preço mínimo e máximo, envio) e copie a URL inteira.
+2. Dashboard, página Buscas: nome, URL, chat id, score mínimo (70 é um
+   bom começo), intervalo e queda de preço. O bot valida na hora e conta
+   os anúncios da primeira página.
+3. A baseline começa no próximo ciclo (até 1 minuto). Nada é notificado
+   durante a baseline.
+
+## Deploy na VPS (Tailscale)
+
+    git clone <seu-repo> && cd <pasta>
+    cp .env.example .env   # preencha as chaves
+    docker compose up -d --build
+
+O compose publica a porta em 127.0.0.1. Para acessar pelo Tailscale, edite
+o ports do docker-compose.yml para "IP_DO_TAILSCALE:8000:8000" (ip do
+comando `tailscale ip -4`), ou mantenha 127.0.0.1 e rode
+`tailscale serve 8000`. Nunca publique "0.0.0.0" numa VPS com IP público:
+o dashboard não tem login.
+
+## IA e cotas
+
+- Chaves gratuitas: Gemini em aistudio.google.com/apikey, Groq em
+  console.groq.com/keys. Use chaves EXCLUSIVAS deste projeto: cota é
+  compartilhada por chave, outro bot na mesma chave rouba a sua.
+- GEMINI_ANALYZE_MODELS: modelos baratos que analisam tudo.
+- GEMINI_CONFIRM_MODELS: modelos premium que revalidam só os candidatos a
+  alerta antes de notificar. Se esgotarem, o alerta sai marcado
+  "score não confirmado" (nunca se perde negócio por cota).
+- Formato: modelo:requisições_por_dia:segundos_entre_chamadas.
+- A página Sistema mostra o uso do dia e a fila pendente.
+
+## Backup e restauração
+
+- Automático: 1 por dia em data/backups (mantém 7), mais o botão na
+  página Sistema.
+- Restaurar: docker compose down, copie o arquivo de backup para
+  data/wallapop.db, docker compose up -d.
+
+## Operação
+
+    docker compose logs -f          # ver o que está acontecendo
+    docker compose up -d --build    # atualizar depois de um git pull
+    .venv/bin/python -m pytest      # suite de testes
+    .venv/bin/python -m pytest -m smoke   # valida a API real do Wallapop
+
+## Perguntas frequentes
+
+- "Wallapop está bloqueando": o bot espera com backoff (5, 15, 60 min) e
+  avisa no grupo de erros; ele se recupera sozinho e avisa quando voltar.
+- "Wallapop mudou o formato da API": alerta no grupo de erros; rode
+  `.venv/bin/python -m pytest -m smoke` para ver o que mudou e ajuste
+  app/wallapop/client.py.
+- Fila de IA crescendo: cotas do dia esgotaram; ela processa sozinha
+  quando renovar (meia-noite em Madri). Nada se perde.
+- O container reinicia sozinho (healthcheck) se o worker travar por mais
+  de 10 minutos.

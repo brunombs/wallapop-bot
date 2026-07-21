@@ -1,0 +1,13 @@
+services:
+  bot:
+    build: .
+    restart: always
+    env_file: .env
+    environment:
+      TZ: Europe/Madrid
+    ports:
+      # padrao seguro: so localhost. Na VPS com Tailscale, troque para
+      # "IP_DO_TAILSCALE:8000:8000" (veja o README, secao Deploy).
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/app/data
