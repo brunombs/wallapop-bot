@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.models import Listing
 
 _STORAGE_RE = re.compile(r"(\d+)\s?(gb|tb)\b", re.IGNORECASE)
+_WITH_STORAGE = {"iphone", "ipad"}
 _FAMILIES = (
     re.compile(r"\b(iphone\s?\d{1,2}[a-z]?(?:\s?(?:pro\s?max|pro|plus|mini))?)\b", re.I),
     re.compile(r"\b(macbook(?:\s?(?:air|pro))?(?:\s?m\d)?)\b", re.I),
@@ -27,11 +28,13 @@ def _clean(text: str) -> str:
 
 
 def _storage_suffix(title: str, attrs: dict[str, str], family: str | None = None) -> str:
-    _WITH_STORAGE = {"iphone", "ipad"}
+    attrs_storage = attrs.get("storage_capacity") or ""
+    match = _STORAGE_RE.search(attrs_storage)
+    if match:
+        return f"|{match.group(1)}{match.group(2).lower()}"
     if family and not any(f in family.lower() for f in _WITH_STORAGE):
         return ""
-    source = attrs.get("storage_capacity") or ""
-    match = _STORAGE_RE.search(source) or _STORAGE_RE.search(title)
+    match = _STORAGE_RE.search(title)
     if not match:
         return ""
     return f"|{match.group(1)}{match.group(2).lower()}"
@@ -48,9 +51,9 @@ def model_key_heuristic(title: str, attrs: dict[str, str]) -> str | None:
             match = pattern.search(title)
             if match:
                 base = _clean(match.group(1))
-                family = base
                 if base == "playstation 5":
                     base = "ps5"
+                family = base
                 break
     if not base:
         return None

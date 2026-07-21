@@ -16,6 +16,12 @@ def test_heuristica_regex_no_titulo():
     assert model_key_heuristic("bicicleta montaña", {}) is None
 
 
+def test_storage_de_attrs_vale_para_qualquer_familia():
+    assert model_key_heuristic("portatil apple", {"brand": "Apple", "model": "MacBook Air M1", "storage_capacity": "256 GB"}) == "apple macbook air m1|256gb"
+    assert model_key_heuristic("portatil apple", {"brand": "Apple", "model": "MacBook Air M1", "storage_capacity": "512 GB"}) == "apple macbook air m1|512gb"
+    assert model_key_heuristic("MacBook Air M1 8gb", {}) == "macbook air m1"
+
+
 def test_comparables_mediana_e_percentil(sf):
     with sf() as s:
         search = make_search(s)
