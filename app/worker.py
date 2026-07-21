@@ -18,7 +18,7 @@ from app.models import Analysis, Search
 from app.settings_store import get_setting, set_setting
 from app.sweeps import run_baseline, run_full_sweep, run_incremental
 from app.telegram import notify_ops
-from app.wallapop.client import WallapopBlocked, WallapopSchemaError
+from app.wallapop.client import WallapopBlocked, WallapopError, WallapopSchemaError
 
 log = logging.getLogger(__name__)
 
@@ -84,7 +84,11 @@ class Worker(threading.Thread):
             except Exception:
                 log.exception("erro inesperado no loop do worker")
 
+    def _heartbeat(self) -> None:
+        self.last_loop_at = utcnow()
+
     def loop_once(self) -> None:
+        self._heartbeat()
         if self._clock() >= self.cooldown_until:
             try:
                 self._run_sweeps()
@@ -95,11 +99,14 @@ class Worker(threading.Thread):
                 self._alert_once(
                     "schema_alert_date",
                     f"Wallapop mudou o formato da API, preciso de manutencao: {exc}")
+            except WallapopError as exc:
+                log.warning("wallapop indisponivel, tentando no proximo ciclo: %s", exc)
         process_pending(self._sf, self._pool, self._cfg,
                         limit=self._cfg.ai_budget_per_cycle)
+        self._heartbeat()
         self._check_backlog()
         self._maybe_backup()
-        self.last_loop_at = utcnow()
+        self._heartbeat()
 
     def _run_sweeps(self) -> None:
         with self._sf() as s:
@@ -115,11 +122,13 @@ class Worker(threading.Thread):
                 run_baseline(self._sf, self._client, search.id, self._cfg)
             elif incremental_due(search, now):
                 run_incremental(self._sf, self._client, search.id, self._cfg)
+            self._heartbeat()
         for search in searches:
             if self.stop_event.is_set():
                 return
             if full_sweep_due(search, madrid, self._cfg.full_sweep_hour):
                 run_full_sweep(self._sf, self._client, search.id, self._cfg)
+            self._heartbeat()
 
     def _on_blocked(self, message: str) -> None:
         wait = _COOLDOWNS[min(self._block_level, len(_COOLDOWNS) - 1)]

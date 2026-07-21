@@ -161,3 +161,39 @@ def test_watchdog_cobre_travamento_antes_do_primeiro_loop(sf, cfg):
     dog._started_at = utcnow() - timedelta(seconds=601)
     dog.check()
     assert exits == [1]  # nunca completou 1 loop e passou da carencia: mata
+
+
+def test_erro_generico_do_wallapop_nao_derruba_o_loop(sf, cfg):
+    from app.wallapop.client import WallapopError
+
+    class _ErroClient(FakeWallapopClient):
+        def search_page(self, params, next_page=None):
+            raise WallapopError("HTTP 500")
+
+    with sf() as s:
+        make_search(s)  # baseline_done=True e last_incremental_at=None: due
+        s.commit()
+    worker, _t = _worker(sf, cfg, client=_ErroClient())
+    worker.loop_once()  # nao pode propagar
+    assert worker.last_loop_at is not None
+
+
+def test_heartbeat_durante_varreduras(sf, cfg):
+    with sf() as s:
+        make_search(s, baseline_done=False)
+        make_search(s, baseline_done=False)
+        s.commit()
+    client = FakeWallapopClient(pages=[[]])
+    worker, _t = _worker(sf, cfg, client=client)
+    calls = []
+    original = worker._heartbeat
+
+    def _spy():
+        calls.append(1)
+        original()
+
+    worker._heartbeat = _spy
+    worker.loop_once()
+    # inicio + 1 por busca no minimo (2 buscas) + apos IA: >= 4 no shape atual,
+    # >= 3 mantem o teste robusto a pequenos ajustes de onde o heartbeat bate.
+    assert len(calls) >= 3
