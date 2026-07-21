@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Sistema</h1>
+<div class="grid">
+<div>
+<h2>IA</h2>
+<p>Fila pendente: <strong>{{ backlog }}</strong> | Falhas definitivas: {{ failed }}</p>
+<table><tr><th>Modelo</th><th>Uso hoje</th></tr>
+{% for q in quotas %}<tr><td>{{ q.model }}</td><td>{{ q.used }}/{{ q.rpd }}</td></tr>
+{% else %}<tr><td colspan="2">nenhuma chave de IA configurada no .env</td></tr>{% endfor %}</table>
+<h2>Backups</h2>
+<form method="post" action="/system/backup"><button>Fazer backup agora</button></form>
+<ul>{% for b in backups %}<li>{{ b.name }}</li>{% endfor %}</ul>
+</div>
+<div>
+<h2>Telegram</h2>
+<form method="post" action="/system/telegram">
+  <p><input name="telegram_token" placeholder="{{ 'token configurado (deixe vazio para manter)' if token_set else 'token do bot (crie no BotFather)' }}" size="42"></p>
+  <p><input name="error_chat_id" value="{{ error_chat }}" placeholder="chat id do grupo de ERROS" size="24">
+     <button>Salvar</button></p>
+</form>
+<form method="post" action="/system/telegram/test">
+  <p><input name="chat_id" placeholder="chat id (vazio = grupo de erros)" size="24">
+     <button>Enviar mensagem de teste</button></p>
+</form>
+<h2>Ultimos avisos operacionais</h2>
+<table>{% for n in ops %}<tr><td>{{ n.created_at.strftime("%d/%m %H:%M") }}</td><td>{{ n.text }}</td><td><span class="badge">{{ n.status }}</span></td></tr>
+{% else %}<tr><td>nenhum aviso</td></tr>{% endfor %}</table>
+</div>
+</div>
+{% endblock %}
