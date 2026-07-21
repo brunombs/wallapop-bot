@@ -65,3 +65,9 @@ def test_acoes_toggle_rebaseline_archive_update(web):
     with app.state.sf() as s:
         search = s.get(Search, sid)
         assert search.archived is True and search.active is False
+
+
+def test_acao_em_busca_inexistente_redireciona(web):
+    client, _app = web
+    resp = client.post("/searches/9999/toggle", follow_redirects=False)
+    assert resp.status_code == 303

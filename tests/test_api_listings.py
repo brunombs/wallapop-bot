@@ -59,3 +59,9 @@ def test_price_svg():
     svg = price_svg(points)
     assert svg.startswith("<svg") and "polyline" in svg
     assert price_svg(points[:1]) == ""
+
+
+def test_descartar_anuncio_inexistente_redireciona(web):
+    client, _app = web
+    resp = client.post("/listings/nao-existe/discard", follow_redirects=False)
+    assert resp.status_code == 303

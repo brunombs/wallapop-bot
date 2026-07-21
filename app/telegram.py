@@ -104,6 +104,8 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis, st,
 
 
 def notify_ops(session, text: str) -> None:
+    """Enfileira notificacao para o grupo de ops. O texto armazenado eh html-escapado aqui,
+    e a pagina Sistema depende disso (renderiza com | safe)."""
     chat = get_setting(session, "error_chat_id")
     if not chat:
         return

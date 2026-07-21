@@ -89,6 +89,8 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
 def toggle_search(request: Request, search_id: int):
     with _sf(request)() as s:
         search = s.get(Search, search_id)
+        if search is None:
+            return _redirect("/searches", "Busca nao encontrada.")
         search.active = not search.active
         s.commit()
         state = "retomada" if search.active else "pausada"
@@ -98,7 +100,10 @@ def toggle_search(request: Request, search_id: int):
 @router.post("/searches/{search_id}/rebaseline")
 def rebaseline_search(request: Request, search_id: int):
     with _sf(request)() as s:
-        s.get(Search, search_id).baseline_done = False
+        search = s.get(Search, search_id)
+        if search is None:
+            return _redirect("/searches", "Busca nao encontrada.")
+        search.baseline_done = False
         s.commit()
     return _redirect("/searches", "Baseline sera refeita no proximo ciclo.")
 
@@ -107,6 +112,8 @@ def rebaseline_search(request: Request, search_id: int):
 def archive_search(request: Request, search_id: int):
     with _sf(request)() as s:
         search = s.get(Search, search_id)
+        if search is None:
+            return _redirect("/searches", "Busca nao encontrada.")
         search.archived = True
         search.active = False
         s.commit()
@@ -120,6 +127,8 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
                   price_drop_pct: int = Form(...)):
     with _sf(request)() as s:
         search = s.get(Search, search_id)
+        if search is None:
+            return _redirect("/searches", "Busca nao encontrada.")
         search.name = name.strip()
         search.chat_id = chat_id.strip()
         search.min_score = min_score
@@ -208,7 +217,10 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
 @router.post("/listings/{listing_id}/discard")
 def discard_listing(request: Request, listing_id: str):
     with _sf(request)() as s:
-        s.get(Listing, listing_id).discarded = True
+        listing = s.get(Listing, listing_id)
+        if listing is None:
+            return _redirect("/listings", "Anuncio nao encontrado.")
+        listing.discarded = True
         s.commit()
     return _redirect(f"/listings/{listing_id}",
                      "Anuncio descartado, nao sera mais notificado.")

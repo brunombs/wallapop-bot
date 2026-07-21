@@ -11,7 +11,7 @@
    {% if l.shipping %}<span class="badge">envio</span>{% endif %}
    {% if l.refurbished %}<span class="badge">recondicionado</span>{% endif %}</p>
 <p>Busca: {{ search.name }} | {{ l.city or "cidade nao informada" }} | {{ l.views }} views, {{ l.favorites }} favs</p>
-<p><a href="{{ l.web_url }}" target="_blank">Abrir no Wallapop</a></p>
+<p><a href="{{ l.web_url }}" target="_blank" rel="noopener">Abrir no Wallapop</a></p>
 {% if not l.discarded %}
 <form method="post" action="/listings/{{ l.id }}/discard" onsubmit="return confirm('Descartar? Nunca mais notifica este anuncio.')"><button>Descartar</button></form>
 {% else %}<p><span class="badge">descartado</span></p>{% endif %}
