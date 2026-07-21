@@ -131,6 +131,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config) -> list[str]:
     while pages < cfg.max_pages and known_streak < _STOP_AFTER_KNOWN:
         items, next_page = client.search_page(params, next_page)
         pages += 1
+        to_fetch: list[str] = []
         with sf() as s:
             search = s.get(Search, search_id)
             for it in items:
@@ -140,9 +141,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config) -> list[str]:
                     new_ids.append(listing.id)
                     if details_left > 0:
                         details_left -= 1
-                        det = _fetch_detail_safe(client, listing.id)
-                        if det is not None:
-                            apply_detail(listing, det)
+                        to_fetch.append(listing.id)
                     if not has_pending_analysis(s, listing.id):
                         s.add(Analysis(listing_id=listing.id, trigger="new",
                                        price_at=listing.price))
@@ -152,6 +151,16 @@ def run_incremental(sf, client, search_id: int, cfg: Config) -> list[str]:
                         break
             search.last_incremental_at = utcnow()
             s.commit()
+        fetched: dict[str, dict] = {}
+        for listing_id in to_fetch:
+            det = _fetch_detail_safe(client, listing_id)
+            if det is not None:
+                fetched[listing_id] = det
+        if fetched:
+            with sf() as s:
+                for listing_id, det in fetched.items():
+                    apply_detail(s.get(Listing, listing_id), det)
+                s.commit()
         if not items or not next_page:
             break
     return new_ids
@@ -169,6 +178,7 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
     while result.pages < cfg.max_pages:
         items, next_page = client.search_page(params, next_page)
         result.pages += 1
+        to_fetch: list[str] = []
         with sf() as s:
             search = s.get(Search, search_id)
             for it in items:
@@ -178,9 +188,7 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
                     result.new += 1
                     if details_left > 0:
                         details_left -= 1
-                        det = _fetch_detail_safe(client, listing.id)
-                        if det is not None:
-                            apply_detail(listing, det)
+                        to_fetch.append(listing.id)
                     if not has_pending_analysis(s, listing.id):
                         s.add(Analysis(listing_id=listing.id, trigger="new",
                                        price_at=listing.price))
@@ -192,6 +200,16 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
                                        price_at=listing.price))
                         result.drops += 1
             s.commit()
+        fetched: dict[str, dict] = {}
+        for listing_id in to_fetch:
+            det = _fetch_detail_safe(client, listing_id)
+            if det is not None:
+                fetched[listing_id] = det
+        if fetched:
+            with sf() as s:
+                for listing_id, det in fetched.items():
+                    apply_detail(s.get(Listing, listing_id), det)
+                s.commit()
         if not items or not next_page:
             result.completed = True
             break

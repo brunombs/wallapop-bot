@@ -81,6 +81,43 @@ def test_orcamento_conta_tentativas_mesmo_com_falha(sf, cfg):
     assert len(client.detail_calls) == 2
 
 
+def test_detalhe_e_buscado_fora_da_transacao(sf, cfg):
+    from app.settings_store import get_setting, set_setting
+
+    class _ProbeClient(FakeWallapopClient):
+        """item_detail abre e comita sua propria escrita (linha nova a cada
+        chamada, para nao virar update sem efeito) na mesma session factory
+        da pagina. Sob a transacao antiga, a partir do segundo item novo a
+        pagina ja tem escrita pendente autoflushada e este commit trava no
+        lock ate estourar o busy_timeout; com o detalhe buscado fora da
+        transacao da pagina, precisa passar limpo e rapido."""
+
+        def __init__(self, sf, **kw):
+            super().__init__(**kw)
+            self._sf = sf
+
+        def item_detail(self, item_id):
+            self.detail_calls.append(item_id)
+            with self._sf() as s2:
+                set_setting(s2, f"probe_{item_id}", "ok")
+                s2.commit()
+            return self.details[item_id]
+
+    known = [item(f"k{i}") for i in range(6)]
+    search_id = _setup(sf, cfg, known)
+    novos = [item("novo1", price=199.0), item("novo2", price=201.0)]
+    client = _ProbeClient(sf, pages=[novos + known],
+                         details={"novo1": detail("novo1"), "novo2": detail("novo2")})
+    new_ids = run_incremental(sf, client, search_id, cfg)
+    assert new_ids == ["novo1", "novo2"]
+    with sf() as s:
+        assert s.get(Listing, "novo1").detail_fetched is True
+        assert s.get(Listing, "novo2").detail_fetched is True
+    with sf() as s:
+        assert get_setting(s, "probe_novo1") == "ok"
+        assert get_setting(s, "probe_novo2") == "ok"
+
+
 def test_reexecutar_nao_duplica_analise(sf, cfg):
     search_id = _setup(sf, cfg, [item("k0")])
     page = [item("novo9"), item("k0")]
