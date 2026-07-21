@@ -24,7 +24,7 @@
      <button>Enviar mensagem de teste</button></p>
 </form>
 <h2>Ultimos avisos operacionais</h2>
-<table>{% for n in ops %}<tr><td>{{ n.created_at.strftime("%d/%m %H:%M") }}</td><td>{{ n.text }}</td><td><span class="badge">{{ n.status }}</span></td></tr>
+<table>{% for n in ops %}<tr><td>{{ n.created_at.strftime("%d/%m %H:%M") }}</td><td>{{ n.text | safe }}</td><td><span class="badge">{{ n.status }}</span></td></tr>
 {% else %}<tr><td>nenhum aviso</td></tr>{% endfor %}</table>
 </div>
 </div>

@@ -73,11 +73,16 @@ class ProviderPool:
                  clock=time.monotonic):
         self._cfg = cfg
         self._sf = sf
-        self._http = http or httpx.Client(timeout=90)
+        self._http = http
         self._sleep = sleep
         self._clock = clock
         self._last_call: dict[str, float] = {}
         self._disabled_until: dict[str, float] = {}
+
+    def _client(self):
+        if self._http is None:
+            self._http = httpx.Client(timeout=90)
+        return self._http
 
     @property
     def chain_analyze(self) -> list[ModelSpec]:
@@ -176,7 +181,7 @@ class ProviderPool:
             body["system_instruction"] = {"parts": [{"text": system}]}
             body["generationConfig"]["response_mime_type"] = "application/json"
         url = GEMINI_URL.format(model=spec.name, key=self._cfg.gemini_api_key)
-        resp = self._http.post(url, json=body)
+        resp = self._client().post(url, json=body)
         if resp.status_code == 429:
             if "perday" in resp.text.lower().replace(" ", ""):
                 raise _QuotaExceeded()
@@ -197,7 +202,7 @@ class ProviderPool:
             "temperature": 0.2,
             "response_format": {"type": "json_object"},
         }
-        resp = self._http.post(GROQ_URL, json=body, headers={
+        resp = self._client().post(GROQ_URL, json=body, headers={
             "Authorization": f"Bearer {self._cfg.groq_api_key}"})
         if resp.status_code != 200:
             raise _Transient()

@@ -45,3 +45,15 @@ def test_backup_manual(web):
     assert len(backups) == 1
     page = client.get("/system")
     assert backups[0].name in page.text
+
+
+def test_avisos_ops_renderizam_sem_escape_duplo(web):
+    client, app = web
+    from app.telegram import notify_ops
+    with app.state.sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        notify_ops(s, "erro <class 'ConnectionError'>")
+        s.commit()
+    page = client.get("/system")
+    assert "&lt;class" in page.text
+    assert "&amp;lt;" not in page.text

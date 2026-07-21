@@ -127,3 +127,10 @@ def test_groq_na_cauda_quando_gemini_esgota(cfg, sf):
     call = pool._http.calls[0]
     assert call["headers"]["Authorization"] == "Bearer grk"
     assert call["json"]["response_format"] == {"type": "json_object"}
+
+
+def test_pool_nao_cria_http_client_sem_uso(cfg, sf):
+    pool = ProviderPool(cfg, sf)
+    assert pool._http is None
+    pool.quotas_today()
+    assert pool._http is None
