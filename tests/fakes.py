@@ -42,3 +42,30 @@ class FakeWallapopClient:
         if item_id in self.details:
             return self.details[item_id]
         raise WallapopError("detalhe indisponivel")
+
+
+def verdict_dict(score=80, **kw) -> dict:
+    base = dict(model_key="apple iphone 13 pro", storage="128gb",
+                condition="Bom estado", defects=[], red_flags=[],
+                fair_price=280.0, score=score,
+                summary="preco abaixo da mediana, sem defeitos")
+    base.update(kw)
+    return base
+
+
+class FakePool:
+    """Mesma interface de ProviderPool.complete_json; respostas em ordem."""
+
+    def __init__(self, responses):
+        self.responses = list(responses)  # dict ou Exception
+        self.calls = []
+        self.chain_analyze = ["fake-analyze"]
+        self.chain_confirm = ["fake-confirm"]
+
+    def complete_json(self, chain, system, user, exclude=frozenset()):
+        self.calls.append({"chain": list(chain), "exclude": set(exclude),
+                           "user": user})
+        result = self.responses.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result, chain[0]
