@@ -59,8 +59,10 @@ def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
 
 def _extract_description(raw: dict[str, Any]) -> str:
     # No detalhe do item, a API real embrulha a descricao em
-    # {"original": "...", "translated": "..."} (ao contrario do item de
-    # busca, onde description ja vem como string solta).
+    # {"original": "..."} (visto na fixture gravada), ao contrario do item
+    # de busca, onde description ja vem como string solta. "translated" nao
+    # foi observado, mas e tentado como fallback razoavel (mesmo padrao
+    # de campo com nome traduzido usado em outras APIs de i18n).
     value = raw.get("description")
     if isinstance(value, str):
         return value
