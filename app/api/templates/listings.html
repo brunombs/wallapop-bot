@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Anuncios</h1>
+<form method="get" action="/listings">
+  <select name="search_id">
+    <option value="0">todas as buscas</option>
+    {% for s in searches %}<option value="{{ s.id }}" {% if s.id == search_id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+  </select>
+  <select name="status">
+    <option value="">qualquer status</option>
+    <option value="active" {% if status == "active" %}selected{% endif %}>ativos</option>
+    <option value="gone" {% if status == "gone" %}selected{% endif %}>vendidos/removidos</option>
+  </select>
+  score minimo <input name="min_score" type="number" value="{{ min_score or '' }}" style="width:70px">
+  <input name="q" placeholder="filtrar por titulo" value="{{ q }}">
+  <button>Filtrar</button>
+</form>
+<table>
+<tr><th></th><th>Titulo</th><th>Preco</th><th>Score</th><th>Status</th><th>Visto em</th></tr>
+{% for listing, analysis in rows %}
+<tr>
+  <td>{% if listing.image_url %}<img class="thumb" src="{{ listing.image_url }}" loading="lazy">{% endif %}</td>
+  <td><a href="/listings/{{ listing.id }}">{{ listing.title }}</a>
+      {% if listing.reserved %}<span class="badge">reservado</span>{% endif %}
+      {% if listing.discarded %}<span class="badge">descartado</span>{% endif %}
+      {% if listing.id in dropped %}<span class="badge">queda de preco</span>{% endif %}</td>
+  <td>{{ "%.0f"|format(listing.price) }}€</td>
+  <td>{% if analysis and analysis.score is not none %}
+        <span class="score {{ 'hot' if analysis.score >= 85 else ('good' if analysis.score >= 70 else 'meh') }}">{{ analysis.score }}</span>
+        {% if not analysis.confirmed %}<span class="badge">nao conf.</span>{% endif %}
+      {% else %}<span class="badge">sem analise</span>{% endif %}</td>
+  <td>{{ listing.status }}</td>
+  <td>{{ listing.first_seen_at.strftime("%d/%m %H:%M") }}</td>
+</tr>
+{% endfor %}
+</table>
+{% endblock %}

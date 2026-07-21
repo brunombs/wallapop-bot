@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/listings">voltar</a></p>
+<div class="grid">
+<div>
+{% if l.image_url %}<img src="{{ l.image_url }}" style="max-width:100%;border-radius:8px">{% endif %}
+<h1>{{ l.title }}</h1>
+<p><strong>{{ "%.0f"|format(l.price) }}€</strong>
+   <span class="badge">{{ l.status }}</span>
+   {% if l.reserved %}<span class="badge">reservado</span>{% endif %}
+   {% if l.shipping %}<span class="badge">envio</span>{% endif %}
+   {% if l.refurbished %}<span class="badge">recondicionado</span>{% endif %}</p>
+<p>Busca: {{ search.name }} | {{ l.city or "cidade nao informada" }} | {{ l.views }} views, {{ l.favorites }} favs</p>
+<p><a href="{{ l.web_url }}" target="_blank">Abrir no Wallapop</a></p>
+{% if not l.discarded %}
+<form method="post" action="/listings/{{ l.id }}/discard" onsubmit="return confirm('Descartar? Nunca mais notifica este anuncio.')"><button>Descartar</button></form>
+{% else %}<p><span class="badge">descartado</span></p>{% endif %}
+{% if attrs %}<h2>Atributos do vendedor</h2>
+<table>{% for k, v in attrs.items() %}<tr><th>{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}</table>{% endif %}
+<h2>Descricao</h2>
+<pre class="desc">{{ l.description or "sem descricao" }}</pre>
+</div>
+<div>
+<h2>Historico de preco</h2>
+{% if chart %}{{ chart|safe }}{% else %}<p>um unico preco registrado</p>{% endif %}
+<h2>Analises da IA</h2>
+{% for item in analyses %}
+<fieldset>
+<legend><span class="score {{ 'hot' if item.a.score and item.a.score >= 85 else ('good' if item.a.score and item.a.score >= 70 else 'meh') }}">{{ item.a.score if item.a.score is not none else "?" }}</span>
+ {{ item.a.trigger }} | {{ item.a.status }}{% if item.a.confirmed %} | confirmado{% endif %}</legend>
+<p>{{ item.a.summary }}</p>
+{% if item.defects %}<p>Defeitos: {{ item.defects|join("; ") }}</p>{% endif %}
+{% if item.red_flags %}<p>Alertas: {{ item.red_flags|join("; ") }}</p>{% endif %}
+{% if item.a.fair_price %}<p>Preco justo estimado: {{ "%.0f"|format(item.a.fair_price) }}€</p>{% endif %}
+<p><span class="badge">{{ item.a.provider or "" }} {{ item.a.analyzed_at.strftime("%d/%m %H:%M") if item.a.analyzed_at else "" }}</span></p>
+</fieldset>
+{% else %}
+<p>nenhuma analise (item da baseline ou aguardando fila)</p>
+{% endfor %}
+</div>
+</div>
+{% endblock %}

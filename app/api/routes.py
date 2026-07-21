@@ -2,16 +2,17 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.db import utcnow
-from app.models import Search
+from app.models import Analysis, Listing, Notification, PricePoint, Search
 from app.wallapop.client import WallapopClient, WallapopError
 from app.wallapop.urlmap import params_for_sweep, search_url_to_params
 
@@ -123,3 +124,88 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         search.price_drop_pct = price_drop_pct
         s.commit()
     return _redirect("/searches", "Busca atualizada.")
+
+
+def price_svg(points: list[tuple[datetime, float]],
+              width: int = 600, height: int = 120) -> str:
+    if len(points) < 2:
+        return ""
+    prices = [price for _dt, price in points]
+    low, high = min(prices), max(prices)
+    span = (high - low) or 1.0
+    step = width / (len(points) - 1)
+    coords = []
+    for index, (_dt, price) in enumerate(points):
+        x = index * step
+        y = height - 10 - (price - low) / span * (height - 20)
+        coords.append(f"{x:.0f},{y:.0f}")
+    return (f'<svg class="chart" viewBox="0 0 {width} {height}" '
+            f'width="100%" height="{height}">'
+            f'<polyline points="{" ".join(coords)}"/></svg>')
+
+
+@router.get("/listings")
+def listings_page(request: Request, msg: str = "", search_id: int = 0,
+                  status: str = "", min_score: int = 0, q: str = ""):
+    with _sf(request)() as s:
+        searches = s.execute(select(Search).where(Search.archived.is_(False))
+                             .order_by(Search.created_at)).scalars().all()
+        latest = (select(Analysis.listing_id,
+                         func.max(Analysis.id).label("aid"))
+                  .where(Analysis.status == "done")
+                  .group_by(Analysis.listing_id).subquery())
+        query = (select(Listing, Analysis)
+                 .outerjoin(latest, latest.c.listing_id == Listing.id)
+                 .outerjoin(Analysis, Analysis.id == latest.c.aid))
+        if search_id:
+            query = query.where(Listing.search_id == search_id)
+        if status:
+            query = query.where(Listing.status == status)
+        if q:
+            query = query.where(Listing.title.ilike(f"%{q}%"))
+        if min_score:
+            query = query.where(Analysis.score >= min_score)
+        rows = s.execute(query.order_by(Listing.first_seen_at.desc())
+                         .limit(200)).all()
+        dropped = set(s.execute(
+            select(PricePoint.listing_id).group_by(PricePoint.listing_id)
+            .having(func.count() > 1)).scalars())
+    return templates.TemplateResponse(
+        request=request, name="listings.html",
+        context={"msg": msg, "rows": rows, "searches": searches,
+                 "dropped": dropped, "search_id": search_id,
+                 "status": status, "min_score": min_score, "q": q})
+
+
+@router.get("/listings/{listing_id}")
+def listing_page(request: Request, listing_id: str, msg: str = ""):
+    with _sf(request)() as s:
+        listing = s.get(Listing, listing_id)
+        if listing is None:
+            return _redirect("/listings", "Anuncio nao encontrado.")
+        analyses = s.execute(
+            select(Analysis).where(Analysis.listing_id == listing_id)
+            .order_by(Analysis.created_at.desc())).scalars().all()
+        points = s.execute(
+            select(PricePoint).where(PricePoint.listing_id == listing_id)
+            .order_by(PricePoint.observed_at, PricePoint.id)).scalars().all()
+        search = s.get(Search, listing.search_id)
+    chart = price_svg([(p.observed_at, p.price) for p in points])
+    attrs = json.loads(listing.attrs or "{}")
+    analyses_view = [{"a": a,
+                      "defects": json.loads(a.defects or "[]"),
+                      "red_flags": json.loads(a.red_flags or "[]")}
+                     for a in analyses]
+    return templates.TemplateResponse(
+        request=request, name="listing.html",
+        context={"msg": msg, "l": listing, "attrs": attrs, "search": search,
+                 "analyses": analyses_view, "chart": chart})
+
+
+@router.post("/listings/{listing_id}/discard")
+def discard_listing(request: Request, listing_id: str):
+    with _sf(request)() as s:
+        s.get(Listing, listing_id).discarded = True
+        s.commit()
+    return _redirect(f"/listings/{listing_id}",
+                     "Anuncio descartado, nao sera mais notificado.")
