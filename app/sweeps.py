@@ -155,3 +155,55 @@ def run_incremental(sf, client, search_id: int, cfg: Config) -> list[str]:
         if not items or not next_page:
             break
     return new_ids
+
+
+def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
+    with sf() as s:
+        search = s.get(Search, search_id)
+        params = params_for_sweep(json.loads(search.api_params), incremental=False)
+        drop_threshold = search.price_drop_pct
+    result = SweepResult()
+    seen: set[str] = set()
+    details_left = cfg.detail_budget_per_cycle
+    next_page = None
+    while result.pages < cfg.max_pages:
+        items, next_page = client.search_page(params, next_page)
+        result.pages += 1
+        with sf() as s:
+            search = s.get(Search, search_id)
+            for it in items:
+                listing, created, prev_price = upsert_listing(s, search, it)
+                seen.add(listing.id)
+                if created:
+                    result.new += 1
+                    if details_left > 0:
+                        details_left -= 1
+                        det = _fetch_detail_safe(client, listing.id)
+                        if det is not None:
+                            apply_detail(listing, det)
+                    if not has_pending_analysis(s, listing.id):
+                        s.add(Analysis(listing_id=listing.id, trigger="new",
+                                       price_at=listing.price))
+                elif prev_price:
+                    drop_pct = 100 * (prev_price - listing.price) / prev_price
+                    if (drop_pct >= drop_threshold
+                            and not has_pending_analysis(s, listing.id)):
+                        s.add(Analysis(listing_id=listing.id, trigger="price_drop",
+                                       price_at=listing.price))
+                        result.drops += 1
+            s.commit()
+        if not items or not next_page:
+            result.completed = True
+            break
+    with sf() as s:
+        search = s.get(Search, search_id)
+        if result.completed:
+            active_ids = set(s.execute(select(Listing.id).where(
+                Listing.search_id == search_id,
+                Listing.status == "active")).scalars())
+            for listing_id in active_ids - seen:
+                s.get(Listing, listing_id).status = "gone"
+                result.gone += 1
+        search.last_full_sweep_at = utcnow()
+        s.commit()
+    return result
