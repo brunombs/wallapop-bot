@@ -117,3 +117,41 @@ def run_baseline(sf, client, search_id: int, cfg: Config) -> SweepResult:
         s.get(Search, search_id).baseline_done = True
         s.commit()
     return result
+
+
+def run_incremental(sf, client, search_id: int, cfg: Config) -> list[str]:
+    with sf() as s:
+        search = s.get(Search, search_id)
+        params = params_for_sweep(json.loads(search.api_params), incremental=True)
+    new_ids: list[str] = []
+    known_streak = 0
+    details_left = cfg.detail_budget_per_cycle
+    next_page = None
+    pages = 0
+    while pages < cfg.max_pages and known_streak < _STOP_AFTER_KNOWN:
+        items, next_page = client.search_page(params, next_page)
+        pages += 1
+        with sf() as s:
+            search = s.get(Search, search_id)
+            for it in items:
+                listing, created, _ = upsert_listing(s, search, it)
+                if created:
+                    known_streak = 0
+                    new_ids.append(listing.id)
+                    if details_left > 0:
+                        det = _fetch_detail_safe(client, listing.id)
+                        if det is not None:
+                            apply_detail(listing, det)
+                            details_left -= 1
+                    if not has_pending_analysis(s, listing.id):
+                        s.add(Analysis(listing_id=listing.id, trigger="new",
+                                       price_at=listing.price))
+                elif not it["bumped"]:
+                    known_streak += 1
+                    if known_streak >= _STOP_AFTER_KNOWN:
+                        break
+            search.last_incremental_at = utcnow()
+            s.commit()
+        if not items or not next_page:
+            break
+    return new_ids
