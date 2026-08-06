@@ -420,12 +420,18 @@ def _chip_evidence(chip: str | None, strong: str, weak: str) -> tuple[str | None
             return "intel", "props"
         return None, "none"
     base = c.split("_")[0]  # m1_pro -> m1
+    # O degradado volta ao CANONICO pelo alias antes de entrar no efetivo:
+    # para "a18_pro" o base cru e "a18", que nao e chave do catalogo, e os
+    # guardas do Neo liam esse "a18" como contradicao (mais informacao no
+    # anuncio matava a chave, probe da revisao da T1.8). M-series nao muda
+    # (m1_pro -> m1 ja e canonico).
+    degradado = _CHIP_ALIASES.get(base, base)
     if re.search(rf"\b{base}\b", strong):
         if c == base or re.search(rf"\b{base}[\s\-]*{c.split('_', 1)[1]}\b", strong):
             return c, "text"
-        return base, "text"  # "M1 Pro" alegado, so "M1" no texto: fica o M1
+        return degradado, "text"  # "M1 Pro" alegado, so "M1" no texto: fica o M1
     if re.search(rf"\b{base}\b", weak):
-        return (c if c == base else base), "props"
+        return (c if c == base else degradado), "props"
     return None, "none"
 
 

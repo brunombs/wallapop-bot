@@ -432,6 +432,25 @@ class TestNeo:
         assert chave is None
         assert ev.get("family") == "none"
 
+    def test_neo_com_a18_sem_pro_no_texto_ganha_chave(self):
+        # Probe da revisao da T1.8: "A18" sem "Pro" so existe no Neo. A
+        # degradacao de sufixo sem eco tem que voltar ao canonico pelo alias
+        # (a18 -> a18_pro); com o "a18" cru, o guarda do Neo lia contradicao
+        # e MAIS informacao no anuncio matava a chave.
+        chave, ev = _chave(
+            {"family": "neo", "chip": "a18_pro", "ram_gb": None, "ssd_gb": 256},
+            "macbook neo a18 256gb precintado",
+        )
+        assert chave == "neo_a18_pro_8_256"
+        assert ev.get("chip") == "text"
+
+    def test_neo_chip_a18_do_llm_com_specs(self):
+        chave, _ = _chave(
+            {"family": "neo", "chip": "a18", "ram_gb": 8, "ssd_gb": 512},
+            "macbook neo chip a18 8gb 512gb",
+        )
+        assert chave == "neo_a18_pro_8_512"
+
     def test_ram_impossivel_do_neo_cai_para_8(self):
         chave, _ = _chave(
             {"family": "neo", "chip": "a18_pro", "ram_gb": 16, "ssd_gb": 256},
