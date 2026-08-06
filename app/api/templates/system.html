@@ -13,6 +13,35 @@
 <ul>{% for b in backups %}<li>{{ b.name }}</li>{% endfor %}</ul>
 </div>
 <div>
+<h2>Configuracao de IA</h2>
+<form method="post" action="/system/ia">
+  <p><input name="gemini_api_key" placeholder="{{ 'chave configurada (deixe vazio para manter)' if gemini_key_set else 'chave da API do Gemini' }}" size="42">
+     <span class="badge">{{ origem_ia.gemini_api_key }}</span></p>
+  {% if gemini_key_set %}<p><label><input type="checkbox" name="limpar_gemini_api_key"> remover chave salva do Gemini</label></p>{% endif %}
+  <p><input name="gemini_analyze_models" value="{{ cfg.gemini_analyze_models }}" placeholder="modelo:rpd:intervalo, modelo:rpd:intervalo" size="60">
+     <span class="badge">{{ origem_ia.gemini_analyze_models }}</span><br>
+     <small>cadeia de analise (triagem)</small></p>
+  <p><input name="gemini_confirm_models" value="{{ cfg.gemini_confirm_models }}" placeholder="modelo:rpd:intervalo, modelo:rpd:intervalo" size="60">
+     <span class="badge">{{ origem_ia.gemini_confirm_models }}</span><br>
+     <small>cadeia de confirmacao</small></p>
+  <p><input name="groq_api_key" placeholder="{{ 'chave configurada (deixe vazio para manter)' if groq_key_set else 'chave da API do Groq' }}" size="42">
+     <span class="badge">{{ origem_ia.groq_api_key }}</span></p>
+  {% if groq_key_set %}<p><label><input type="checkbox" name="limpar_groq_api_key"> remover chave salva do Groq</label></p>{% endif %}
+  <p><input name="groq_model" value="{{ cfg.groq_model }}" placeholder="modelo do Groq" size="24">
+     <span class="badge">{{ origem_ia.groq_model }}</span></p>
+  <p><input name="groq_daily_budget" value="{{ cfg.groq_daily_budget }}" placeholder="orcamento diario" size="10">
+     <span class="badge">{{ origem_ia.groq_daily_budget }}</span>
+     <input name="groq_min_interval" value="{{ cfg.groq_min_interval }}" placeholder="intervalo minimo (s)" size="10">
+     <span class="badge">{{ origem_ia.groq_min_interval }}</span></p>
+  <p><input name="center_lat" value="{{ cfg.center_lat }}" placeholder="latitude do centro regional" size="16">
+     <span class="badge">{{ origem_ia.center_lat }}</span>
+     <input name="center_lon" value="{{ cfg.center_lon }}" placeholder="longitude do centro regional" size="16">
+     <span class="badge">{{ origem_ia.center_lon }}</span></p>
+  <p><button>Salvar</button></p>
+</form>
+<form method="post" action="/system/ia/test">
+  <p><button>Testar IA de verdade</button></p>
+</form>
 <h2>Telegram</h2>
 <form method="post" action="/system/telegram">
   <p><input name="telegram_token" placeholder="{{ 'token configurado (deixe vazio para manter)' if token_set else 'token do bot (crie no BotFather)' }}" size="42"></p>

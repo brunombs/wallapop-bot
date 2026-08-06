@@ -30,13 +30,15 @@ def create_app(cfg: Config | None = None,
         threads = []
         stop = threading.Event()
         if start_threads:
-            from app.ai.providers import ProviderPool
+            from app.ai.providers import pool_efetivo
             from app.telegram import CommandPoller, TelegramSender
             from app.wallapop.client import WallapopClient
             from app.worker import Watchdog, Worker
 
             client = WallapopClient(cfg)
-            pool = ProviderPool(cfg, sf)
+            # o pool nasce com as chaves do painel, se houver: sem isto o bot
+            # subiria batendo com a chave do .env ate a primeira mudanca
+            pool = pool_efetivo(sf, cfg)
             worker = Worker(sf, cfg, client, pool, stop_event=stop)
             sender = TelegramSender(sf, stop_event=stop)
             poller = CommandPoller(sf, quotas_fn=pool.quotas_today,
@@ -59,6 +61,7 @@ def create_app(cfg: Config | None = None,
     app.state.pool = None
     app.state.client_factory = None
     app.state.send_test_fn = None
+    app.state.ia_pool_fn = None
 
     from app.api.routes import router
 

@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 
 from app.ai.analyze import process_pending
 from app.config import Config
+from app.config_dinamica import assinatura_de_config, config_efetiva
 from app.db import now_madrid, today_madrid, utcnow
 from app.models import Analysis, Search
 from app.settings_store import get_setting, set_setting
@@ -61,14 +62,29 @@ def run_backup(db_path: str, backup_dir: str, keep: int = 7) -> Path:
     return dest
 
 
+def _pool_padrao(cfg: Config, sf):
+    """Fabrica do pool de IA (import tardio para nao circular com providers)."""
+    from app.ai.providers import ProviderPool
+
+    return ProviderPool(cfg, sf)
+
+
 class Worker(threading.Thread):
     def __init__(self, sf, cfg: Config, client, pool, stop_event=None,
-                 clock=time.monotonic):
+                 clock=time.monotonic, pool_factory=None):
         super().__init__(daemon=True, name="worker")
         self._sf = sf
         self._cfg = cfg
+        # o que vale no ciclo: o `.env` com o que o painel gravou por cima.
+        # Comeca igual ao `cfg` e e recalculado no inicio de cada loop.
+        self.cfg_efetiva = cfg
         self._client = client
         self._pool = pool
+        self._pool_factory = pool_factory or _pool_padrao
+        # assinatura do `Config` com que o pool que chegou foi montado: evita
+        # reconstruir a toa e ainda pega, ja no primeiro ciclo, uma chave que
+        # so existe no banco
+        self._assinatura = assinatura_de_config(getattr(pool, "cfg", cfg))
         self._clock = clock
         self.stop_event = stop_event or threading.Event()
         self.cooldown_until = 0.0
@@ -87,8 +103,42 @@ class Worker(threading.Thread):
     def _heartbeat(self) -> None:
         self.last_loop_at = utcnow()
 
+    def _sync_config(self) -> None:
+        """Le a config do banco e reconstroi o pool de IA se as chaves mudaram.
+
+        Reconstruir o pool a cada ciclo apagaria o intervalo entre chamadas e o
+        recuo de quinze minutos que ele guarda em memoria, e o bot voltaria a
+        bater num provedor que acabou de recusar. Por isso a reconstrucao so
+        acontece quando a assinatura muda.
+        """
+        try:
+            with self._sf() as s:
+                self.cfg_efetiva = config_efetiva(s, self._cfg)
+            # a assinatura sai da config ja resolvida, sem uma segunda consulta
+            assinatura = assinatura_de_config(self.cfg_efetiva)
+        except Exception:
+            # Sem leitura do banco o ciclo segue com o que ja tinha: config
+            # velha trabalhando e melhor que ciclo perdido.
+            log.exception("nao consegui ler a configuracao do banco")
+            return
+        if assinatura == self._assinatura:
+            return
+        try:
+            self._pool = self._pool_factory(self.cfg_efetiva, self._sf)
+        except Exception:
+            # Cadeia de modelos torta salva na mao no banco nao pode parar
+            # varredura e fila junto. Carimba a assinatura para nao repetir a
+            # tentativa a cada ciclo.
+            log.exception("configuracao de IA invalida no banco, "
+                          "seguindo com a anterior")
+            self._assinatura = assinatura
+            return
+        self._assinatura = assinatura
+        log.info("chaves de IA mudaram no painel, pool de IA reconstruido")
+
     def loop_once(self) -> None:
         self._heartbeat()
+        self._sync_config()
         if self._clock() >= self.cooldown_until:
             try:
                 self._run_sweeps()
@@ -101,8 +151,8 @@ class Worker(threading.Thread):
                     f"Wallapop mudou o formato da API, preciso de manutencao: {exc}")
             except WallapopError as exc:
                 log.warning("wallapop indisponivel, tentando no proximo ciclo: %s", exc)
-        process_pending(self._sf, self._pool, self._cfg,
-                        limit=self._cfg.ai_budget_per_cycle)
+        process_pending(self._sf, self._pool, self.cfg_efetiva,
+                        limit=self.cfg_efetiva.ai_budget_per_cycle)
         self._heartbeat()
         self._check_backlog()
         self._maybe_backup()
@@ -119,15 +169,15 @@ class Worker(threading.Thread):
             if self.stop_event.is_set():
                 return
             if not search.baseline_done:
-                run_baseline(self._sf, self._client, search.id, self._cfg)
+                run_baseline(self._sf, self._client, search.id, self.cfg_efetiva)
             elif incremental_due(search, now):
-                run_incremental(self._sf, self._client, search.id, self._cfg)
+                run_incremental(self._sf, self._client, search.id, self.cfg_efetiva)
             self._heartbeat()
         for search in searches:
             if self.stop_event.is_set():
                 return
-            if full_sweep_due(search, madrid, self._cfg.full_sweep_hour):
-                run_full_sweep(self._sf, self._client, search.id, self._cfg)
+            if full_sweep_due(search, madrid, self.cfg_efetiva.full_sweep_hour):
+                run_full_sweep(self._sf, self._client, search.id, self.cfg_efetiva)
             self._heartbeat()
 
     def _on_blocked(self, message: str) -> None:
@@ -137,7 +187,7 @@ class Worker(threading.Thread):
         if self._block_since is None:
             self._block_since = self._clock()
         blocked_for = self._clock() - self._block_since
-        if (blocked_for >= self._cfg.block_alert_minutes * 60
+        if (blocked_for >= self.cfg_efetiva.block_alert_minutes * 60
                 and not self._block_notified):
             with self._sf() as s:
                 notify_ops(s, f"Wallapop esta bloqueando ({message}). Varreduras "
@@ -168,7 +218,7 @@ class Worker(threading.Thread):
         with self._sf() as s:
             backlog = s.execute(select(func.count()).select_from(Analysis).where(
                 Analysis.status == "pending")).scalar()
-        if backlog and backlog >= self._cfg.ai_backlog_alert:
+        if backlog and backlog >= self.cfg_efetiva.ai_backlog_alert:
             self._alert_once(
                 "backlog_alert_date",
                 f"Fila de IA com {backlog} anuncios pendentes (cotas esgotadas?). "
@@ -179,9 +229,10 @@ class Worker(threading.Thread):
             last = get_setting(s, "last_backup_date")
         if last == today_madrid():
             return
-        if now_madrid().hour < self._cfg.full_sweep_hour:
+        if now_madrid().hour < self.cfg_efetiva.full_sweep_hour:
             return
-        run_backup(self._cfg.db_path, self._cfg.backup_dir, self._cfg.backup_keep)
+        run_backup(self.cfg_efetiva.db_path, self.cfg_efetiva.backup_dir,
+                   self.cfg_efetiva.backup_keep)
         with self._sf() as s:
             set_setting(s, "last_backup_date", today_madrid())
             s.commit()

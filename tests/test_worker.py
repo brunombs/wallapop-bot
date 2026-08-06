@@ -125,6 +125,39 @@ def test_backup_diario_uma_vez(sf, cfg):
     assert len(list(Path(cfg.backup_dir).glob("wallapop-*.db"))) == 1
 
 
+def test_pool_de_ia_reconstruido_so_quando_a_assinatura_muda(sf, cfg):
+    from app.settings_store import set_settings
+    construidos = []
+
+    def _fabrica(cfg_efetiva, _sf):
+        construidos.append(cfg_efetiva)
+        return FakePool([])
+
+    worker = Worker(sf, cfg, client=FakeWallapopClient(pages=[[]]),
+                    pool=FakePool([]), pool_factory=_fabrica,
+                    clock=lambda: 1000.0)
+    inicial = worker._pool
+    worker.loop_once()
+    assert worker._pool is inicial and construidos == []  # banco vazio: nada muda
+    with sf() as s:
+        set_settings(s, {"gemini_api_key": "nova"})
+    worker.loop_once()
+    assert worker._pool is not inicial
+    assert construidos[-1].gemini_api_key == "nova"
+    novo = worker._pool
+    worker.loop_once()
+    assert worker._pool is novo  # assinatura estavel: nao reconstroi de novo
+
+
+def test_config_efetiva_do_banco_vale_no_ciclo(sf, cfg):
+    from app.settings_store import set_settings
+    with sf() as s:
+        set_settings(s, {"poda_payload_dias": "3"})
+    worker, _t = _worker(sf, cfg, poda_payload_dias=7)
+    worker.loop_once()
+    assert worker.cfg_efetiva.poda_payload_dias == 3
+
+
 def test_watchdog_stale():
     from datetime import timedelta
     from app.worker import watchdog_stale

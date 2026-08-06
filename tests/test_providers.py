@@ -156,6 +156,18 @@ def test_erro_de_rede_rotaciona_para_o_proximo(cfg, sf):
         pool.complete_json(pool.chain_analyze, "s", "u", exclude={"m2"})
 
 
+def test_pool_efetivo_usa_as_chaves_do_banco(cfg, sf):
+    from app.ai.providers import pool_efetivo
+    from app.settings_store import set_settings
+
+    with sf() as s:
+        set_settings(s, {"gemini_api_key": "do-painel",
+                         "gemini_analyze_models": "m9:5:0"})
+    pool = pool_efetivo(sf, cfg)
+    assert [spec.name for spec in pool.chain_analyze] == ["m9"]
+    assert pool._cfg.gemini_api_key == "do-painel"
+
+
 def test_pool_nao_cria_http_client_sem_uso(cfg, sf):
     pool = ProviderPool(cfg, sf)
     assert pool._http is None

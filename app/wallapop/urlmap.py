@@ -8,6 +8,8 @@ from __future__ import annotations
 import logging
 from urllib.parse import parse_qsl, urlparse
 
+from app.config import Config
+
 DEFAULT_LAT = "40.4168"
 DEFAULT_LON = "-3.7038"
 
@@ -16,7 +18,20 @@ _DROP = {"filters_source"}
 logger = logging.getLogger(__name__)
 
 
-def search_url_to_params(url: str) -> dict[str, str]:
+def centro(cfg: Config | None = None) -> tuple[str, str]:
+    """Centro regional da busca, com Madri como ultimo recurso.
+
+    O `cfg` que chega aqui vem de `config_efetiva`, entao o centro salvo no
+    painel vence o do `.env`. Campo apagado cai para Madri, e nunca para vazio:
+    sem latitude e longitude o Wallapop devolve resultado torto, entao toda
+    requisicao precisa sair com as duas.
+    """
+    lat = (getattr(cfg, "center_lat", "") or "").strip() or DEFAULT_LAT
+    lon = (getattr(cfg, "center_lon", "") or "").strip() or DEFAULT_LON
+    return lat, lon
+
+
+def search_url_to_params(url: str, cfg: Config | None = None) -> dict[str, str]:
     parsed = urlparse(url.strip())
     host = (parsed.hostname or "").lower()
     if host != "wallapop.com" and not host.endswith(".wallapop.com"):
@@ -42,8 +57,11 @@ def search_url_to_params(url: str) -> dict[str, str]:
     if not params.get("keywords") and not params.get("category_id"):
         raise ValueError("a busca precisa ter palavras-chave ou categoria")
     params.setdefault("source", "search_box")
-    params.setdefault("latitude", DEFAULT_LAT)
-    params.setdefault("longitude", DEFAULT_LON)
+    lat, lon = centro(cfg)
+    # a lat/long colada na URL manda: quem escolheu outro ponto na tela do
+    # Wallapop quis aquele ponto, nao o centro geral do bot
+    params.setdefault("latitude", lat)
+    params.setdefault("longitude", lon)
     return params
 
 

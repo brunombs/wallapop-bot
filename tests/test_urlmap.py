@@ -1,5 +1,6 @@
 import pytest
 
+from app.config import Config
 from app.wallapop.urlmap import params_for_sweep, search_url_to_params
 
 URL = ("https://es.wallapop.com/search?is_shippable=true&time_filter=lastWeek"
@@ -21,6 +22,23 @@ def test_preserva_lat_long_da_url():
     p = search_url_to_params(URL + "&latitude=41.38&longitude=2.17")
     assert p["latitude"] == "41.38"
     assert p["longitude"] == "2.17"
+
+
+def test_centro_vem_da_config(cfg):
+    from dataclasses import replace
+    p = search_url_to_params(
+        "https://es.wallapop.com/search?keywords=iphone",
+        cfg=replace(cfg, center_lat="41.3874", center_lon="2.1686"))
+    assert p["latitude"] == "41.3874"
+    assert p["longitude"] == "2.1686"
+
+
+def test_centro_em_branco_cai_para_madri():
+    # o request tem que sair sempre com lat/long, mesmo com o campo apagado
+    p = search_url_to_params("https://es.wallapop.com/search?keywords=iphone",
+                             cfg=Config(center_lat="", center_lon="  "))
+    assert p["latitude"] == "40.4168"
+    assert p["longitude"] == "-3.7038"
 
 
 def test_rejeita_url_que_nao_e_busca():

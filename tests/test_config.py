@@ -10,8 +10,13 @@ def test_defaults():
     assert cfg.max_pages == 100
     assert cfg.request_delay_min == 2.0
     assert cfg.confirm_margin == 10
-    assert cfg.gemini_analyze_models.startswith("gemini-3.1-flash-lite:500:15")
+    assert cfg.gemini_analyze_models.startswith("gemini-3.5-flash-lite:500:4")
+    assert cfg.gemini_confirm_models.startswith("gemini-3.6-flash:20:12")
     assert cfg.db_path == "data/wallapop.db"
+    assert (cfg.center_lat, cfg.center_lon) == ("40.4168", "-3.7038")
+    assert cfg.piso_retencao_dias == 90
+    assert cfg.ref_window_days == 90
+    assert cfg.ref_min_samples == 5
 
 
 def test_env_overrides():

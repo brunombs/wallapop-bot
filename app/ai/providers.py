@@ -79,6 +79,11 @@ class ProviderPool:
         self._last_call: dict[str, float] = {}
         self._disabled_until: dict[str, float] = {}
 
+    @property
+    def cfg(self) -> Config:
+        """A config com que este pool foi montado (o worker compara a assinatura)."""
+        return self._cfg
+
     def _client(self):
         if self._http is None:
             self._http = httpx.Client(timeout=90)
@@ -217,3 +222,16 @@ class ProviderPool:
             return data["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError):
             raise MalformedResponse(spec.name, "resposta do Groq sem texto")
+
+
+def pool_efetivo(sf, cfg: Config | None = None, **kw) -> ProviderPool:
+    """Pool com a configuracao que vale: o painel por cima do `.env`.
+
+    Existe para que ninguem monte o pool com o `Config` cru do processo: quem
+    fizer isso continua batendo com a chave do arquivo depois de o dono ter
+    trocado a chave pela tela.
+    """
+    from app.config_dinamica import config_efetiva
+
+    with sf() as s:
+        return ProviderPool(config_efetiva(s, cfg), sf, **kw)

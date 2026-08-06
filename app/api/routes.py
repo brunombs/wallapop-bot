@@ -11,6 +11,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 
+from app.config_dinamica import config_efetiva, origens
 from app.db import utcnow
 from app.models import (
     Analysis,
@@ -20,7 +21,7 @@ from app.models import (
     PricePoint,
     Search,
 )
-from app.settings_store import get_setting, set_setting
+from app.settings_store import get_setting, set_setting, set_settings
 from app.telegram import send_test
 from app.wallapop.client import WallapopClient, WallapopError
 from app.wallapop.urlmap import params_for_sweep, search_url_to_params
@@ -28,6 +29,14 @@ from app.worker import run_backup
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+# rotulo em pt-BR para cada procedencia que `app.config_dinamica.origens` devolve
+ROTULOS_ORIGEM = {
+    "painel": "salvo aqui",
+    "env": "vem do .env",
+    "padrao": "padrao do codigo",
+    None: "nao definido",
+}
 
 
 def _sf(request: Request):
@@ -74,8 +83,12 @@ def searches_page(request: Request, msg: str = ""):
 def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                   chat_id: str = Form(...), min_score: int = Form(70),
                   interval_minutes: int = Form(5), price_drop_pct: int = Form(10)):
+    with _sf(request)() as s:
+        # o centro regional que vale (painel por cima do .env) entra nos
+        # api_params gravados, entao toda varredura desta busca sai com ele
+        cfg = config_efetiva(s, request.app.state.cfg)
     try:
-        params = search_url_to_params(url)
+        params = search_url_to_params(url, cfg=cfg)
         items, _token = _client(request).search_page(
             params_for_sweep(params, incremental=True))
     except (ValueError, WallapopError) as exc:
@@ -243,8 +256,10 @@ def discard_listing(request: Request, listing_id: str):
 
 @router.get("/system")
 def system_page(request: Request, msg: str = ""):
-    cfg = request.app.state.cfg
     with _sf(request)() as s:
+        cfg = config_efetiva(s, request.app.state.cfg)
+        origem_ia = {campo: ROTULOS_ORIGEM[valor]
+                    for campo, valor in origens(s, request.app.state.cfg).items()}
         backlog = s.execute(select(func.count()).select_from(Analysis)
                             .where(Analysis.status == "pending")).scalar()
         failed = s.execute(select(func.count()).select_from(Analysis)
@@ -255,17 +270,21 @@ def system_page(request: Request, msg: str = ""):
                         .limit(20)).scalars().all()
         token_set = bool(get_setting(s, "telegram_token"))
         error_chat = get_setting(s, "error_chat_id")
+        gemini_key_set = bool(get_setting(s, "gemini_api_key"))
+        groq_key_set = bool(get_setting(s, "groq_api_key"))
     pool = request.app.state.pool
     if pool is None:
-        from app.ai.providers import ProviderPool
-        pool = ProviderPool(cfg, _sf(request))
+        from app.ai.providers import pool_efetivo
+        pool = pool_efetivo(_sf(request), cfg)
     quotas = pool.quotas_today()
     backups = sorted(Path(cfg.backup_dir).glob("wallapop-*.db"), reverse=True)
     return templates.TemplateResponse(
         request=request, name="system.html",
         context={"msg": msg, "backlog": backlog, "failed": failed, "ops": ops,
                  "quotas": quotas, "token_set": token_set,
-                 "error_chat": error_chat, "backups": backups})
+                 "error_chat": error_chat, "backups": backups,
+                 "cfg": cfg, "origem_ia": origem_ia,
+                 "gemini_key_set": gemini_key_set, "groq_key_set": groq_key_set})
 
 
 @router.post("/system/telegram")
@@ -290,6 +309,84 @@ def test_telegram(request: Request, chat_id: str = Form("")):
     ok, detail = send_fn(token, target)
     prefix = "Teste OK" if ok else "Teste falhou"
     return _redirect("/system", f"{prefix}: {detail}")
+
+
+@router.post("/system/ia")
+def save_ia(request: Request, gemini_api_key: str = Form(""),
+           limpar_gemini_api_key: bool = Form(False),
+           gemini_analyze_models: str = Form(""),
+           gemini_confirm_models: str = Form(""),
+           groq_api_key: str = Form(""),
+           limpar_groq_api_key: bool = Form(False),
+           groq_model: str = Form(""),
+           groq_daily_budget: str = Form(""),
+           groq_min_interval: str = Form(""),
+           center_lat: str = Form(""),
+           center_lon: str = Form("")):
+    from app.ai.providers import parse_chain
+
+    analyze = gemini_analyze_models.strip()
+    confirm = gemini_confirm_models.strip()
+    try:
+        if analyze:
+            parse_chain(analyze)
+        if confirm:
+            parse_chain(confirm)
+    except ValueError as exc:
+        return _redirect("/system", f"Erro: {exc}")
+    valores: dict[str, str] = {
+        "gemini_analyze_models": analyze,
+        "gemini_confirm_models": confirm,
+        "groq_model": groq_model.strip(),
+        "groq_daily_budget": groq_daily_budget.strip(),
+        "groq_min_interval": groq_min_interval.strip(),
+        "center_lat": center_lat.strip(),
+        "center_lon": center_lon.strip(),
+    }
+    # segredo em branco nunca sobrescreve o que ja esta salvo (mesmo padrao do
+    # token do Telegram); so o checkbox dedicado apaga de proposito
+    if limpar_gemini_api_key:
+        valores["gemini_api_key"] = ""
+    elif gemini_api_key.strip():
+        valores["gemini_api_key"] = gemini_api_key.strip()
+    if limpar_groq_api_key:
+        valores["groq_api_key"] = ""
+    elif groq_api_key.strip():
+        valores["groq_api_key"] = groq_api_key.strip()
+    with _sf(request)() as s:
+        set_settings(s, valores)
+    return _redirect("/system", "Configuracao de IA salva.")
+
+
+@router.post("/system/ia/test")
+def test_ia(request: Request):
+    """Faz uma chamada real de IA com as chaves vigentes e diz quem atendeu.
+
+    Espelha o teste do Telegram pelo mesmo motivo: colar uma chave invalida e
+    o erro mais provavel desta tela, e sem prova imediata ele so apareceria
+    horas depois como silencio (nenhum anuncio analisado).
+    """
+    from app.ai.providers import AllProvidersExhausted, MalformedResponse, pool_efetivo
+
+    pool_fn = request.app.state.ia_pool_fn or (
+        lambda: pool_efetivo(_sf(request), request.app.state.cfg))
+    pool = pool_fn()
+    if not pool.chain_confirm:
+        return _redirect(
+            "/system", "Configure a chave do Gemini ou a do Groq antes de testar.")
+    try:
+        _dados, modelo = pool.complete_json(
+            pool.chain_confirm,
+            "Responda apenas com um objeto JSON, nada mais.",
+            'Responda com o JSON exato: {"ok": true}')
+    except AllProvidersExhausted:
+        # as chaves estao de pe, o que acabou foi a cota do dia
+        return _redirect(
+            "/system",
+            "Teste falhou: a cota de hoje acabou em todos os provedores configurados.")
+    except MalformedResponse as exc:
+        return _redirect("/system", f"Teste falhou: resposta invalida de {exc.model}.")
+    return _redirect("/system", f"Teste OK: {modelo} respondeu.")
 
 
 @router.post("/system/backup")

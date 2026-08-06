@@ -21,12 +21,33 @@ class Config:
     ai_backlog_alert: int = 50
     block_alert_minutes: int = 30
     gemini_api_key: str = ""
-    gemini_analyze_models: str = "gemini-3.1-flash-lite:500:15,gemma-4-31b-it:14400:30"
-    gemini_confirm_models: str = "gemini-3.5-flash:20:5,gemini-2.5-flash:20:5"
+    # cadeias no formato modelo:rpd:intervalo. Os intervalos respeitam o RPM de
+    # cada modelo (15 RPM => 4 s, 30 RPM => 2 s, 5 RPM => 12 s), entao a cadeia
+    # nunca bate mais rapido do que a cota por minuto permite.
+    gemini_analyze_models: str = (
+        "gemini-3.5-flash-lite:500:4,gemini-3.1-flash-lite:500:4,"
+        "gemma-4-31b-it:14400:2,gemma-4-26b-it:14400:2")
+    gemini_confirm_models: str = (
+        "gemini-3.6-flash:20:12,gemini-3.5-flash:20:12,"
+        "gemini-3-flash:20:12,gemini-2.5-flash:20:12")
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
     groq_daily_budget: int = 900
     groq_min_interval: float = 2.5
+    # centro regional das buscas (Madri por padrao); toda requisicao leva
+    # latitude e longitude, o Wallapop devolve resultado torto sem elas
+    center_lat: str = "40.4168"
+    center_lon: str = "-3.7038"
+    # espaco em disco e retencao
+    teto_banco_mb: int = 5000
+    alerta_banco_mb: int = 4000
+    retencao_dias: int = 120
+    poda_payload_dias: int = 7
+    # trava da janela da mediana: fica so em env, fora do painel, para a regua
+    # de preco nao morrer num clique distraido
+    piso_retencao_dias: int = 90
+    ref_window_days: int = 90
+    ref_min_samples: int = 5
     log_level: str = "INFO"
 
 
@@ -54,14 +75,21 @@ def load_config() -> Config:
         block_alert_minutes=_get("BLOCK_ALERT_MINUTES", 30, int),
         gemini_api_key=_get("GEMINI_API_KEY", "", str),
         gemini_analyze_models=_get(
-            "GEMINI_ANALYZE_MODELS",
-            "gemini-3.1-flash-lite:500:15,gemma-4-31b-it:14400:30", str),
+            "GEMINI_ANALYZE_MODELS", Config.gemini_analyze_models, str),
         gemini_confirm_models=_get(
-            "GEMINI_CONFIRM_MODELS",
-            "gemini-3.5-flash:20:5,gemini-2.5-flash:20:5", str),
+            "GEMINI_CONFIRM_MODELS", Config.gemini_confirm_models, str),
         groq_api_key=_get("GROQ_API_KEY", "", str),
         groq_model=_get("GROQ_MODEL", "openai/gpt-oss-120b", str),
         groq_daily_budget=_get("GROQ_DAILY_BUDGET", 900, int),
         groq_min_interval=_get("GROQ_MIN_INTERVAL", 2.5, float),
+        center_lat=_get("CENTER_LAT", "40.4168", str),
+        center_lon=_get("CENTER_LON", "-3.7038", str),
+        teto_banco_mb=_get("TETO_BANCO_MB", 5000, int),
+        alerta_banco_mb=_get("ALERTA_BANCO_MB", 4000, int),
+        retencao_dias=_get("RETENCAO_DIAS", 120, int),
+        poda_payload_dias=_get("PODA_PAYLOAD_DIAS", 7, int),
+        piso_retencao_dias=_get("PISO_RETENCAO_DIAS", 90, int),
+        ref_window_days=_get("REF_WINDOW_DAYS", 90, int),
+        ref_min_samples=_get("REF_MIN_SAMPLES", 5, int),
         log_level=_get("LOG_LEVEL", "INFO", str),
     )
