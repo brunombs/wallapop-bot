@@ -791,29 +791,31 @@ _FLAGS = (
     "piezas",
     "mojado",
     "pantalla_rota",
+    # A bateria do Watch é o consumível que define o preço dele. O sinal nasceu
+    # AQUI, como padrão próprio, e mudou para a tabela compartilhada quando o
+    # perfil do Ray-Ban Meta (T1.11) passou a precisar dele: é a regra do módulo
+    # comum, e ela é o que faz melhorar a regex repontuar os dois produtos.
+    "bateria_degradada",
     "precintado_o_garantia",
 )
 
 _text_flags_compartilhados = senales_es.construir_text_flags(_FLAGS)
 
 # Os sinais que só existem NESTE produto, e por isso não moram na tabela
-# compartilhada: nenhum outro perfil Apple tem correa, e a bateria do Watch é o
-# consumível que define o preço dele (o iPhone usa `battery_health_pct`
-# numérico; iPad e MacBook não pontuam bateria degradada).
+# compartilhada: nenhum outro perfil Apple tem correa.
 #
 # (flag, padrão, aplica_guarda_de_negação). A guarda NÃO se aplica quando o
 # defeito É a negação: "sin correa" quer dizer que ela não vem, e aplicá-la ali
 # apagaria exatamente o sinal que se quer pegar.
 #
-# O dia em que um segundo perfil precisar de `bateria_degradada`, ela MUDA para
-# `senales_es` em vez de ser copiada (é a regra do módulo compartilhado, e há
-# teste que avisa se o nome passar a existir nos dois lugares).
+# `bateria_degradada` ESTAVA aqui e MUDOU para `senales_es` na T1.11, quando o
+# perfil do Ray-Ban Meta passou a precisar dela: é a regra do módulo
+# compartilhado (o sinal muda de casa em vez de ser copiado), e vale para o
+# próximo também, com teste que avisa se o nome passar a existir nos dois
+# lugares.
 _SINAIS_WATCH: tuple[tuple[str, "re.Pattern[str]", bool], ...] = tuple(
     (nome, re.compile(padrao), guarda)
     for nome, padrao, guarda in (
-        ("bateria_degradada",
-         r"bater[íi]a\s*(degradad|agotad|para\s*cambiar|mal)"
-         r"|salud\s*(de\s*)?bater[íi]a\s*(baja|al\s*[0-7]\d\s*%)", True),
         ("sin_correa", r"sin\s*correa", False),
     )
 )

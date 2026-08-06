@@ -11,7 +11,11 @@ mudança no núcleo. Ver app/products/base.py.
 O import de cada módulo de perfil aqui embaixo é o que dispara o `register`
 dele. O genérico é o PADRÃO (`default_profile_key`), então a linha dele não é
 opcional: sem ela, `get_profile` de uma chave desconhecida levantaria KeyError
-em vez de cair no padrão. Os demais perfis chegam nas tarefas seguintes.
+em vez de cair no padrão.
+
+A ORDEM dos imports é a do `<select>` de tipo de produto no formulário de busca
+e a dos agrupamentos da aba Modelos, então perfil novo entra no FIM. O bloco
+fecha no Ray-Ban Meta, o último perfil da fase 1.
 """
 from app.products.base import (  # noqa: F401
     CONDITIONS,
@@ -33,3 +37,4 @@ from app.products import iphone  # noqa: F401,E402
 from app.products import macbook  # noqa: F401,E402
 from app.products import ipad  # noqa: F401,E402
 from app.products import watch  # noqa: F401,E402
+from app.products import rayban  # noqa: F401,E402

@@ -45,7 +45,12 @@ GRAVE_RX = re.compile(
     r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|robad|sustra[íi]d"
     r"|no\s*(enciende|arranca|da\s*imagen)"
     r"|para\s*piezas|solo\s*piezas|despiece"
-    r"|mojad|oxidad|da[ñn]o\s*por\s*agua|se\s*cay[óo]\s*al\s*agua"
+    # O PLURAL não é detalhe: o Ray-Ban Meta é o primeiro produto de nome
+    # plural do repositório ("las gafas se mojaron", "se cayeron al agua"), e a
+    # forma singular sozinha deixava passar justamente como o vendedor escreve
+    # sobre elas.
+    r"|mojad|se\s*mojaron|oxidad|da[ñn]o\s*por\s*agua"
+    r"|se\s*cay(?:[óo]|eron)\s*al\s*agua"
     r"|r[ée]plica|clon|copia\s*exacta|\b1:1\b"
     r"|solo\s*(la\s*)?caja"
     r"|solo\s*cambio|permuto\s*solo"
@@ -89,7 +94,12 @@ SINAIS: dict[str, tuple[tuple["re.Pattern[str]", bool], ...]] = {
     ),
     "piezas": ((re.compile(r"(para|solo)\s*piezas|despiece"), False),),
     "mojado": (
-        (re.compile(r"se\s*moj[óo]|mojad|oxidad|se\s*cay[óo]\s*al\s*agua"), False),
+        # O plural ("se mojaron", "se cayeron al agua") entrou com o Ray-Ban
+        # Meta, o primeiro produto de nome plural: é como o vendedor escreve
+        # sobre um par de gafas, e sem ele o sinal não disparava.
+        (re.compile(
+            r"se\s*moj(?:[óo]|aron)|mojad|oxidad|se\s*cay(?:[óo]|eron)\s*al\s*agua"
+        ), False),
     ),
     "face_id_inoperante": (
         (re.compile(
@@ -126,6 +136,20 @@ SINAIS: dict[str, tuple[tuple["re.Pattern[str]", bool], ...]] = {
     ),
     "bateria_cambiada": (
         (re.compile(r"bater[íi]a\s*(cambiad|no\s*original|gen[ée]ric)"), True),
+    ),
+    # Bateria GASTA, que é outra coisa da trocada: nasceu no perfil do Watch,
+    # como sinal próprio dele, e MUDOU para cá quando o Ray-Ban Meta passou a
+    # precisar dela. É a regra deste módulo em ação (o sinal muda de casa em vez
+    # de ser copiado), e o que a torna barata é o rescore: melhorar a regex aqui
+    # repontua o histórico dos dois produtos de uma vez.
+    #
+    # Fica de fora do iPhone de propósito: lá existe `battery_health_pct`, um
+    # número, e ele é melhor que qualquer regex.
+    "bateria_degradada": (
+        (re.compile(
+            r"bater[íi]a\s*(degradad|agotad|para\s*cambiar|mal)"
+            r"|salud\s*(de\s*)?bater[íi]a\s*(baja|al\s*[0-7]\d\s*%)"
+        ), True),
     ),
     "precintado_o_garantia": (
         (re.compile(
