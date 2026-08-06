@@ -154,7 +154,7 @@ class ProviderState(Base):
     __tablename__ = "provider_state"
 
     model: Mapped[str] = mapped_column(primary_key=True)
-    day: Mapped[str]  # YYYY-MM-DD em Madri
+    day: Mapped[str]  # YYYY-MM-DD no fuso da cota do provedor (dia_da_cota)
     used: Mapped[int] = mapped_column(default=0)
 
 

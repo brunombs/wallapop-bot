@@ -4,16 +4,35 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from app.config import Config
-from app.db import today_madrid
 from app.models import ProviderState
 
 GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
               "{model}:generateContent?key={key}")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+# cada provedor zera a cota diaria a meia-noite do seu proprio fuso, nao no
+# fuso de quem opera o bot (Madri): usar o dia de Madri aqui faria a cota
+# resetar cedo ou tarde demais, dependendo da epoca do ano
+_FUSO_DA_COTA = {
+    "gemini": ZoneInfo("America/Los_Angeles"),
+    "groq": timezone.utc,
+}
+
+
+def dia_da_cota(provider: str, agora: datetime | None = None) -> str:
+    """Dia (YYYY-MM-DD) vigente no fuso em que a cota do provedor reseta."""
+    if agora is None:
+        agora = datetime.now(timezone.utc)
+    elif agora.tzinfo is None:
+        agora = agora.replace(tzinfo=timezone.utc)
+    fuso = _FUSO_DA_COTA.get(provider, timezone.utc)
+    return agora.astimezone(fuso).strftime("%Y-%m-%d")
 
 
 class ProviderError(Exception):
@@ -132,13 +151,14 @@ class ProviderPool:
         with self._sf() as s:
             for name, spec in seen.items():
                 state = s.get(ProviderState, name)
-                used = state.used if state and state.day == today_madrid() else 0
+                today = dia_da_cota(spec.provider)
+                used = state.used if state and state.day == today else 0
                 result.append({"model": name, "used": used, "rpd": spec.rpd})
         return result
 
     def _state_today(self, session, spec: ModelSpec) -> ProviderState:
         state = session.get(ProviderState, spec.name)
-        today = today_madrid()
+        today = dia_da_cota(spec.provider)
         if state is None:
             state = ProviderState(model=spec.name, day=today, used=0)
             session.add(state)

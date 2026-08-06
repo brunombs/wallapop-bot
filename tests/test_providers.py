@@ -1,4 +1,6 @@
 from dataclasses import replace
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -7,9 +9,9 @@ from app.ai.providers import (
     MalformedResponse,
     ModelSpec,
     ProviderPool,
+    dia_da_cota,
     parse_chain,
 )
-from app.db import today_madrid
 from app.models import ProviderState
 
 
@@ -65,12 +67,12 @@ def test_sucesso_conta_uso_persistido(cfg, sf):
     assert (data, model) == ({"score": 80}, "m1")
     with sf() as s:
         state = s.get(ProviderState, "m1")
-        assert (state.used, state.day) == (1, today_madrid())
+        assert (state.used, state.day) == (1, dia_da_cota("gemini"))
 
 
 def test_sem_cota_pula_para_o_proximo(cfg, sf):
     with sf() as s:
-        s.add(ProviderState(model="m1", day=today_madrid(), used=2))
+        s.add(ProviderState(model="m1", day=dia_da_cota("gemini"), used=2))
         s.commit()
     pool = _pool(cfg, sf, [_gem('{"ok": 1}')])
     _data, model = pool.complete_json(pool.chain_analyze, "s", "u")
@@ -170,8 +172,8 @@ def test_exaustao_carrega_a_causa_de_cada_modelo(cfg, sf):
 
 def test_exaustao_por_cota_nao_vira_falha_de_provedor(cfg, sf):
     with sf() as s:
-        s.add(ProviderState(model="m1", day=today_madrid(), used=2))
-        s.add(ProviderState(model="m2", day=today_madrid(), used=2))
+        s.add(ProviderState(model="m1", day=dia_da_cota("gemini"), used=2))
+        s.add(ProviderState(model="m2", day=dia_da_cota("gemini"), used=2))
         s.commit()
     pool = _pool(cfg, sf, [])
     with pytest.raises(AllProvidersExhausted) as exc:
@@ -197,3 +199,12 @@ def test_pool_nao_cria_http_client_sem_uso(cfg, sf):
     assert pool._http is None
     pool.quotas_today()
     assert pool._http is None
+
+
+def test_dia_da_cota_usa_o_fuso_do_provedor_nao_o_de_madri():
+    # 08:30 de 6/ago em Madri = 23:30 de 5/ago no Pacifico: a cota do Gemini
+    # (que reseta a meia-noite de Los Angeles) ainda esta no dia anterior,
+    # enquanto a do Groq (meia-noite UTC) ja virou.
+    agora_madrid = datetime(2026, 8, 6, 8, 30, tzinfo=ZoneInfo("Europe/Madrid"))
+    assert dia_da_cota("gemini", agora_madrid) == "2026-08-05"
+    assert dia_da_cota("groq", agora_madrid) == "2026-08-06"
