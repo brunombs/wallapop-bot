@@ -8,8 +8,10 @@ score, notificação) é genérico e não sabe o que é um iPhone.
 Adicionar um produto novo = criar um módulo aqui e registrá-lo. Nenhuma
 mudança no núcleo. Ver app/products/base.py.
 
-Os módulos dos seis perfis ainda não existem: eles chegam nas tarefas
-seguintes e serão importados aqui, que é o que dispara o `register` de cada um.
+O import de cada módulo de perfil aqui embaixo é o que dispara o `register`
+dele. O genérico é o PADRÃO (`default_profile_key`), então a linha dele não é
+opcional: sem ela, `get_profile` de uma chave desconhecida levantaria KeyError
+em vez de cair no padrão. Os demais perfis chegam nas tarefas seguintes.
 """
 from app.products.base import (  # noqa: F401
     CONDITIONS,
@@ -24,3 +26,4 @@ from app.products.base import (  # noqa: F401
     perfis_de_codigo,
     register,
 )
+from app.products import generico  # noqa: F401,E402  (o import É o registro)
