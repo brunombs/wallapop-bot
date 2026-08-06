@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 
+from app.products import senales_es
 from app.products.base import ProductProfile, register
 
 # --- Catalogo derivado ------------------------------------------------------
@@ -394,89 +395,29 @@ def _out_of_scope(titulo: str | None) -> bool:
 
 
 # --- Sinais de desvalorizacao ------------------------------------------------
-# Pesos e escopo vieram do dono (OLX, 22/07) e sao preservados; o vocabulario
-# e o do anuncio espanhol.
-
-# O que ZERA um iPhone (score 0, fora da base de referencia). Lista curta e
-# deliberada: tudo o mais vira DESCONTO, porque na revenda o defeito
-# recuperavel e oportunidade, nao descarte. Pantalla rota NAO entra: troca de
-# tela e barata e e justamente o anuncio que se compra abaixo do mercado.
-_GRAVE_RX = re.compile(
-    r"icloud|cuenta\s*(de\s*)?apple|bloqueo\s*de\s*activaci[óo]n|activaci[óo]n\s*bloquead"
-    r"|no\s*tengo\s*la\s*(cuenta|contrase[ñn]a)"
-    r"|imei\s*(bloquead|reportad|sucio)|reportad[oa]|denunciad"
-    r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|robad|sustra[íi]d"
-    r"|no\s*(enciende|arranca|da\s*imagen)"
-    r"|para\s*piezas|solo\s*piezas|despiece"
-    r"|mojad|oxidad|da[ñn]o\s*por\s*agua|se\s*cay[óo]\s*al\s*agua"
-    r"|r[ée]plica|clon|copia\s*exacta|\b1:1\b"
-    r"|solo\s*(la\s*)?caja"
-    r"|solo\s*cambio|permuto\s*solo"
-)
-
-# Palavras que INVERTEM o sentido do sinal quando aparecem logo antes dele.
-# "Pantalla nunca cambiada" e argumento de venda, e le-la como defeito
-# derrubaria justamente o anuncio bom.
-_NEGACAO_RX = re.compile(r"\b(no|nunca|sin|jam[áa]s|cero)\b")
-# Janela, em caracteres, para a negacao valer sobre o sinal. Sem limite, uma
-# negacao no comeco do anuncio apagaria um defeito declarado tres linhas depois.
-_JANELA_NEGACAO = 25
-
-# (flag, padrao, aplica_guarda_de_negacao)
+# Os PADROES moram em `app/products/senales_es.py`, porque o vocabulario do
+# vendedor espanhol e o mesmo em todo produto Apple e uma copia por perfil
+# garante o pior desfecho: melhorar a regex do iCloud aqui repontuaria o
+# historico do iPhone de graca no rescore seguinte e deixaria iPad, Watch e
+# Ray-Ban com a versao velha, sem nada acusar a diferenca.
 #
-# A guarda NAO se aplica quando o defeito E a negacao: "sin face id" quer dizer
-# que ele nao funciona, e "no enciende" idem. Aplicar a guarda ali apagaria
-# exatamente o sinal que se quer pegar.
-_SINAIS: tuple[tuple[str, "re.Pattern[str]", bool], ...] = tuple(
-    (nome, re.compile(padrao), guarda)
-    for nome, padrao, guarda in (
-        ("icloud_bloqueado",
-         r"icloud\s*(bloquead|con\s*cuenta)|bloqueo\s*de\s*activaci[óo]n"
-         r"|cuenta\s*(del\s*)?(due[ñn]o\s*)?anterior"
-         r"|no\s*(tengo|s[ée])\s*la\s*contrase[ñn]a", False),
-        ("imei_bloqueado",
-         r"imei\s*(bloquead|reportad|sucio)|con\s*informe|reportad[oa]"
-         r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|robad|sustra[íi]d"
-         r"|solo\s*(funciona\s*)?(con\s*)?sim\s*(extranjer|de\s*fuera|american)", False),
-        ("no_enciende", r"no\s*(enciende|arranca|da\s*imagen)|sin\s*imagen", False),
-        ("piezas", r"(para|solo)\s*piezas|despiece", False),
-        ("mojado", r"se\s*moj[óo]|mojad|oxidad|se\s*cay[óo]\s*al\s*agua", False),
-        ("face_id_inoperante",
-         r"face\s*id\s*(no\s*(funciona|va|reconoce)|estropead|desactivad|roto"
-         r"|con\s*(fallo|problema))|sin\s*face\s*id", False),
-        ("pantalla_cambiada",
-         r"pantalla\s*(cambiad|no\s*original|gen[ée]ric|de\s*copia|compatible)"
-         r"|pieza\s*desconocida|incell", True),
-        # Segunda entrada da MESMA flag, sem guarda: aqui o defeito E a
-        # negacao. "sin true tone" e o sintoma classico de pantalla nao
-        # original, e a guarda o apagaria. Ja "true tone" sozinho e argumento
-        # de venda e nao pode contar.
-        ("pantalla_cambiada",
-         r"(sin|no\s*tiene|no\s*funciona\s*el)\s*true\s*tone", False),
-        ("pantalla_rota",
-         r"(pantalla|cristal\s*frontal)\s*(rot|rajad|agrietad|estallad)"
-         r"|grieta\s*en\s*la\s*pantalla", True),
-        ("trasera_rota",
-         r"(cristal\s*)?traser[oa]\s*(rot|rajad|agrietad)"
-         r"|tapa\s*(rot|rajad|agrietad)", True),
-        ("camara_o_audio",
-         r"c[áa]mara\s*(borros|no\s*funciona|estropead|con\s*(fallo|problema))"
-         r"|micr[óo]fono\s*no|altavoz\s*(bajo|no)|auricular\s*no", False),
-        ("bateria_cambiada", r"bater[íi]a\s*(cambiad|no\s*original|gen[ée]ric)", True),
-        ("precintado_o_garantia",
-         r"precintad|sin\s*abrir|applecare|garant[íi]a\s*(apple|de\s*\d|hasta)|factura",
-         True),
-    )
-)
+# O que continua sendo DESTE perfil e o que sempre foi por perfil: quais sinais
+# valem e quanto cada um pesa.
+_GRAVE_RX = senales_es.GRAVE_RX
 
-# Trinco sem lado declarado. Vale como PANTALLA (o pior caso, -8) e so quando
-# nenhum lado foi citado: descontar demais custa um alerta a menos, descontar
-# de menos custa um alerta errado, e o segundo e o caro.
-_TRINCO_GENERICO_RX = re.compile(r"\brot[oa]s?\b|\brajad[oa]\b|\bagrietad[oa]\b")
+# O iPhone usa a tabela inteira: Face ID e vidro traseiro existem aqui.
+_FLAGS = tuple(senales_es.SINAIS)
+
+_text_flags = senales_es.construir_text_flags(_FLAGS)
 
 # Pesos em pontos do score (0-100), do dono ("pega um pouco mais leve de
 # maneira geral"). As flags GRAVES nao aparecem aqui de proposito: elas zeram
 # pela condicao, e somar peso seria descontar duas vezes a mesma coisa.
+#
+# `pantalla_rota` (-8) doi MENOS que `pantalla_cambiada` (-12) porque a troca de
+# tela de iPhone e barata e o aparelho trincado e justamente o que se compra
+# para revender. Num iPad a relacao se inverte, e e por isso que o peso e do
+# perfil e nao da tabela.
 _PESOS: dict[str, int] = {
     "face_id_inoperante": -13,
     "pantalla_cambiada": -12,
@@ -486,40 +427,6 @@ _PESOS: dict[str, int] = {
     "bateria_cambiada": -4,
     "precintado_o_garantia": 3,
 }
-
-
-def _afirmado(rx: "re.Pattern[str]", texto: str, guarda: bool) -> bool:
-    """O sinal aparece no texto SEM uma negacao logo antes."""
-    for m in rx.finditer(texto):
-        if not guarda:
-            return True
-        if not _NEGACAO_RX.search(texto[max(0, m.start() - _JANELA_NEGACAO) : m.start()]):
-            return True
-    return False
-
-
-def _text_flags(texto: str) -> list[str]:
-    """Sinais de desvalorizacao (e de valor) achados na palavra do vendedor.
-
-    Roda sobre titulo mais descricao COMPLETA, e e ai que ela ganha do prompt:
-    a IA so enxerga os primeiros 700 caracteres, e o "ojo: face id no funciona"
-    costuma estar depois disso.
-    """
-    t = (texto or "").lower()
-    flags: list[str] = []
-    for nome, rx, guarda in _SINAIS:
-        # A mesma flag pode ter mais de um padrao (ver "true tone"), entao o
-        # `not in` nao e enfeite: sem ele a flag entraria duas vezes e o peso
-        # seria descontado em dobro.
-        if nome not in flags and _afirmado(rx, t, guarda):
-            flags.append(nome)
-    if (
-        "pantalla_rota" not in flags
-        and "trasera_rota" not in flags
-        and _afirmado(_TRINCO_GENERICO_RX, t, True)
-    ):
-        flags.append("pantalla_rota")
-    return flags
 
 
 def _score_penalty(ext: dict) -> float:

@@ -29,3 +29,4 @@ from app.products.base import (  # noqa: F401
 from app.products import generico  # noqa: F401,E402  (o import É o registro)
 from app.products import iphone  # noqa: F401,E402
 from app.products import macbook  # noqa: F401,E402
+from app.products import ipad  # noqa: F401,E402

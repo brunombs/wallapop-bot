@@ -74,9 +74,13 @@ class TestRegistro:
         register(perfil("generico"))
         register(perfil("iphone"))
         register(perfil("macbook"))
+        register(perfil("ipad"))
         aplicar_efetivos({"zzz": perfil("zzz"), "aaa": perfil("aaa")})
         chaves = [p.key for p in all_profiles()]
-        assert chaves == ["generico", "iphone", "macbook", "aaa", "zzz"]
+        # A ordem dos de codigo e a do import em `app/products/__init__.py`, e
+        # e ela que define a ordem do `<select>` de tipo de produto: perfil
+        # novo entra no fim, e os criados pelo painel vem depois, alfabeticos.
+        assert chaves == ["generico", "iphone", "macbook", "ipad", "aaa", "zzz"]
 
 
 class TestSobreposicao:

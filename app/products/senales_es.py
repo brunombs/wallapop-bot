@@ -1,0 +1,188 @@
+"""Sinais de desvalorização dos perfis Apple do Wallapop, em ESPANHOL.
+
+Uma fonte só. As regexes de iCloud, IMEI, "no enciende", mojado, piezas,
+réplica, "solo caja" e "solo cambio" são IDÊNTICAS em todo perfil Apple (é o
+mesmo vendedor espanhol escrevendo sobre iPhone, iPad, Watch ou Ray-Ban), e
+copiá-las de perfil em perfil garante o pior desfecho possível: alguém melhora
+a regex do iCloud num arquivo, o histórico daquele produto é repontuado de
+graça no rescore seguinte, e os outros três continuam com a versão velha sem
+que nada acuse a diferença.
+
+O que MUDA por perfil, e por isso não mora aqui:
+
+- QUAIS sinais valem. Face ID não existe na maioria dos iPads, e a traseira de
+  um iPad é alumínio (amassa, não racha): as duas flags simplesmente não são
+  produzidas por aquele perfil.
+- QUANTO cada um pesa. Num iPad a tela é cara, então `pantalla_rota` (-10) dói
+  MAIS que `pantalla_cambiada` (-8); num iPhone é o contrário, porque lá a
+  troca de tela é barata e o aparelho trincado é justamente o que se compra
+  para revender.
+
+Por isso a interface é `construir_text_flags(nomes)`: cada perfil escolhe o seu
+subconjunto e guarda a própria tabela de pesos.
+
+A trilha inteira roda sobre título mais descrição COMPLETA, e é aí que ela ganha
+do prompt: a IA só enxerga os primeiros 700 caracteres, e o "ojo: no enciende"
+costuma estar depois disso. Sendo código puro, ela ainda roda de novo em cada
+rescore de graça (ADR 0001 da OLX).
+"""
+from __future__ import annotations
+
+import re
+from typing import Callable, Sequence
+
+# O que ZERA um produto Apple (score 0, fora da base de referência). Lista curta
+# e deliberada: tudo o mais vira DESCONTO, porque na revenda o defeito
+# recuperável é oportunidade, não descarte. Tela trincada NÃO entra: é
+# justamente o anúncio que se compra abaixo do mercado.
+#
+# Vale para iPhone e iPad como está. O MacBook tem régua própria (lá a tela
+# trincada condena) e por isso não importa esta.
+GRAVE_RX = re.compile(
+    r"icloud|cuenta\s*(de\s*)?apple|bloqueo\s*de\s*activaci[óo]n|activaci[óo]n\s*bloquead"
+    r"|no\s*tengo\s*la\s*(cuenta|contrase[ñn]a)"
+    r"|imei\s*(bloquead|reportad|sucio)|reportad[oa]|denunciad"
+    r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|robad|sustra[íi]d"
+    r"|no\s*(enciende|arranca|da\s*imagen)"
+    r"|para\s*piezas|solo\s*piezas|despiece"
+    r"|mojad|oxidad|da[ñn]o\s*por\s*agua|se\s*cay[óo]\s*al\s*agua"
+    r"|r[ée]plica|clon|copia\s*exacta|\b1:1\b"
+    r"|solo\s*(la\s*)?caja"
+    r"|solo\s*cambio|permuto\s*solo"
+)
+
+# Palavras que INVERTEM o sentido do sinal quando aparecem logo antes dele.
+# "Pantalla nunca cambiada" é argumento de venda, e lê-la como defeito
+# derrubaria justamente o anúncio bom.
+NEGACAO_RX = re.compile(r"\b(no|nunca|sin|jam[áa]s|cero)\b")
+# Janela, em caracteres, para a negação valer sobre o sinal. Sem limite, uma
+# negação no começo do anúncio apagaria um defeito declarado três linhas depois.
+JANELA_NEGACAO = 25
+
+# nome da flag -> ((padrão, aplica_guarda_de_negação), ...).
+#
+# A guarda NÃO se aplica quando o defeito É a negação: "sin face id" quer dizer
+# que ele não funciona, e "no enciende" idem. Aplicá-la ali apagaria exatamente
+# o sinal que se quer pegar.
+#
+# Uma flag pode ter MAIS DE UM padrão (ver `pantalla_cambiada`), com guardas
+# diferentes; ela entra uma vez só, senão o peso sairia em dobro.
+#
+# A ordem é a de leitura no painel e é estável de propósito.
+SINAIS: dict[str, tuple[tuple["re.Pattern[str]", bool], ...]] = {
+    "icloud_bloqueado": (
+        (re.compile(
+            r"icloud\s*(bloquead|con\s*cuenta)|bloqueo\s*de\s*activaci[óo]n"
+            r"|cuenta\s*(del\s*)?(due[ñn]o\s*)?anterior"
+            r"|no\s*(tengo|s[ée])\s*la\s*contrase[ñn]a"
+        ), False),
+    ),
+    "imei_bloqueado": (
+        (re.compile(
+            r"imei\s*(bloquead|reportad|sucio)|con\s*informe|reportad[oa]"
+            r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|robad|sustra[íi]d"
+            r"|solo\s*(funciona\s*)?(con\s*)?sim\s*(extranjer|de\s*fuera|american)"
+        ), False),
+    ),
+    "no_enciende": (
+        (re.compile(r"no\s*(enciende|arranca|da\s*imagen)|sin\s*imagen"), False),
+    ),
+    "piezas": ((re.compile(r"(para|solo)\s*piezas|despiece"), False),),
+    "mojado": (
+        (re.compile(r"se\s*moj[óo]|mojad|oxidad|se\s*cay[óo]\s*al\s*agua"), False),
+    ),
+    "face_id_inoperante": (
+        (re.compile(
+            r"face\s*id\s*(no\s*(funciona|va|reconoce)|estropead|desactivad|roto"
+            r"|con\s*(fallo|problema))|sin\s*face\s*id"
+        ), False),
+    ),
+    "pantalla_cambiada": (
+        (re.compile(
+            r"pantalla\s*(cambiad|no\s*original|gen[ée]ric|de\s*copia|compatible)"
+            r"|pieza\s*desconocida|incell"
+        ), True),
+        # Segundo padrão da MESMA flag, sem guarda: aqui o defeito É a negação.
+        # "sin true tone" é o sintoma clássico de tela não original, e a guarda
+        # o apagaria. Já "true tone" sozinho é argumento de venda e não conta.
+        (re.compile(r"(sin|no\s*tiene|no\s*funciona\s*el)\s*true\s*tone"), False),
+    ),
+    "pantalla_rota": (
+        (re.compile(
+            r"(pantalla|cristal\s*frontal)\s*(rot|rajad|agrietad|estallad)"
+            r"|grieta\s*en\s*la\s*pantalla"
+        ), True),
+    ),
+    "trasera_rota": (
+        (re.compile(
+            r"(cristal\s*)?traser[oa]\s*(rot|rajad|agrietad)|tapa\s*(rot|rajad|agrietad)"
+        ), True),
+    ),
+    "camara_o_audio": (
+        (re.compile(
+            r"c[áa]mara\s*(borros|no\s*funciona|estropead|con\s*(fallo|problema))"
+            r"|micr[óo]fono\s*no|altavoz\s*(bajo|no)|auricular\s*no"
+        ), False),
+    ),
+    "bateria_cambiada": (
+        (re.compile(r"bater[íi]a\s*(cambiad|no\s*original|gen[ée]ric)"), True),
+    ),
+    "precintado_o_garantia": (
+        (re.compile(
+            r"precintad|sin\s*abrir|applecare|garant[íi]a\s*(apple|de\s*\d|hasta)|factura"
+        ), True),
+    ),
+}
+
+# Trinco sem lado declarado. Vale como o PIOR lado disponível no perfil e só
+# quando nenhum lado foi citado: descontar demais custa um alerta a menos,
+# descontar de menos custa um alerta errado, e o segundo é o caro.
+TRINCO_GENERICO_RX = re.compile(r"\brot[oa]s?\b|\brajad[oa]\b|\bagrietad[oa]\b")
+# Os lados possíveis, do pior para o menos grave. O trinco genérico cai no
+# primeiro que o perfil produzir (num iPad só existe `pantalla_rota`, então a
+# traseira amassada de quem escreveu "roto" também desce para a tela, que é o
+# pior caso).
+LADOS_DO_TRINCO = ("pantalla_rota", "trasera_rota")
+
+
+def afirmado(rx: "re.Pattern[str]", texto: str, guarda: bool) -> bool:
+    """O sinal aparece no texto SEM uma negação logo antes."""
+    for m in rx.finditer(texto):
+        if not guarda:
+            return True
+        if not NEGACAO_RX.search(texto[max(0, m.start() - JANELA_NEGACAO) : m.start()]):
+            return True
+    return False
+
+
+def construir_text_flags(nomes: Sequence[str]) -> Callable[[str], list[str]]:
+    """Devolve o `text_flags` de um perfil, com o subconjunto de sinais dele.
+
+    Nome que não existe na tabela quebra AQUI, no import do perfil, e é de
+    propósito: um erro de digitação num nome de flag produziria um sinal que
+    nunca dispara e um peso que nunca desconta, em silêncio, para sempre.
+    """
+    desconhecidos = [n for n in nomes if n not in SINAIS]
+    if desconhecidos:
+        raise KeyError(f"sinais inexistentes em senales_es: {desconhecidos}")
+    escolhidos = set(nomes)
+    # A ordem é a da TABELA, não a do perfil: assim dois perfis com o mesmo
+    # sinal o listam na mesma posição.
+    tabela = tuple((nome, SINAIS[nome]) for nome in SINAIS if nome in escolhidos)
+    lados = tuple(lado for lado in LADOS_DO_TRINCO if lado in escolhidos)
+
+    def text_flags(texto: str) -> list[str]:
+        t = (texto or "").lower()
+        flags: list[str] = []
+        for nome, padroes in tabela:
+            if any(afirmado(rx, t, guarda) for rx, guarda in padroes):
+                flags.append(nome)
+        if (
+            lados
+            and not any(lado in flags for lado in lados)
+            and afirmado(TRINCO_GENERICO_RX, t, True)
+        ):
+            flags.append(lados[0])
+        return flags
+
+    return text_flags
