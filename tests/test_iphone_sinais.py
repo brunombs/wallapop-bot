@@ -1,0 +1,232 @@
+"""Sinais de desvalorizacao do perfil iPhone, em ESPANHOL.
+
+Os pesos vieram do dono na OLX ("pega um pouco mais leve de maneira geral") e
+sao preservados; o que muda e o idioma dos padroes, porque quem escreve o
+anuncio e um vendedor espanhol e "pantalla rota" nao e "tela trincada" para
+nenhuma regex.
+
+A trilha roda sobre titulo mais descricao COMPLETA: a IA so enxerga os
+primeiros 700 caracteres, e o "ojo: face id no funciona" costuma vir depois.
+"""
+import pytest
+
+from app.products.base import get_profile
+from app.products.iphone import _GRAVE_RX, _PESOS, _text_flags
+
+IPHONE = get_profile("iphone")
+
+
+class TestGrave:
+    """A lista curta do que ZERA: tudo o mais vira desconto, porque na revenda
+    o defeito recuperavel e oportunidade, nao descarte."""
+
+    @pytest.mark.parametrize(
+        "matador",
+        [
+            "icloud bloqueado",
+            "cuenta de apple del anterior dueno",
+            "bloqueo de activacion",
+            "no tengo la contrasena",
+            "imei bloqueado",
+            "imei reportado",
+            "bloqueado por la operadora",
+            "robado",
+            "no enciende",
+            "no da imagen",
+            "para piezas",
+            "solo piezas",
+            "despiece",
+            "mojado",
+            "oxidado",
+            "dano por agua",
+            "se cayo al agua",
+            "replica",
+            "clon",
+            "copia exacta",
+            "1:1",
+            "solo la caja",
+            "solo caja",
+            "solo cambio",
+            "permuto solo",
+        ],
+    )
+    def test_o_que_zera(self, matador):
+        assert _GRAVE_RX.search(matador), matador
+
+    @pytest.mark.parametrize(
+        "recuperavel",
+        ["pantalla rota", "cristal frontal rajado", "trasera agrietada",
+         "pantalla cambiada", "bateria cambiada", "face id no funciona"],
+    )
+    def test_o_que_nao_zera(self, recuperavel):
+        # Decisao do dono, portada da OLX: vira desconto, nao veto.
+        assert not _GRAVE_RX.search(recuperavel), recuperavel
+
+
+class TestFlagsDeTexto:
+    @pytest.mark.parametrize(
+        "texto,flag",
+        [
+            ("icloud bloqueado", "icloud_bloqueado"),
+            ("tiene la cuenta del dueno anterior", "icloud_bloqueado"),
+            ("no tengo la contrasena", "icloud_bloqueado"),
+            ("bloqueo de activacion", "icloud_bloqueado"),
+            ("imei reportado", "imei_bloqueado"),
+            ("bloqueado por la operadora", "imei_bloqueado"),
+            ("solo funciona con sim extranjera", "imei_bloqueado"),
+            ("no enciende", "no_enciende"),
+            ("no arranca", "no_enciende"),
+            ("sin imagen", "no_enciende"),
+            ("para piezas", "piezas"),
+            ("despiece completo", "piezas"),
+            ("se mojo en la playa", "mojado"),
+            ("se cayo al agua", "mojado"),
+            ("face id no funciona", "face_id_inoperante"),
+            ("sin face id", "face_id_inoperante"),
+            ("face id estropeado", "face_id_inoperante"),
+            ("face id no reconoce", "face_id_inoperante"),
+            ("pantalla cambiada", "pantalla_cambiada"),
+            ("pantalla no original", "pantalla_cambiada"),
+            ("pantalla generica", "pantalla_cambiada"),
+            ("aviso de pieza desconocida", "pantalla_cambiada"),
+            ("pantalla incell", "pantalla_cambiada"),
+            ("sin true tone", "pantalla_cambiada"),
+            ("no funciona el true tone", "pantalla_cambiada"),
+            ("pantalla rota pero funciona todo", "pantalla_rota"),
+            ("cristal frontal rajado", "pantalla_rota"),
+            ("tiene una grieta en la pantalla", "pantalla_rota"),
+            ("cristal trasero roto", "trasera_rota"),
+            ("trasera agrietada", "trasera_rota"),
+            ("tapa rajada", "trasera_rota"),
+            ("camara borrosa", "camara_o_audio"),
+            ("microfono no funciona", "camara_o_audio"),
+            ("altavoz bajo", "camara_o_audio"),
+            ("auricular no va", "camara_o_audio"),
+            ("bateria cambiada", "bateria_cambiada"),
+            ("bateria no original", "bateria_cambiada"),
+            ("precintado a estrenar", "precintado_o_garantia"),
+            ("sin abrir", "precintado_o_garantia"),
+            ("con applecare", "precintado_o_garantia"),
+            ("garantia apple hasta diciembre", "precintado_o_garantia"),
+            ("con factura de compra", "precintado_o_garantia"),
+        ],
+    )
+    def test_reconhece_a_redacao_do_anuncio(self, texto, flag):
+        assert flag in _text_flags(texto)
+
+    @pytest.mark.parametrize(
+        "texto,flag",
+        [
+            ("pantalla nunca cambiada, original de fabrica", "pantalla_cambiada"),
+            ("no es pantalla cambiada", "pantalla_cambiada"),
+            ("sin grieta en la pantalla", "pantalla_rota"),
+            ("sin tapa rota ni golpes", "trasera_rota"),
+            ("no precintado, abierto para probar", "precintado_o_garantia"),
+            ("sin garantia apple", "precintado_o_garantia"),
+        ],
+    )
+    def test_negacao_nao_vira_defeito(self, texto, flag):
+        # O maior risco desta trilha: "pantalla nunca cambiada" e ARGUMENTO DE
+        # VENDA, e le-la como defeito derrubaria justamente o anuncio bom.
+        assert flag not in _text_flags(texto)
+
+    def test_a_negacao_que_e_o_proprio_defeito_flagra(self):
+        # A guarda NAO se aplica quando o defeito E a negacao: "no enciende" e
+        # "sin true tone" comecam com negacao e ainda assim sao o sinal.
+        assert "no_enciende" in _text_flags("ojo: no enciende")
+        assert "pantalla_cambiada" in _text_flags("sin true tone")
+
+    @pytest.mark.parametrize(
+        "texto", ["true tone funcionando perfecto", "pantalla original con true tone"]
+    )
+    def test_true_tone_presente_e_argumento_de_venda(self, texto):
+        assert "pantalla_cambiada" not in _text_flags(texto)
+
+    def test_flag_com_dois_padroes_nao_duplica(self):
+        # `pantalla_cambiada` tem duas entradas (com e sem guarda). Sem a
+        # deduplicacao, isto descontaria 24 pontos em vez de 12.
+        assert _text_flags("pantalla cambiada y sin true tone").count(
+            "pantalla_cambiada"
+        ) == 1
+
+    def test_trinco_sem_lado_vai_para_a_pantalla(self):
+        # Sem lado declarado, assume o pior (pantalla, -8): descontar demais
+        # custa um alerta a menos, descontar de menos custa um alerta errado.
+        assert "pantalla_rota" in _text_flags("movil con el cristal roto")
+        assert "pantalla_rota" in _text_flags("esta rajado en una esquina")
+
+    def test_trinco_com_lado_nao_conta_duas_vezes(self):
+        flags = _text_flags("cristal trasero roto")
+        assert "trasera_rota" in flags
+        assert "pantalla_rota" not in flags
+
+    def test_trinco_generico_negado_nao_flagra(self):
+        assert "pantalla_rota" not in _text_flags("nunca roto, impecable")
+
+    def test_texto_limpo_nao_gera_flag_de_defeito(self):
+        flags = _text_flags("iphone 14 pro max 256gb impecable con factura")
+        assert not [f for f in flags if f != "precintado_o_garantia"]
+
+    def test_sem_repeticao(self):
+        assert _text_flags("pantalla rota, cristal frontal rajado").count(
+            "pantalla_rota"
+        ) == 1
+
+
+class TestPesos:
+    """Numeros do dono (22/07 na OLX), preservados na troca de plataforma."""
+
+    @pytest.mark.parametrize(
+        "flag,peso",
+        [
+            ("face_id_inoperante", -13),
+            ("pantalla_cambiada", -12),
+            ("pantalla_rota", -8),
+            ("camara_o_audio", -7),
+            ("trasera_rota", -4),
+            ("bateria_cambiada", -4),
+            ("precintado_o_garantia", 3),
+        ],
+    )
+    def test_peso_de_cada_flag(self, flag, peso):
+        assert IPHONE.score_penalty({"flags": [flag]}) == peso
+
+    def test_tabela_completa(self):
+        # Nenhum peso alem dos sete: flag grave zera pela condicao e nao pode
+        # aparecer aqui, senao descontaria duas vezes a mesma coisa.
+        assert set(_PESOS) == {
+            "face_id_inoperante", "pantalla_cambiada", "pantalla_rota",
+            "camara_o_audio", "trasera_rota", "bateria_cambiada",
+            "precintado_o_garantia",
+        }
+
+    def test_trasera_doi_menos_que_a_frente(self):
+        frente = IPHONE.score_penalty({"flags": ["pantalla_rota"]})
+        tras = IPHONE.score_penalty({"flags": ["trasera_rota"]})
+        assert tras > frente
+
+    def test_flags_somam(self):
+        assert IPHONE.score_penalty(
+            {"flags": ["pantalla_cambiada", "trasera_rota"]}
+        ) == -16
+
+    def test_flag_grave_nao_tem_peso(self):
+        assert IPHONE.score_penalty({"flags": ["icloud_bloqueado"]}) == 0
+        assert IPHONE.score_penalty({"flags": ["imei_bloqueado"]}) == 0
+
+    @pytest.mark.parametrize(
+        "saude,esperado",
+        [(72, -6), (79, -6), (80, 0), (88, 0), (94, 0), (95, 3), (100, 3)],
+    )
+    def test_saude_da_bateria(self, saude, esperado):
+        assert IPHONE.score_penalty({"battery_health_pct": saude}) == esperado
+
+    def test_saude_ausente_e_neutra(self):
+        # A maioria dos anuncios nao cita, e penalizar a omissao viraria um
+        # desconto sistematico em cima do silencio comum.
+        assert IPHONE.score_penalty({}) == 0
+        assert IPHONE.score_penalty({"battery_health_pct": None}) == 0
+        assert IPHONE.score_penalty({"battery_health_pct": "no informada"}) == 0
+
+    def test_flag_desconhecida_nao_quebra(self):
+        assert IPHONE.score_penalty({"flags": ["cosa_que_no_existe"]}) == 0

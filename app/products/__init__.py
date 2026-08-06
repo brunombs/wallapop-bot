@@ -27,3 +27,4 @@ from app.products.base import (  # noqa: F401
     register,
 )
 from app.products import generico  # noqa: F401,E402  (o import É o registro)
+from app.products import iphone  # noqa: F401,E402
