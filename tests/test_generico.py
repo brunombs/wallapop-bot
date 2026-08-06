@@ -211,7 +211,18 @@ class TestCanonizacao:
 
     @pytest.mark.parametrize(
         "grafia",
-        ["gafas rayban meta", "gafas ray-ban meta", "gafas meta", "Gafas Ray Ban Meta"],
+        [
+            "gafas rayban meta",
+            "gafas ray-ban meta",
+            "gafas meta",
+            "Gafas Ray Ban Meta",
+            # As duas ordens do nome comercial existem no anuncio espanhol, e a
+            # entrada da frase INTEIRA e o que impede a segunda de virar
+            # "ray_ban_meta_ray_ban" (a cauda que "gafas_meta", sozinha, nao
+            # consome). Sem ela o mesmo produto nascia em duas chaves.
+            "gafas meta ray-ban",
+            "Gafas Meta Ray Ban",
+        ],
     )
     def test_a_cadeia_de_sinonimos_chega_no_ray_ban_meta(self, grafia):
         assert _MOTOR.canon(grafia) == "ray_ban_meta"
@@ -246,13 +257,41 @@ class TestCanonizacao:
     def test_demais_sinonimos(self, grafia, esperado):
         assert _MOTOR.canon(grafia) == esperado
 
-    def test_nenhum_sinonimo_gera_token_repetido(self):
-        # Rede contra a armadilha da cauda duplicada, aplicada a lista inteira:
-        # canonizar o LADO ESQUERDO de cada entrada nunca pode produzir o mesmo
-        # token duas vezes seguidas.
+    def test_nenhuma_entrada_sozinha_gera_token_repetido(self):
+        # Varredura RASA, e so isso: canoniza cada chave ISOLADA e cobre a
+        # entrada que se autodestroi (a que produz token repetido sozinha, tipo
+        # "x_y" -> "y_y"). Ela NAO ve a armadilha da cauda, porque a cauda so
+        # aparece quando a chave curta encontra a frase LONGA, que esta na
+        # varredura de baixo. Antes da correcao das gafas esta aqui passava com
+        # o defeito vivo, entao ela nao serve de rede sozinha.
         for chave in _SINONIMOS:
             tokens = _MOTOR.canon(chave.replace("_", " ")).split("_")
             assert len(tokens) == len(set(tokens)), chave
+
+    def test_nenhuma_chave_curta_deixa_cauda_na_frase_longa(self):
+        # Varredura de VERDADE da regra de manutencao da lista: para cada chave
+        # que e PREFIXO de outra, canonizar a frase LONGA nao pode deixar
+        # pedaco repetido. E o que a chave curta nao consome que sobra
+        # ("apple_watch" + "watch" -> "apple_watch_watch").
+        #
+        # A checagem e por token REPETIDO, e nao por token repetido ADJACENTE,
+        # porque a cauda volta separada quando o valor tem varios tokens:
+        # "gafas meta ray ban" quebrado devolvia "ray_ban_meta_ray_ban", onde
+        # nenhum vizinho e igual ao outro e so a contagem denuncia.
+        pares = [
+            (curta, longa)
+            for curta in _SINONIMOS
+            for longa in _SINONIMOS
+            if longa.startswith(curta + "_")
+        ]
+        # A varredura fica vazia (e verde a toa) se alguem apagar as entradas de
+        # frase inteira em vez de acrescenta-las, que e exatamente o defeito que
+        # ela persegue. Os pares de hoje sao gafas_meta/gafas_meta_ray_ban e
+        # reloj_apple/reloj_apple_watch.
+        assert len(pares) >= 2, pares
+        for curta, longa in pares:
+            tokens = _MOTOR.canon(longa.replace("_", " ")).split("_")
+            assert len(tokens) == len(set(tokens)), (curta, longa, tokens)
 
 
 class TestChavesDoPerfil:

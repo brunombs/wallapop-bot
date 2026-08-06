@@ -66,6 +66,7 @@ _SINONIMOS: dict[str, str] = {
     "watch_apple": "apple_watch",
     "rayban": "ray_ban",
     "gafas_meta": "ray_ban_meta",
+    "gafas_meta_ray_ban": "ray_ban_meta",
     "gafas_ray_ban_meta": "ray_ban_meta",
     "gafas_rayban_meta": "ray_ban_meta",
     "movil": "smartphone", "telefono": "smartphone",
@@ -81,13 +82,23 @@ _SINONIMOS: dict[str, str] = {
 # da frase inteira o "watch" que a chave curta não consome sobraria depois da
 # troca, produzindo "apple_watch_watch". A regex de sinônimos (montada em
 # `app/products/canon.py`) ordena pela chave mais longa primeiro, então manter as
-# duas entradas é seguro: a completa ganha quando as duas casam. Isto NÃO é
-# verificado por invariante nenhuma que cubra a lista inteira (uma chave de um
-# token só, como "ps5", nunca deixa cauda e reprovaria); a rede de proteção é o
-# caso concreto em `tests/test_generico.py`
-# (`test_sinonimo_de_varios_tokens_nao_duplica_a_cauda` e
-# `test_nenhum_sinonimo_gera_token_repetido`). Ao acrescentar entrada nova de
-# vários tokens, teste à mão as duas grafias (com e sem a cauda).
+# duas entradas é seguro: a completa ganha quando as duas casam.
+#
+# "gafas_meta_ray_ban" entrou por esta regra, e não estava no bloco original: o
+# nome comercial aparece nas duas ordens no anúncio espanhol, e sem a entrada
+# "Gafas Meta Ray-Ban" virava `ray_ban_meta_ray_ban` enquanto "Gafas Ray-Ban
+# Meta" virava `ray_ban_meta`, ou seja, o mesmo produto em duas chaves, que é a
+# fragmentação que este arquivo existe para evitar.
+#
+# A rede de proteção é `test_nenhuma_chave_curta_deixa_cauda_na_frase_longa`
+# (tests/test_generico.py), que varre a lista atrás de toda chave que seja
+# prefixo de outra e reprova pedaço repetido no resultado. Ela só enxerga o que
+# ESTÁ na lista: uma frase real que ninguém cadastrou continua invisível para
+# ela, então, ao acrescentar entrada nova de vários tokens, teste à mão as duas
+# grafias (com e sem a cauda) antes de confiar que convergem. Resíduo conhecido
+# de hoje: "gafas meta rayban" (com "rayban" colado e nesta ordem) ainda produz
+# `ray_ban_meta_ray_ban`. Fica assim de propósito, porque a T1.11 traz o perfil
+# próprio de Ray-Ban e é lá que essas grafias serão tratadas de uma vez.
 
 # Regras que valem para qualquer produto, escritas como padrão em vez de lista.
 _REGRAS: tuple[tuple["re.Pattern[str]", object], ...] = (
