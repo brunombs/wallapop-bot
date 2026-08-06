@@ -461,6 +461,62 @@ class TestGeracaoDoUltraVemDoTexto:
         assert vk == "watch_ultra_1"
 
     @pytest.mark.parametrize(
+        "texto,esperado",
+        [
+            # Parenteses, colchete e hifen SEPARAM dentro do nome do modelo:
+            # nao sao fim de ideia. Tratar os dois como pausa mandava um Ultra
+            # 2 ou 3 real para a amostra do ultra_1, que e a direcao cara.
+            ("apple watch ultra (2ª generación)", "watch_ultra_2"),
+            ("apple watch ultra [2ª gen]", "watch_ultra_2"),
+            ("apple watch ultra - segunda generacion", "watch_ultra_2"),
+            ("apple watch ultra (2) 49mm titanio", "watch_ultra_2"),
+            ("apple watch ultra-3 impecable", "watch_ultra_3"),
+            ("apple watch ultra / 2 / 49mm", "watch_ultra_2"),
+        ],
+    )
+    def test_separador_dentro_do_nome_nao_e_fim_de_ideia(self, texto, esperado):
+        # A IA alega o Ultra 1 de proposito: quem tem de ler a geracao aqui e o
+        # TEXTO, e o teste so passa se ele a ler.
+        vk, _assumed, _ev = _chave({"linha": "ultra", "geracao": 1}, texto)
+        assert vk == esperado
+
+    @pytest.mark.parametrize(
+        "texto",
+        [
+            # A quebra de linha e o marcador de lista sao os limites mais
+            # comuns de um anuncio real, e eram invisiveis para a pausa.
+            "apple watch ultra\n2 cargadores incluidos",
+            "apple watch ultra\n* 2 cargadores incluidos",
+            "apple watch ultra\n• 2 cargadores incluidos",
+            "apple watch ultra\r\n2 cargadores incluidos",
+        ],
+    )
+    def test_quebra_de_linha_e_marcador_de_lista_sao_pausa(self, texto):
+        vk, _assumed, _ev = _chave({"linha": "ultra", "geracao": 1}, texto)
+        assert vk == "watch_ultra_1"
+
+    def test_o_contrato_de_juncao_separa_titulo_de_descricao(self):
+        # O texto forte e "titulo + descricao", e junta-los com um espaco apaga
+        # o limite entre os dois campos: o titulo "Apple Watch Ultra" com uma
+        # descricao que comeca em "2 cargadores" viraria um Ultra 2.
+        from app.products.base import texto_forte
+
+        vk, _assumed, _ev = _chave(
+            {"linha": "ultra", "geracao": 1},
+            texto_forte("Apple Watch Ultra", "2 cargadores incluidos, todo original"),
+        )
+        assert vk == "watch_ultra_1"
+
+    def test_o_contrato_de_juncao_nao_quebra_o_eco_normal(self):
+        from app.products.base import texto_forte
+
+        vk, _assumed, _ev = _chave(
+            {"linha": "ultra", "geracao": 1},
+            texto_forte("Apple Watch Ultra 2", "49mm titanio, con caja"),
+        )
+        assert vk == "watch_ultra_2"
+
+    @pytest.mark.parametrize(
         "texto",
         [
             "apple watch ultra, 5 meses de garantia",

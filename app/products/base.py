@@ -47,6 +47,36 @@ def estado_declarado(attrs: dict | None) -> str | None:
     return valor.get("value") if isinstance(valor, dict) else (valor or None)
 
 
+# O separador com que TÍTULO e DESCRIÇÃO viram o "texto forte" de um anúncio.
+#
+# Um espaço não serve, e o motivo é de dinheiro: juntar os dois campos com
+# espaço APAGA o limite entre eles, e um título que termina no nome do modelo
+# ("Apple Watch Ultra") seguido de uma descrição que começa em número ("2
+# cargadores incluidos") vira "...ultra 2 cargadores...". O perfil do Watch lê
+# aquele "2" como geração e mede um Ultra 1 contra a mediana do Ultra 2.
+#
+# O ponto final é o que os perfis reconhecem como fim de ideia (ver
+# `_texto_pausado` em `app/products/watch.py`).
+PAUSA_ENTRE_CAMPOS = ". "
+
+
+def texto_forte(*partes: str | None) -> str:
+    """Título e descrição num texto só, com o limite entre eles PRESERVADO.
+
+    CONTRATO para quem montar o texto forte que vai à corroboração: use esta
+    função, nunca um `" ".join`. Campo vazio é descartado, e o que já termina em
+    pontuação de frase não ganha um ponto a mais.
+    """
+    limpas = [str(p).strip() for p in partes if p and str(p).strip()]
+    if not limpas:
+        return ""
+    saida = limpas[0]
+    for parte in limpas[1:]:
+        separador = " " if saida[-1] in ".,;:!?" else PAUSA_ENTRE_CAMPOS
+        saida += separador + parte
+    return saida
+
+
 def declarou_defeito(attrs: dict | None) -> bool:
     """O menu do Wallapop diz "lo ha dado todo" (`has_given_it_all`).
 

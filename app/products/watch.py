@@ -23,6 +23,14 @@ A chave de variante é `watch_series_{ger}_{caixa}_{material}_{gps|cell}`
 (ex: `watch_series_10_46_aluminio_gps`) ou `watch_ultra_{ger}`; a de fallback é
 `watch_series_{ger}` / `watch_ultra_{ger}`.
 
+CONTRATO com quem monta o texto forte (título + descrição) e ainda não existe:
+juntar os dois campos com ESPAÇO apaga o limite entre eles, e um título que
+termina em "Apple Watch Ultra" seguido de uma descrição que começa em "2
+cargadores incluidos" faz este perfil ler um Ultra 2 onde há um Ultra 1. Use
+`base.texto_forte`, que junta com pausa de frase. É a mesma razão pela qual a
+quebra de linha e o marcador de lista contam como pausa aqui (ver
+`_texto_pausado`).
+
 O catálogo, os cortes, as regexes e os pesos abaixo vêm do brief da tarefa
 (T1.10) e estão preservados como foram escritos, porque eles são a fonte.
 """
@@ -76,7 +84,18 @@ def _texto(valor: str | None) -> str:
 
 # A pontuação que TERMINA uma ideia. Vira uma barra, que não é espaço e por isso
 # nenhum `\s*` atravessa.
-_PAUSA_RX = re.compile(r"[.,;:!?()\[\]{}/\\|+\-]+")
+#
+# Só pontuação de FRASE, e a lista é curta por experiência cara: parêntese,
+# colchete, barra e hífen separam DENTRO do nome do modelo ("Ultra (2ª
+# generación)", "Ultra-3", "Ultra / 2 / 49mm"), e tratá-los como fim de ideia
+# mandava um Ultra 2 ou 3 real para a amostra do `watch_ultra_1`, que é a
+# direção cara (o Ultra 1 legítimo passa a parecer caro perto de uma mediana
+# contaminada).
+#
+# A quebra de linha e o marcador de lista entram porque são os dois limites mais
+# comuns de um anúncio REAL: metade das descrições do Wallapop é uma lista de
+# itens, e "Ultra\n2 cargadores incluidos" não tem pontuação nenhuma.
+_PAUSA_RX = re.compile(r"[.,;:!?\n\r•*]+")
 
 
 def _texto_pausado(valor: str | None) -> str:
@@ -355,6 +374,12 @@ _EXTRA_FIELDS = {
 # RESÍDUO REGISTRADO: o "Galaxy Watch Ultra" da Samsung casa "watch ultra" e
 # esta guarda não o separa. Quem o barra é o `is_target` do prompt (outros
 # smartwatches saem fora), não o eco.
+#
+# CUSTO ACEITO, do outro lado: a adjacência silencia "reloj ultra 2 49mm" e
+# "apple watch, modelo ultra 2". Afrouxá-la para presença-no-anúncio (algumas
+# palavras entre a marca e o "ultra") reabriria o caso Samsung e, pior, casaria
+# o "ultra" ADVÉRBIO, que em espanhol é comuníssimo ("ultra barato", "ultra
+# cuidado"). Silêncio é o lado barato de errar; alerta falso não é.
 _CONTEXTO_ULTRA = rf"\b(?:apple|watch|aw)\s*{_ULTRA_NOME}"
 # A linha Ultra, sem geração. É evidência da LINHA e é o que permite o Ultra 2
 # alegado num anúncio que só escreve "Ultra" cair para o Ultra 1, o mais barato,
@@ -403,6 +428,17 @@ def _eco_rx(model_key: str) -> "re.Pattern[str]":
 # CUSTO ACEITO e registrado: "46€" perde o símbolo em `_texto` e vira um "46"
 # nu, que esta lista não alcança. Sobram os outros dois guardas (a pausa de
 # frase, em `_texto_pausado`, e a exclusividade em `_caixa_provada`).
+#
+# LISTA DO QUE NÃO PODE, e não do que pode, de propósito. A alternativa
+# (enumerar o que PODE seguir o numeral: fim de segmento, mm, 49, gen, titanio,
+# gps...) parece mais fechada e é PIOR aqui, porque o vendedor escreve prosa
+# depois do modelo: "Ultra 2 impecable", "Ultra 2 como nuevo", "Ultra 2 con
+# caja". Cada um desses seria recusado por falta de permissão e cairia no
+# `watch_ultra_1`, que é exatamente a direção cara que este arquivo passou dois
+# rounds fechando. E, depois da pausa de frase, o que sobra para esta lista é
+# um trabalho estreito: só a frase de quantidade SEM pontuação nenhuma
+# ("Ultra 2 correas incluidas"), porque tudo o que vem depois de vírgula, ponto,
+# quebra de linha ou marcador de lista já não chega aqui.
 _RUIDO_APOS_NUMERO = (
     r"(?!\s*(?:eur|euros?|pavos|gb|tb|dias?|semanas?|meses?|a[nñ]os?|ciclos?"
     r"|unidades?|piezas?|correas?|pulseras?|km|cm)\b)"

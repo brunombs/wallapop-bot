@@ -16,6 +16,7 @@ em vez de cair no padrão. Os demais perfis chegam nas tarefas seguintes.
 from app.products.base import (  # noqa: F401
     CONDITIONS,
     EXCLUDED_CONDITIONS,
+    PAUSA_ENTRE_CAMPOS,
     ProductProfile,
     all_profiles,
     aplicar_efetivos,
@@ -25,6 +26,7 @@ from app.products.base import (  # noqa: F401
     get_profile,
     perfis_de_codigo,
     register,
+    texto_forte,
 )
 from app.products import generico  # noqa: F401,E402  (o import É o registro)
 from app.products import iphone  # noqa: F401,E402

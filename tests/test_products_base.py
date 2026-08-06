@@ -139,6 +139,47 @@ class TestPadroesDoContrato:
             p.key = "outro"  # type: ignore[misc]
 
 
+class TestTextoForte:
+    """Titulo + descricao com o LIMITE entre os dois campos preservado."""
+
+    def test_junta_com_pausa_de_frase(self):
+        from app.products.base import PAUSA_ENTRE_CAMPOS, texto_forte
+
+        assert PAUSA_ENTRE_CAMPOS == ". "
+        # O espaco apagaria o limite: um titulo terminado no nome do modelo e
+        # uma descricao comecada em numero viram "ultra 2", e o perfil do Watch
+        # le aquele "2" como geracao.
+        assert texto_forte("Apple Watch Ultra", "2 cargadores incluidos") == (
+            "Apple Watch Ultra. 2 cargadores incluidos"
+        )
+
+    def test_nao_dobra_a_pontuacao_que_ja_existe(self):
+        from app.products.base import texto_forte
+
+        assert texto_forte("Apple Watch Ultra.", "Impecable") == (
+            "Apple Watch Ultra. Impecable"
+        )
+        assert texto_forte("Apple Watch Ultra!", "Impecable") == (
+            "Apple Watch Ultra! Impecable"
+        )
+
+    @pytest.mark.parametrize(
+        "partes,esperado",
+        [
+            ((), ""),
+            ((None, None), ""),
+            (("", "  "), ""),
+            (("so o titulo", None), "so o titulo"),
+            ((None, "so a descricao"), "so a descricao"),
+            (("  com espaco  ", " e mais  "), "com espaco. e mais"),
+        ],
+    )
+    def test_campo_vazio_nao_vira_pontuacao_solta(self, partes, esperado):
+        from app.products.base import texto_forte
+
+        assert texto_forte(*partes) == esperado
+
+
 class TestEstadoDeclarado:
     def test_fixture_real_de_detalhe(self):
         attrs = load("item_detail.json")["type_attributes"]
