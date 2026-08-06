@@ -1,0 +1,254 @@
+"""Definição e registro dos perfis de produto."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Callable
+
+# Condições reconhecidas (comuns a todos os produtos)
+CONDITIONS = [
+    "novo", "excelente", "bom", "regular", "defeito_leve", "defeito_grave", "pecas", "unknown",
+]
+# Condições que não entram na base de referência nem podem ser "oportunidade"
+EXCLUDED_CONDITIONS = ("pecas", "defeito_grave")
+
+# O MENU de estado do Wallapop, em `type_attributes.condition` do detalhe. Os
+# valores são fechados e iguais em toda categoria (`un_opened`, `in_box`,
+# `new`, `as_good_as_new`, `good`, `fair`, `has_given_it_all`), então aqui a
+# régua é o próprio valor, e não um sufixo de nome de campo.
+#
+# Isto é deliberadamente agnóstico ao perfil: `spec_props` já nomeia chaves de
+# `type_attributes`, mas é lista por perfil e nasce vazia em vários deles,
+# então não serve como fonte de verdade sobre "o vendedor declarou o quê".
+#
+# O que, no menu, é declaração de defeito. Só este lado do menu tem uso: ver
+# `estado_declarado` para o porquê de o lado bom não valer nada.
+_ESTADO_DEFEITO = {"has_given_it_all"}   # "lo ha dado todo", o unico lado-defeito do menu
+
+
+def estado_declarado(attrs: dict | None) -> str | None:
+    """O que o vendedor CLICOU no menu de estado do Wallapop, cru, ou None.
+
+    Existe para uma coisa só: cruzar a declaração de DEFEITO com o texto (ver
+    `declarou_defeito`). O lado bom do menu (`new`, `as_good_as_new`) não vale
+    nota em lugar nenhum, e é de propósito.
+
+    O motivo é que este campo é a afirmação mais barata do anúncio: custa um
+    clique e ninguém confere. Deixá-lo entrar no prompt de extração junto dos
+    demais atributos estruturados sugeriria ao modelo um `condition` bom, o que
+    somaria nota e, pior, abriria a curva paciente de desconto, aquela que faz
+    um desconto absurdo ainda virar alerta. Ou seja: clicar "como nuevo"
+    compraria credibilidade para um preço fora da curva.
+
+    O atributo vem normalmente como `{"value": ..., "title": ..., "text": ...}`,
+    mas a API às vezes o achata em string, então os dois formatos são aceitos.
+    """
+    valor = ((attrs or {}).get("condition") or {})
+    return valor.get("value") if isinstance(valor, dict) else (valor or None)
+
+
+def declarou_defeito(attrs: dict | None) -> bool:
+    """O menu do Wallapop diz "lo ha dado todo" (`has_given_it_all`).
+
+    Sozinho não faz nada: pode ser erro de clique. Só pesa quando o TEXTO do
+    vendedor confirma o defeito, e aí a régua de quem rebaixa e quanto é do
+    perfil (`grave_defect_rx`), não desta função.
+    """
+    return (estado_declarado(attrs) or "") in _ESTADO_DEFEITO
+
+
+@dataclass(frozen=True)
+class ProductProfile:
+    key: str                    # identificador estável, ex: "macbook"
+    display_name: str           # nome exibido, ex: "MacBook"
+    noun: str                   # substantivo p/ os prompts, ex: "MacBook"
+    prompt_rules: str           # regras de extração específicas do produto
+    extra_fields: dict          # propriedades do schema JSON além das comuns
+    # data extraída -> (variant_key, fallback_key, lista de specs assumidas)
+    build_keys: Callable[[dict], tuple[str | None, str | None, list[str]]]
+    label: Callable[[str | None], str]  # variant_key -> rótulo humano
+    spec_props: tuple[str, ...]  # chaves de type_attributes p/ a linha de specs
+    example_url: str = ""        # exemplo de busca do Wallapop p/ o dashboard
+    # Nome no PLURAL, para os cabeçalhos que agrupam ("Produtos em geral",
+    # "Veículos (carros e motos)", "iPhones"). Existe porque o painel colava um
+    # "s" no fim do `display_name` quando ele não terminava em "s", e nome
+    # terminado em parêntese virava "Produtos (geral)s". Português não se
+    # pluraliza por sufixo, então cada perfil DECLARA o seu.
+    #
+    # Vazio = usa o `display_name` como está.
+    display_name_plural: str = ""
+    # BIBLIOTECA de regras por família de produto: (gatilho, texto). O bloco só
+    # entra no prompt quando o gatilho casa com o título de algum anúncio DO
+    # LOTE (ver `build_extraction_prompt`).
+    #
+    # Existe por causa do perfil genérico, que aceita qualquer produto de
+    # consumo e por isso quer acumular conhecimento sobre muitos deles (placa de
+    # vídeo hoje, iPad, teclado e monitor depois). Uma única `prompt_rules`
+    # crescendo até 500 linhas não custaria cota (a cota do bot é por
+    # REQUISIÇÃO por dia, e as regras vão uma vez por lote de 15-20 anúncios),
+    # mas custaria ATENÇÃO: quem atende o volume é um `flash-lite`, e afogar a
+    # regra que separa iPad Air 4 de iPad Air 5 em quatrocentas linhas sobre
+    # GPU degrada a extração de tudo. Com o gatilho, a biblioteca cresce sem
+    # que o prompt de um lote de mouses cresça junto.
+    #
+    # O gatilho lê SÓ o título, nunca a descrição: descrição é o campo onde o
+    # vendedor escreve à vontade, e deixá-la escolher qual regra entra no prompt
+    # daria a um terceiro hostil uma alavanca sobre a instrução do modelo.
+    prompt_blocks: tuple[tuple["re.Pattern[str]", str], ...] = ()
+    # variant_key -> True se a variante é imprecisa demais para avaliar preço
+    # (ex: MacBook Intel sem ano). Fica fora da base de referência e sem alerta.
+    is_ambiguous: Callable[[str | None], bool] = lambda _vk: False
+    # CORROBORAÇÃO (ADR 0008 da OLX): (data_extraído, texto_forte, texto_fraco)
+    # → (data_efetivo, evidência). O LLM às vezes INVENTA specs com convicção
+    # ("MacBook Pro" sem uma spec no texto → pro_m2_16_256 com confiança 1,0);
+    # esta função, determinística, mantém na chave de variante só o que tem
+    # evidência. texto_forte = título+descrição (palavra do vendedor);
+    # texto_fraco = atributos estruturados do Wallapop (auto-preenchidos,
+    # mentem chip). None = perfil sem corroboração (tudo passa).
+    corroborate: Callable[[dict, str, str], tuple[dict, dict]] | None = None
+    # data BRUTO do LLM -> descrição curta do que o catálogo não reconheceu, ou
+    # None. Só é consultado quando o anúncio É do produto mas nenhuma chave saiu:
+    # é o modelo novo que a lista fechada rejeita calada (ADR 0018 da OLX).
+    unknown_spec: Callable[[dict], str | None] = lambda _d: None
+    # data BRUTO do LLM -> item do catálogo que a IA recusou alegando não
+    # existir, ou None. É o inverso do unknown_spec: lá o catálogo não conhece o
+    # modelo (e quem avisa é o painel); aqui o catálogo conhece e a IA é que
+    # está errada, então o anúncio volta para a fila em vez de morrer calado
+    # (ADR 0019 da OLX). Só consultado quando a IA recusou o anúncio.
+    denied_spec: Callable[[dict], str | None] = lambda _d: None
+    # A régua do que é DEFEITO GRAVE, por perfil. Roda sobre a lista `defects`
+    # do LLM (frases curtas e diretas), não sobre a descrição inteira.
+    #
+    # Era global e calibrada para MacBook, onde tela trincada realmente condena
+    # o aparelho. Num iPhone, tela trincada é troca de peça barata e é o tipo de
+    # anúncio que se compra para revender: zerar significava que ele nunca
+    # viraria alerta, a nenhum preço.
+    #
+    # None = nenhum defeito declarado é grave por si só.
+    grave_defect_rx: "re.Pattern[str] | None" = None
+    # Sinais lidos direto do TEXTO do vendedor (título + descrição completa),
+    # devolvidos como nomes de flag. Complementa o `defects` do LLM em vez de
+    # substituí-lo, por dois motivos:
+    #
+    # 1. `sanitize_for_prompt` corta a descrição em 700 caracteres, e o aviso de
+    #    defeito ("obs: face id off") costuma estar DEPOIS do corte.
+    # 2. Sendo código puro, roda de novo em cada rescore de graça: melhorar uma
+    #    regex corrige todo o histórico sem gastar cota (ADR 0001 da OLX).
+    #
+    # None = perfil sem esta trilha (é o caso do MacBook).
+    text_flags: Callable[[str], list[str]] | None = None
+    # Ajuste em pontos que este produto aplica ao score, a partir do payload
+    # derivado (`analysis.extracted`, já com as `flags`). Positivo soma.
+    #
+    # Existe porque o score genérico conhecia `battery_cycles`, um campo que só
+    # o MacBook tem. Com os pesos do iPhone chegando, ele acumularia a quirk de
+    # cada produto até virar o lugar onde todo produto vaza.
+    score_penalty: Callable[[dict], float] = lambda _ext: 0.0
+    # Título -> True quando o anúncio está fora do escopo comercial deste
+    # perfil. Consultado na PERSISTÊNCIA, para o anúncio já nascer `skipped` e
+    # não gastar a requisição do enriquecimento, que é o recurso escasso.
+    #
+    # Recebe só o título, e não o anúncio inteiro, de propósito: os atributos
+    # estruturados da plataforma já auto-preencheram "M1" em MacBook Intel (ADR
+    # 0022 da OLX), e pular por causa deles seria perder um negócio sem nunca
+    # saber.
+    out_of_scope: Callable[[str], bool] = lambda _titulo: False
+    # Perfil SEM catálogo fechado monta a chave a partir do que a IA leu, e a
+    # IA reinventa a grafia a cada lote: "playstation 5 slim" hoje, "ps5 slim"
+    # amanhã. Cada grafia junta 3 anúncios, nenhuma chega aos 5 mínimos, e as
+    # duas ficam mudas para sempre, sem erro e sem log.
+    #
+    # Ligado, o prompt recebe as chaves que este perfil JÁ produziu, para a IA
+    # reutilizar em vez de reinventar. MacBook e iPhone derivam a chave de uma
+    # regra fechada e não têm o que convergir, então ficam no padrão.
+    afirma_chaves_conhecidas: bool = False
+    # AQUI HAVIA `intrinsic_score`: uma nota 0-100 que não vinha do desconto
+    # contra a mediana, estreada pelo perfil de mini PC (uso próprio, onde a
+    # pergunta é "esta máquina serve?" e não "está abaixo do mercado?").
+    #
+    # Saiu junto com o mini PC em 01/08/2026, e o motivo fica registrado porque
+    # a armadilha continua de pé para quem reintroduzir a ideia: o perfil
+    # calculava o processador e guardava em `eff["_cpu"]` (o payload EFETIVO),
+    # mas `derive` regrava `analysis.extracted` a partir do payload BRUTO do
+    # LLM (app/ai/extract.py) e descarta o efetivo. A nota lia `_cpu` de lá,
+    # achava vazio e devolvia 0.0 para TODA máquina. Resultado medido em
+    # produção: 4.968 anúncios coletados, 4.226 analisados, maior nota já
+    # produzida = 3 contra um limiar de 70, zero alertas em quatro dias.
+    #
+    # Ou seja: quem quiser nota intrínseca de novo precisa primeiro fazer
+    # `derive` preservar o payload efetivo. Sem isso, o perfil nasce mudo e
+    # nada no sistema reclama.
+    # Piso de preço (EUR inteiros) abaixo do qual o anúncio é ignorado tanto na
+    # base de comparáveis quanto na amostra de exemplos: existe contra preço
+    # SIMBÓLICO ("1 EUR", "10 EUR"), o "me chama" que o vendedor usa em vez de
+    # anunciar o preço real. O padrão (100 EUR) foi calibrado só com produto
+    # Apple, onde nada custa menos que isso. Perfil de produto barato (fone,
+    # ferramenta, instrumento) precisa BAIXAR este piso, senão nunca reúne um
+    # comparável sequer: `ref_count` fica preso em 0 para sempre, em silêncio,
+    # sem erro e sem log.
+    ref_price_floor_eur: int = 100
+
+
+# O que o CÓDIGO define, preenchido no import de cada módulo de perfil. É a
+# verdade de base e nunca é alterado em tempo de execução: quem sobrescreve
+# escreve no `_EFETIVO`, e apagar o override devolve exatamente isto.
+_REGISTRY: dict[str, ProductProfile] = {}
+# O mesmo perfil com o que o painel sobrescreveu (migração 030 da OLX, que
+# ainda vai ter equivalente aqui). Preenchido por `app/products/overrides.py`,
+# que é quem fala com o banco: este módulo não conhece `Session` nem tabela,
+# para `get_profile` continuar sendo leitura pura de memória (ela é chamada por
+# anúncio dentro do filtro de escopo, `fora_do_escopo` na OLX, e não pode
+# custar uma consulta).
+_EFETIVO: dict[str, ProductProfile] = {}
+_DEFAULT = "generico"
+
+
+def register(profile: ProductProfile) -> None:
+    _REGISTRY[profile.key] = profile
+    # Um perfil re-registrado (só acontece em teste) invalida a sobreposição
+    # antiga, que foi calculada em cima da versão anterior.
+    _EFETIVO.pop(profile.key, None)
+
+
+def get_profile(key: str | None) -> ProductProfile:
+    """Perfil pela chave; cai no padrão (generico) se desconhecido/nulo."""
+    k = key or ""
+    return _EFETIVO.get(k) or _REGISTRY.get(k) or _EFETIVO.get(_DEFAULT) or _REGISTRY[_DEFAULT]
+
+
+def all_profiles() -> list[ProductProfile]:
+    """Os perfis EFETIVOS: os de código e os que o painel criou.
+
+    Os de código vêm primeiro e em ordem de registro, e os criados depois em
+    ordem alfabética. Ordem estável importa mais do que parece: é ela que
+    define a ordem do `<select>` de tipo de produto e a dos grupos da aba
+    Modelos, e uma lista que dança a cada recarga é uma lista em que ninguém
+    encontra nada duas vezes no mesmo lugar.
+    """
+    de_codigo = list(_REGISTRY)
+    criados = sorted(k for k in _EFETIVO if k not in _REGISTRY)
+    return [get_profile(k) for k in (*de_codigo, *criados)]
+
+
+def perfis_de_codigo() -> list[ProductProfile]:
+    """Os perfis como o código os define, ignorando sobreposição.
+
+    Serve a quem precisa mostrar a diferença (o painel, para o botão "voltar ao
+    padrão") e a quem precisa recalculá-la (`app/products/overrides.py`).
+    """
+    return list(_REGISTRY.values())
+
+
+def aplicar_efetivos(mapa: dict[str, ProductProfile]) -> None:
+    """Troca o registro efetivo inteiro, de uma vez.
+
+    De uma vez, e não perfil a perfil, porque o worker analisa enquanto isto
+    roda: substituir o conteúdo num `clear()`+`update()` deixa a janela em que
+    o registro está pela metade menor que a de reconstruí-lo item a item.
+    """
+    _EFETIVO.clear()
+    _EFETIVO.update(mapa)
+
+
+def default_profile_key() -> str:
+    return _DEFAULT

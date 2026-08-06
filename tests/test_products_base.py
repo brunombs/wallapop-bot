@@ -1,0 +1,169 @@
+"""Testes da espinha dos perfis de produto (registro, sobreposicao, estado)."""
+import json
+from pathlib import Path
+
+import pytest
+
+from app.products.base import (
+    _EFETIVO,
+    _REGISTRY,
+    ProductProfile,
+    all_profiles,
+    aplicar_efetivos,
+    declarou_defeito,
+    default_profile_key,
+    estado_declarado,
+    get_profile,
+    perfis_de_codigo,
+    register,
+)
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def load(name):
+    return json.loads((FIXTURES / name).read_text())
+
+
+def perfil(key: str, **kwargs) -> ProductProfile:
+    """Perfil minimo, so com os campos obrigatorios, para exercitar o registro."""
+    base = dict(
+        key=key,
+        display_name=key.title(),
+        noun=key,
+        prompt_rules="",
+        extra_fields={},
+        build_keys=lambda _d: (None, None, []),
+        label=lambda _vk: key,
+        spec_props=(),
+    )
+    base.update(kwargs)
+    return ProductProfile(**base)
+
+
+@pytest.fixture(autouse=True)
+def registro_limpo():
+    """Cada teste mexe em dicionarios de modulo, entao restaura o estado depois."""
+    reg = dict(_REGISTRY)
+    efe = dict(_EFETIVO)
+    yield
+    _REGISTRY.clear()
+    _REGISTRY.update(reg)
+    _EFETIVO.clear()
+    _EFETIVO.update(efe)
+
+
+class TestRegistro:
+    def test_registra_e_recupera(self):
+        p = perfil("generico")
+        register(p)
+        assert get_profile("generico") is p
+        assert p in perfis_de_codigo()
+        assert p in all_profiles()
+
+    def test_chave_desconhecida_cai_no_padrao(self):
+        assert default_profile_key() == "generico"
+        p = perfil("generico")
+        register(p)
+        register(perfil("iphone"))
+        assert get_profile("nao_existe") is p
+        assert get_profile(None) is p
+        assert get_profile("") is p
+
+    def test_ordem_estavel_codigo_antes_de_criado(self):
+        register(perfil("generico"))
+        register(perfil("iphone"))
+        aplicar_efetivos({"zzz": perfil("zzz"), "aaa": perfil("aaa")})
+        chaves = [p.key for p in all_profiles()]
+        assert chaves == ["generico", "iphone", "aaa", "zzz"]
+
+
+class TestSobreposicao:
+    def test_efetivo_ganha_do_codigo(self):
+        register(perfil("generico"))
+        sobreposto = perfil("generico", display_name="Generico do painel")
+        aplicar_efetivos({"generico": sobreposto})
+        assert get_profile("generico") is sobreposto
+        # o registro de codigo continua intacto (e a verdade de base)
+        assert perfis_de_codigo()[0].display_name == "Generico"
+
+    def test_re_registro_invalida_o_efetivo(self):
+        register(perfil("generico"))
+        aplicar_efetivos({"generico": perfil("generico", display_name="Sobreposto")})
+        novo = perfil("generico", display_name="Nova versao do codigo")
+        register(novo)
+        assert get_profile("generico") is novo
+
+    def test_aplicar_efetivos_troca_o_mapa_inteiro(self):
+        register(perfil("generico"))
+        antigo = perfil("generico", display_name="Antigo")
+        aplicar_efetivos({"generico": antigo})
+        novo = perfil("generico", display_name="Novo")
+        aplicar_efetivos({"generico": novo})
+        assert get_profile("generico") is novo
+        # o mapa anterior foi descartado, nao mesclado
+        aplicar_efetivos({})
+        assert get_profile("generico").display_name == "Generico"
+
+
+class TestPadroesDoContrato:
+    def test_piso_de_preco_em_euros(self):
+        assert perfil("generico").ref_price_floor_eur == 100
+
+    def test_padroes_inertes(self):
+        p = perfil("generico")
+        assert p.is_ambiguous("qualquer") is False
+        assert p.corroborate is None
+        assert p.unknown_spec({}) is None
+        assert p.denied_spec({}) is None
+        assert p.grave_defect_rx is None
+        assert p.text_flags is None
+        assert p.score_penalty({}) == 0.0
+        assert p.out_of_scope("qualquer titulo") is False
+        assert p.afirma_chaves_conhecidas is False
+        assert p.prompt_blocks == ()
+        assert p.display_name_plural == ""
+        assert p.example_url == ""
+
+    def test_e_imutavel(self):
+        from dataclasses import FrozenInstanceError
+
+        p = perfil("generico")
+        with pytest.raises(FrozenInstanceError):
+            p.key = "outro"  # type: ignore[misc]
+
+
+class TestEstadoDeclarado:
+    def test_fixture_real_de_detalhe(self):
+        attrs = load("item_detail.json")["type_attributes"]
+        assert attrs["condition"]["value"] == "as_good_as_new"
+        assert estado_declarado(attrs) == "as_good_as_new"
+        # o lado bom do menu nunca vale nota
+        assert declarou_defeito(attrs) is False
+
+    def test_lado_defeito_do_menu(self):
+        attrs = {"condition": {"value": "has_given_it_all", "text": "Lo ha dado todo"}}
+        assert estado_declarado(attrs) == "has_given_it_all"
+        assert declarou_defeito(attrs) is True
+
+    @pytest.mark.parametrize(
+        "valor",
+        ["un_opened", "in_box", "new", "as_good_as_new", "good", "fair"],
+    )
+    def test_demais_valores_do_menu_nao_sao_defeito(self, valor):
+        attrs = {"condition": {"value": valor}}
+        assert estado_declarado(attrs) == valor
+        assert declarou_defeito(attrs) is False
+
+    def test_sem_condition_ou_sem_attrs(self):
+        assert estado_declarado(None) is None
+        assert estado_declarado({}) is None
+        assert estado_declarado({"condition": {}}) is None
+        assert estado_declarado({"condition": None}) is None
+        assert declarou_defeito(None) is False
+        assert declarou_defeito({}) is False
+
+    def test_condition_como_string_crua(self):
+        """A API as vezes devolve o atributo achatado; nao pode explodir."""
+        assert estado_declarado({"condition": "has_given_it_all"}) == "has_given_it_all"
+        assert declarou_defeito({"condition": "has_given_it_all"}) is True
