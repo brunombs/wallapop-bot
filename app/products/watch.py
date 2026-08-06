@@ -138,6 +138,10 @@ def _partes(model_key: str) -> tuple[str, int]:
     return nome, int(ger)
 
 
+def _e_ultra(model_key: str) -> bool:
+    return model_key.startswith(f"{_PREFIXO}_{_ULTRA_NOME}_")
+
+
 def _config(model_key: str) -> tuple[int, tuple[int, ...], tuple[str, ...]]:
     """(ano, caixas, materiais) do modelo canônico.
 
@@ -328,10 +332,16 @@ _LINHA_ULTRA_RX = re.compile(rf"\b{_ULTRA_NOME}\b")
 def _eco_alternativas(model_key: str) -> list[str]:
     """As grafias que PROVAM aquele modelo no texto do vendedor.
 
-    O Series aceita as três formas com que o vendedor espanhol escreve a
-    geração ("series 10", "serie 10", "s10") mais o "watch 10" do título curto;
-    o Ultra aceita "ultra 2", e o Ultra 1 aceita também o "ultra" seco, que é
-    como a Apple batizou o aparelho de 2022.
+    O Series aceita "series 10"/"serie 10" e a forma curta do título ("watch
+    10", "watch s10"); o Ultra aceita "ultra 2", e o Ultra 1 aceita também o
+    "ultra" seco, que é como a Apple batizou o aparelho de 2022.
+
+    A forma curta `s{ger}` NÃO vale solta, e isto não é preciosismo: "s10" é
+    grafia de OUTRA marca, e um "vendo también un Galaxy S10" no mesmo anúncio
+    corroboraria um Series 10 que não está à venda ali, jogando o preço do
+    relógio na mediana de uma variante que não é a dele. Exigir o "watch" ao
+    lado custa perder o anúncio que escreve só "S10" (que sai calado, o lado
+    barato de errar) e mata o falso positivo inteiro.
     """
     nome, ger = _partes(model_key)
     if nome == _ULTRA_NOME:
@@ -339,23 +349,104 @@ def _eco_alternativas(model_key: str) -> list[str]:
         if ger == 1:
             alternativas.append(_ULTRA_NOME)
         return alternativas
-    return [rf"series?\s*{ger}", rf"s{ger}", rf"watch\s*{ger}"]
+    return [rf"series?\s*{ger}", rf"watch\s*s?{ger}"]
 
 
 def _eco_rx(model_key: str) -> "re.Pattern[str]":
     return re.compile(r"\b(?:" + "|".join(_eco_alternativas(model_key)) + r")\b")
 
 
+# A geração do Ultra NOMEADA no texto, nas três grafias que o vendedor espanhol
+# usa: numeral ("ultra 2", "ultra 2a"), ordinal por extenso ("ultra segunda
+# generación") e romano ("Ultra II"), que é como a própria Apple escreve no
+# material de marketing.
+#
+# Duas armadilhas, e as duas custam dinheiro se passarem:
+#
+# - "de segunda mano" é "usado", não a segunda geração, e é das frases mais
+#   comuns do Wallapop. Por isso o ordinal EXIGE "generación" logo em seguida;
+# - "Ultra 49 mm" é a CAIXA. Por isso o numeral aceita só um dígito: nenhuma
+#   geração de Ultra é 42, 46 ou 49, e o dia em que existir um Ultra 10 ele
+#   ainda ecoa pela alegação da IA (`_eco_rx`), que é o caminho normal.
+_ORDINAIS_ULTRA = {
+    "primera": 1, "segunda": 2, "tercera": 3, "cuarta": 4, "quinta": 5,
+    "sexta": 6, "septima": 7, "octava": 8, "novena": 9,
+}
+# Do mais longo para o mais curto: a alternância do `re` para no primeiro que
+# casar, e "i" antes de "ii" leria "Ultra III" como Ultra 1.
+_ROMANOS_ULTRA = {"viii": 8, "vii": 7, "iii": 3, "vi": 6, "iv": 4, "ii": 2, "v": 5, "i": 1}
+_ULTRA_GERACAO_RX = re.compile(
+    rf"\b{_ULTRA_NOME}\s*(?:gen(?:eracion)?\s*)?([1-9])\s*a?\b"
+    rf"|\b{_ULTRA_NOME}\s*({'|'.join(_ORDINAIS_ULTRA)})\s*gen(?:eracion)?\b"
+    rf"|\b{_ULTRA_NOME}\s*({'|'.join(_ROMANOS_ULTRA)})\b"
+)
+
+
+def _geracoes_ultra_no_texto(texto: str) -> set[int]:
+    """Todas as gerações de Ultra que o texto NOMEIA."""
+    achadas: set[int] = set()
+    for numeral, ordinal, romano in _ULTRA_GERACAO_RX.findall(texto):
+        if numeral:
+            achadas.add(int(numeral))
+        elif ordinal:
+            achadas.add(_ORDINAIS_ULTRA[ordinal])
+        else:
+            achadas.add(_ROMANOS_ULTRA[romano])
+    return achadas
+
+
+# Todo tamanho de caixa que a Apple já vendeu, e não só os do escopo: quem lê
+# esta lista é o guarda de ambiguidade abaixo, e ele precisa RECONHECER o 45mm
+# de uma correa antiga para saber que o texto nomeia dois tamanhos.
+_CAIXAS_CONHECIDAS = (38, 40, 41, 42, 44, 45, 46, 49)
+# O que, vindo logo depois de um número, prova que ele NÃO era um tamanho de
+# caixa. `_texto` apaga a pontuação, então "Series 10, 46 euros" chega aqui como
+# "series 10 46 euros" e cairia no ramo da adjacência: é a unidade que separa um
+# tamanho de um preço.
+#
+# CUSTO ACEITO e registrado: "46€" perde o símbolo em `_texto` e vira um "46"
+# nu, que esta lista não alcança. Sobra o guarda de ambiguidade, que só age
+# quando outro tamanho aparece no texto. Um preço de dois dígitos colado na
+# geração num anúncio que não diz a caixa continua podendo virar caixa.
+_RUIDO_APOS_NUMERO = (
+    r"(?!\s*(?:eur|euros?|pavos|gb|tb|dias?|semanas?|meses?|a[nñ]os?|ciclos?"
+    r"|unidades?|piezas?|km|cm)\b)"
+)
+
+
 def _eco_caixa_rx(model_key: str, caixa: int) -> "re.Pattern[str]":
-    """O eco da caixa: "46mm", "46 mm", ou o número solto COLADO à geração.
+    """O eco de UM tamanho de caixa: "46mm", "46 mm", ou o número COLADO à geração.
 
     A adjacência não é enfeite: um "46" solto em qualquer lugar do anúncio é
-    tão provavelmente um preço, um envio ou um número de série quanto uma
-    caixa, e ler o 46mm onde o vendedor tem um 42mm compara o aparelho com a
-    mediana MAIS CARA, que é o erro que produz alerta falso.
+    tão provavelmente um preço ou um envio quanto uma caixa, e ler 46mm onde o
+    vendedor tem 42mm compara o aparelho com a mediana MAIS CARA, que é o erro
+    que produz alerta falso.
+
+    Esta função só diz se AQUELE tamanho aparece. Quem decide se ele está
+    provado é `_caixa_provada`, porque um anúncio pode nomear dois.
     """
     eco = "|".join(_eco_alternativas(model_key))
-    return re.compile(rf"\b{caixa}\s*mm\b|\b(?:{eco})\s*{caixa}\b")
+    return re.compile(
+        rf"\b{caixa}\s*mm\b|\b(?:{eco})\s*{caixa}\b{_RUIDO_APOS_NUMERO}"
+    )
+
+
+def _caixa_provada(model_key: str, caixa: int, texto: str) -> bool:
+    """O texto nomeia aquele tamanho de caixa, e SÓ ele.
+
+    O "só ele" é o guarda que faltava: a correa é cotada em mm no Wallapop, e
+    "Series 10 42mm, incluyo correa de 46 mm" tem os dois números. Ler o da
+    correa precificaria um 42mm contra a mediana do 46mm, que é mais alta, e
+    essa é a direção do alerta falso.
+
+    Ambíguo é ambíguo nos DOIS sentidos: quando o anúncio nomeia dois tamanhos,
+    nem o que a IA alegou escapa, e a chave cai para a caixa base (a mais
+    barata). Perde-se a precisão do anúncio que dá o relógio e a correa em
+    tamanhos diferentes; ganha-se não medir um aparelho contra a variante
+    errada, que é o que custa caro.
+    """
+    achadas = {c for c in _CAIXAS_CONHECIDAS if _eco_caixa_rx(model_key, c).search(texto)}
+    return achadas == {caixa}
 
 
 # O eco de cada material. O titânio é o que custa mais caro, então é o que a IA
@@ -414,29 +505,63 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     if model is None:
         return eff, ev
 
-    rx = _eco_rx(model)
-    for texto, marca in ((strong, "text"), (weak, "props")):
-        if rx.search(texto):
-            ev["model"] = marca
-            break
-        if model.startswith(f"{_PREFIXO}_{_ULTRA_NOME}_") and _LINHA_ULTRA_RX.search(texto):
-            # A linha ecoa, a geração não. Cai para o Ultra 1: comparar contra a
-            # mediana mais barata da linha é o pior caso, e é preferível a sair
-            # sem chave (calado) ou a medir um Ultra 1 contra a mediana do 2.
+    # A GERAÇÃO DO ULTRA vem do texto quando o texto a nomeia, e vem ANTES do
+    # eco da alegação por dois motivos que custam dinheiro:
+    #
+    # - a alegação de Ultra 1 ecoa no "ultra" seco (é o nome comercial do
+    #   aparelho de 2022), então um "Apple Watch Ultra 3" lido como Ultra 1
+    #   passaria pelo eco sem nada acusar;
+    # - a queda para o Ultra 1, quando a alegação não ecoa, disparava mesmo com
+    #   o vendedor escrevendo "Ultra 2". Os dois casos fazem o mesmo estrago
+    #   duplo: medem o anúncio contra uma variante que não é a dele E
+    #   contaminam a mediana do `watch_ultra_1` com aparelho mais caro, o que
+    #   faz o Ultra 1 legítimo parecer pechincha (alerta falso, o erro caro).
+    #
+    # A régua é a mesma da caixa: provado é o texto nomear AQUELA e só aquela.
+    # Nomeando outra, ou mais de uma, o texto manda e fica a mais barata.
+    lido_do_texto = False
+    if _e_ultra(model):
+        gers_forte = _geracoes_ultra_no_texto(strong)
+        gers_fraco = _geracoes_ultra_no_texto(weak)
+        gers = gers_forte or gers_fraco
+        if gers:
+            ev["model"] = ev["geracao"] = "text" if gers_forte else "props"
+            # Mais de uma geração nomeada ("Ultra 2, cambio por Ultra 3") não
+            # prova nenhuma: fica a mais barata, que é o pior caso. Uma só, e
+            # ela manda, tenha a IA acertado ou não.
+            eff["geracao"] = min(gers)
+            lido_do_texto = True
+
+    if not lido_do_texto:
+        # A ordem é a da FORÇA da evidência, e não a do texto: o eco completo da
+        # alegação vence em qualquer um dos dois campos antes de qualquer queda,
+        # senão um "ultra" seco no título descartaria o "ultra 2" inteiro que
+        # está nos atributos estruturados (e, com ele, o teto de confiança que
+        # aquela procedência exige).
+        rx = _eco_rx(model)
+        if rx.search(strong):
+            ev["model"] = "text"
+        elif rx.search(weak):
+            ev["model"] = "props"
+        elif _e_ultra(model) and (
+            _LINHA_ULTRA_RX.search(strong) or _LINHA_ULTRA_RX.search(weak)
+        ):
+            # Só a LINHA ecoa, e o texto não nomeia geração nenhuma. Cai para o
+            # Ultra 1, que é o nome comercial do aparelho de 2022 e a variante
+            # mais barata da linha: o pior caso, que é a régua deste perfil.
+            ev["model"] = "text" if _LINHA_ULTRA_RX.search(strong) else "props"
             eff["geracao"] = None
             ev["geracao"] = "none"
-            ev["model"] = marca
-            break
-    else:
-        eff["linha"] = None   # sem eco não há chave: o anúncio fica sem comparável
-        ev["model"] = "none"
-        return eff, ev
+        else:
+            eff["linha"] = None   # sem eco não há chave: fica sem comparável
+            ev["model"] = "none"
+            return eff, ev
     if ev.get("model") == "props":
         ev["confidence_cap"] = 0.4
 
     model = _normalize_model(eff.get("linha"), eff.get("geracao")) or model
     caixa = _to_int(data.get("caixa_mm"))
-    if caixa is not None and not _eco_caixa_rx(model, caixa).search(tudo):
+    if caixa is not None and not _caixa_provada(model, caixa, tudo):
         eff["caixa_mm"] = None   # _build_keys assume a caixa base
         ev["caixa_mm"] = "none"
     material = _texto(data.get("material"))

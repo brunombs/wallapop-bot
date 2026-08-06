@@ -308,6 +308,7 @@ class TestCorroboracaoDoModelo:
             "apple watch serie 10 como nuevo",
             "vendo apple watch s10 con caja",
             "apple watch 10 con caja",
+            "apple watch s10 46mm",
         ],
     )
     def test_eco_da_geracao_no_texto_forte(self, texto):
@@ -334,6 +335,21 @@ class TestCorroboracaoDoModelo:
         assert ev.get("model") == "none"
         assert vk is None
 
+    @pytest.mark.parametrize(
+        "texto",
+        [
+            # A forma "s10" e de OUTRA marca aqui: sem exigir o "watch" ao lado,
+            # o galaxy do anuncio ao lado corroboraria um Series 10 que nao
+            # existe, e o preco do relogio entraria na mediana errada.
+            "apple watch, tambien vendo samsung galaxy s10",
+            "vendo apple watch y un galaxy s10 barato",
+        ],
+    )
+    def test_a_forma_curta_de_outra_marca_nao_prova_a_serie(self, texto):
+        vk, _assumed, ev = _chave(_series(10), texto)
+        assert ev.get("model") == "none"
+        assert vk is None
+
     def test_ultra_com_numero_ecoa(self):
         vk, _assumed, ev = _chave({"linha": "ultra", "geracao": 2}, "apple watch ultra 2")
         assert ev.get("model") == "text"
@@ -353,6 +369,85 @@ class TestCorroboracaoDoModelo:
         vk, _assumed, ev = _chave({"linha": "ultra", "geracao": 2}, "reloj apple con correa")
         assert ev.get("model") == "none"
         assert vk is None
+
+
+class TestGeracaoDoUltraVemDoTexto:
+    """A queda para o Ultra 1 só vale quando o texto NÃO nomeia outra geração.
+
+    Cair para o Ultra 1 com o vendedor escrevendo "Ultra 2" faz duas coisas
+    caras de uma vez: contamina a mediana do `watch_ultra_1` com aparelho mais
+    caro (e aí o Ultra 1 legítimo passa a parecer pechincha, que é alerta falso)
+    e mede o anúncio contra uma variante que não é a dele.
+    """
+
+    @pytest.mark.parametrize(
+        "alegada,texto,esperado",
+        [
+            # A IA erra a geração e o vendedor escreve a certa: manda o vendedor.
+            (3, "apple watch ultra 2 impecable", "watch_ultra_2"),
+            (1, "apple watch ultra 3 nuevo", "watch_ultra_3"),
+            # Ordinal por extenso, como meio Wallapop escreve.
+            (2, "apple watch ultra segunda generacion", "watch_ultra_2"),
+            (1, "apple watch ultra tercera generacion", "watch_ultra_3"),
+            # Numeral romano, que a propria Apple usa no material de marketing.
+            (2, "apple watch ultra II 49mm titanio", "watch_ultra_2"),
+            (1, "apple watch ultra III con caja", "watch_ultra_3"),
+            # Ordinal abreviado.
+            (3, "apple watch ultra 2a generacion", "watch_ultra_2"),
+        ],
+    )
+    def test_a_geracao_nomeada_no_texto_manda(self, alegada, texto, esperado):
+        vk, _assumed, ev = _chave({"linha": "ultra", "geracao": alegada}, texto)
+        assert vk == esperado
+        assert ev.get("geracao") == "text"
+
+    @pytest.mark.parametrize(
+        "texto",
+        [
+            "vendo apple watch ultra impecable",
+            # "De segunda mano" e "usado", nao a segunda geracao: e das frases
+            # mais comuns do Wallapop, e le-la como geracao mandaria um Ultra 1
+            # para a mediana do Ultra 2.
+            "apple watch ultra de segunda mano, poco uso",
+            # 49mm e a CAIXA, nao a geracao.
+            "apple watch ultra 49 mm titanio",
+        ],
+    )
+    def test_sem_geracao_nomeada_continua_caindo_para_o_primeiro(self, texto):
+        vk, _assumed, ev = _chave({"linha": "ultra", "geracao": 2}, texto)
+        assert vk == "watch_ultra_1"
+        assert ev.get("geracao") == "none"
+
+    def test_o_texto_ambiguo_cai_para_a_geracao_mais_barata(self):
+        # Duas geracoes nomeadas e nenhuma provada: a mais barata e o pior caso.
+        vk, _assumed, _ev = _chave(
+            {"linha": "ultra", "geracao": 3}, "apple watch ultra 2, cambio por ultra 3"
+        )
+        assert vk == "watch_ultra_2"
+
+    def test_props_com_a_geracao_inteira_ganha_do_ultra_seco_do_texto(self):
+        # A evidencia existe nos atributos estruturados: descarta-la deixaria o
+        # anuncio na mediana errada E sem o teto de confianca que ela merece.
+        eff, ev = _corroborate(
+            {"linha": "ultra", "geracao": 2},
+            "vendo apple watch ultra impecable",
+            "apple watch ultra 2",
+        )
+        vk, _fb, _assumed = WATCH.build_keys(eff)
+        assert vk == "watch_ultra_2"
+        assert ev.get("model") == "props"
+        assert ev.get("confidence_cap") == 0.4
+
+    def test_geracao_so_nos_props_quando_a_alegada_nao_ecoa(self):
+        eff, ev = _corroborate(
+            {"linha": "ultra", "geracao": 3},
+            "vendo apple watch ultra impecable",
+            "apple watch ultra 2",
+        )
+        vk, _fb, _assumed = WATCH.build_keys(eff)
+        assert vk == "watch_ultra_2"
+        assert ev.get("geracao") == "props"
+        assert ev.get("confidence_cap") == 0.4
 
 
 class TestCorroboracaoDaCaixa:
@@ -383,6 +478,47 @@ class TestCorroboracaoDaCaixa:
         )
         assert vk.startswith("watch_series_10_42_")
         assert "caixa" in assumed
+
+    def test_preco_colado_na_geracao_nao_prova_a_caixa(self):
+        # `_texto` apaga a pontuacao, entao "series 10, 46 euros" vira
+        # "series 10 46" e cairia no ramo da adjacencia: e a unidade que separa
+        # um tamanho de caixa de um preco.
+        vk, assumed, ev = _chave(
+            _series(10, caixa_mm=46), "apple watch series 10, 46 euros menos que en tienda"
+        )
+        assert vk.startswith("watch_series_10_42_")
+        assert "caixa" in assumed
+        assert ev.get("caixa_mm") == "none"
+
+    def test_correa_de_outro_tamanho_nao_prova_a_caixa(self):
+        # A correa e cotada em mm no Wallapop. Ler o mm dela como caixa
+        # precificaria um 42mm contra a mediana do 46mm, que e mais alta: a
+        # direcao do alerta falso.
+        vk, assumed, ev = _chave(
+            _series(10, caixa_mm=46),
+            "apple watch series 10 42mm, incluyo correa de 46 mm de regalo",
+        )
+        assert vk.startswith("watch_series_10_42_")
+        assert "caixa" in assumed
+        assert ev.get("caixa_mm") == "none"
+
+    def test_dois_tamanhos_no_texto_nao_provam_nem_o_alegado(self):
+        # O sentido inverso do mesmo guarda: nem o tamanho que a IA alegou
+        # escapa quando o anuncio nomeia dois. Ambiguo e ambiguo nos dois lados.
+        vk, assumed, _ev = _chave(
+            _series(10, caixa_mm=42),
+            "apple watch series 10 42mm, incluyo correa de 46 mm de regalo",
+        )
+        assert vk.startswith("watch_series_10_42_")
+        assert "caixa" in assumed
+
+    def test_um_tamanho_so_no_texto_continua_provando(self):
+        vk, assumed, _ev = _chave(
+            _series(10, caixa_mm=46),
+            "apple watch series 10 46mm, incluyo dos correas de regalo",
+        )
+        assert vk.startswith("watch_series_10_46_")
+        assert "caixa" not in assumed
 
 
 class TestCorroboracaoDoMaterial:
