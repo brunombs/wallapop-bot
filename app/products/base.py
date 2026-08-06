@@ -156,6 +156,14 @@ class ProductProfile:
     # seria um número que não explica nada.
     #
     # Perfil SEM `corroborate` não vê diferença (efetivo == bruto).
+    #
+    # DEVER de quem escreve `corroborate`: o efetivo apaga o que não tem
+    # evidência, e apagar demais mata este aviso. Quando a informação que o
+    # painel precisa não cabe no campo normal (o MacBook zera o `chip` tanto
+    # para "ninguém confirmou o M3" quanto para "o catálogo não conhece este
+    # M5 Ultra", e os dois casos têm destinos opostos), o jeito é um campo
+    # PARALELO no efetivo (lá: `chip_desconhecido`), que `build_keys` não lê.
+    # Assim o aviso sobrevive e nenhuma chave nasce de dado sem evidência.
     unknown_spec: Callable[[dict], str | None] = lambda _d: None
     # data BRUTO do LLM -> item do catálogo que a IA recusou alegando não
     # existir, ou None. É o inverso do unknown_spec: lá o catálogo não conhece o

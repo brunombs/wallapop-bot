@@ -705,10 +705,14 @@ class TestSinais:
             "cristal impecable",
             "lentes impecables, como nuevas",
             "cristal original de ray-ban",
-            # O enchimento e de DUAS palavras: mais que isso o substantivo e o
-            # defeito nao falam mais um do outro ("lentes de sol, la funda esta
-            # rayada" nao e lente rayada).
+            # Quem segura este aqui e a VIRGULA, e nao o orcamento de palavras
+            # (o enchimento e de tres): `\w+\s+` nao atravessa pontuacao, entao
+            # a folga nunca vaza para a frase seguinte, por mais curta que ela
+            # seja. O que esta rayada e a funda, e nao a lente.
             "lentes de sol, la funda de carga esta rayada",
+            # Sem virgula e fora do orcamento de tres palavras: aqui quem
+            # segura e a distancia.
+            "lentes de sol y la funda de carga esta rayada",
         ],
     )
     def test_frase_inocente_nao_vira_lente_rayada(self, texto):

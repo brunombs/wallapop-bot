@@ -471,6 +471,21 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     chip, chip_ev = _chip_evidence(data.get("chip"), strong, weak)
     eff["chip"] = chip
     ev["chip"] = chip_ev
+    # O chip que o CATALOGO nao conhece, preservado num campo PARALELO do
+    # efetivo. Sem isto o aviso de chip novo (ADR 0018) era codigo morto:
+    # `_chip_evidence` devolve None tanto para "M3 que ninguem confirmou"
+    # quanto para "M5 Ultra que nao existe na lista", e o payload efetivo (que
+    # e o que o hook `unknown_spec` recebe, ver base.py) perdia a diferenca
+    # entre os dois. O chip novo sumia calado, que e exatamente o que aquele
+    # ADR existe para impedir.
+    #
+    # PARALELO, e nao no lugar do `chip`: nenhuma chave pode nascer daqui.
+    # `build_keys` le `chip`, que continua None, entao o anuncio segue sem
+    # variante e sem entrar na base de referencia. O campo so fala com o
+    # painel.
+    bruto = (data.get("chip") or "").strip().lower()
+    if bruto and bruto != "unknown" and normalize_chip(bruto) is None:
+        eff["chip_desconhecido"] = bruto
     if chip_ev == "props":
         # Chip so no campo estruturado = o cenario exato do bug original da
         # OLX ("M1" auto-preenchido num Intel). Mesma regua: <= 0.4.
@@ -581,9 +596,19 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
 def _unknown_spec(data: dict) -> str | None:
     """O que impediu a chave: familia ou chip fora do catalogo.
 
-    Le o dado BRUTO do LLM de proposito. No efetivo, o chip nao corroborado ja
-    virou None, e ai nao da para distinguir "chip que ninguem confirmou"
-    (normal) de "chip que o catalogo nao conhece" (o caso que interessa).
+    Recebe o payload EFETIVO (pos-corroboracao), que e o contrato do hook em
+    base.py e vale para todos os perfis.
+
+    O chip vem do campo PARALELO `chip_desconhecido`, que `_corroborate`
+    preenche. Antes dele isto lia o `chip` cru, e tinha de ler: no efetivo, o
+    chip nao corroborado ja virou None, e ai nao da para distinguir "chip que
+    ninguem confirmou" (normal, silencio) de "chip que o catalogo nao conhece"
+    (o caso do ADR 0018). O campo paralelo devolve essa diferenca sem devolver
+    junto o risco de uma chave nascer de um chip inventado.
+
+    A FAMILIA continua sendo lida direto: `_corroborate` nao apaga familia fora
+    do catalogo (ela nao passa pelos guardas de `familia_valida`, que so falam
+    das combinacoes conhecidas), entao o dado ainda esta la no efetivo.
 
     "intel" sai CALADO: normalize_chip o reconhece, entao ele nao cai aqui.
     Fora do corte e decisao, nao catalogo incompleto (como o iPhone 12).
@@ -591,6 +616,15 @@ def _unknown_spec(data: dict) -> str | None:
     fam = (data.get("family") or "").strip().lower()
     if fam and fam != "unknown" and fam not in FAMILIES:
         return f"familia {fam}"
+    desconhecido = (data.get("chip_desconhecido") or "").strip().lower()
+    if desconhecido:
+        return f"chip {desconhecido}"
+    # O mesmo aviso para quem chamar com o payload BRUTO (perfil sem
+    # corroboracao, teste, chamada direta). Sob o contrato este ramo e INERTE,
+    # e nao "por enquanto": o efetivo so carrega em `chip` o que
+    # `normalize_chip` aceita ou None, e ha teste que prova isso
+    # (`test_o_chip_do_efetivo_e_sempre_canonico_ou_nulo`). Ou seja, ele nunca
+    # duplica o aviso de cima nem dispara em falso.
     chip = (data.get("chip") or "").strip().lower()
     if chip and chip != "unknown" and normalize_chip(chip) is None:
         return f"chip {chip}"
@@ -712,7 +746,12 @@ PROFILE = ProductProfile(
     label=variant_label,
     is_ambiguous=is_ambiguous,
     corroborate=_corroborate,
-    unknown_spec=_unknown_spec,  # sem isto um chip novo sumiria calado (ADR 0018)
+    # Sem isto um chip novo sumiria calado (ADR 0018). O que mantem a aposta de
+    # pe sob o contrato do payload efetivo e o campo paralelo
+    # `chip_desconhecido`, escrito por `_corroborate`: ele carrega a string do
+    # chip que o catalogo nao conhece ate o painel, sem que chave nenhuma possa
+    # nascer dela.
+    unknown_spec=_unknown_spec,
     denied_spec=_denied_spec,    # sem isto a recusa em bloco mata o lote (ADR 0019)
     grave_defect_rx=_GRAVE_RX,
     score_penalty=_score_penalty,

@@ -617,6 +617,75 @@ class TestSilencioDoEscopo:
         assert _unknown_spec({"family": "unknown", "chip": "unknown"}) is None
 
 
+class TestAvisoSobreviveNoPayloadEfetivo:
+    """O hook `unknown_spec` recebe o payload EFETIVO (contrato em base.py).
+
+    O aviso de chip novo (ADR 0018) morria ai: `_chip_evidence` devolve None
+    para tudo que o catalogo nao normaliza, entao o efetivo nunca carregava a
+    string do chip e o ramo virava codigo morto. Quem preserva a informacao
+    agora e `chip_desconhecido`, um campo PARALELO: o chip principal continua
+    None, para nenhuma chave nascer de um chip que ninguem reconhece.
+    """
+
+    @pytest.mark.parametrize(
+        "chip,strong",
+        [
+            ("m5 ultra", "macbook air m5 ultra 16gb precintado"),
+            ("snapdragon", "portatil con snapdragon x elite"),
+            ("ryzen 7", "macbook con ryzen 7 dentro"),
+        ],
+    )
+    def test_chip_fora_do_catalogo_chega_ao_aviso(self, chip, strong):
+        eff, _ev = _corroborate({"family": "air", "chip": chip}, strong, "")
+        assert eff["chip_desconhecido"] == chip
+        assert _unknown_spec(eff) == f"chip {chip}"
+
+    def test_o_chip_desconhecido_nao_vira_chave(self):
+        # O ponto do campo paralelo: ele avisa e nao pontua. Chave nascida de um
+        # chip que o catalogo nao conhece viraria preco de referencia de si
+        # mesma (a licao do `iphone_17_128` fantasma da OLX).
+        eff, _ev = _corroborate(
+            {"family": "air", "chip": "m5 ultra", "ram_gb": 16}, "macbook air m5 ultra", ""
+        )
+        assert eff["chip"] is None
+        assert MACBOOK.build_keys(eff)[0] is None
+
+    def test_chip_conhecido_sem_eco_continua_sem_aviso(self):
+        # O caso NORMAL, e a razao de o campo ser paralelo em vez de o aviso ler
+        # o chip cru do efetivo: "ninguem confirmou o M3" nao e catalogo
+        # incompleto, e avisar aqui afogaria o aviso que interessa.
+        eff, _ev = _corroborate({"family": "air", "chip": "m3"}, "macbook air 8gb", "")
+        assert eff["chip"] is None
+        assert "chip_desconhecido" not in eff
+        assert _unknown_spec(eff) is None
+
+    def test_familia_fora_do_catalogo_continua_avisando(self):
+        eff, _ev = _corroborate(
+            {"family": "ultrabook", "chip": "m1"}, "macbook ultrabook m1", ""
+        )
+        assert _unknown_spec(eff) == "familia ultrabook"
+
+    @pytest.mark.parametrize(
+        "data,strong",
+        [
+            ({"family": "air", "chip": "m3"}, "macbook air m3"),
+            ({"family": "air", "chip": "m5 ultra"}, "macbook air m5 ultra"),
+            ({"family": "pro", "chip": "m1_pro"}, "macbook pro m1 pro"),
+            ({"family": "air", "chip": "intel"}, "macbook air i5 2017"),
+            ({"family": "neo", "chip": "a18_pro"}, "macbook neo 256gb"),
+            ({"family": "air", "chip": "snapdragon"}, "portatil snapdragon"),
+        ],
+    )
+    def test_o_chip_do_efetivo_e_sempre_canonico_ou_nulo(self, data, strong):
+        # A prova de que o ramo antigo (ler `chip` cru) e INERTE sob o contrato:
+        # o efetivo nunca carrega string que `normalize_chip` rejeite. Ele fica
+        # no codigo para quem chamar o hook com o payload bruto, e este teste e
+        # o que garante que ele nao pode disparar duas vezes nem em falso.
+        eff, _ev = _corroborate(data, strong, "")
+        chip = eff.get("chip")
+        assert chip is None or normalize_chip(chip) is not None
+
+
 class TestRecusaContraditoria:
     def test_nega_chip_do_catalogo_em_espanhol(self):
         data = {
