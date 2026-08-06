@@ -53,12 +53,13 @@ def test_upsert_registra_mudanca_de_preco_e_reaparecimento(sf):
         search = make_search(s)
         upsert_listing(s, search, item("z1", price=300.0))
         s.commit()
-        listing, created, prev = upsert_listing(s, search, item("z1", price=250.0))
-        assert (created, prev) == (False, 300.0)
+        listing, created, prev, vinculo_novo = upsert_listing(
+            s, search, item("z1", price=250.0))
+        assert (created, prev, vinculo_novo) == (False, 300.0, False)
         assert listing.price == 250.0
         listing.status = "gone"
         s.flush()
-        listing, _, _ = upsert_listing(s, search, item("z1", price=250.0))
+        listing, _, _, _ = upsert_listing(s, search, item("z1", price=250.0))
         assert listing.status == "active"
         s.commit()
         assert s.query(PricePoint).filter_by(listing_id="z1").count() == 2
@@ -69,7 +70,8 @@ def test_upsert_detecta_queda_de_um_centavo(sf):
         search = make_search(s)
         upsert_listing(s, search, item("c1", price=250.0))
         s.commit()
-        listing, created, prev = upsert_listing(s, search, item("c1", price=249.99))
+        listing, created, prev, _vinculo = upsert_listing(
+            s, search, item("c1", price=249.99))
         assert (created, prev) == (False, 250.0)
         assert listing.price == 249.99
         s.commit()

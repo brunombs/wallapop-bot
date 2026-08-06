@@ -70,10 +70,9 @@ class Stats:
     n_gone: int
 
 
-def _prices(session: Session, search_id: int, model_key: str, status: str) -> list[float]:
+def _prices(session: Session, model_key: str, status: str) -> list[float]:
     rows = session.execute(
         select(Listing.price).where(
-            Listing.search_id == search_id,
             Listing.model_key == model_key,
             Listing.status == status,
             Listing.discarded.is_(False),
@@ -82,12 +81,17 @@ def _prices(session: Session, search_id: int, model_key: str, status: str) -> li
     return list(rows)
 
 
-def comparables(session: Session, search_id: int,
-                model_key: str | None, price: float) -> Stats:
+def comparables(session: Session, model_key: str | None, price: float) -> Stats:
+    """Amostra global do model_key, nunca por busca.
+
+    O anuncio deixou de pertencer a uma busca (associacao N:N), e duas buscas
+    sobrepostas descreviam o mesmo mercado: agregar por busca fatiava a
+    amostra e dava medianas diferentes para o mesmo modelo.
+    """
     if not model_key:
         return Stats(None, 0, None, None, None, 0)
-    active = _prices(session, search_id, model_key, "active")
-    gone = _prices(session, search_id, model_key, "gone")
+    active = _prices(session, model_key, "active")
+    gone = _prices(session, model_key, "gone")
     median = statistics.median(active) if len(active) >= 3 else None
     median_gone = statistics.median(gone) if len(gone) >= 3 else None
     percentile = None

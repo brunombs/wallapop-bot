@@ -1,10 +1,11 @@
 import pytest
 
-from app.models import Analysis, Listing, Search
-from app.sweeps import run_baseline, run_incremental
+from app.ai.analyze import process_pending
+from app.models import Analysis, Listing, ListingSearch, Notification, Search
+from app.sweeps import run_baseline, run_incremental, upsert_listing
 from app.wallapop.client import WallapopBlocked
 from tests.factories import make_search
-from tests.fakes import FakeWallapopClient, detail, item
+from tests.fakes import FakePool, FakeWallapopClient, detail, item, verdict_dict
 
 
 def _setup(sf, cfg, baseline_items):
@@ -163,6 +164,60 @@ def test_detalhe_sem_envio_nao_apaga_o_da_busca(sf, cfg):
     assert run_incremental(sf, client, search_id, cfg) == ["novoF"]
     with sf() as s:
         assert s.get(Listing, "novoF").shipping is True
+
+
+def test_anuncio_visto_pela_busca_b_ganha_vinculo_e_analise_na_b(sf, cfg):
+    """O defeito que a N:N corrige: anuncio capturado pela A alerta na B.
+
+    A extracao e uma so (a Analysis e por anuncio), mas o par (anuncio, B)
+    nasce na varredura da B e essa busca avalia seu proprio min_score e manda
+    para o seu proprio chat, sem gastar IA de novo.
+    """
+    with sf() as s:
+        busca_a = make_search(s, name="busca A", chat_id="chatA")
+        busca_b = make_search(s, name="busca B", chat_id="chatB")
+        s.commit()
+        id_a, id_b = busca_a.id, busca_b.id
+    pagina = [item("comum", price=199.0)]
+    run_incremental(sf, FakeWallapopClient(pages=[pagina],
+                                           details={"comum": detail("comum")}),
+                    id_a, cfg)
+    process_pending(sf, FakePool([verdict_dict(score=90),
+                                  verdict_dict(score=90)]), cfg)
+    with sf() as s:
+        assert s.query(Notification).one().chat_id == "chatA"
+
+    novos_b = run_incremental(sf, FakeWallapopClient(pages=[pagina]), id_b, cfg)
+
+    assert novos_b == ["comum"]
+    with sf() as s:
+        assert s.get(ListingSearch, ("comum", id_b)) is not None
+        # nenhuma extracao nova: a analise continua unica, por anuncio
+        assert s.query(Analysis).filter_by(listing_id="comum").count() == 1
+        assert s.query(Analysis).filter_by(status="pending").count() == 0
+        alerta_b = s.query(Notification).filter_by(chat_id="chatB").one()
+        assert (alerta_b.search_id, alerta_b.score) == (id_b, 90)
+
+
+def test_vinculo_existente_so_atualiza_last_seen(sf, cfg):
+    with sf() as s:
+        search = make_search(s)
+        search_id = search.id
+        _l, criado, _prev, novo_vinculo = upsert_listing(s, search, item("k0"))
+        assert (criado, novo_vinculo) == (True, True)
+        s.commit()
+        vinculo = s.get(ListingSearch, ("k0", search_id))
+        nascimento, primeira_vista = vinculo.first_seen_at, vinculo.last_seen_at
+    with sf() as s:
+        search = s.get(Search, search_id)
+        _l, criado, _prev, novo_vinculo = upsert_listing(s, search, item("k0"))
+        assert (criado, novo_vinculo) == (False, False)
+        s.commit()
+    with sf() as s:
+        assert s.query(ListingSearch).count() == 1
+        vinculo = s.get(ListingSearch, ("k0", search_id))
+        assert vinculo.first_seen_at == nascimento
+        assert vinculo.last_seen_at >= primeira_vista
 
 
 def test_reexecutar_nao_duplica_analise(sf, cfg):

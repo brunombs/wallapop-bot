@@ -1,4 +1,4 @@
-from app.models import Analysis, Listing, Search
+from app.models import Analysis, Listing, ListingSearch, Search
 from app.sweeps import run_baseline, run_full_sweep
 from tests.factories import make_search
 from tests.fakes import FakeWallapopClient, item
@@ -46,6 +46,52 @@ def test_varredura_truncada_nao_marca_gone(sf, cfg):
     assert result.gone == 0
     with sf() as s:
         assert s.get(Listing, "b").status == "active"
+
+
+def test_gone_espera_todas_as_buscas_que_vinculam_o_anuncio(sf, cfg):
+    """Anuncio coberto por duas buscas so morre quando some das duas."""
+    with sf() as s:
+        id_a = make_search(s, name="busca A", baseline_done=False).id
+        id_b = make_search(s, name="busca B", baseline_done=False).id
+        s.commit()
+    pagina = [item("x")]
+    run_baseline(sf, FakeWallapopClient(pages=[pagina]), id_a, cfg)
+    run_baseline(sf, FakeWallapopClient(pages=[pagina]), id_b, cfg)
+    with sf() as s:
+        assert s.query(ListingSearch).filter_by(listing_id="x").count() == 2
+    # a B varre tudo e encontra o anuncio: e essa varredura que a cobertura da
+    # B tem que provar quando a A perguntar
+    run_full_sweep(sf, FakeWallapopClient(pages=[pagina]), id_b, cfg)
+
+    # a A varre tudo e nao acha mais o anuncio, mas a B ainda o cobre
+    vazia = run_full_sweep(sf, FakeWallapopClient(pages=[[]]), id_a, cfg)
+    assert (vazia.completed, vazia.gone) == (True, 0)
+    with sf() as s:
+        assert s.get(Listing, "x").status == "active"
+
+    # agora a B tambem varre tudo sem encontrar: ai sim o anuncio morre
+    vazia_b = run_full_sweep(sf, FakeWallapopClient(pages=[[]]), id_b, cfg)
+    assert vazia_b.gone == 1
+    with sf() as s:
+        assert s.get(Listing, "x").status == "gone"
+
+
+def test_busca_pausada_nao_segura_o_gone(sf, cfg):
+    with sf() as s:
+        id_a = make_search(s, name="busca A", baseline_done=False).id
+        pausada = make_search(s, name="busca pausada", baseline_done=False)
+        id_pausada = pausada.id
+        s.commit()
+    pagina = [item("x")]
+    run_baseline(sf, FakeWallapopClient(pages=[pagina]), id_a, cfg)
+    run_baseline(sf, FakeWallapopClient(pages=[pagina]), id_pausada, cfg)
+    with sf() as s:
+        s.get(Search, id_pausada).active = False
+        s.commit()
+    result = run_full_sweep(sf, FakeWallapopClient(pages=[[]]), id_a, cfg)
+    assert result.gone == 1
+    with sf() as s:
+        assert s.get(Listing, "x").status == "gone"
 
 
 def test_novo_descoberto_na_completa_entra_na_fila(sf, cfg):

@@ -97,7 +97,8 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis, st,
                   reason: str, search: Search) -> None:
     prev = _previous_price(session, listing.id) if reason == "price_drop" else None
     text = render_alert(listing, analysis, st, reason, prev_price=prev)
-    session.add(Notification(listing_id=listing.id, chat_id=search.chat_id,
+    session.add(Notification(listing_id=listing.id, search_id=search.id,
+                             chat_id=search.chat_id,
                              reason=reason, text=text,
                              photo_url=listing.image_url,
                              score=analysis.score, price_at=listing.price))

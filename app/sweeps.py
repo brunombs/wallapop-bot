@@ -8,10 +8,11 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.analyze import notificar_vinculo_novo
 from app.ai.stats import model_key_heuristic
 from app.config import Config
 from app.db import utcnow
-from app.models import Analysis, Listing, PricePoint, Search
+from app.models import Analysis, Listing, ListingSearch, PricePoint, Search
 from app.wallapop.client import WallapopBlocked, WallapopError
 from app.wallapop.urlmap import params_for_sweep
 
@@ -53,12 +54,57 @@ def has_pending_analysis(session: Session, listing_id: str) -> bool:
     return row is not None
 
 
+def profile_key_do_anuncio(session: Session, listing_id: str) -> str | None:
+    """Perfil da primeira busca que viu o anuncio, nunca reclassificado.
+
+    Search ainda nao tem coluna de perfil (ela chega junto com os perfis), por
+    isso o getattr e o resultado nulo por enquanto: o caminho de escrita ja
+    esta ligado, so falta a fonte.
+    """
+    busca = session.execute(
+        select(Search).join(ListingSearch,
+                            ListingSearch.search_id == Search.id)
+        .where(ListingSearch.listing_id == listing_id)
+        .order_by(ListingSearch.first_seen_at, ListingSearch.search_id)
+        .limit(1)).scalars().first()
+    return getattr(busca, "profile_key", None) if busca is not None else None
+
+
+def enfileirar_analise(session: Session, listing: Listing, trigger: str) -> bool:
+    """Enfileira a extracao do anuncio, uma so por vez (a fila e por anuncio)."""
+    if has_pending_analysis(session, listing.id):
+        return False
+    session.add(Analysis(listing_id=listing.id, trigger=trigger,
+                         price_at=listing.price,
+                         profile_key=profile_key_do_anuncio(session, listing.id)))
+    return True
+
+
+def _garante_vinculo(session: Session, listing_id: str, search_id: int) -> bool:
+    """Registra o par (anuncio, busca), devolvendo True quando ele acabou de nascer."""
+    vinculo = session.get(ListingSearch, (listing_id, search_id))
+    if vinculo is None:
+        session.add(ListingSearch(listing_id=listing_id, search_id=search_id))
+        return True
+    vinculo.last_seen_at = utcnow()
+    return False
+
+
 def upsert_listing(session: Session, search: Search,
-                   item: dict) -> tuple[Listing, bool, float | None]:
+                   item: dict) -> tuple[Listing, bool, float | None, bool]:
+    """Grava o anuncio (global) e o vinculo com a busca que o viu.
+
+    Devolve (anuncio, anuncio_novo, preco_anterior, vinculo_novo). O anuncio e
+    procurado pelo id global: quando ele ja existe por causa de outra busca,
+    anuncio_novo e falso mas vinculo_novo e verdadeiro, e e esse quarto valor
+    que destrava o alerta na busca que acabou de cobri-lo.
+    """
     listing = session.get(Listing, item["id"])
-    if listing is None:
+    criado = listing is None
+    prev_price: float | None = None
+    if criado:
         listing = Listing(
-            id=item["id"], search_id=search.id, title=item["title"],
+            id=item["id"], title=item["title"],
             description=item["description"], price=item["price"],
             currency=item["currency"],
             model_key=model_key_heuristic(item["title"], {}),
@@ -72,22 +118,22 @@ def upsert_listing(session: Session, search: Search,
         )
         session.add(listing)
         session.add(PricePoint(listing_id=listing.id, price=item["price"]))
-        return listing, True, None
-    prev_price: float | None = None
-    if round(listing.price, 2) != round(item["price"], 2):
-        prev_price = listing.price
-        listing.price = item["price"]
-        session.add(PricePoint(listing_id=listing.id, price=item["price"]))
-    listing.title = item["title"]
-    listing.reserved = item["reserved"]
-    # Envio e reavaliado a cada varredura (o vendedor pode liga-lo ou
-    # desliga-lo depois de publicar, e valores gravados por leitura antiga
-    # do campo so se corrigem aqui).
-    listing.shipping = _envio(listing.shipping, item["shipping"])
-    listing.last_seen_at = utcnow()
-    if listing.status == "gone":
-        listing.status = "active"
-    return listing, False, prev_price
+    else:
+        if round(listing.price, 2) != round(item["price"], 2):
+            prev_price = listing.price
+            listing.price = item["price"]
+            session.add(PricePoint(listing_id=listing.id, price=item["price"]))
+        listing.title = item["title"]
+        listing.reserved = item["reserved"]
+        # Envio e reavaliado a cada varredura (o vendedor pode liga-lo ou
+        # desliga-lo depois de publicar, e valores gravados por leitura antiga
+        # do campo so se corrigem aqui).
+        listing.shipping = _envio(listing.shipping, item["shipping"])
+        listing.last_seen_at = utcnow()
+        if listing.status == "gone":
+            listing.status = "active"
+    vinculo_novo = _garante_vinculo(session, listing.id, search.id)
+    return listing, criado, prev_price, vinculo_novo
 
 
 def apply_detail(listing: Listing, detail: dict) -> None:
@@ -125,8 +171,8 @@ def run_baseline(sf, client, search_id: int, cfg: Config) -> SweepResult:
         with sf() as s:
             search = s.get(Search, search_id)
             for it in items:
-                _, created, _ = upsert_listing(s, search, it)
-                result.new += int(created)
+                _listing, criado, _prev, _vinculo = upsert_listing(s, search, it)
+                result.new += int(criado)
             s.commit()
         if not items or not next_page:
             result.completed = True
@@ -153,16 +199,21 @@ def run_incremental(sf, client, search_id: int, cfg: Config) -> list[str]:
         with sf() as s:
             search = s.get(Search, search_id)
             for it in items:
-                listing, created, _ = upsert_listing(s, search, it)
-                if created:
+                listing, criado, _prev, vinculo_novo = upsert_listing(s, search, it)
+                if vinculo_novo:
+                    # Novo para esta busca, mesmo que o anuncio ja fosse
+                    # conhecido por outra: o streak recomeca aqui.
                     known_streak = 0
                     new_ids.append(listing.id)
-                    if details_left > 0:
-                        details_left -= 1
-                        to_fetch.append(listing.id)
-                    if not has_pending_analysis(s, listing.id):
-                        s.add(Analysis(listing_id=listing.id, trigger="new",
-                                       price_at=listing.price))
+                    if criado:
+                        if details_left > 0:
+                            details_left -= 1
+                            to_fetch.append(listing.id)
+                        enfileirar_analise(s, listing, "new")
+                    else:
+                        # Anuncio ja analisado por outra busca: esta avalia o
+                        # proprio min_score sobre o veredito que ja existe.
+                        notificar_vinculo_novo(s, listing, search)
                 elif not it["bumped"]:
                     known_streak += 1
                     if known_streak >= _STOP_AFTER_KNOWN:
@@ -184,6 +235,29 @@ def run_incremental(sf, client, search_id: int, cfg: Config) -> list[str]:
     return new_ids
 
 
+def _coberto_por_busca_ativa(session: Session, listing_id: str) -> bool:
+    """True enquanto alguma busca ativa ainda enxerga o anuncio.
+
+    O anuncio e global, entao so vira "gone" quando nenhuma busca ativa que o
+    vincula o enxerga na varredura completa dela: para cada uma, ou ela nunca
+    varreu tudo, ou viu o anuncio depois do inicio da ultima varredura
+    completa (numa varredura ou numa incremental posterior). Buscas pausadas e
+    arquivadas nao contam, elas nao varrem nada.
+
+    Uma varredura truncada tambem carimba last_full_sweep_at, entao ela nao
+    prova cobertura do que ficou nas paginas que nao foram lidas; o anuncio
+    pode virar "gone" cedo demais e volta a "active" assim que for visto de
+    novo, que e o mesmo remendo que o campo status ja tinha.
+    """
+    linhas = session.execute(
+        select(ListingSearch.last_seen_at, Search.last_full_sweep_at)
+        .join(Search, Search.id == ListingSearch.search_id)
+        .where(ListingSearch.listing_id == listing_id,
+               Search.active.is_(True), Search.archived.is_(False))).all()
+    return any(varredura is None or varredura <= visto
+               for visto, varredura in linhas)
+
+
 def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
     with sf() as s:
         search = s.get(Search, search_id)
@@ -193,6 +267,10 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
     seen: set[str] = set()
     details_left = cfg.detail_budget_per_cycle
     next_page = None
+    # O carimbo da varredura e a hora em que ela comecou: o vinculo visto
+    # durante a varredura fica com last_seen_at posterior a ele, e e essa
+    # ordem que prova que a busca ainda enxerga o anuncio.
+    inicio = utcnow()
     while result.pages < cfg.max_pages:
         items, next_page = client.search_page(params, next_page)
         result.pages += 1
@@ -200,22 +278,23 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
         with sf() as s:
             search = s.get(Search, search_id)
             for it in items:
-                listing, created, prev_price = upsert_listing(s, search, it)
+                listing, criado, prev_price, vinculo_novo = upsert_listing(
+                    s, search, it)
                 seen.add(listing.id)
-                if created:
+                if criado:
                     result.new += 1
                     if details_left > 0:
                         details_left -= 1
                         to_fetch.append(listing.id)
-                    if not has_pending_analysis(s, listing.id):
-                        s.add(Analysis(listing_id=listing.id, trigger="new",
-                                       price_at=listing.price))
-                elif prev_price:
+                    enfileirar_analise(s, listing, "new")
+                    continue
+                if vinculo_novo:
+                    result.new += 1
+                    notificar_vinculo_novo(s, listing, search)
+                if prev_price:
                     drop_pct = 100 * (prev_price - listing.price) / prev_price
                     if (drop_pct >= drop_threshold
-                            and not has_pending_analysis(s, listing.id)):
-                        s.add(Analysis(listing_id=listing.id, trigger="price_drop",
-                                       price_at=listing.price))
+                            and enfileirar_analise(s, listing, "price_drop")):
                         result.drops += 1
             s.commit()
         fetched: dict[str, dict] = {}
@@ -233,13 +312,19 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
             break
     with sf() as s:
         search = s.get(Search, search_id)
+        # O carimbo vai antes da conta do "gone": e ele que prova que esta
+        # busca acabou de varrer tudo e nao encontrou o anuncio.
+        search.last_full_sweep_at = inicio
         if result.completed:
-            active_ids = set(s.execute(select(Listing.id).where(
-                Listing.search_id == search_id,
-                Listing.status == "active")).scalars())
-            for listing_id in active_ids - seen:
+            vinculados = set(s.execute(
+                select(ListingSearch.listing_id)
+                .join(Listing, Listing.id == ListingSearch.listing_id)
+                .where(ListingSearch.search_id == search_id,
+                       Listing.status == "active")).scalars())
+            for listing_id in vinculados - seen:
+                if _coberto_por_busca_ativa(s, listing_id):
+                    continue
                 s.get(Listing, listing_id).status = "gone"
                 result.gone += 1
-        search.last_full_sweep_at = utcnow()
         s.commit()
     return result

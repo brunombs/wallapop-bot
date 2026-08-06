@@ -12,7 +12,14 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 
 from app.db import utcnow
-from app.models import Analysis, Listing, Notification, PricePoint, Search
+from app.models import (
+    Analysis,
+    Listing,
+    ListingSearch,
+    Notification,
+    PricePoint,
+    Search,
+)
 from app.settings_store import get_setting, set_setting
 from app.telegram import send_test
 from app.wallapop.client import WallapopClient, WallapopError
@@ -170,7 +177,11 @@ def listings_page(request: Request, msg: str = "", search_id: int = 0,
                  .outerjoin(latest, latest.c.listing_id == Listing.id)
                  .outerjoin(Analysis, Analysis.id == latest.c.aid))
         if search_id:
-            query = query.where(Listing.search_id == search_id)
+            # O filtro passa pela associacao: o anuncio pode estar em varias
+            # buscas, e o in_ evita duplicar a linha na listagem.
+            query = query.where(Listing.id.in_(
+                select(ListingSearch.listing_id)
+                .where(ListingSearch.search_id == search_id)))
         if status:
             query = query.where(Listing.status == status)
         if q:
@@ -201,7 +212,11 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
         points = s.execute(
             select(PricePoint).where(PricePoint.listing_id == listing_id)
             .order_by(PricePoint.observed_at, PricePoint.id)).scalars().all()
-        search = s.get(Search, listing.search_id)
+        searches = s.execute(
+            select(Search)
+            .join(ListingSearch, ListingSearch.search_id == Search.id)
+            .where(ListingSearch.listing_id == listing_id)
+            .order_by(Search.created_at, Search.id)).scalars().all()
     chart = price_svg([(p.observed_at, p.price) for p in points])
     attrs = json.loads(listing.attrs or "{}")
     analyses_view = [{"a": a,
@@ -210,7 +225,7 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
                      for a in analyses]
     return templates.TemplateResponse(
         request=request, name="listing.html",
-        context={"msg": msg, "l": listing, "attrs": attrs, "search": search,
+        context={"msg": msg, "l": listing, "attrs": attrs, "searches": searches,
                  "analyses": analyses_view, "chart": chart})
 
 

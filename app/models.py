@@ -36,7 +36,6 @@ class Listing(Base):
     __tablename__ = "listings"
 
     id: Mapped[str] = mapped_column(primary_key=True)  # id do Wallapop
-    search_id: Mapped[int] = mapped_column(ForeignKey("searches.id"))
     title: Mapped[str]
     description: Mapped[str] = mapped_column(default="")
     price: Mapped[float]
@@ -61,8 +60,30 @@ class Listing(Base):
     last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
-Index("ix_listings_search_status", Listing.search_id, Listing.status)
+Index("ix_listings_status", Listing.status)
 Index("ix_listings_model_key", Listing.model_key)
+
+
+class ListingSearch(Base):
+    """Associacao N:N: o mesmo anuncio pode ser coberto por varias buscas.
+
+    O anuncio e global (a extracao e sobre o anuncio, nao sobre a busca) e e
+    aqui que mora o que e por busca: quando aquele par nasceu e quando aquela
+    busca viu o anuncio pela ultima vez (o que decide o "gone" da varredura
+    completa).
+    """
+
+    __tablename__ = "listing_searches"
+
+    listing_id: Mapped[str] = mapped_column(ForeignKey("listings.id"),
+                                            primary_key=True)
+    search_id: Mapped[int] = mapped_column(ForeignKey("searches.id"),
+                                           primary_key=True)
+    first_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+Index("ix_listing_searches_search", ListingSearch.search_id)
 
 
 class PricePoint(Base):
@@ -79,6 +100,9 @@ class Analysis(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     listing_id: Mapped[str] = mapped_column(ForeignKey("listings.id"))
+    # perfil da primeira busca que viu o anuncio, nunca reclassificado (a
+    # fonte do perfil chega com Search.profile_key na T1.12)
+    profile_key: Mapped[str | None] = mapped_column(default=None)
     trigger: Mapped[str]  # new | price_drop
     status: Mapped[str] = mapped_column(default="pending")  # pending | done | failed
     attempts: Mapped[int] = mapped_column(default=0)
@@ -107,6 +131,9 @@ class Notification(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     listing_id: Mapped[str | None] = mapped_column(ForeignKey("listings.id"), default=None)
+    # nulo nas linhas anteriores a N:N (e nos avisos de ops, que nao tem busca)
+    search_id: Mapped[int | None] = mapped_column(ForeignKey("searches.id"),
+                                                  default=None)
     chat_id: Mapped[str]
     reason: Mapped[str]  # new | price_drop | ops
     text: Mapped[str]

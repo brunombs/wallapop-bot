@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from app.api.routes import price_svg
-from app.models import Analysis, Listing, PricePoint
+from app.models import Analysis, Listing, ListingSearch, PricePoint
 from tests.factories import make_listing, make_search
 
 
@@ -38,6 +38,23 @@ def test_filtro_por_score_minimo(web):
     page = client.get("/listings?min_score=70")
     assert "iPhone 13 Pro barato" in page.text
     assert "iPhone 13 Pro caro" not in page.text
+
+
+def test_listagem_por_busca_usa_a_associacao(web):
+    client, app = web
+    with app.state.sf() as s:
+        busca_a = make_search(s, name="busca A")
+        busca_b = make_search(s, name="busca B")
+        compartilhado = make_listing(s, busca_a, id="compartilhado",
+                                     title="iPhone compartilhado")
+        make_listing(s, busca_a, id="soA", title="iPhone so da A")
+        s.add(ListingSearch(listing_id=compartilhado.id, search_id=busca_b.id))
+        s.commit()
+        id_b = busca_b.id
+    page = client.get(f"/listings?search_id={id_b}")
+    assert page.status_code == 200
+    assert "iPhone compartilhado" in page.text
+    assert "iPhone so da A" not in page.text
 
 
 def test_detalhe_e_descartar(web):

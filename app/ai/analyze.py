@@ -10,7 +10,7 @@ from app.ai.providers import AllProvidersExhausted, MalformedResponse
 from app.ai.stats import Stats, comparables
 from app.config import Config
 from app.db import utcnow
-from app.models import Analysis, Listing, Notification, Search
+from app.models import Analysis, Listing, ListingSearch, Notification, Search
 
 MAX_ATTEMPTS = 4
 
@@ -120,22 +120,59 @@ def build_user_prompt(listing: Listing, st: Stats) -> str:
             f"DESCRICAO:\n{(listing.description or '')[:1500]}")
 
 
+def buscas_vinculadas(session, listing_id: str) -> list[Search]:
+    """Buscas vivas que cobrem o anuncio, na ordem em que foram criadas."""
+    return list(session.execute(
+        select(Search).join(ListingSearch, ListingSearch.search_id == Search.id)
+        .where(ListingSearch.listing_id == listing_id,
+               Search.active.is_(True), Search.archived.is_(False))
+        .order_by(Search.created_at, Search.id)).scalars().all())
+
+
 def should_notify(session, listing: Listing, search: Search, score: int) -> bool:
+    """Decisao por par (anuncio, busca): cada busca tem seu corte e seu chat."""
     if score < search.min_score or listing.reserved or listing.discarded:
         return False
     if not search.chat_id:
         return False
     pending = session.execute(select(Notification.id).where(
         Notification.listing_id == listing.id,
+        Notification.search_id == search.id,
         Notification.status == "pending")).first()
     if pending is not None:
         return False
     sent_prices = session.execute(select(Notification.price_at).where(
         Notification.listing_id == listing.id,
+        Notification.search_id == search.id,
         Notification.status == "sent")).scalars().all()
     for price in sent_prices:
         if price is not None and abs(price - listing.price) < 0.01:
             return False
+    return True
+
+
+def notificar_vinculo_novo(session, listing: Listing, search: Search,
+                           enqueue=None) -> bool:
+    """Busca que acabou de vincular um anuncio ja analisado alerta sem gastar IA.
+
+    A extracao e por anuncio e ja aconteceu na busca que o viu primeiro; aqui
+    so se aplica o corte desta busca ao veredito que ja existe.
+    """
+    if enqueue is None:
+        from app.telegram import enqueue_alert as enqueue
+    analysis = session.execute(
+        select(Analysis)
+        .where(Analysis.listing_id == listing.id, Analysis.status == "done",
+               Analysis.score.is_not(None))
+        .order_by(Analysis.id.desc()).limit(1)).scalars().first()
+    if analysis is None:
+        return False
+    if not should_notify(session, listing, search, analysis.score):
+        return False
+    st = comparables(session, listing.model_key, listing.price)
+    # Para esta busca o anuncio e novidade, qualquer que tenha sido o gatilho
+    # da analise que a outra busca ja pagou.
+    enqueue(session, listing, analysis, st, reason="new", search=search)
     return True
 
 
@@ -164,7 +201,6 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None) -> int
         with sf() as s:
             analysis = s.get(Analysis, analysis_id)
             listing = s.get(Listing, analysis.listing_id)
-            search = s.get(Search, listing.search_id)
             if listing.discarded or listing.status == "gone":
                 analysis.status = "done"
                 analysis.summary = "pulado: anuncio descartado ou fora do ar"
@@ -172,7 +208,8 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None) -> int
                 s.commit()
                 done += 1
                 continue
-            st = comparables(s, listing.search_id, listing.model_key, listing.price)
+            searches = buscas_vinculadas(s, listing.id)
+            st = comparables(s, listing.model_key, listing.price)
             exclude = {analysis.last_provider} if analysis.last_provider else set()
             model = None
             try:
@@ -192,7 +229,11 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None) -> int
                 continue
             confirmed = False
             provider_used = model
-            if verdict.score >= search.min_score - cfg.confirm_margin:
+            # O corte da confirmacao e o mais baixo entre as buscas que podem
+            # alertar: sem nenhuma busca viva, ninguem recebe o alerta e a
+            # cota premium nao se gasta.
+            cortes = [busca.min_score for busca in searches]
+            if cortes and verdict.score >= min(cortes) - cfg.confirm_margin:
                 try:
                     cdata, cmodel = pool.complete_json(
                         pool.chain_confirm, SYSTEM_PROMPT,
@@ -220,9 +261,10 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None) -> int
             analysis.status = "done"
             analysis.error = None
             analysis.analyzed_at = utcnow()
-            if should_notify(s, listing, search, verdict.score):
-                enqueue(s, listing, analysis, st, reason=analysis.trigger,
-                        search=search)
+            for search in searches:
+                if should_notify(s, listing, search, verdict.score):
+                    enqueue(s, listing, analysis, st, reason=analysis.trigger,
+                            search=search)
             s.commit()
             done += 1
     return done

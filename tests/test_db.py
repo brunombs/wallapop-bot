@@ -1,7 +1,7 @@
 from sqlalchemy import text
 
 from app.db import utcnow, today_madrid
-from app.models import Listing, Search, Setting
+from app.models import Listing, ListingSearch, Search, Setting
 from app.settings_store import get_setting, set_setting
 
 
@@ -17,13 +17,17 @@ def test_roundtrip_search_listing(sf):
                         api_params='{"keywords": "x"}', chat_id="-100123")
         s.add(search)
         s.flush()
-        s.add(Listing(id="abc123", search_id=search.id, title="iPhone 13 Pro",
+        s.add(Listing(id="abc123", title="iPhone 13 Pro",
                       price=250.0, web_url="https://es.wallapop.com/item/slug"))
+        s.flush()
+        s.add(ListingSearch(listing_id="abc123", search_id=search.id))
         s.commit()
         sid = search.id
     with sf() as s:
         lst = s.get(Listing, "abc123")
-        assert lst.search_id == sid
+        vinculo = s.get(ListingSearch, ("abc123", sid))
+        assert vinculo is not None
+        assert vinculo.first_seen_at is not None
         assert lst.status == "active"
         assert lst.reserved is False
         assert lst.first_seen_at is not None

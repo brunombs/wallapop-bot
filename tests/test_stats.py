@@ -30,7 +30,7 @@ def test_comparables_mediana_e_percentil(sf):
         make_listing(s, search, price=500.0, status="gone")
         make_listing(s, search, price=999.0, model_key="outro|1tb")
         s.commit()
-        st = comparables(s, search.id, "apple iphone 13 pro|128gb", 200.0)
+        st = comparables(s, "apple iphone 13 pro|128gb", 200.0)
     assert st.n == 4
     assert st.median == 275.0
     assert st.percentile == 25
@@ -43,8 +43,21 @@ def test_comparables_amostra_pequena_sem_mediana(sf):
         search = make_search(s)
         make_listing(s, search, price=100.0)
         s.commit()
-        st = comparables(s, search.id, "apple iphone 13 pro|128gb", 90.0)
+        st = comparables(s, "apple iphone 13 pro|128gb", 90.0)
     assert st.median is None
     assert st.n == 1
-    st_none = comparables(s, search.id, None, 90.0)
+    st_none = comparables(s, None, 90.0)
     assert st_none == Stats(None, 0, None, None, None, 0)
+
+
+def test_comparables_agrega_entre_buscas(sf):
+    """A amostra e do modelo, nao da busca: duas buscas sobrepostas somam."""
+    with sf() as s:
+        busca_a = make_search(s, name="busca A")
+        busca_b = make_search(s, name="busca B")
+        make_listing(s, busca_a, price=200.0)
+        make_listing(s, busca_a, price=300.0)
+        make_listing(s, busca_b, price=400.0)
+        s.commit()
+        st = comparables(s, "apple iphone 13 pro|128gb", 200.0)
+    assert (st.n, st.median) == (3, 300.0)

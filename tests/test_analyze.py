@@ -149,7 +149,8 @@ def test_should_notify_dedup_por_preco(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=250.0)
-        s.add(Notification(listing_id=listing.id, chat_id="c", reason="new",
+        s.add(Notification(listing_id=listing.id, search_id=search.id,
+                           chat_id="c", reason="new",
                            text="t", price_at=250.0, status="sent"))
         s.flush()
         assert should_notify(s, listing, search, 90) is False

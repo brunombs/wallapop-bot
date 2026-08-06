@@ -1,7 +1,7 @@
 """Fabricas de objetos validos para os testes."""
 import itertools
 
-from app.models import Listing, Search
+from app.models import Listing, ListingSearch, Search
 
 _seq = itertools.count(1)
 
@@ -22,11 +22,11 @@ def make_search(session, **kw) -> Search:
     return search
 
 
-def make_listing(session, search, **kw) -> Listing:
+def make_listing(session, search=None, **kw) -> Listing:
+    """Anuncio global; com uma busca, ja nasce vinculado a ela (associacao N:N)."""
     n = next(_seq)
     defaults = dict(
         id=f"item{n}",
-        search_id=search.id,
         title="iPhone 13 Pro 128GB",
         price=250.0,
         model_key="apple iphone 13 pro|128gb",
@@ -36,4 +36,7 @@ def make_listing(session, search, **kw) -> Listing:
     listing = Listing(**defaults)
     session.add(listing)
     session.flush()
+    if search is not None:
+        session.add(ListingSearch(listing_id=listing.id, search_id=search.id))
+        session.flush()
     return listing
