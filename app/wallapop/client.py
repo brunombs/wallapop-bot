@@ -85,6 +85,13 @@ def _extract_description(value: Any) -> str:
     return ""
 
 
+def taxonomy_ids(item_bruto: dict[str, Any]) -> set[int]:
+    # Base para o filtro local de categoria da fase 2 (carros): por ora so
+    # existe e e testada, ninguem ainda filtra por ela.
+    taxonomy = item_bruto.get("taxonomy") or []
+    return {node["id"] for node in taxonomy if "id" in node}
+
+
 def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
     if "id" not in raw:
         raise WallapopSchemaError("detalhe sem id")

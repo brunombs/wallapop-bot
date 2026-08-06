@@ -41,8 +41,29 @@ def test_descarta_filters_source_e_aceita_so_categoria():
         "https://es.wallapop.com/search?keywords=x&filters_source=quick_filters"
     )
     assert "filters_source" not in p
-    p_cat = search_url_to_params("https://es.wallapop.com/search?category_ids=24200")
-    assert p_cat["category_ids"] == "24200"
+
+
+def test_traduz_category_ids_plural_para_category_id_singular():
+    # A API real so aceita category_id (singular); o plural e ignorado em
+    # silencio, entao nunca pode ser enviado.
+    p = search_url_to_params("https://es.wallapop.com/search?category_ids=24200")
+    assert p["category_id"] == "24200"
+    assert "category_ids" not in p
+
+
+def test_category_ids_com_lista_usa_o_primeiro_e_avisa(caplog):
+    with caplog.at_level("WARNING"):
+        p = search_url_to_params(
+            "https://es.wallapop.com/search?category_ids=24200,100"
+        )
+    assert p["category_id"] == "24200"
+    assert "category_ids" not in p
+    assert any("category_ids" in rec.message for rec in caplog.records)
+
+
+def test_aceita_url_so_com_category_id_singular():
+    p = search_url_to_params("https://es.wallapop.com/search?category_id=100")
+    assert p["category_id"] == "100"
 
 
 def test_params_for_sweep():

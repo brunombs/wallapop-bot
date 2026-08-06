@@ -5,12 +5,15 @@ so veria a ultima semana e marcaria como vendido tudo que e mais antigo.
 """
 from __future__ import annotations
 
+import logging
 from urllib.parse import parse_qsl, urlparse
 
 DEFAULT_LAT = "40.4168"
 DEFAULT_LON = "-3.7038"
 
 _DROP = {"filters_source"}
+
+logger = logging.getLogger(__name__)
 
 
 def search_url_to_params(url: str) -> dict[str, str]:
@@ -25,7 +28,18 @@ def search_url_to_params(url: str) -> dict[str, str]:
     for key, value in parse_qsl(parsed.query, keep_blank_values=False):
         if key not in _DROP:
             params[key] = value
-    if not params.get("keywords") and not params.get("category_ids"):
+    # A API real so aceita category_id (singular); category_ids (plural) e
+    # ignorado em silencio, entao nunca pode ser enviado adiante.
+    category_ids = params.pop("category_ids", None)
+    if category_ids is not None:
+        first, _, rest = category_ids.partition(",")
+        if rest:
+            logger.warning(
+                "category_ids veio com lista (%s); usando so o primeiro (%s)",
+                category_ids, first,
+            )
+        params.setdefault("category_id", first)
+    if not params.get("keywords") and not params.get("category_id"):
         raise ValueError("a busca precisa ter palavras-chave ou categoria")
     params.setdefault("source", "search_box")
     params.setdefault("latitude", DEFAULT_LAT)
