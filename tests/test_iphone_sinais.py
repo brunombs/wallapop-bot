@@ -8,12 +8,60 @@ nenhuma regex.
 A trilha roda sobre titulo mais descricao COMPLETA: a IA so enxerga os
 primeiros 700 caracteres, e o "ojo: face id no funciona" costuma vir depois.
 """
+import importlib
+import re
+
 import pytest
 
+from app.products import senales_es
 from app.products.base import get_profile
-from app.products.iphone import _GRAVE_RX, _PESOS, _text_flags
+from app.products.iphone import _FLAGS, _GRAVE_RX, _PESOS, _text_flags
 
 IPHONE = get_profile("iphone")
+
+
+class TestSubconjuntoDoPerfil:
+    """A tabela espanhola e compartilhada, mas quem escolhe o subconjunto e o
+    PERFIL. Herdar a tabela inteira inverte o contrato do modulo: o iPhone
+    passaria a adotar sozinho toda flag que uma tarefa futura escrever para
+    Watch ou Ray-Ban, sem ninguem abrir iphone.py."""
+
+    def test_o_iphone_pina_as_proprias_flags(self):
+        assert _FLAGS == (
+            "icloud_bloqueado",
+            "imei_bloqueado",
+            "no_enciende",
+            "piezas",
+            "mojado",
+            "face_id_inoperante",
+            "pantalla_cambiada",
+            "pantalla_rota",
+            "trasera_rota",
+            "camara_o_audio",
+            "bateria_cambiada",
+            "precintado_o_garantia",
+        )
+
+    def test_toda_flag_do_perfil_existe_na_tabela(self):
+        for nome in _FLAGS:
+            assert nome in senales_es.SINAIS, nome
+
+    def test_flag_nova_na_tabela_compartilhada_nao_vaza(self, monkeypatch):
+        # A prova do contrato: uma flag de OUTRO produto entra na tabela
+        # compartilhada e o iPhone tem que continuar exatamente o mesmo.
+        from app.products import iphone
+
+        tabela = dict(senales_es.SINAIS)
+        tabela["lente_rayada"] = ((re.compile(r"lente\s*rayad"), True),)
+        monkeypatch.setattr(senales_es, "SINAIS", tabela)
+        try:
+            recarregado = importlib.reload(iphone)
+            assert "lente_rayada" not in recarregado._FLAGS
+            assert recarregado._text_flags("lente rayada") == []
+        finally:
+            # Devolve o modulo (e o registro do perfil) ao estado de codigo.
+            monkeypatch.undo()
+            importlib.reload(iphone)
 
 
 class TestGrave:

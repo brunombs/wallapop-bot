@@ -471,6 +471,10 @@ class TestCorroboracao:
             "ipad 10 lte",
             "ipad 10 con ranura sim",
             "ipad 10 cellular",
+            # A guarda contra a negacao longa nao pode comer o anuncio bom:
+            "ipad 10 wifi + cellular 64gb",
+            "ipad 10 con tarjeta sim incluida",
+            "ipad 10 impecable, funciona con cualquier operadora, tiene 5g",
         ],
     )
     def test_celular_com_eco_vale(self, texto):
@@ -480,7 +484,20 @@ class TestCorroboracao:
 
     @pytest.mark.parametrize(
         "texto",
-        ["ipad 10 wifi, sin sim", "ipad 10 no tiene ranura sim", "ipad 10 sin 5g"],
+        [
+            "ipad 10 wifi, sin sim",
+            "ipad 10 no tiene ranura sim",
+            "ipad 10 sin 5g",
+            # A frase longa, que e como o vendedor realmente escreve: entre a
+            # negacao e a palavra "sim" cabem 29 caracteres, mais do que a
+            # janela de 25 da tabela compartilhada (calibrada para defeito
+            # colado na negacao, "sin true tone", "nunca cambiada").
+            "ipad 10 no tiene ranura para tarjeta sim",
+            "ipad 10 no viene con ranura para la tarjeta sim",
+            "ipad 10 no incluye ranura para tarjeta sim, es wifi",
+            "ipad 10 solo wifi, con ranura para tarjeta sim ausente",
+            "ipad 10 version wifi, tampoco tiene ranura para tarjeta sim",
+        ],
     )
     def test_celular_negado_no_texto_nao_confirma(self, texto):
         # O anuncio de iPad WiFi diz "sin sim", e ler aquele "sim" como eco

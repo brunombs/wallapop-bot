@@ -433,6 +433,39 @@ _EXTRA_FIELDS = {
 # anúncio espanhol diz que o aparelho tem rede móvel.
 _CELULAR_RX = re.compile(r"\b(?:celular|cellular|5g|lte|sim)\b")
 
+# A NEGAÇÃO do celular, e ela não podia ser a guarda genérica da tabela
+# espanhola. Aquela janela é de 25 caracteres porque foi calibrada para defeito
+# colado na negação ("sin true tone", "nunca cambiada"); a negação do celular é
+# uma frase LONGA e substantiva, e "no tiene ranura para tarjeta sim" põe 29
+# caracteres entre o "no" e o "sim", ou seja, escapa da janela e o "sim" de um
+# iPad WiFi acabaria confirmando celular.
+#
+# Por isso a negação aqui é ATADA à frase, e não a uma distância: até seis
+# palavras entre a negativa e o termo de rede móvel. O limite é generoso de
+# propósito, porque os dois erros não custam o mesmo. Deixar passar a negação
+# mede um WiFi contra a mediana do CELULAR, que é mais alta, e transforma preço
+# normal em desconto aparente: alerta falso, o erro caro. Negar demais só faz o
+# aparelho ser comparado com a variante mais barata, que é o pior caso assumido
+# em todo este perfil.
+_CELULAR_NEGADO_RX = re.compile(
+    r"\b(?:no|sin|ni|tampoco|jam[áa]s)\b(?:\s+\w+){0,6}?\s*"
+    r"\b(?:celular|cellular|5g|lte|sim)\b"
+)
+# "Solo WiFi" e "versión WiFi" são a forma POSITIVA de dizer que não há rede
+# móvel: não têm negativa nenhuma para uma guarda achar, e são justamente como
+# metade dos anúncios de iPad WiFi se descrevem.
+_SO_WIFI_RX = re.compile(
+    r"\b(?:solo|solamente|unicamente)\s+(?:es\s+|la\s+|version\s+|modelo\s+)?wifi\b"
+    r"|\bversion\s+wifi\b"
+)
+
+
+def _tem_celular(texto: str) -> bool:
+    """O anúncio AFIRMA rede móvel, sem se desdizer em seguida."""
+    if _SO_WIFI_RX.search(texto) or _CELULAR_NEGADO_RX.search(texto):
+        return False
+    return bool(_CELULAR_RX.search(texto))
+
 
 def _eco_rx(model_key: str) -> "re.Pattern[str]":
     """As grafias que PROVAM aquele modelo no texto do vendedor.
@@ -505,15 +538,10 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     # inventar e o campo estruturado a errar. Sem a palavra do vendedor o
     # aparelho vira WiFi assumido, que compara contra a mediana mais barata: o
     # pior caso para quem compra.
-    # A guarda de negacao da tabela espanhola vale aqui e nao e detalhe: o
-    # anuncio de iPad WiFi diz "sin sim" e "no tiene ranura sim", e sem ela
-    # aquele "sim" CONFIRMARIA o celular. O erro seria na direcao cara, um WiFi
-    # medido contra a mediana do celular (mais alta), que faz o preco normal
-    # parecer desconto e vira alerta falso. Errar para o outro lado so custa um
-    # comparavel mais barato, que e o pior caso assumido em todo este perfil.
-    if data.get("cellular") and not senales_es.afirmado(
-        _CELULAR_RX, strong + " " + weak, True
-    ):
+    # A negacao pesa aqui e nao e detalhe: o anuncio de iPad WiFi diz "sin sim"
+    # e "no tiene ranura para tarjeta sim", e ler aquele "sim" como eco mediria
+    # o aparelho contra a mediana do celular (ver `_tem_celular`).
+    if data.get("cellular") and not _tem_celular(strong + " " + weak):
         eff["cellular"] = None
         ev["cellular"] = "none"
     return eff, ev

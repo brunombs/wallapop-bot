@@ -405,8 +405,25 @@ def _out_of_scope(titulo: str | None) -> bool:
 # valem e quanto cada um pesa.
 _GRAVE_RX = senales_es.GRAVE_RX
 
-# O iPhone usa a tabela inteira: Face ID e vidro traseiro existem aqui.
-_FLAGS = tuple(senales_es.SINAIS)
+# O subconjunto DESTE perfil, enumerado. Hoje ele coincide com a tabela inteira
+# (Face ID e vidro traseiro existem no iPhone), e escrever `tuple(SINAIS)` seria
+# mais curto e ERRADO: inverteria o contrato do modulo compartilhado, e a flag
+# que uma tarefa futura escrever para Watch ou Ray-Ban entraria aqui sozinha,
+# mudando o que o iPhone pontua sem ninguem abrir este arquivo.
+_FLAGS = (
+    "icloud_bloqueado",
+    "imei_bloqueado",
+    "no_enciende",
+    "piezas",
+    "mojado",
+    "face_id_inoperante",
+    "pantalla_cambiada",
+    "pantalla_rota",
+    "trasera_rota",
+    "camara_o_audio",
+    "bateria_cambiada",
+    "precintado_o_garantia",
+)
 
 _text_flags = senales_es.construir_text_flags(_FLAGS)
 
