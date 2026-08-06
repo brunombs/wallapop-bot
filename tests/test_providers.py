@@ -156,6 +156,30 @@ def test_erro_de_rede_rotaciona_para_o_proximo(cfg, sf):
         pool.complete_json(pool.chain_analyze, "s", "u", exclude={"m2"})
 
 
+def test_exaustao_carrega_a_causa_de_cada_modelo(cfg, sf):
+    # chave invalida devolve 401 em toda a cadeia: quem pergunta precisa saber
+    # que foi o provedor recusando, e nao a cota do dia acabando
+    pool = _pool(cfg, sf, [_R(401, text="API key not valid"),
+                           _R(401, text="API key not valid")])
+    with pytest.raises(AllProvidersExhausted) as exc:
+        pool.complete_json(pool.chain_analyze, "s", "u")
+    falhas = exc.value.falhas_de_provedor
+    assert set(falhas) == {"m1", "m2"}
+    assert "401" in falhas["m1"]
+
+
+def test_exaustao_por_cota_nao_vira_falha_de_provedor(cfg, sf):
+    with sf() as s:
+        s.add(ProviderState(model="m1", day=today_madrid(), used=2))
+        s.add(ProviderState(model="m2", day=today_madrid(), used=2))
+        s.commit()
+    pool = _pool(cfg, sf, [])
+    with pytest.raises(AllProvidersExhausted) as exc:
+        pool.complete_json(pool.chain_analyze, "s", "u")
+    assert exc.value.falhas_de_provedor == {}
+    assert set(exc.value.motivos) == {"m1", "m2"}
+
+
 def test_pool_efetivo_usa_as_chaves_do_banco(cfg, sf):
     from app.ai.providers import pool_efetivo
     from app.settings_store import set_settings

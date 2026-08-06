@@ -41,11 +41,13 @@ def create_app(cfg: Config | None = None,
             pool = pool_efetivo(sf, cfg)
             worker = Worker(sf, cfg, client, pool, stop_event=stop)
             sender = TelegramSender(sf, stop_event=stop)
-            poller = CommandPoller(sf, quotas_fn=pool.quotas_today,
+            # `worker.pool` e nao `pool`: o worker recompoe o pool quando as
+            # chaves mudam no painel, e o status do Telegram tem que falar da
+            # cadeia em uso, nao da que subiu com o processo
+            poller = CommandPoller(sf, quotas_fn=lambda: worker.pool.quotas_today(),
                                    stop_event=stop)
             watchdog = Watchdog(worker, stop_event=stop)
             app.state.worker = worker
-            app.state.pool = pool
             threads = [worker, sender, poller, watchdog]
             for thread in threads:
                 thread.start()
@@ -58,10 +60,12 @@ def create_app(cfg: Config | None = None,
     app.state.cfg = cfg
     app.state.sf = sf
     app.state.worker = None
+    # ponto de injecao para teste; em producao quem manda e `worker.pool`
     app.state.pool = None
     app.state.client_factory = None
     app.state.send_test_fn = None
     app.state.ia_pool_fn = None
+    app.state.ia_test_last = 0.0  # ultimo teste de IA (cooldown do botao)
 
     from app.api.routes import router
 

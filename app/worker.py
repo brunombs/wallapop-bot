@@ -80,6 +80,10 @@ class Worker(threading.Thread):
         self.cfg_efetiva = cfg
         self._client = client
         self._pool = pool
+        # trocado pela thread do worker e lido pelas rotas e pelo poller do
+        # Telegram, entao a troca passa por lock (uma atribuicao so, sem
+        # janela em que alguem leia um pool pela metade)
+        self._pool_lock = threading.Lock()
         self._pool_factory = pool_factory or _pool_padrao
         # assinatura do `Config` com que o pool que chegou foi montado: evita
         # reconstruir a toa e ainda pega, ja no primeiro ciclo, uma chave que
@@ -92,6 +96,18 @@ class Worker(threading.Thread):
         self._block_since: float | None = None
         self._block_notified = False
         self.last_loop_at: datetime | None = None
+
+    @property
+    def pool(self):
+        """O pool de IA que vale agora.
+
+        Quem guardou o pool do startup numa variavel ficou com a cadeia velha
+        depois da primeira troca de chave pelo painel (a tabela de cotas do
+        /system e o status do Telegram mostravam modelos que ninguem mais usa).
+        Rota e poller leem por aqui, sempre.
+        """
+        with self._pool_lock:
+            return self._pool
 
     def run(self) -> None:
         while not self.stop_event.wait(5.0):
@@ -124,7 +140,7 @@ class Worker(threading.Thread):
         if assinatura == self._assinatura:
             return
         try:
-            self._pool = self._pool_factory(self.cfg_efetiva, self._sf)
+            novo = self._pool_factory(self.cfg_efetiva, self._sf)
         except Exception:
             # Cadeia de modelos torta salva na mao no banco nao pode parar
             # varredura e fila junto. Carimba a assinatura para nao repetir a
@@ -133,6 +149,8 @@ class Worker(threading.Thread):
                           "seguindo com a anterior")
             self._assinatura = assinatura
             return
+        with self._pool_lock:
+            self._pool = novo
         self._assinatura = assinatura
         log.info("chaves de IA mudaram no painel, pool de IA reconstruido")
 

@@ -111,8 +111,11 @@ def test_salvar_ia_grava_em_commit_unico(web):
     with app.state.sf() as s:
         assert get_setting(s, "gemini_api_key") == "chave-gemini"
         assert get_setting(s, "gemini_analyze_models") == "gemini-3.5-flash-lite:500:4"
-        assert get_setting(s, "groq_daily_budget") == "900"
         assert get_setting(s, "center_lat") == "41.3874"
+        # "900" e "openai/gpt-oss-120b" sao os valores que ja valiam: gravar
+        # promoveria o campo a "salvo aqui" sem ninguem ter mudado nada
+        assert get_setting(s, "groq_daily_budget") == ""
+        assert get_setting(s, "groq_model") == ""
 
 
 def test_salvar_ia_chave_em_branco_nao_apaga_valor_salvo(web):
@@ -142,13 +145,70 @@ def test_salvar_ia_cadeia_invalida_nao_grava(web):
         assert get_setting(s, "gemini_analyze_models") == ""
 
 
+def test_salvar_ia_rejeita_numero_invalido(web):
+    client, app = web
+    resp = client.post("/system/ia", data={"groq_daily_budget": "muitos"},
+                       follow_redirects=False)
+    assert "Erro" in resp.headers["location"]
+    with app.state.sf() as s:
+        assert get_setting(s, "groq_daily_budget") == ""
+
+
+def test_salvar_ia_rejeita_coordenada_invalida(web):
+    client, app = web
+    for campo, valor in (("center_lat", "abc"), ("center_lat", "120"),
+                         ("center_lon", "-200"), ("groq_min_interval", "x")):
+        resp = client.post("/system/ia", data={campo: valor},
+                           follow_redirects=False)
+        assert "Erro" in resp.headers["location"], (campo, valor)
+    with app.state.sf() as s:
+        assert get_setting(s, "center_lat") == ""
+        assert get_setting(s, "center_lon") == ""
+        assert get_setting(s, "groq_min_interval") == ""
+
+
+def test_salvar_ia_so_grava_o_que_mudou(web):
+    client, app = web
+    cfg = app.state.cfg
+    # formulario devolvido inteiro, com os valores efetivos, e so o centro
+    # alterado: os demais campos nao podem virar "salvo aqui"
+    client.post("/system/ia", data={
+        "gemini_analyze_models": cfg.gemini_analyze_models,
+        "gemini_confirm_models": cfg.gemini_confirm_models,
+        "groq_model": cfg.groq_model,
+        "groq_daily_budget": str(cfg.groq_daily_budget),
+        "groq_min_interval": str(cfg.groq_min_interval),
+        "center_lat": "41.3874",
+        "center_lon": cfg.center_lon,
+    }, follow_redirects=False)
+    with app.state.sf() as s:
+        assert get_setting(s, "center_lat") == "41.3874"
+        assert get_setting(s, "gemini_analyze_models") == ""
+        assert get_setting(s, "groq_model") == ""
+    with mock.patch.dict(os.environ, {}, clear=True):
+        page = client.get("/system")
+    assert page.text.count("salvo aqui") == 1
+
+
+def test_salvar_ia_campo_ausente_nao_apaga_o_salvo(web):
+    client, app = web
+    client.post("/system/ia", data={"groq_model": "modelo-escolhido"})
+    client.post("/system/ia", data={"center_lat": "41.3874"})  # sem groq_model
+    with app.state.sf() as s:
+        assert get_setting(s, "groq_model") == "modelo-escolhido"
+
+
 class _FakePool:
     def __init__(self, chain=None, result=None, error=None):
-        self.chain_confirm = [object()] if chain is None else chain
+        # o teste tem que gastar a cadeia barata (500 rpd), nao a de confirmacao
+        self.chain_analyze = [object()] if chain is None else chain
+        self.chain_confirm = [object()]
         self._result = result
         self._error = error
+        self.calls = []
 
     def complete_json(self, chain, system, user):
+        self.calls.append(chain)
         if self._error:
             raise self._error
         return self._result
@@ -156,10 +216,14 @@ class _FakePool:
 
 def test_ia_test_endpoint_ok_diz_quem_respondeu(web):
     client, app = web
-    app.state.ia_pool_fn = lambda: _FakePool(result=({"ok": True}, "gemini-3.6-flash"))
+    pool = _FakePool(result=({"ok": True}, "gemini-3.6-flash"))
+    app.state.ia_pool_fn = lambda: pool
     resp = client.post("/system/ia/test", follow_redirects=False)
     assert resp.status_code == 303
     assert "gemini-3.6-flash" in resp.headers["location"]
+    # cadeia de analise: a de confirmacao tem 20 rpd, e cada clique conta 1 uso
+    # em cada modelo da cadeia mesmo quando o provedor recusa
+    assert pool.calls == [pool.chain_analyze]
 
 
 def test_ia_test_endpoint_cota_esgotada(web):
@@ -169,6 +233,51 @@ def test_ia_test_endpoint_cota_esgotada(web):
     resp = client.post("/system/ia/test", follow_redirects=False)
     assert resp.status_code == 303
     assert "cota" in resp.headers["location"]
+
+
+def test_ia_test_endpoint_chave_invalida_nao_diz_cota(web):
+    client, app = web
+    erro = AllProvidersExhausted(
+        "nenhum modelo de IA disponivel agora",
+        motivos={"gemini-3.5-flash-lite": ("provedor", "HTTP 401")})
+    app.state.ia_pool_fn = lambda: _FakePool(error=erro)
+    resp = client.post("/system/ia/test", follow_redirects=False)
+    destino = resp.headers["location"]
+    assert "401" in destino
+    assert "cota" not in destino
+
+
+def test_ia_test_endpoint_tem_cooldown_para_nao_queimar_cota(web):
+    client, app = web
+    pool = _FakePool(result=({"ok": True}, "gemini-3.6-flash"))
+    app.state.ia_pool_fn = lambda: pool
+    client.post("/system/ia/test", follow_redirects=False)
+    resp = client.post("/system/ia/test", follow_redirects=False)
+    assert "Espere" in resp.headers["location"]
+    assert len(pool.calls) == 1
+    app.state.ia_test_last = 0.0  # cooldown vencido
+    client.post("/system/ia/test", follow_redirects=False)
+    assert len(pool.calls) == 2
+
+
+def test_system_usa_o_pool_corrente_do_worker(web):
+    client, app = web
+
+    class _WorkerFalso:
+        pool = type("P", (), {"quotas_today": lambda self: [
+            {"model": "modelo-recomposto", "used": 1, "rpd": 500}]})()
+        last_loop_at = None
+
+        def is_alive(self):
+            return True
+
+    app.state.worker = _WorkerFalso()
+    # o pool do startup e o velho: a pagina nao pode ler dele
+    app.state.pool = type("P", (), {"quotas_today": lambda self: [
+        {"model": "modelo-do-startup", "used": 0, "rpd": 500}]})()
+    page = client.get("/system")
+    assert "modelo-recomposto" in page.text
+    assert "modelo-do-startup" not in page.text
 
 
 def test_ia_test_endpoint_resposta_malformada(web):

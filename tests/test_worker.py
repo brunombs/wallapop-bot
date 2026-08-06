@@ -136,17 +136,19 @@ def test_pool_de_ia_reconstruido_so_quando_a_assinatura_muda(sf, cfg):
     worker = Worker(sf, cfg, client=FakeWallapopClient(pages=[[]]),
                     pool=FakePool([]), pool_factory=_fabrica,
                     clock=lambda: 1000.0)
-    inicial = worker._pool
+    inicial = worker.pool
     worker.loop_once()
-    assert worker._pool is inicial and construidos == []  # banco vazio: nada muda
+    assert worker.pool is inicial and construidos == []  # banco vazio: nada muda
     with sf() as s:
         set_settings(s, {"gemini_api_key": "nova"})
     worker.loop_once()
-    assert worker._pool is not inicial
+    # a propriedade publica e o que rota e poller leem: precisa ver o pool novo
+    assert worker.pool is not inicial
+    assert worker.pool is worker._pool
     assert construidos[-1].gemini_api_key == "nova"
-    novo = worker._pool
+    novo = worker.pool
     worker.loop_once()
-    assert worker._pool is novo  # assinatura estavel: nao reconstroi de novo
+    assert worker.pool is novo  # assinatura estavel: nao reconstroi de novo
 
 
 def test_config_efetiva_do_banco_vale_no_ciclo(sf, cfg):

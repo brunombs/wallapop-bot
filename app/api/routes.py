@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -38,6 +39,9 @@ ROTULOS_ORIGEM = {
     None: "nao definido",
 }
 
+# intervalo minimo entre dois testes de IA de verdade (o teste gasta cota)
+IA_TEST_COOLDOWN_S = 60.0
+
 
 def _sf(request: Request):
     return request.app.state.sf
@@ -61,6 +65,23 @@ def health(request: Request):
 @router.get("/")
 def root():
     return RedirectResponse("/searches", status_code=303)
+
+
+def _pool_atual(request: Request, cfg=None):
+    """O pool de IA em uso agora, resolvido na hora.
+
+    O pool do startup congela a cadeia de modelos: depois que o painel troca
+    uma chave, o worker recompoe o dele e quem guardou o antigo passa a mostrar
+    modelos que ninguem mais chama. Por isso a ordem e worker primeiro.
+    """
+    worker = request.app.state.worker
+    if worker is not None:
+        return worker.pool
+    if request.app.state.pool is not None:
+        return request.app.state.pool
+    from app.ai.providers import pool_efetivo
+
+    return pool_efetivo(_sf(request), cfg or request.app.state.cfg)
 
 
 def _client(request: Request):
@@ -272,11 +293,7 @@ def system_page(request: Request, msg: str = ""):
         error_chat = get_setting(s, "error_chat_id")
         gemini_key_set = bool(get_setting(s, "gemini_api_key"))
         groq_key_set = bool(get_setting(s, "groq_api_key"))
-    pool = request.app.state.pool
-    if pool is None:
-        from app.ai.providers import pool_efetivo
-        pool = pool_efetivo(_sf(request), cfg)
-    quotas = pool.quotas_today()
+    quotas = _pool_atual(request, cfg).quotas_today()
     backups = sorted(Path(cfg.backup_dir).glob("wallapop-*.db"), reverse=True)
     return templates.TemplateResponse(
         request=request, name="system.html",
@@ -311,49 +328,96 @@ def test_telegram(request: Request, chat_id: str = Form("")):
     return _redirect("/system", f"{prefix}: {detail}")
 
 
-@router.post("/system/ia")
-def save_ia(request: Request, gemini_api_key: str = Form(""),
-           limpar_gemini_api_key: bool = Form(False),
-           gemini_analyze_models: str = Form(""),
-           gemini_confirm_models: str = Form(""),
-           groq_api_key: str = Form(""),
-           limpar_groq_api_key: bool = Form(False),
-           groq_model: str = Form(""),
-           groq_daily_budget: str = Form(""),
-           groq_min_interval: str = Form(""),
-           center_lat: str = Form(""),
-           center_lon: str = Form("")):
-    from app.ai.providers import parse_chain
+def _numero(bruto: str, conversor, rotulo: str,
+            minimo: float | None = None, maximo: float | None = None) -> None:
+    """Confere que o texto vira numero (e cabe na faixa), ou levanta ValueError.
 
-    analyze = gemini_analyze_models.strip()
-    confirm = gemini_confirm_models.strip()
+    Sem isto, "abc" ia parar no banco: `config_efetiva` descartava com um
+    warning que ninguem le, e a etiqueta do painel dizia "salvo aqui" sobre um
+    valor que nao valia nada. No caso do centro era pior, porque latitude e
+    texto: "abc" atravessava tudo e congelava nos `api_params` da busca.
+    """
     try:
-        if analyze:
-            parse_chain(analyze)
-        if confirm:
-            parse_chain(confirm)
+        valor = conversor(bruto)
+    except (TypeError, ValueError):
+        raise ValueError(f"{rotulo} precisa ser um numero ('{bruto}' nao e)")
+    fora = ((minimo is not None and valor < minimo)
+            or (maximo is not None and valor > maximo))
+    if fora:
+        raise ValueError(f"{rotulo} precisa estar entre {minimo} e {maximo}")
+
+
+@router.post("/system/ia")
+def save_ia(request: Request, gemini_api_key: str | None = Form(None),
+            limpar_gemini_api_key: bool = Form(False),
+            gemini_analyze_models: str | None = Form(None),
+            gemini_confirm_models: str | None = Form(None),
+            groq_api_key: str | None = Form(None),
+            limpar_groq_api_key: bool = Form(False),
+            groq_model: str | None = Form(None),
+            groq_daily_budget: str | None = Form(None),
+            groq_min_interval: str | None = Form(None),
+            center_lat: str | None = Form(None),
+            center_lon: str | None = Form(None)):
+    from app.ai.providers import parse_chain
+    from app.config_dinamica import valores_no_banco
+
+    enviados = {
+        "gemini_analyze_models": gemini_analyze_models,
+        "gemini_confirm_models": gemini_confirm_models,
+        "groq_model": groq_model,
+        "groq_daily_budget": groq_daily_budget,
+        "groq_min_interval": groq_min_interval,
+        "center_lat": center_lat,
+        "center_lon": center_lon,
+    }
+    # campo ausente no POST e "sem mudanca", nunca "apague": um formulario
+    # parcial nao pode zerar o que o dono salvou noutra tela
+    enviados = {campo: bruto.strip() for campo, bruto in enviados.items()
+                if bruto is not None}
+    try:
+        for campo in ("gemini_analyze_models", "gemini_confirm_models"):
+            if enviados.get(campo):
+                parse_chain(enviados[campo])
+        if enviados.get("groq_daily_budget"):
+            _numero(enviados["groq_daily_budget"], int, "o orcamento diario do Groq",
+                    minimo=1)
+        if enviados.get("groq_min_interval"):
+            _numero(enviados["groq_min_interval"], float,
+                    "o intervalo minimo do Groq", minimo=0)
+        if enviados.get("center_lat"):
+            _numero(enviados["center_lat"], float, "a latitude do centro",
+                    minimo=-90, maximo=90)
+        if enviados.get("center_lon"):
+            _numero(enviados["center_lon"], float, "a longitude do centro",
+                    minimo=-180, maximo=180)
     except ValueError as exc:
         return _redirect("/system", f"Erro: {exc}")
-    valores: dict[str, str] = {
-        "gemini_analyze_models": analyze,
-        "gemini_confirm_models": confirm,
-        "groq_model": groq_model.strip(),
-        "groq_daily_budget": groq_daily_budget.strip(),
-        "groq_min_interval": groq_min_interval.strip(),
-        "center_lat": center_lat.strip(),
-        "center_lon": center_lon.strip(),
-    }
     # segredo em branco nunca sobrescreve o que ja esta salvo (mesmo padrao do
     # token do Telegram); so o checkbox dedicado apaga de proposito
     if limpar_gemini_api_key:
-        valores["gemini_api_key"] = ""
-    elif gemini_api_key.strip():
-        valores["gemini_api_key"] = gemini_api_key.strip()
+        enviados["gemini_api_key"] = ""
+    elif (gemini_api_key or "").strip():
+        enviados["gemini_api_key"] = gemini_api_key.strip()
     if limpar_groq_api_key:
-        valores["groq_api_key"] = ""
-    elif groq_api_key.strip():
-        valores["groq_api_key"] = groq_api_key.strip()
+        enviados["groq_api_key"] = ""
+    elif (groq_api_key or "").strip():
+        enviados["groq_api_key"] = groq_api_key.strip()
     with _sf(request)() as s:
+        efetiva = config_efetiva(s, request.app.state.cfg)
+        guardados = valores_no_banco(s)
+        valores = {}
+        for campo, bruto in enviados.items():
+            # gravar o valor que ja vale promoveria o campo a "salvo aqui" sem
+            # ninguem ter mudado nada, e a etiqueta de procedencia passaria a
+            # mentir sobre o formulario inteiro
+            if bruto == str(getattr(efetiva, campo, "") or ""):
+                continue
+            if not bruto and campo not in guardados:
+                continue  # nada salvo aqui: nao ha o que apagar
+            valores[campo] = bruto
+        if not valores:
+            return _redirect("/system", "Nada mudou na configuracao de IA.")
         set_settings(s, valores)
     return _redirect("/system", "Configuracao de IA salva.")
 
@@ -368,19 +432,41 @@ def test_ia(request: Request):
     """
     from app.ai.providers import AllProvidersExhausted, MalformedResponse, pool_efetivo
 
+    # Um clique gasta uma requisicao de CADA modelo da cadeia (o pool conta
+    # antes de chamar e segue adiante quando o provedor recusa), e cada POST
+    # monta um pool novo, sem o recuo em memoria que segura a mao. Sem esta
+    # trava, vinte cliques com a chave errada zeravam a cota do dia.
+    agora = time.monotonic()
+    ultimo = getattr(request.app.state, "ia_test_last", 0.0) or 0.0
+    if agora - ultimo < IA_TEST_COOLDOWN_S:
+        faltam = int(IA_TEST_COOLDOWN_S - (agora - ultimo)) + 1
+        return _redirect("/system", f"Espere {faltam}s para testar de novo "
+                                    f"(cada teste gasta cota dos modelos).")
     pool_fn = request.app.state.ia_pool_fn or (
         lambda: pool_efetivo(_sf(request), request.app.state.cfg))
     pool = pool_fn()
-    if not pool.chain_confirm:
+    # cadeia de analise, nao a de confirmacao: os modelos dela tem 500 chamadas
+    # por dia contra 20, entao o teste sai da parte barata do orcamento
+    chain = pool.chain_analyze
+    if not chain:
         return _redirect(
             "/system", "Configure a chave do Gemini ou a do Groq antes de testar.")
+    request.app.state.ia_test_last = agora
     try:
         _dados, modelo = pool.complete_json(
-            pool.chain_confirm,
+            chain,
             "Responda apenas com um objeto JSON, nada mais.",
             'Responda com o JSON exato: {"ok": true}')
-    except AllProvidersExhausted:
-        # as chaves estao de pe, o que acabou foi a cota do dia
+    except AllProvidersExhausted as exc:
+        falhas = exc.falhas_de_provedor
+        if falhas:
+            # chave invalida cai aqui: o 401 rotaciona a cadeia igual a um 5xx
+            # e chegava como "acabou a cota", que manda o dono esperar amanha
+            # por um problema que ele resolve agora
+            detalhe = ", ".join(f"{modelo} ({motivo})"
+                                for modelo, motivo in falhas.items())
+            return _redirect("/system", f"Teste falhou: o provedor recusou a "
+                                        f"chamada, confira a chave. {detalhe}")
         return _redirect(
             "/system",
             "Teste falhou: a cota de hoje acabou em todos os provedores configurados.")
