@@ -20,7 +20,7 @@ def load(name):
 
 
 def test_normalize_search_item_contra_fixture_real():
-    raw = load("search_page.json")["data"]["section"]["payload"]["items"][0]
+    raw = load("search_page_full.json")["data"]["section"]["payload"]["items"][0]
     item = normalize_search_item(raw)
     assert item["id"] == str(raw["id"])
     assert isinstance(item["price"], float)
@@ -97,10 +97,10 @@ def make_client(cfg, responses):
 
 
 def test_search_page_extrai_itens_e_next_page(cfg):
-    payload = load("search_page.json")
+    payload = load("search_page_full.json")
     client = make_client(cfg, [_Resp(200, payload)])
     items, next_page = client.search_page({"keywords": "iphone"})
-    assert len(items) == 5
+    assert len(items) >= 35
     assert next_page == payload["meta"]["next_page"]
     # segunda pagina envia o token
     client._session.responses = [_Resp(200, payload)]
@@ -115,10 +115,10 @@ def test_bloqueio_403_levanta_wallapop_blocked(cfg):
 
 
 def test_retry_em_500_depois_sucesso(cfg):
-    payload = load("search_page.json")
+    payload = load("search_page_full.json")
     client = make_client(cfg, [_Resp(500, {}), _Resp(200, payload)])
     items, _ = client.search_page({"keywords": "x"})
-    assert len(items) == 5
+    assert len(items) >= 35
 
 
 def test_500_persistente_vira_wallapop_error(cfg):

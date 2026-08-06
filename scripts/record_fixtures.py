@@ -1,11 +1,13 @@
 """Grava fixtures reais da API do Wallapop para os testes.
 
 Uso: .venv/bin/python scripts/record_fixtures.py
-Faz 2 chamadas reais (1 busca, 1 detalhe), corta para 5 itens e trunca
-descricoes. Rodar de novo so quando o contrato da API mudar.
+Faz 2 chamadas reais (1 busca, 1 detalhe). A busca grava a pagina inteira
+(sem cortar para 5 itens), so trunca descricao e imagens por item para nao
+inflar o arquivo. Rodar de novo so quando o contrato da API mudar.
 """
 from __future__ import annotations
 
+import base64
 import json
 import time
 from pathlib import Path
@@ -25,8 +27,23 @@ PARAMS = {
     "order_by": "newest",
     "latitude": "40.4168",
     "longitude": "-3.7038",
+    "time_filter": "today",
 }
 OUT = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
+
+
+def _remaining_documents(next_page: str) -> int | None:
+    """Decodifica o segundo segmento do JWT (sem checar assinatura) e
+    devolve pointers.ORGANIC.remaining_documents, se der para achar.
+    """
+    try:
+        segment = next_page.split(".")[1]
+        segment += "=" * (-len(segment) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(segment))
+        pointers = payload["params"]["nextPageParams"]["pointers"]
+        return pointers["ORGANIC"]["remaining_documents"]
+    except Exception:
+        return None
 
 
 def main() -> None:
@@ -36,16 +53,18 @@ def main() -> None:
                        params=PARAMS, headers=HEADERS, timeout=30)
     resp.raise_for_status()
     data = resp.json()
-    items = data["data"]["section"]["payload"]["items"][:5]
+    items = data["data"]["section"]["payload"]["items"]
     for item in items:
         if isinstance(item.get("description"), str):
             item["description"] = item["description"][:300]
         item["images"] = item.get("images", [])[:1]
     data["data"]["section"]["payload"]["items"] = items
-    (OUT / "search_page.json").write_text(
+    (OUT / "search_page_full.json").write_text(
         json.dumps(data, ensure_ascii=False, indent=1))
-    print(f"busca: {len(items)} itens, next_page presente: "
-          f"{bool((data.get('meta') or {}).get('next_page'))}")
+    next_page = (data.get("meta") or {}).get("next_page")
+    remaining = _remaining_documents(next_page) if next_page else None
+    print(f"busca: {len(items)} itens, next_page presente: {bool(next_page)}, "
+          f"remaining_documents: {remaining}")
 
     time.sleep(3)
     item_id = items[0]["id"]

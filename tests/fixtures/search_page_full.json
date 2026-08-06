@@ -1,0 +1,3084 @@
+{
+ "data": {
+  "section": {
+   "type": "organic_search_results",
+   "payload": {
+    "title": "Encuentra lo que buscas",
+    "items": [
+     {
+      "id": "anuncio00001",
+      "user_id": "vendedor0001",
+      "title": "iPhone 13 Pro Max 256GB Dorado",
+      "description": "Este iPhone 13 Pro Max en color dorado ofrece una gran capacidad de almacenamiento.\n\n- Pantalla Super Retina XDR.\n- Sistema de cámaras Pro avanzado.\n- Chip A15 Bionic.",
+      "category_id": 24200,
+      "price": {
+       "amount": 280.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000001",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/bm/__/c10420p1000000001/i1000000002.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/bm/__/c10420p1000000001/i1000000002.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/bm/__/c10420p1000000001/i1000000002.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-256gb-dorado-1000000001",
+      "created_at": 1786030077990,
+      "modified_at": 1786030149417,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00002",
+      "user_id": "vendedor0002",
+      "title": "iPhone 13 azul con funda MagSafe",
+      "description": "iPhone 13 Pro en color azul, con funda protectora transparente compatible con MagSafe.  acepto campio q me interese tengo la caja de la apel 128gb cargador  el movil va perfecto lo unico como se aprecia en la foto ay q ponerle la pnatlla de atras \n\n- Pantalla de 6.1 pulgadas.\n- Sistema de cámara ava",
+      "category_id": 24200,
+      "price": {
+       "amount": 150.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000002",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/bl/__/c10420p1000000003/i1000000004.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/bl/__/c10420p1000000003/i1000000004.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/bl/__/c10420p1000000003/i1000000004.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-azul-con-funda-magsafe-1000000003",
+      "created_at": 1786029888072,
+      "modified_at": 1786029966862,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 24103,
+        "name": "Otros teléfonos",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00003",
+      "user_id": "vendedor0003",
+      "title": "iPhone 13 Pro Max 128 GB Blanco",
+      "description": "Teléfono móvil iPhone 13 Pro Max en color blanco.\n\n- Capacidad de almacenamiento de 128 GB.\n\nPrecio NO NEGOCIABLE ",
+      "category_id": 24200,
+      "price": {
+       "amount": 300.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000003",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/b0/__/c10420p1000000005/i1000000006.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/b0/__/c10420p1000000005/i1000000006.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/b0/__/c10420p1000000005/i1000000006.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": false
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-128-gb-blanco-1000000005",
+      "created_at": 1786024272074,
+      "modified_at": 1786024287356,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00004",
+      "user_id": "vendedor0004",
+      "title": "iPhone 13 Pro Max Plata",
+      "description": "Teléfono móvil iPhone 13 Pro Max en color plata.\n\n- Pantalla Super Retina XDR.\n- Sistema de cámaras Pro avanzado.\n- Chip A15 Bionic.\n\n******Tiene Detalle en tapa trasera pero no afecta nada solo estetico*****",
+      "category_id": 24200,
+      "price": {
+       "amount": 290.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000004",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/ax/__/c10420p1000000007/i1000000008.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/ax/__/c10420p1000000007/i1000000008.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/ax/__/c10420p1000000007/i1000000008.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": false
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-plata-1000000007",
+      "created_at": 1786023424371,
+      "modified_at": 1786031623947,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00005",
+      "user_id": "vendedor0005",
+      "title": "iPhone 13 Pro Verde 128gb",
+      "description": "Antes de todo, puedo negociar!!!Teléfono móvil iPhone 13 Pro en color verde. Salud de bateria al 76%. Viene con la funda de eleccion que querais para protección!\n\nEl movil esta super bien pero hace unas semanas me deje el movil 3-4 dias en el sol sin yo encontrarlo y pues la bateria nose porque desd",
+      "category_id": 24200,
+      "price": {
+       "amount": 300.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000005",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/al/__/c10420p1000000009/i1000000010.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/al/__/c10420p1000000009/i1000000010.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/al/__/c10420p1000000009/i1000000010.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "country"
+      },
+      "web_slug": "iphone-13-pro-verde-128gb-1000000009",
+      "created_at": 1786020124034,
+      "modified_at": 1786026665251,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00006",
+      "user_id": "vendedor0006",
+      "title": "iPhone 13 Pro Max 128GB Azul/Plata",
+      "description": "Este iPhone 13 Pro Max es un dispositivo elegante y potente.\n\n- Capacidad de 128 GB.\n- Bateria al 79%",
+      "category_id": 24200,
+      "price": {
+       "amount": 300.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000006",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/ah/__/c10420p1000000011/i1000000012.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/ah/__/c10420p1000000011/i1000000012.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/ah/__/c10420p1000000011/i1000000012.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-128gb-azul-plata-1000000011",
+      "created_at": 1786018790918,
+      "modified_at": 1786018806225,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00007",
+      "user_id": "vendedor0007",
+      "title": "iPhone 13 Pro Max Dorado",
+      "description": "Teléfono móvil iPhone 13 Pro Max en color dorado. \nPara persona que quiera repararlo o usar asi \nPantalla con dos rayas \nTrasera rota \nBoton de encender va de vez en cuando \nFade id camaras etc todo lo demas ✅🆗\nPoco negociable escucho ofertas o cambios .\nBordes bien .\nBateria al 100% nueva .\nSe lo q",
+      "category_id": 24200,
+      "price": {
+       "amount": 300.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000007",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/af/__/c10420p1000000013/i1000000014.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/af/__/c10420p1000000013/i1000000014.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/af/__/c10420p1000000013/i1000000014.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-dorado-1000000013",
+      "created_at": 1786018374812,
+      "modified_at": 1786018751218,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00008",
+      "user_id": "vendedor0008",
+      "title": "iPhone 13 Pro 128GB",
+      "description": "Teléfono móvil en excelente estado.\nSin ralladuras ni golpes lo vendo mas barato porque la salud de la bateria esta al 71% en la apple la cambian por 100€ del resto está perfecto lo vendo porque me compre el 17 pro max ",
+      "category_id": 24200,
+      "price": {
+       "amount": 220.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000008",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/8k/__/c10420p1000000015/i1000000016.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/8k/__/c10420p1000000015/i1000000016.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/8k/__/c10420p1000000015/i1000000016.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": false
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-128gb-1000000015",
+      "created_at": 1786004496253,
+      "modified_at": 1786007002476,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00009",
+      "user_id": "vendedor0009",
+      "title": "iPhone 13 Pro Impecable",
+      "description": "Teléfono móvil iPhone 13 Pro en excelente estado.\n\n- Color azul plateado.\n- Todas las piezas Originales\n- Funda, Sin cable, sin caja\n- Impoluto\n- 128Gb",
+      "category_id": 24200,
+      "price": {
+       "amount": 300.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000009",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/8a/__/c10420p1000000017/i1000000018.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/8a/__/c10420p1000000017/i1000000018.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/8a/__/c10420p1000000017/i1000000018.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": false
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-impecable-1000000017",
+      "created_at": 1786001882748,
+      "modified_at": 1786001898036,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00010",
+      "user_id": "vendedor0010",
+      "title": "iPhone 13 Pro Max Plata",
+      "description": "iPhone 13 Pro Max en color plata.\n\n- Pantalla Super Retina XDR.\n- Sistema de cámaras Pro avanzado.\n- Chip A15 Bionic.",
+      "category_id": 24200,
+      "price": {
+       "amount": 235.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000010",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/7u/__/c10420p1000000019/i1000000020.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/7u/__/c10420p1000000019/i1000000020.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/7u/__/c10420p1000000019/i1000000020.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-plata-1000000019",
+      "created_at": 1785991754752,
+      "modified_at": 1785991781211,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 24103,
+        "name": "Otros teléfonos",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00011",
+      "user_id": "vendedor0011",
+      "title": "iPhone 13 Pro Max Verde Noche",
+      "description": "iPhone 13 Pro Max en un elegante color verde noche.\n\n- Diseño moderno y sofisticado.\n- Acabado mate en la parte trasera.",
+      "category_id": 24200,
+      "price": {
+       "amount": 240.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000011",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/7u/__/c10420p1000000021/i1000000022.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/7u/__/c10420p1000000021/i1000000022.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/7u/__/c10420p1000000021/i1000000022.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-verde-noche-1000000021",
+      "created_at": 1785991384772,
+      "modified_at": 1785991426942,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 24103,
+        "name": "Otros teléfonos",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00012",
+      "user_id": "vendedor0012",
+      "title": "iPhone 13 Pro Max Gris 256 GB",
+      "description": "Teléfono móvil Apple iPhone 13 Pro Max en color gris. Cuenta con una gran capacidad de almacenamiento.\n\n- Capacidad: 256 GB\n- Color: Gris espacial",
+      "category_id": 24200,
+      "price": {
+       "amount": 300.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000012",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/7r/__/c10420p1000000023/i1000000024.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/7r/__/c10420p1000000023/i1000000024.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/7r/__/c10420p1000000023/i1000000024.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-gris-256-gb-1000000023",
+      "created_at": 1785985883520,
+      "modified_at": 1785985985469,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00013",
+      "user_id": "vendedor0013",
+      "title": "iPhone 13 Pro Max Plata",
+      "description": "iPhone 13 Pro Max \nCapacidad 256 gb \nBatería al 91%\nCargador cable \nProtector \nMica de pantalla",
+      "category_id": 24200,
+      "price": {
+       "amount": 225.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000013",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/7o/__/c10420p1000000025/i1000000026.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/7o/__/c10420p1000000025/i1000000026.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/7o/__/c10420p1000000025/i1000000026.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-plata-1000000025",
+      "created_at": 1785981420044,
+      "modified_at": 1786031566287,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00014",
+      "user_id": "vendedor0014",
+      "title": "iPhone 13 Pro Max",
+      "description": "iPhone 13 Pro 256GB \n- Buen estado \n- Todas sus piezas originales \n- Imeis originales \n- Batería: 91% \n- Libre de todo operador",
+      "category_id": 24200,
+      "price": {
+       "amount": 280.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000014",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/7o/__/c10420p1000000027/i1000000028.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/7o/__/c10420p1000000027/i1000000028.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/7o/__/c10420p1000000027/i1000000028.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-1000000027",
+      "created_at": 1785981305059,
+      "modified_at": 1785981320326,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00015",
+      "user_id": "vendedor0015",
+      "title": "iPhone 13 Pro Max",
+      "description": "Todo excelente \nLibre de iCloud\nLibre de imei \nPiezas originales",
+      "category_id": 24200,
+      "price": {
+       "amount": 220.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000015",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/7o/__/c10420p1000000029/i1000000030.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/7o/__/c10420p1000000029/i1000000030.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/7o/__/c10420p1000000029/i1000000030.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-1000000029",
+      "created_at": 1785981218110,
+      "modified_at": 1785981245224,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00016",
+      "user_id": "vendedor0016",
+      "title": "iPhone 13 Pro Max Gris",
+      "description": "iPhone 13 Pro Max \n256gb\nDetalle de uso \nTodo original",
+      "category_id": 24200,
+      "price": {
+       "amount": 240.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000016",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/7o/__/c10420p1000000031/i1000000032.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/7o/__/c10420p1000000031/i1000000032.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/7o/__/c10420p1000000031/i1000000032.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-gris-1000000031",
+      "created_at": 1785980386809,
+      "modified_at": 1785980434560,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00017",
+      "user_id": "vendedor0017",
+      "title": "iPhone 13 Pro Max 128GB Space Gray",
+      "description": "iPhone 13 Pro Max con 128GB de almacenamiento.\n\n- Color: Gris espacial.\n- Pantalla Super Retina XDR.\n- Sistema de cámaras Pro avanzado.\nBateria 74/",
+      "category_id": 24200,
+      "price": {
+       "amount": 250.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000017",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/7i/__/c10420p1000000033/i1000000034.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/7i/__/c10420p1000000033/i1000000034.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/7i/__/c10420p1000000033/i1000000034.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": false
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-128gb-space-gray-1000000033",
+      "created_at": 1785977048474,
+      "modified_at": 1785979540825,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 24103,
+        "name": "Otros teléfonos",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00018",
+      "user_id": "vendedor0018",
+      "title": "apple iphone 13 pro max 256gb",
+      "description": "El precio mostrado es el de venta en nuestra tienda. El precio de este producto en nuestra página web puede ser diferente. Este artículo está disponible en nuestra tienda de Santa Cruz de Tenerife. apple iphone 13 pro max 256gb CC017_E913600_0 es un objeto que se ofrece en estado correcto. Todos nue",
+      "category_id": 24200,
+      "price": {
+       "amount": 299.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000018",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/7e/__/c10420p1000000035/i1000000036.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/7e/__/c10420p1000000035/i1000000036.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/7e/__/c10420p1000000035/i1000000036.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": false
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "apple-iphone-13-pro-max-256gb-1000000035",
+      "created_at": 1785975107302,
+      "modified_at": 1786028584318,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00019",
+      "user_id": "vendedor0019",
+      "title": "iPhone 13 Pro Gris/Plata",
+      "description": "Teléfono móvil iPhone 13 Pro en acabado gris/plata.\n\n- Pantalla Super Retina XDR.\n- Sistema de cámaras Pro avanzado.\n- Chip A15 Bionic.\n(PRECIO NO ES NEGOCIABLE)",
+      "category_id": 24200,
+      "price": {
+       "amount": 220.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000019",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/79/__/c10420p1000000037/i1000000038.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/79/__/c10420p1000000037/i1000000038.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/79/__/c10420p1000000037/i1000000038.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": true
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-gris-plata-1000000037",
+      "created_at": 1785970725471,
+      "modified_at": 1786032801225,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00020",
+      "user_id": "vendedor0020",
+      "title": "iPhone 13 Pro 128GB Azul",
+      "description": "iPhone 13 Pro con acabado en azul y capacidad de 128GB.\n\n- Pantalla de 6.1 pulgadas.\n- Sistema de triple cámara.\n- Chip A15 Bionic.\nParte trasera dañada que no le afecta al funcionamiento\nTodo funciona perfectamente ✅\nSalud de batería 76%\nPrecio poco negociable!!!!\n",
+      "category_id": 24200,
+      "price": {
+       "amount": 220.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000020",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/6u/__/c10420p1000000039/i1000000040.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/6u/__/c10420p1000000039/i1000000040.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/6u/__/c10420p1000000039/i1000000040.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-128gb-azul-1000000039",
+      "created_at": 1785962050482,
+      "modified_at": 1785967739963,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00021",
+      "user_id": "vendedor0021",
+      "title": "iPhone 13 Pro 128 GB Gris",
+      "description": "iPhone 13 Pro - 128 GB (Leer descripción)\nVendo iPhone 13 Pro en buen estado general.\nFunciona correctamente (cámaras, Face ID, altavoces, botones, etc.).\nDetalles a tener en cuenta:\n• Salud de batería: 75%.\n• La pantalla presenta un tono amarillento, visible sobre todo con fondos claros (se aprecia",
+      "category_id": 24200,
+      "price": {
+       "amount": 280.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000021",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/6n/__/c10420p1000000041/i1000000042.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/6n/__/c10420p1000000041/i1000000042.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/6n/__/c10420p1000000041/i1000000042.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-128-gb-gris-1000000041",
+      "created_at": 1785959324711,
+      "modified_at": 1786028250497,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00022",
+      "user_id": "vendedor0022",
+      "title": "iPhone 13 Pro 128GB Azul/Verde + Fundas",
+      "description": "PRECIO NO NEGOCIABLE. Vendo IPhone 13 pro con laterales y pantalla en perfecto estado. Face ID funciona perfectamente, carga perfectamente, pantalla táctil y cámara facial en perfecto funcionamiento. Salud de batería al 71%. Color grafito. Flash en perfecto estado. Rendimiento bien. 128 GB. Sus tara",
+      "category_id": 24200,
+      "price": {
+       "amount": 190.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000022",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/6m/__/c10420p1000000043/i1000000044.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/6m/__/c10420p1000000043/i1000000044.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/6m/__/c10420p1000000043/i1000000044.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-128gb-azul-verde---fundas-1000000043",
+      "created_at": 1785959241098,
+      "modified_at": 1785959256755,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00023",
+      "user_id": "vendedor0023",
+      "title": "iPhone 13 Pro 128 GB",
+      "description": "iPhone 13 Pro con 128 GB de almacenamiento.\n\nFuncionando todo correctamente \nFace id ✅\nSalud de bateria al 75% 🔋\nLo unico es la parte trasera pero de ahi su precio, no afecta en nada lo doy con sus fundas \n\n- Modelo: iPhone 13 Pro\n- Capacidad: 128 GB",
+      "category_id": 24200,
+      "price": {
+       "amount": 270.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000023",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/6i/__/c10420p1000000045/i1000000046.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/6i/__/c10420p1000000045/i1000000046.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/6i/__/c10420p1000000045/i1000000046.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-128-gb-1000000045",
+      "created_at": 1785957603593,
+      "modified_at": 1785957618941,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00024",
+      "user_id": "vendedor0024",
+      "title": "iPhone 13 Pro Max 256GB Verde",
+      "description": "Teléfono móvil en color verde con 256GB de almacenamiento.\n\n- Capacidad de batería al 76%.\n- Nunca ha sido reparado o abierto\n- Modelo Pro Max.\n- Solo tiene un pequeño golpe en la parte inferior izquierda que se muestra en la foto\n",
+      "category_id": 24200,
+      "price": {
+       "amount": 300.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000024",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/67/__/c10420p1000000047/i1000000048.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/67/__/c10420p1000000047/i1000000048.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/67/__/c10420p1000000047/i1000000048.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": false
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-256gb-verde-1000000047",
+      "created_at": 1785954265826,
+      "modified_at": 1785954281178,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00025",
+      "user_id": "vendedor0025",
+      "title": "iPhone 11 Pro 256GB Gris Espacial",
+      "description": "Teléfono móvil iPhone 11 Pro en color Gris Espacial. Cuenta con una gran capacidad de almacenamiento.\n\n- Pantalla Super Retina XDR.\n- Sistema de triple cámara.\n- Chip A13 Bionic.\n\nLo vendo porque me he comprado un nuevo movil. \nEl único problema que tiene es la batería, que tiene un 68% de salud",
+      "category_id": 24200,
+      "price": {
+       "amount": 170.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000025",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/63/__/c10420p1000000049/i1000000050.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/63/__/c10420p1000000049/i1000000050.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/63/__/c10420p1000000049/i1000000050.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-11-pro-256gb-gris-espacial-1000000049",
+      "created_at": 1785953401853,
+      "modified_at": 1785953417379,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00026",
+      "user_id": "vendedor0026",
+      "title": "iPhone 13 Pro Max Apple salud de batería 85%",
+      "description": "Teléfono móvil iPhone 13 Pro Max de Apple. El dispositivo está listo para configurar.\nCon una mancha negra en la pantalla como se ve en la foto \n\n- Pantalla de alta resolución.\n- Diseño elegante.",
+      "category_id": 24200,
+      "price": {
+       "amount": 300.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000026",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/5u/__/c10420p1000000051/i1000000052.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/5u/__/c10420p1000000051/i1000000052.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/5u/__/c10420p1000000051/i1000000052.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-apple-salud-de-bateria-85-1000000051",
+      "created_at": 1785951169019,
+      "modified_at": 1785951184398,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": true
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00027",
+      "user_id": "vendedor0027",
+      "title": "iPhone 13 Pro Max 512GB Azul",
+      "description": "iPhone 13 Pro Max con acabado en color azul.\n\n- Capacidad de almacenamiento de 512GB.\n- Diseño elegante y moderno.",
+      "category_id": 24200,
+      "price": {
+       "amount": 260.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000027",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/5f/__/c10420p1000000053/i1000000054.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/5f/__/c10420p1000000053/i1000000054.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/5f/__/c10420p1000000053/i1000000054.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-512gb-azul-1000000053",
+      "created_at": 1785947886589,
+      "modified_at": 1785967065323,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00028",
+      "user_id": "vendedor0028",
+      "title": "iPhone 13 Pro 128GB Gris 84%",
+      "description": "iPhone 13 Pro con 128GB de almacenamiento en color gris. La batería tiene un 84% de capacidad.\n\nPrecio no negociable!\n\n- Capacidad: 128GB\n- Color: Gris\n- Estado de la batería: 84%",
+      "category_id": 24200,
+      "price": {
+       "amount": 280.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000028",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/58/__/c10420p1000000055/i1000000056.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/58/__/c10420p1000000055/i1000000056.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/58/__/c10420p1000000055/i1000000056.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-128gb-gris-84-1000000055",
+      "created_at": 1785946258939,
+      "modified_at": 1785946274328,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00029",
+      "user_id": "vendedor0028",
+      "title": "iPhone 13 Pro 256GB",
+      "description": "Teléfono móvil iPhone 13 Pro con 256GB de almacenamiento.\nEstá en perfecto estado funcionamiento la batería aguanta todo el día, aunque se recomienda cambiarla dentro de poco.\nViene sin caja sin cargador.\n\nPrecio cerrado! No se aceptan ofertas.\n\n- Color: Grafito\n- Pantalla Super Retina XDR\n- Sistema",
+      "category_id": 24200,
+      "price": {
+       "amount": 245.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000029",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/57/__/c10420p1000000057/i1000000058.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/57/__/c10420p1000000057/i1000000058.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/57/__/c10420p1000000057/i1000000058.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-256gb-1000000057",
+      "created_at": 1785946030842,
+      "modified_at": 1785946288434,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00030",
+      "user_id": "vendedor0029",
+      "title": "iPhone 13 Pro Max Apple",
+      "description": "iPhone 13 Pro Max en excelente estado \n256gb\nSe entrega con cable original y vidrio de protección.",
+      "category_id": 24200,
+      "price": {
+       "amount": 255.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000030",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/54/__/c10420p1000000059/i1000000060.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/54/__/c10420p1000000059/i1000000060.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/54/__/c10420p1000000059/i1000000060.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-apple-1000000059",
+      "created_at": 1785945458547,
+      "modified_at": 1785945617155,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00031",
+      "user_id": "vendedor0030",
+      "title": "iPhone 13 Pro Max",
+      "description": "iPhone 13 Pro Max color gris. Batería al 91% sin reparaciones ni daños. 256gb. Se entrega con caja y cargador",
+      "category_id": 24200,
+      "price": {
+       "amount": 240.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000031",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/52/__/c10420p1000000061/i1000000062.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/52/__/c10420p1000000061/i1000000062.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/52/__/c10420p1000000061/i1000000062.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-max-1000000061",
+      "created_at": 1785944868696,
+      "modified_at": 1785950419123,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00032",
+      "user_id": "vendedor0031",
+      "title": "iPhone 13 Pro 128GB Gris",
+      "description": "Teléfono móvil iPhone 13 Pro en color gris. Me han dado otro en el trabajo y por eso lo vendo. No funciona el reconocimiento facial para desbloquear.\n\n- Capacidad de almacenamiento de 128 GB.\n- Capacidad máxima de la batería es 85%.",
+      "category_id": 24200,
+      "price": {
+       "amount": 300.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000032",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/4s/__/c10420p1000000063/i1000000064.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/4s/__/c10420p1000000063/i1000000064.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/4s/__/c10420p1000000063/i1000000064.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-128gb-gris-1000000063",
+      "created_at": 1785942340474,
+      "modified_at": 1785942355862,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00033",
+      "user_id": "vendedor0032",
+      "title": "iPhone 13 Pro Verde Esmeralda",
+      "description": "iPhone 13 Pro en bastante buen estado estético, siempre con funda y protectores, así que pantalla y chasis están bien, sin golpes ni rayas destacables. Incluye varias fundas y protectores de pantalla y de cámaras. No incluye cable Lightning.En uso general funciona bien.Importante: el módulo de cámar",
+      "category_id": 24200,
+      "price": {
+       "amount": 250.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000033",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/4l/__/c10420p1000000065/i1000000066.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/4l/__/c10420p1000000065/i1000000066.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/4l/__/c10420p1000000065/i1000000066.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": false
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-verde-esmeralda-1000000065",
+      "created_at": 1785940685284,
+      "modified_at": 1785940701280,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00034",
+      "user_id": "vendedor0033",
+      "title": "iPhone 13 Pro 128GB Gris Grafito",
+      "description": "Iphone 13 PRO en muy buen estado!!✅✅✅\n\nEL TELÉFONO HA SIDO REVISADO PREVIAMENTE POR UN TÉCNICO 👁️\n\nNO ES NEGOCABLE, PRECIO FIJO🚫🚫\n\n-Color Gris Platino\n\n-Capacidad 128GB⚡\n\n-Estado: 🌟🌟🌟🌟Marca en la pantalla, no afecta al funcionamienta de la misma (ver seguna foto)\n\n-Batería 79%🔋\n\n-Funciona todo: Face",
+      "category_id": 24200,
+      "price": {
+       "amount": 235.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000034",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/4f/__/c10420p1000000067/i1000000068.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/4f/__/c10420p1000000067/i1000000068.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/4f/__/c10420p1000000067/i1000000068.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true,
+       "cost_configuration_id": "814429d6-7844-471d-97af-196cd4020f26"
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-128gb-gris-grafito-1000000067",
+      "created_at": 1785938922974,
+      "modified_at": 1785939005915,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": true
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00035",
+      "user_id": "vendedor0034",
+      "title": "iPhone 13 Pro 128GB Space Gray",
+      "description": "iPhone 13 Pro con 128GB de almacenamiento. Como se aprecia, tiene la parte trasera rota, y los bordes rayadoa es meramente estético, lo entrego con una funda para tapar ese defecto que no afecta a nada de su funcionalidad, la carga inalambrica funciona correctamente, también Apple pay y las cámaras ",
+      "category_id": 24200,
+      "price": {
+       "amount": 260.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000035",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/4f/__/c10420p1000000069/i1000000070.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/4f/__/c10420p1000000069/i1000000070.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/4f/__/c10420p1000000069/i1000000070.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-128gb-space-gray-1000000069",
+      "created_at": 1785938907217,
+      "modified_at": 1785938922879,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00036",
+      "user_id": "vendedor0035",
+      "title": "iPhone 13 Pro 128GB Gris Plata",
+      "description": "Teléfono móvil iPhone 13 Pro con acabado en gris plata.\n\n- Capacidad de almacenamiento de 128 GB.\n",
+      "category_id": 24200,
+      "price": {
+       "amount": 300.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000036",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/4e/__/c10420p1000000071/i1000000072.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/4e/__/c10420p1000000071/i1000000072.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/4e/__/c10420p1000000071/i1000000072.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": false
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-128gb-gris-plata-1000000071",
+      "created_at": 1785938864790,
+      "modified_at": 1785938880129,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00037",
+      "user_id": "vendedor0036",
+      "title": "Redmi Note 13 Pro 5G Negro/Gris",
+      "description": "Un gran teléfono! Con una gran cámara \nEsta en perfecto estado con su protector de pantalla\nNo tengo caja\n\nEscucho ofertas y también acepto cambio por algún iPhone aunque tenga que aportar diferencia",
+      "category_id": 24200,
+      "price": {
+       "amount": 160.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000037",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/47/__/c10420p1000000073/i1000000074.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/47/__/c10420p1000000073/i1000000074.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/47/__/c10420p1000000073/i1000000074.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": false
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "redmi-note-13-pro-5g-negro-gris-1000000073",
+      "created_at": 1785937005571,
+      "modified_at": 1785937020986,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00038",
+      "user_id": "vendedor0037",
+      "title": "iPhone 11 Pro 256GB Gris Espacial",
+      "description": "Este iPhone 11 Pro en color Gris Espacial cuenta con una gran capacidad de almacenamiento.\n\n- Pantalla Super Retina XDR.\n- Sistema de triple cámara.\n- Chip A13 Bionic.\nMóvil está bien no tiene ningún tipo de problema \nTiene todos los piezas originales \nNo tiene ningún marca de uso está impoluto ",
+      "category_id": 24200,
+      "price": {
+       "amount": 159.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000038",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/47/__/c10420p1000000075/i1000000076.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/47/__/c10420p1000000075/i1000000076.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/47/__/c10420p1000000075/i1000000076.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-11-pro-256gb-gris-espacial-1000000075",
+      "created_at": 1785936837892,
+      "modified_at": 1786032070657,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00039",
+      "user_id": "vendedor0038",
+      "title": "iPhone 11 Pro Max Space Gray",
+      "description": "Teléfono móvil iPhone 11 Pro Max en color gris espacial.\n\n- Pantalla Super Retina XDR.\n- Sistema de triple cámara.\n- Chip A13 Bionic.",
+      "category_id": 24200,
+      "price": {
+       "amount": 200.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000039",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/46/__/c10420p1000000077/i1000000078.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/46/__/c10420p1000000077/i1000000078.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/46/__/c10420p1000000077/i1000000078.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-11-pro-max-space-gray-1000000077",
+      "created_at": 1785936706595,
+      "modified_at": 1785936721977,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     },
+     {
+      "id": "anuncio00040",
+      "user_id": "vendedor0039",
+      "title": "iPhone 13 pro",
+      "description": "Teléfono móvil iPhone 13 Pro en color gris.\n\n- Pantalla Super Retina XDR.\n- Sistema de triple cámara avanzado.\n- Chip A15 Bionic. \nUno de los lentes de la camara esta roto no afecta a la hora de tomar la fotos  \n-capacidad de batería al 67",
+      "category_id": 24200,
+      "price": {
+       "amount": 190.0,
+       "currency": "EUR"
+      },
+      "images": [
+       {
+        "id": "imagem000040",
+        "average_color": "13C1AC",
+        "urls": {
+         "small": "https://cdn.wallapop.com/images/10420/lb/41/__/c10420p1000000079/i1000000080.jpg?pictureSize=W320",
+         "medium": "https://cdn.wallapop.com/images/10420/lb/41/__/c10420p1000000079/i1000000080.jpg?pictureSize=W640",
+         "big": "https://cdn.wallapop.com/images/10420/lb/41/__/c10420p1000000079/i1000000080.jpg?pictureSize=W800"
+        }
+       }
+      ],
+      "reserved": {
+       "flag": false
+      },
+      "location": {
+       "latitude": 40.4168,
+       "longitude": -3.7038,
+       "postal_code": "28013",
+       "city": "Madrid",
+       "region": "Comunidad de Madrid",
+       "region2": "Madrid",
+       "country_code": "ES"
+      },
+      "shipping": {
+       "item_is_shippable": true,
+       "user_allows_shipping": true
+      },
+      "favorited": {
+       "flag": false
+      },
+      "bump": {
+       "type": "none"
+      },
+      "web_slug": "iphone-13-pro-1000000079",
+      "created_at": 1785935445628,
+      "modified_at": 1785942824686,
+      "taxonomy": [
+       {
+        "id": 24200,
+        "name": "Tecnología y electrónica",
+        "icon": "robot"
+       },
+       {
+        "id": 24201,
+        "name": "Telefonía: móviles y smartwatches",
+        "icon": null
+       },
+       {
+        "id": 9447,
+        "name": "Smartphones",
+        "icon": null
+       }
+      ],
+      "is_favoriteable": {
+       "flag": true
+      },
+      "is_refurbished": {
+       "flag": false
+      },
+      "is_top_profile": {
+       "flag": false
+      },
+      "has_warranty": {
+       "flag": false
+      }
+     }
+    ],
+    "order": "newest"
+   }
+  },
+  "tracking": {
+   "variant": null,
+   "location": {
+    "latitude": 40.4168,
+    "longitude": -3.7038,
+    "country_code": "ES"
+   },
+   "section": "organic_search_results",
+   "event": "search"
+  }
+ },
+ "meta": {
+  "next_page": "eyJhbGciOiJIUzI1NiJ9.eyJwYXJhbXMiOnsic2VhcmNoUmVxdWVzdFBhcmFtcyI6eyJrZXl3b3JkcyI6ImlwaG9uZSAxMyBwcm8iLCJsYXRpdHVkZSI6NDAuNDE2OCwibG9uZ2l0dWRlIjotMy43MDM4LCJ0aW1lX2ZpbHRlciI6InRvZGF5IiwibWluX3NhbGVfcHJpY2UiOjE1MC4wLCJtYXhfc2FsZV9wcmljZSI6MzAwLjAsIm9yZGVyX2J5IjoibmV3ZXN0Iiwic291cmNlIjoic2VhcmNoX2JveCIsInNlYXJjaF9pZCI6ImI5MWNmODNiLTY0NzItNDc4ZS04MTJmLWE1ODdlOWE0NTkyNCJ9LCJuZXh0UGFnZVBhcmFtcyI6eyJvZmZzZXQiOjQwLCJibGVuZGluZ19wYWdlX2luaXRpYWxfb2Zmc2V0IjowLCJzdGVwIjowLCJpdGVtc19jb3VudCI6NDAsInNlY3Rpb25faXRlbXNfY291bnQiOjQwLCJpbnRlcm5hbF9zZWFyY2hfaWQiOiJkM2QzNDBhOS1jMDZjLTQ0NmQtYTFjNy0zNmZmOWEwM2ZlZDUiLCJjb3VudHJ5X2NvZGUiOiJFUyIsImNpdHkiOiJNYWRyaWQiLCJyZWdpb24iOiJDb211bmlkYWQgZGUgTWFkcmlkIiwicHJvdmluY2UiOiJNYWRyaWQiLCJwb3N0YWxfY29kZSI6IjI4MDcwIiwiZXhwZXJpbWVudCI6Im5vdF9sb2dnZWRfZXhwZXJpbWVudCIsInNlY3Rpb25fdHlwZSI6Im9yZ2FuaWNfc2VhcmNoX3Jlc3VsdHMiLCJwb2ludGVycyI6eyJPUkdBTklDIjp7InJlbWFpbmluZ19kb2N1bWVudHMiOjE1LCJpc19hY3RpdmVfZmxvdyI6dHJ1ZX19LCJwYWdlX251bWJlciI6MH19LCJleHAiOjE3ODYxMTkzNzZ9.GzqkGqdZkxs2-xiHNICWn5vne0QU79w9Gn3kgdejbw0",
+  "next_section_type": "organic_search_results"
+ },
+ "stats": {
+  "filters_applied_count": 2
+ }
+}
