@@ -167,11 +167,21 @@ class TestCortesEColisoes:
     def test_marca_ruidosa_nao_fragmenta_o_mesmo_produto(self, m):
         # A marca entra na chave so pelo PRIMEIRO token: a razao social inteira
         # e o nome curto caem na mesma chave grossa.
-        _, curta, _ = m.build_keys({"marca": "Samsung", "modelo": MODELO_TV})
+        #
+        # O modelo e CURTO de proposito. Com um modelo longo, o corte por
+        # prioridade descarta o `cede_primeiro` inteiro e as duas chaves ficam
+        # iguais porque a marca SUMIU dos dois lados, e nao porque o corte em
+        # um token funcionou: o teste passaria sem exercitar nada.
+        _, curta, _ = m.build_keys({"marca": "Samsung", "modelo": "Galaxy S23 Ultra"})
         _, longa, _ = m.build_keys(
-            {"marca": "Samsung Electronics Iberia Tienda Oficial", "modelo": MODELO_TV}
+            {"marca": "Samsung Electronics Iberia Tienda Oficial", "modelo": "Galaxy S23 Ultra"}
         )
-        assert curta == longa
+        assert curta == longa == "gen_samsung_galaxy_s23_ultra"
+        # A marca esta na chave (nao sumiu no corte) e entrou so pelo primeiro
+        # token.
+        assert "samsung" in longa.split("_")
+        for sobra in ("electronics", "iberia", "tienda", "oficial"):
+            assert sobra not in longa.split("_")
 
     def test_marca_gigante_com_modelos_diferentes_nao_colide(self, m):
         chaves = {
@@ -214,12 +224,20 @@ class TestCortesEColisoes:
     def test_variante_comida_pela_truncagem_devolve_fina_nula(self, m):
         # A fina identica a grossa e a mesma semantica de "sem variante", e
         # devolve-la esconderia isso.
+        #
+        # Para o ramo existir o corte tem que ACONTECER de verdade: a chave
+        # grossa ja ocupa quase os 80 caracteres da fina e o unico token da
+        # variante e comprido demais para caber no que sobrou, entao
+        # `cortar_cauda` come a variante inteira.
+        variante = "esternocleidomastoideo"
         fina, grossa, _ = m.build_keys({
             "marca": "Samsung",
             "modelo": MODELO_TV + " 65 pulgadas",
-            "variante": "wifi",
+            "variante": variante,
         })
-        assert fina is None or fina != grossa
+        assert grossa == "gen_tv_neo_qled_8k_serie_qn900d_diseno_infinito_65_pulgadas"
+        assert len(grossa) + 1 + len(variante) > m.max_fina
+        assert fina is None
 
 
 class TestLimpezaDaVariante:
