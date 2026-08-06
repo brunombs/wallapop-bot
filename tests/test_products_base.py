@@ -73,9 +73,10 @@ class TestRegistro:
     def test_ordem_estavel_codigo_antes_de_criado(self):
         register(perfil("generico"))
         register(perfil("iphone"))
+        register(perfil("macbook"))
         aplicar_efetivos({"zzz": perfil("zzz"), "aaa": perfil("aaa")})
         chaves = [p.key for p in all_profiles()]
-        assert chaves == ["generico", "iphone", "aaa", "zzz"]
+        assert chaves == ["generico", "iphone", "macbook", "aaa", "zzz"]
 
 
 class TestSobreposicao:
