@@ -33,6 +33,19 @@ def _posted_at(ms: int | None) -> datetime | None:
     return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).replace(tzinfo=None)
 
 
+def _envio(atual: bool | None, novo: bool | None) -> bool | None:
+    """Envio novo so sobrescreve o gravado quando e conhecido.
+
+    None nao e uma afirmacao de que o vendedor desligou o envio, e sim a
+    ausencia do dict "shipping" no payload: nesse caso o valor que ja se
+    conhece (da busca anterior ou do detalhe do item) vale mais que o vazio.
+    Valor conhecido sempre manda, inclusive de verdadeiro para falso, que e
+    como um envio desligado depois da publicacao se corrige. A regra vale nos
+    dois sentidos, busca e detalhe, para nenhum dos dois apagar o outro.
+    """
+    return atual if novo is None else novo
+
+
 def has_pending_analysis(session: Session, listing_id: str) -> bool:
     row = session.execute(select(Analysis.id).where(
         Analysis.listing_id == listing_id,
@@ -70,7 +83,7 @@ def upsert_listing(session: Session, search: Search,
     # Envio e reavaliado a cada varredura (o vendedor pode liga-lo ou
     # desliga-lo depois de publicar, e valores gravados por leitura antiga
     # do campo so se corrigem aqui).
-    listing.shipping = item["shipping"]
+    listing.shipping = _envio(listing.shipping, item["shipping"])
     listing.last_seen_at = utcnow()
     if listing.status == "gone":
         listing.status = "active"
@@ -81,8 +94,7 @@ def apply_detail(listing: Listing, detail: dict) -> None:
     if detail.get("description"):
         listing.description = detail["description"]
     listing.attrs = json.dumps(detail["attrs"], ensure_ascii=False)
-    if detail.get("shipping") is not None:
-        listing.shipping = detail["shipping"]
+    listing.shipping = _envio(listing.shipping, detail.get("shipping"))
     listing.condition = detail["attrs"].get("condition") or listing.condition
     listing.views = detail["views"]
     listing.favorites = detail["favorites"]

@@ -12,10 +12,13 @@ def item(i: str, price: float = 250.0, **kw) -> dict:
 
 
 def detail(i: str, **kw) -> dict:
+    # normalize_detail sempre emite shipping (None quando desconhecido), entao
+    # o duble tambem emite: sem a chave, nenhum teste exercitava o ramo de
+    # envio de apply_detail.
     base = dict(id=i, description="Perfecto estado, con caja y factura",
                 attrs={"brand": "Apple", "model": "iPhone 13 Pro",
                        "storage_capacity": "128 GB", "condition": "Good condition"},
-                views=10, favorites=2)
+                shipping=True, views=10, favorites=2)
     base.update(kw)
     return base
 

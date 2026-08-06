@@ -120,8 +120,8 @@ def test_detalhe_e_buscado_fora_da_transacao(sf, cfg):
 
 def test_atualizacao_corrige_envio_do_anuncio_conhecido(sf, cfg):
     # O vendedor pode ligar ou desligar o envio depois de publicado, e o valor
-    # antigo pode ter vindo da leitura errada do campo. O ramo de update do
-    # upsert reavalia shipping, inclusive para desconhecido (None).
+    # antigo pode ter vindo da leitura errada do campo: o ramo de update do
+    # upsert reavalia shipping a cada varredura.
     search_id = _setup(sf, cfg, [item("k0", shipping=False)])
     with sf() as s:
         assert s.get(Listing, "k0").shipping is False
@@ -129,10 +129,40 @@ def test_atualizacao_corrige_envio_do_anuncio_conhecido(sf, cfg):
     assert run_incremental(sf, client, search_id, cfg) == []
     with sf() as s:
         assert s.get(Listing, "k0").shipping is True
+    # ja desconhecido nao apaga o que se sabe: sem o dict shipping no payload
+    # a busca nao esta afirmando que o envio sumiu, so nao informou.
     client2 = FakeWallapopClient(pages=[[item("k0", shipping=None)]])
     run_incremental(sf, client2, search_id, cfg)
     with sf() as s:
-        assert s.get(Listing, "k0").shipping is None
+        assert s.get(Listing, "k0").shipping is True
+
+
+def test_anuncio_novo_sem_envio_no_payload_nasce_desconhecido(sf, cfg):
+    search_id = _setup(sf, cfg, [item("k0")])
+    client = FakeWallapopClient(pages=[[item("novoD", shipping=None), item("k0")]])
+    assert run_incremental(sf, client, search_id, cfg) == ["novoD"]
+    with sf() as s:
+        assert s.get(Listing, "novoD").shipping is None
+
+
+def test_detalhe_preenche_envio_que_a_busca_desconhecia(sf, cfg):
+    search_id = _setup(sf, cfg, [item("k0")])
+    client = FakeWallapopClient(
+        pages=[[item("novoE", shipping=None), item("k0")]],
+        details={"novoE": detail("novoE", shipping=True)})
+    assert run_incremental(sf, client, search_id, cfg) == ["novoE"]
+    with sf() as s:
+        assert s.get(Listing, "novoE").shipping is True
+
+
+def test_detalhe_sem_envio_nao_apaga_o_da_busca(sf, cfg):
+    search_id = _setup(sf, cfg, [item("k0")])
+    client = FakeWallapopClient(
+        pages=[[item("novoF", shipping=True), item("k0")]],
+        details={"novoF": detail("novoF", shipping=None)})
+    assert run_incremental(sf, client, search_id, cfg) == ["novoF"]
+    with sf() as s:
+        assert s.get(Listing, "novoF").shipping is True
 
 
 def test_reexecutar_nao_duplica_analise(sf, cfg):
