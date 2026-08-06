@@ -438,6 +438,74 @@ class TestGeracaoDoUltraVemDoTexto:
         assert ev.get("model") == "props"
         assert ev.get("confidence_cap") == 0.4
 
+    @pytest.mark.parametrize(
+        "texto",
+        [
+            # `_texto` apaga a pontuacao, entao "Ultra, 2 correas" chegava como
+            # "ultra 2" e o numero de OUTRA coisa cunhava geracao. Na direcao
+            # cara: um Ultra 1 barato medido contra a mediana do Ultra 2 vira
+            # alerta falso, e ainda puxa a mediana do Ultra 2 para baixo.
+            "apple watch ultra, 2 correas de regalo",
+            "apple watch ultra 2 correas incluidas",
+            "apple watch ultra, 2 pulseras y cargador",
+            "apple watch ultra, 5 meses de garantia",
+            "apple watch ultra. 8 meses de uso",
+            "apple watch ultra, 3 dias de uso",
+            # A pausa de frase segura o que a lista de unidades nao alcanca.
+            "apple watch ultra, 2 cargadores incluidos",
+            "apple watch ultra. 4 fotos reales en el anuncio",
+        ],
+    )
+    def test_numero_de_outra_coisa_nao_cunha_geracao(self, texto):
+        vk, _assumed, _ev = _chave({"linha": "ultra", "geracao": 1}, texto)
+        assert vk == "watch_ultra_1"
+
+    @pytest.mark.parametrize(
+        "texto",
+        [
+            "apple watch ultra, 5 meses de garantia",
+            "apple watch ultra. 8 meses de uso",
+        ],
+    )
+    def test_geracao_fantasma_nunca_e_cunhada(self, texto):
+        # `watch_ultra_5` e `watch_ultra_8` seriam aceitos por `_config` como
+        # futuro e renderizados por `_label`: chave fantasma virando preco de
+        # referencia de si mesma e a licao do `iphone_17_128` da OLX.
+        vk, _assumed, _ev = _chave({"linha": "ultra", "geracao": 1}, texto)
+        assert "watch_ultra_5" not in str(vk)
+        assert "watch_ultra_8" not in str(vk)
+
+    def test_numeral_acima_do_catalogo_nao_vira_geracao_pelo_texto(self):
+        from app.products.watch import _ULTRA_MAX_CONHECIDO, _geracoes_ultra_no_texto
+
+        assert _geracoes_ultra_no_texto(
+            f"apple watch ultra {_ULTRA_MAX_CONHECIDO + 1}"
+        ) == {_ULTRA_MAX_CONHECIDO + 1}
+        # Um a mais que isso nao tem lugar no catalogo: e ruido, nao geracao.
+        assert _geracoes_ultra_no_texto(
+            f"apple watch ultra {_ULTRA_MAX_CONHECIDO + 2}"
+        ) == set()
+
+    @pytest.mark.parametrize(
+        "texto",
+        [
+            "tambien vendo samsung galaxy s24 ultra 2 anos",
+            "vendo samsung galaxy s24 ultra impecable",
+        ],
+    )
+    def test_ultra_de_outra_marca_nao_prova_nem_dirige_o_colapso(self, texto):
+        # "Ultra" e nome de modelo de outra marca. Sem o contexto Apple ao lado,
+        # o telefone do anuncio vizinho corroborava um relogio que nao esta a
+        # venda ali.
+        vk, _assumed, ev = _chave({"linha": "ultra", "geracao": 2}, texto)
+        assert vk is None
+        assert ev.get("model") == "none"
+
+    def test_o_contexto_apple_aceita_as_grafias_do_vendedor(self):
+        for texto in ("apple watch ultra 2", "apple ultra 2", "aw ultra 2"):
+            vk, _assumed, _ev = _chave({"linha": "ultra", "geracao": 2}, texto)
+            assert vk == "watch_ultra_2", texto
+
     def test_geracao_so_nos_props_quando_a_alegada_nao_ecoa(self):
         eff, ev = _corroborate(
             {"linha": "ultra", "geracao": 3},

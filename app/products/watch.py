@@ -74,6 +74,29 @@ def _texto(valor: str | None) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+# A pontuação que TERMINA uma ideia. Vira uma barra, que não é espaço e por isso
+# nenhum `\s*` atravessa.
+_PAUSA_RX = re.compile(r"[.,;:!?()\[\]{}/\\|+\-]+")
+
+
+def _texto_pausado(valor: str | None) -> str:
+    """Como `_texto`, mas a pontuação de frase vira uma PAUSA que não some.
+
+    `_texto` apaga a pontuação, e para o eco do modelo isso é o certo ("Series
+    10, 46mm" tem de casar com os dois). Para a geração do Ultra é o contrário,
+    porque ali o número SOBREPÕE a alegação da IA: "Apple Watch Ultra, 2 correas
+    de regalo" e "Apple Watch Ultra. 8 meses de uso" viravam "ultra 2" e
+    "ultra 8", e um número que fala de outra coisa cunhava geração.
+    """
+    if not valor:
+        return ""
+    s = unicodedata.normalize("NFKD", str(valor).strip().lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = _PAUSA_RX.sub(" | ", s)
+    s = re.sub(r"[^a-z0-9|]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def _to_int(v):
     if v is None or isinstance(v, bool):
         return None
@@ -323,10 +346,20 @@ _EXTRA_FIELDS = {
 # porque não há rótulo de faixa a apagar; o eco continua obrigatório porque o
 # campo é auto-preenchível e mente (ADR 0022).
 
+# O CONTEXTO Apple exigido ao redor de "ultra", pelo mesmo motivo que a forma
+# curta da série exige "watch": "Ultra" é nome de modelo de outra marca, e um
+# "también vendo un Galaxy S24 Ultra" no mesmo anúncio dirigiria a chave de um
+# relógio que não está à venda ali. As três grafias são as que o vendedor usa
+# ("Apple Watch Ultra", "Apple Ultra", "AW Ultra").
+#
+# RESÍDUO REGISTRADO: o "Galaxy Watch Ultra" da Samsung casa "watch ultra" e
+# esta guarda não o separa. Quem o barra é o `is_target` do prompt (outros
+# smartwatches saem fora), não o eco.
+_CONTEXTO_ULTRA = rf"\b(?:apple|watch|aw)\s*{_ULTRA_NOME}"
 # A linha Ultra, sem geração. É evidência da LINHA e é o que permite o Ultra 2
 # alegado num anúncio que só escreve "Ultra" cair para o Ultra 1, o mais barato,
 # em vez de sair sem chave.
-_LINHA_ULTRA_RX = re.compile(rf"\b{_ULTRA_NOME}\b")
+_LINHA_ULTRA_RX = re.compile(_CONTEXTO_ULTRA + r"\b")
 
 
 def _eco_alternativas(model_key: str) -> list[str]:
@@ -345,9 +378,12 @@ def _eco_alternativas(model_key: str) -> list[str]:
     """
     nome, ger = _partes(model_key)
     if nome == _ULTRA_NOME:
-        alternativas = [rf"{_ULTRA_NOME}\s*{ger}"]
+        # O contexto Apple pelo mesmo motivo do `s{ger}`: "Ultra" é nome de
+        # modelo de outra marca ("Galaxy S24 Ultra"), e um deles citado de
+        # passagem no anúncio corroboraria o relógio que não está à venda ali.
+        alternativas = [rf"{_CONTEXTO_ULTRA}\s*{ger}"]
         if ger == 1:
-            alternativas.append(_ULTRA_NOME)
+            alternativas.append(_CONTEXTO_ULTRA)
         return alternativas
     return [rf"series?\s*{ger}", rf"watch\s*s?{ger}"]
 
@@ -356,18 +392,36 @@ def _eco_rx(model_key: str) -> "re.Pattern[str]":
     return re.compile(r"\b(?:" + "|".join(_eco_alternativas(model_key)) + r")\b")
 
 
+# O que, vindo logo depois de um número, prova que ele NÃO era nem tamanho de
+# caixa nem geração: é a unidade que separa um modelo de um preço, de um prazo
+# de garantia ou de quantas correas o vendedor está dando de brinde.
+#
+# `_texto` apaga a pontuação, então "Series 10, 46 euros" e "Ultra, 2 correas"
+# chegam aqui como "series 10 46 euros" e "ultra 2 correas": sem esta lista, o
+# número da frase seguinte cola no modelo e vira spec.
+#
+# CUSTO ACEITO e registrado: "46€" perde o símbolo em `_texto` e vira um "46"
+# nu, que esta lista não alcança. Sobram os outros dois guardas (a pausa de
+# frase, em `_texto_pausado`, e a exclusividade em `_caixa_provada`).
+_RUIDO_APOS_NUMERO = (
+    r"(?!\s*(?:eur|euros?|pavos|gb|tb|dias?|semanas?|meses?|a[nñ]os?|ciclos?"
+    r"|unidades?|piezas?|correas?|pulseras?|km|cm)\b)"
+)
+
 # A geração do Ultra NOMEADA no texto, nas três grafias que o vendedor espanhol
 # usa: numeral ("ultra 2", "ultra 2a"), ordinal por extenso ("ultra segunda
 # generación") e romano ("Ultra II"), que é como a própria Apple escreve no
 # material de marketing.
 #
-# Duas armadilhas, e as duas custam dinheiro se passarem:
+# Este é o caminho que SOBREPÕE a alegação da IA, então tudo aqui é guarda:
 #
+# - o CONTEXTO Apple é obrigatório, senão o "Galaxy S24 Ultra" do anúncio
+#   vizinho vira evidência de um relógio que não está à venda ali;
 # - "de segunda mano" é "usado", não a segunda geração, e é das frases mais
 #   comuns do Wallapop. Por isso o ordinal EXIGE "generación" logo em seguida;
-# - "Ultra 49 mm" é a CAIXA. Por isso o numeral aceita só um dígito: nenhuma
-#   geração de Ultra é 42, 46 ou 49, e o dia em que existir um Ultra 10 ele
-#   ainda ecoa pela alegação da IA (`_eco_rx`), que é o caminho normal.
+# - "Ultra 49 mm" é a CAIXA, e "Ultra, 5 meses de garantía" é um prazo. Por isso
+#   o numeral aceita um dígito só, leva a lista de unidades de ruído e é lido
+#   sobre o texto COM as pausas de frase preservadas.
 _ORDINAIS_ULTRA = {
     "primera": 1, "segunda": 2, "tercera": 3, "cuarta": 4, "quinta": 5,
     "sexta": 6, "septima": 7, "octava": 8, "novena": 9,
@@ -376,14 +430,25 @@ _ORDINAIS_ULTRA = {
 # casar, e "i" antes de "ii" leria "Ultra III" como Ultra 1.
 _ROMANOS_ULTRA = {"viii": 8, "vii": 7, "iii": 3, "vi": 6, "iv": 4, "ii": 2, "v": 5, "i": 1}
 _ULTRA_GERACAO_RX = re.compile(
-    rf"\b{_ULTRA_NOME}\s*(?:gen(?:eracion)?\s*)?([1-9])\s*a?\b"
-    rf"|\b{_ULTRA_NOME}\s*({'|'.join(_ORDINAIS_ULTRA)})\s*gen(?:eracion)?\b"
-    rf"|\b{_ULTRA_NOME}\s*({'|'.join(_ROMANOS_ULTRA)})\b"
+    rf"{_CONTEXTO_ULTRA}\s*(?:gen(?:eracion)?\s*)?([1-9])\s*a?\b{_RUIDO_APOS_NUMERO}"
+    rf"|{_CONTEXTO_ULTRA}\s*({'|'.join(_ORDINAIS_ULTRA)})\s*gen(?:eracion)?\b"
+    rf"|{_CONTEXTO_ULTRA}\s*({'|'.join(_ROMANOS_ULTRA)})\b"
 )
 
 
 def _geracoes_ultra_no_texto(texto: str) -> set[int]:
-    """Todas as gerações de Ultra que o texto NOMEIA."""
+    """Todas as gerações de Ultra que o texto NOMEIA, e que EXISTEM.
+
+    O teto é o catálogo mais um (a Apple lança um por ano): ruído que escapasse
+    dos outros guardas cunharia um `watch_ultra_8` que `_config` aceitaria como
+    futuro e `_label` renderizaria com cara de produto, e chave fantasma vira
+    preço de referência de si mesma (a lição do `iphone_17_128` da OLX).
+
+    O teto vale só para o que é lido do TEXTO. A geração que a IA alega continua
+    passando pelo eco normal sem teto nenhum, que é o que mantém o catálogo
+    aberto para o futuro; e o dia em que o Ultra seguinte sair, é uma linha em
+    `_ULTRA` que move os dois.
+    """
     achadas: set[int] = set()
     for numeral, ordinal, romano in _ULTRA_GERACAO_RX.findall(texto):
         if numeral:
@@ -392,26 +457,13 @@ def _geracoes_ultra_no_texto(texto: str) -> set[int]:
             achadas.add(_ORDINAIS_ULTRA[ordinal])
         else:
             achadas.add(_ROMANOS_ULTRA[romano])
-    return achadas
+    return {g for g in achadas if g <= _ULTRA_MAX_CONHECIDO + 1}
 
 
 # Todo tamanho de caixa que a Apple já vendeu, e não só os do escopo: quem lê
 # esta lista é o guarda de ambiguidade abaixo, e ele precisa RECONHECER o 45mm
 # de uma correa antiga para saber que o texto nomeia dois tamanhos.
 _CAIXAS_CONHECIDAS = (38, 40, 41, 42, 44, 45, 46, 49)
-# O que, vindo logo depois de um número, prova que ele NÃO era um tamanho de
-# caixa. `_texto` apaga a pontuação, então "Series 10, 46 euros" chega aqui como
-# "series 10 46 euros" e cairia no ramo da adjacência: é a unidade que separa um
-# tamanho de um preço.
-#
-# CUSTO ACEITO e registrado: "46€" perde o símbolo em `_texto` e vira um "46"
-# nu, que esta lista não alcança. Sobra o guarda de ambiguidade, que só age
-# quando outro tamanho aparece no texto. Um preço de dois dígitos colado na
-# geração num anúncio que não diz a caixa continua podendo virar caixa.
-_RUIDO_APOS_NUMERO = (
-    r"(?!\s*(?:eur|euros?|pavos|gb|tb|dias?|semanas?|meses?|a[nñ]os?|ciclos?"
-    r"|unidades?|piezas?|km|cm)\b)"
-)
 
 
 def _eco_caixa_rx(model_key: str, caixa: int) -> "re.Pattern[str]":
@@ -498,6 +550,11 @@ def _tem_celular(texto: str) -> bool:
 def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     eff = dict(data)
     ev: dict = {}
+    # Duas normalizações do MESMO texto, e a diferença entre elas é o que cada
+    # leitura pode atravessar: o eco do modelo e o da caixa passam por cima da
+    # pontuação de propósito ("Series 10, 46mm" é um anúncio só), e a geração do
+    # Ultra não pode, porque ela sobrepõe a alegação da IA (ver `_texto_pausado`).
+    strong_pausado, weak_pausado = _texto_pausado(strong), _texto_pausado(weak)
     strong = _texto(strong)
     weak = _texto(weak)
     tudo = strong + " " + weak
@@ -521,8 +578,8 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     # Nomeando outra, ou mais de uma, o texto manda e fica a mais barata.
     lido_do_texto = False
     if _e_ultra(model):
-        gers_forte = _geracoes_ultra_no_texto(strong)
-        gers_fraco = _geracoes_ultra_no_texto(weak)
+        gers_forte = _geracoes_ultra_no_texto(strong_pausado)
+        gers_fraco = _geracoes_ultra_no_texto(weak_pausado)
         gers = gers_forte or gers_fraco
         if gers:
             ev["model"] = ev["geracao"] = "text" if gers_forte else "props"
