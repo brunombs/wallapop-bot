@@ -140,6 +140,19 @@ def test_build_headers_contem_valores_exatos_esperados():
     assert headers["trackinguserid"] == headers["mpid"]
     assert headers["referer"] == "https://es.wallapop.com/"
     assert headers["origin"] == "https://es.wallapop.com"
+    # Conjunto exato de chaves: nenhum header residual ou faltante passa.
+    assert set(headers.keys()) == {
+        "accept",
+        "accept-language",
+        "deviceos",
+        "x-deviceos",
+        "x-appversion",
+        "x-deviceid",
+        "mpid",
+        "trackinguserid",
+        "referer",
+        "origin",
+    }
 
 
 def test_client_gera_identidade_por_sessao_diferente_entre_instancias(cfg):
@@ -151,14 +164,31 @@ def test_client_gera_identidade_por_sessao_diferente_entre_instancias(cfg):
     assert uuid.UUID(client_b._headers["x-deviceid"]).version == 4
 
 
-def test_client_mantem_mesmo_deviceid_em_requests_consecutivos(cfg):
+def test_client_mantem_mesma_identidade_em_requests_consecutivos(cfg):
     payload = load("search_page_full.json")
     client = make_client(cfg, [_Resp(200, payload), _Resp(200, payload)])
     deviceid_inicial = client._headers["x-deviceid"]
+    mpid_inicial = client._headers["mpid"]
     client.search_page({"keywords": "iphone"})
     assert client._headers["x-deviceid"] == deviceid_inicial
+    assert client._headers["mpid"] == mpid_inicial
     client.search_page({"keywords": "iphone"})
     assert client._headers["x-deviceid"] == deviceid_inicial
+    assert client._headers["mpid"] == mpid_inicial
+
+
+def test_search_page_envia_os_headers_endurecidos_da_sessao(cfg):
+    payload = load("search_page_full.json")
+    client = make_client(cfg, [_Resp(200, payload)])
+    client.search_page({"keywords": "iphone"})
+    assert client._session.calls[-1]["headers"] == client._headers
+
+
+def test_item_detail_envia_os_headers_endurecidos_da_sessao(cfg):
+    payload = load("item_detail.json")
+    client = make_client(cfg, [_Resp(200, payload)])
+    client.item_detail("abc123")
+    assert client._session.calls[-1]["headers"] == client._headers
 
 
 def test_item_detail_monta_url_e_normaliza(cfg):
@@ -190,7 +220,8 @@ class _FakeSession:
         self.calls = []
 
     def get(self, url, params=None, headers=None, timeout=None):
-        self.calls.append({"url": url, "params": dict(params or {})})
+        self.calls.append({"url": url, "params": dict(params or {}),
+                           "headers": dict(headers or {})})
         return self.responses.pop(0)
 
 
