@@ -454,6 +454,17 @@ class TestGeracaoDoUltraVemDoTexto:
             # A pausa de frase segura o que a lista de unidades nao alcanca.
             "apple watch ultra, 2 cargadores incluidos",
             "apple watch ultra. 4 fotos reales en el anuncio",
+            # O round 3 devolveu hifen, parentese, colchete, barra e mais ao
+            # separador de nome de modelo (correto), e por isso a posicao
+            # depois deles voltou a ser da blacklist: sem os substantivos de
+            # quantidade nela, "ultra - 2 cargadores" cunhava um Ultra 2 num
+            # anuncio de Ultra 1 e puxava a mediana do ultra_2 para baixo.
+            "apple watch ultra - 2 cargadores incluidos",
+            "apple watch ultra (2 cargadores incluidos)",
+            "apple watch ultra [2 cargadores]",
+            "apple watch ultra / 2 cargadores",
+            "apple watch ultra - 2 esferas de regalo",
+            "apple watch ultra (2 fotos)",
         ],
     )
     def test_numero_de_outra_coisa_nao_cunha_geracao(self, texto):

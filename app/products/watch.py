@@ -435,13 +435,16 @@ def _eco_rx(model_key: str) -> "re.Pattern[str]":
 # depois do modelo: "Ultra 2 impecable", "Ultra 2 como nuevo", "Ultra 2 con
 # caja". Cada um desses seria recusado por falta de permissão e cairia no
 # `watch_ultra_1`, que é exatamente a direção cara que este arquivo passou dois
-# rounds fechando. E, depois da pausa de frase, o que sobra para esta lista é
-# um trabalho estreito: só a frase de quantidade SEM pontuação nenhuma
-# ("Ultra 2 correas incluidas"), porque tudo o que vem depois de vírgula, ponto,
-# quebra de linha ou marcador de lista já não chega aqui.
+# rounds fechando. E, depois da pausa de frase, o que sobra para esta lista NÃO
+# é só a frase de quantidade sem pontuação nenhuma ("Ultra 2 correas
+# incluidas"): desde que o round 3 devolveu hífen, parêntese, colchete, chave,
+# barra e mais ao papel de separador de nome de modelo (correto, eles separam
+# DENTRO do nome), a posição depois deles também é desta lista. "Ultra - 2
+# cargadores" e "Ultra (2 fotos)" chegam aqui com o número colado no modelo, e
+# quem os segura é o substantivo de quantidade, não a pausa.
 _RUIDO_APOS_NUMERO = (
     r"(?!\s*(?:eur|euros?|pavos|gb|tb|dias?|semanas?|meses?|a[nñ]os?|ciclos?"
-    r"|unidades?|piezas?|correas?|pulseras?|km|cm)\b)"
+    r"|unidades?|piezas?|correas?|pulseras?|cargadores?|fotos?|esferas?|km|cm)\b)"
 )
 
 # A geração do Ultra NOMEADA no texto, nas três grafias que o vendedor espanhol
