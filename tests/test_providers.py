@@ -121,9 +121,9 @@ def test_gemma_nao_usa_system_instruction(cfg, sf):
 def test_groq_na_cauda_quando_gemini_esgota(cfg, sf):
     pool = _pool(cfg, sf, [_groq('{"ok": 1}')],
                  gemini_analyze_models="m1:2:0", groq_api_key="grk",
-                 groq_model="llama-3.3-70b-versatile")
+                 groq_model="openai/gpt-oss-120b")
     _d, model = pool.complete_json(pool.chain_analyze, "s", "u", exclude={"m1"})
-    assert model == "llama-3.3-70b-versatile"
+    assert model == "openai/gpt-oss-120b"
     call = pool._http.calls[0]
     assert call["headers"]["Authorization"] == "Bearer grk"
     assert call["json"]["response_format"] == {"type": "json_object"}

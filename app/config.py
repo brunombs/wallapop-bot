@@ -24,7 +24,7 @@ class Config:
     gemini_analyze_models: str = "gemini-3.1-flash-lite:500:15,gemma-4-31b-it:14400:30"
     gemini_confirm_models: str = "gemini-3.5-flash:20:5,gemini-2.5-flash:20:5"
     groq_api_key: str = ""
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
     groq_daily_budget: int = 900
     groq_min_interval: float = 2.5
     log_level: str = "INFO"
@@ -60,7 +60,7 @@ def load_config() -> Config:
             "GEMINI_CONFIRM_MODELS",
             "gemini-3.5-flash:20:5,gemini-2.5-flash:20:5", str),
         groq_api_key=_get("GROQ_API_KEY", "", str),
-        groq_model=_get("GROQ_MODEL", "llama-3.3-70b-versatile", str),
+        groq_model=_get("GROQ_MODEL", "openai/gpt-oss-120b", str),
         groq_daily_budget=_get("GROQ_DAILY_BUDGET", 900, int),
         groq_min_interval=_get("GROQ_MIN_INTERVAL", 2.5, float),
         log_level=_get("LOG_LEVEL", "INFO", str),
