@@ -50,6 +50,11 @@ def search_url_to_params(url: str) -> dict[str, str]:
 def params_for_sweep(params: dict[str, str], incremental: bool) -> dict[str, str]:
     result = dict(params)
     result["order_by"] = "newest"
-    if not incremental:
+    if incremental:
+        # incremental sempre forca "today", mesmo sobrescrevendo o que veio
+        # da URL colada (ex.: lastWeek); efeito colateral: com time_filter
+        # valido a pagina retorna cheia.
+        result["time_filter"] = "today"
+    else:
         result.pop("time_filter", None)
     return result

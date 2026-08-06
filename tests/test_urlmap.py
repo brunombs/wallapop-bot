@@ -70,8 +70,16 @@ def test_params_for_sweep():
     p = search_url_to_params(URL)
     inc = params_for_sweep(p, incremental=True)
     assert inc["order_by"] == "newest"
-    assert inc["time_filter"] == "lastWeek"
+    # incremental sobrescreve o que veio na URL colada (mesmo lastWeek)
+    assert inc["time_filter"] == "today"
     full = params_for_sweep(p, incremental=False)
     assert "time_filter" not in full
     assert full["order_by"] == "newest"
     assert p["time_filter"] == "lastWeek"  # original intacto
+
+
+def test_params_for_sweep_incremental_forca_today_sem_time_filter_na_url():
+    p = search_url_to_params("https://es.wallapop.com/search?keywords=iphone")
+    assert "time_filter" not in p
+    inc = params_for_sweep(p, incremental=True)
+    assert inc["time_filter"] == "today"
