@@ -3,18 +3,32 @@ from __future__ import annotations
 
 import random
 import time
+import uuid
 from typing import Any
 
 from app.config import Config
 
 API_SEARCH = "https://api.wallapop.com/api/v3/search"
 API_ITEM = "https://api.wallapop.com/api/v3/items/{item_id}"
-HEADERS = {
-    "Accept": "application/json",
-    "Accept-Language": "es-ES,es;q=0.9",
-    "X-DeviceOS": "0",
-}
 _RETRY_WAITS = (0, 5, 15)
+
+
+def build_headers(device_id: str, mpid: str) -> dict[str, str]:
+    # Headers endurecidos com a identidade da sessao (deviceid/mpid), gerada
+    # uma vez por instancia de WallapopClient e mantida estavel enquanto o
+    # objeto existir (rotacao por sessao, nao por request).
+    return {
+        "accept": "application/json, text/plain, */*",
+        "accept-language": "es,es-ES;q=0.9",
+        "deviceos": "0",
+        "x-deviceos": "0",
+        "x-appversion": "825350",
+        "x-deviceid": device_id,
+        "mpid": mpid,
+        "trackinguserid": mpid,
+        "referer": "https://es.wallapop.com/",
+        "origin": "https://es.wallapop.com",
+    }
 
 
 class WallapopError(Exception):
@@ -129,6 +143,9 @@ class WallapopClient:
 
         self._cfg = cfg
         self._sleep = sleep
+        device_id = str(uuid.uuid4())
+        mpid = str(-(uuid.uuid4().int >> 65))
+        self._headers = build_headers(device_id, mpid)
         self._session = curl_requests.Session(impersonate="chrome")
 
     def _request(self, url: str, params: dict[str, str]) -> dict:
@@ -140,7 +157,7 @@ class WallapopClient:
                                        self._cfg.request_delay_max))
             try:
                 resp = self._session.get(url, params=params,
-                                         headers=HEADERS, timeout=30)
+                                         headers=self._headers, timeout=30)
             except Exception as exc:  # rede caiu, timeout, etc
                 last_error = exc
                 continue

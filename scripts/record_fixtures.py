@@ -9,16 +9,19 @@ from __future__ import annotations
 
 import base64
 import json
+import sys
 import time
+import uuid
 from pathlib import Path
 
 from curl_cffi import requests
 
-HEADERS = {
-    "Accept": "application/json",
-    "Accept-Language": "es-ES,es;q=0.9",
-    "X-DeviceOS": "0",
-}
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app.wallapop.client import build_headers  # noqa: E402
+
+# Identidade de sessao gerada uma vez por execucao do script, igual ao que o
+# WallapopClient faz por instancia.
+HEADERS = build_headers(str(uuid.uuid4()), str(-(uuid.uuid4().int >> 65)))
 PARAMS = {
     "source": "search_box",
     "keywords": "iphone 13 pro",

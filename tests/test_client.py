@@ -1,4 +1,6 @@
 import json
+import re
+import uuid
 from pathlib import Path
 
 import pytest
@@ -8,6 +10,7 @@ from app.wallapop.client import (
     WallapopClient,
     WallapopError,
     WallapopSchemaError,
+    build_headers,
     normalize_detail,
     normalize_search_item,
     taxonomy_ids,
@@ -119,6 +122,43 @@ def test_normalize_detail_traz_shipping_com_a_mesma_regra():
     assert raw["shipping"]["user_allows_shipping"] is True
     assert normalize_detail(raw)["shipping"] is True
     assert normalize_detail({**raw, "shipping": None})["shipping"] is None
+
+
+def test_build_headers_contem_valores_exatos_esperados():
+    device_id = str(uuid.uuid4())
+    mpid = str(-(uuid.uuid4().int >> 65))
+    headers = build_headers(device_id, mpid)
+    assert headers["accept"] == "application/json, text/plain, */*"
+    assert headers["accept-language"] == "es,es-ES;q=0.9"
+    assert headers["deviceos"] == "0"
+    assert headers["x-deviceos"] == "0"
+    assert headers["x-appversion"] == "825350"
+    assert headers["x-deviceid"] == device_id
+    assert uuid.UUID(headers["x-deviceid"]).version == 4
+    assert headers["mpid"] == mpid
+    assert re.fullmatch(r"-\d+", headers["mpid"])
+    assert headers["trackinguserid"] == headers["mpid"]
+    assert headers["referer"] == "https://es.wallapop.com/"
+    assert headers["origin"] == "https://es.wallapop.com"
+
+
+def test_client_gera_identidade_por_sessao_diferente_entre_instancias(cfg):
+    client_a = WallapopClient(cfg, sleep=lambda _s: None)
+    client_b = WallapopClient(cfg, sleep=lambda _s: None)
+    assert client_a._headers["x-deviceid"] != client_b._headers["x-deviceid"]
+    assert client_a._headers["mpid"] != client_b._headers["mpid"]
+    assert uuid.UUID(client_a._headers["x-deviceid"]).version == 4
+    assert uuid.UUID(client_b._headers["x-deviceid"]).version == 4
+
+
+def test_client_mantem_mesmo_deviceid_em_requests_consecutivos(cfg):
+    payload = load("search_page_full.json")
+    client = make_client(cfg, [_Resp(200, payload), _Resp(200, payload)])
+    deviceid_inicial = client._headers["x-deviceid"]
+    client.search_page({"keywords": "iphone"})
+    assert client._headers["x-deviceid"] == deviceid_inicial
+    client.search_page({"keywords": "iphone"})
+    assert client._headers["x-deviceid"] == deviceid_inicial
 
 
 def test_item_detail_monta_url_e_normaliza(cfg):
