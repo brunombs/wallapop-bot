@@ -11,7 +11,8 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from app.config import Config, load_config
-from app.db import init_db, make_engine, make_session_factory
+from app.db import make_engine, make_session_factory
+from app.migrate import run_migrations
 
 
 def create_app(cfg: Config | None = None,
@@ -19,7 +20,7 @@ def create_app(cfg: Config | None = None,
     cfg = cfg or load_config()
     logging.basicConfig(level=cfg.log_level)
     engine = make_engine(cfg.db_path)
-    init_db(engine)
+    run_migrations(engine)
     sf = make_session_factory(engine)
     if start_threads is None:
         start_threads = os.environ.get("RUN_WORKER", "1") != "0"
