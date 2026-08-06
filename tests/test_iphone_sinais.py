@@ -85,9 +85,16 @@ class TestGrave:
             "solo piezas",
             "despiece",
             "mojado",
+            # A MESMA frase em numero diferente nao pode cair em classe de
+            # score diferente: a calibracao que a T1.10 deferiu foi fechada na
+            # T1.11, com o plural (as gafas) como gatilho.
+            "se mojo por dentro",
+            "se mojó en la piscina",
+            "se mojaron por dentro",
             "oxidado",
             "dano por agua",
             "se cayo al agua",
+            "se cayeron al agua",
             "replica",
             "clon",
             "copia exacta",
@@ -110,6 +117,21 @@ class TestGrave:
         # Decisao do dono, portada da OLX: vira desconto, nao veto.
         assert not _GRAVE_RX.search(recuperavel), recuperavel
 
+    @pytest.mark.parametrize(
+        "singular,plural",
+        [
+            ("se mojo por dentro", "se mojaron por dentro"),
+            ("se mojó por dentro", "se mojaron por dentro"),
+            ("se cayo al agua", "se cayeron al agua"),
+        ],
+    )
+    def test_singular_e_plural_caem_na_mesma_classe(self, singular, plural):
+        # O gap era assimetrico: o plural entrou na T1.11 (produto de nome
+        # plural) e o singular acentuado ficou de fora, entao a mesma
+        # declaracao de dano por agua zerava ou nao conforme o numero.
+        assert bool(_GRAVE_RX.search(singular)) is bool(_GRAVE_RX.search(plural))
+        assert _GRAVE_RX.search(singular)
+
 
 class TestFlagsDeTexto:
     @pytest.mark.parametrize(
@@ -128,7 +150,10 @@ class TestFlagsDeTexto:
             ("para piezas", "piezas"),
             ("despiece completo", "piezas"),
             ("se mojo en la playa", "mojado"),
+            ("se mojó en la playa", "mojado"),
+            ("se mojaron los dos", "mojado"),
             ("se cayo al agua", "mojado"),
+            ("se cayeron al agua", "mojado"),
             ("face id no funciona", "face_id_inoperante"),
             ("sin face id", "face_id_inoperante"),
             ("face id estropeado", "face_id_inoperante"),

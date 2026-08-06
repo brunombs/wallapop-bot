@@ -273,6 +273,22 @@ class TestEvidenciaDeGeracao:
         assert _unknown_spec({}) == SEM_GERACAO
         assert _unknown_spec({"geracao": None}) == SEM_GERACAO
 
+    def test_o_contador_le_o_payload_EFETIVO(self):
+        # CONTRATO do hook, pinado aqui: `unknown_spec` recebe o payload
+        # pos-corroboracao, e nao o bruto do LLM. Os dois casos que so o
+        # efetivo acerta, e os dois sao desta decisao central:
+        #
+        # 1. a IA ALEGOU gen 2 sem eco nenhum no texto. E exatamente o caso que
+        #    a corroboracao existe para pegar, e sob o bruto ele sumiria calado.
+        eff, _ev = _corroborate({"geracao": 2}, "gafas ray-ban meta como nuevas", "")
+        assert _unknown_spec(eff) == SEM_GERACAO
+        assert _unknown_spec({"geracao": 2}) is None      # o bruto nao serve
+        # 2. a IA OMITIU o campo e o texto declara a gen 1. O anuncio declarou a
+        #    geracao (so que fora do corte): contar seria numero falso no painel.
+        eff, _ev = _corroborate({}, "ray-ban meta gen 1, las primeras", "")
+        assert _unknown_spec(eff) is None
+        assert _unknown_spec({}) == SEM_GERACAO           # o bruto contaria falso
+
     def test_a_geracao_declarada_1_sai_calada(self):
         # Fora do corte por decisao comercial, como o iPhone 12: avisar aqui
         # afogaria o aviso que interessa.
@@ -603,6 +619,13 @@ class TestSinais:
             # A ordem inversa, que e como metade dos anuncios escreve.
             ("tiene arañazos en el cristal", "lente_rayada"),
             ("con rayas... arañazos en las lentes", "lente_rayada"),
+            # ENCHIMENTO entre o substantivo e o defeito: sao as frases mais
+            # comuns do anuncio real, e todas escapavam da adjacencia estrita.
+            ("el cristal tiene arañazos", "lente_rayada"),
+            ("lentes con arañazos", "lente_rayada"),
+            ("cristal con arañazos leves", "lente_rayada"),
+            ("tiene una raya en la lente", "lente_rayada"),
+            ("las lentes estan un poco rayadas", "lente_rayada"),
             ("bisagra floja, se abre sola", "bisagra_floja"),
             ("bisagra rota", "bisagra_floja"),
             ("bateria degradada, dura una hora", "bateria_degradada"),
@@ -624,6 +647,11 @@ class TestSinais:
         [
             ("sin lentes rayadas, impecables", "lente_rayada"),
             ("sin arañazos en el cristal", "lente_rayada"),
+            # O enchimento nao pode ENGOLIR a negacao: se ele atravessasse o
+            # "sin", a guarda de negacao (que olha ANTES do casamento) nao veria
+            # nada e o argumento de venda viraria defeito.
+            ("lentes sin rayas ni arañazos", "lente_rayada"),
+            ("cristal sin ninguna raya", "lente_rayada"),
             ("la bisagra no esta floja", "bisagra_floja"),
             ("no tiene la bateria degradada", "bateria_degradada"),
             ("se venden sin factura", "precintado_o_garantia"),
@@ -670,6 +698,21 @@ class TestSinais:
         # so: sem o `not in`, o peso sairia em dobro.
         flags = _text_flags("lentes rayadas y arañazos en el cristal")
         assert flags.count("lente_rayada") == 1
+
+    @pytest.mark.parametrize(
+        "texto",
+        [
+            "cristal impecable",
+            "lentes impecables, como nuevas",
+            "cristal original de ray-ban",
+            # O enchimento e de DUAS palavras: mais que isso o substantivo e o
+            # defeito nao falam mais um do outro ("lentes de sol, la funda esta
+            # rayada" nao e lente rayada).
+            "lentes de sol, la funda de carga esta rayada",
+        ],
+    )
+    def test_frase_inocente_nao_vira_lente_rayada(self, texto):
+        assert "lente_rayada" not in _text_flags(texto)
 
     def test_o_sinal_e_procurado_em_maiuscula_tambem(self):
         assert "bisagra_floja" in _text_flags("BISAGRA FLOJA, se vende asi")

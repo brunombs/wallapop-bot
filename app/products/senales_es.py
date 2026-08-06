@@ -45,11 +45,18 @@ GRAVE_RX = re.compile(
     r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|robad|sustra[íi]d"
     r"|no\s*(enciende|arranca|da\s*imagen)"
     r"|para\s*piezas|solo\s*piezas|despiece"
-    # O PLURAL não é detalhe: o Ray-Ban Meta é o primeiro produto de nome
-    # plural do repositório ("las gafas se mojaron", "se cayeron al agua"), e a
-    # forma singular sozinha deixava passar justamente como o vendedor escreve
-    # sobre elas.
-    r"|mojad|se\s*mojaron|oxidad|da[ñn]o\s*por\s*agua"
+    # NÚMERO e ACENTO não mudam a classe do defeito, e esta linha é a
+    # calibração que a T1.10 deferiu, fechada na T1.11 com o Ray-Ban Meta como
+    # gatilho (primeiro produto de nome plural do repositório: "las gafas se
+    # mojaron", "se cayeron al agua").
+    #
+    # O gap era duplo e assimétrico. Aqui só existia `mojad`, que pega "mojado"
+    # e "mojada" e não pega verbo nenhum: "se mojó", "se mojo" (sem acento, a
+    # grafia que a T1.10 registrou) e "se mojaron" passavam batido. A entrada
+    # `mojado` da tabela de flags, logo abaixo, sempre teve o singular, então a
+    # MESMA frase produzia flag de desconto de um lado e não zerava do outro,
+    # conforme o número e o acento com que o vendedor escreveu.
+    r"|mojad|se\s*moj(?:[óo]|aron)|oxidad|da[ñn]o\s*por\s*agua"
     r"|se\s*cay(?:[óo]|eron)\s*al\s*agua"
     r"|r[ée]plica|clon|copia\s*exacta|\b1:1\b"
     r"|solo\s*(la\s*)?caja"
@@ -96,7 +103,17 @@ SINAIS: dict[str, tuple[tuple["re.Pattern[str]", bool], ...]] = {
     "mojado": (
         # O plural ("se mojaron", "se cayeron al agua") entrou com o Ray-Ban
         # Meta, o primeiro produto de nome plural: é como o vendedor escreve
-        # sobre um par de gafas, e sem ele o sinal não disparava.
+        # sobre um par de gafas, e sem ele o sinal não disparava. O singular já
+        # estava aqui, e é por isso que a calibração desta tarefa foi no
+        # `GRAVE_RX` (ver o comentário lá): as duas listas precisam concordar,
+        # senão a mesma frase desconta de um lado e não zera do outro.
+        #
+        # A guarda de negação continua DESLIGADA, como em toda a entrada desde
+        # sempre, e não é esquecimento: aqui ela erraria para o lado caro.
+        # "No enciende, se mojó" tem uma negação a menos de 25 caracteres do
+        # sinal e teria o dano por água apagado justamente no anúncio que mais
+        # o declara. Ligá-la seria recalibrar a TABELA, com efeito nos quatro
+        # perfis, e não é o que esta tarefa faz.
         (re.compile(
             r"se\s*moj(?:[óo]|aron)|mojad|oxidad|se\s*cay(?:[óo]|eron)\s*al\s*agua"
         ), False),

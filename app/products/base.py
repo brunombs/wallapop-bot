@@ -136,15 +136,37 @@ class ProductProfile:
     # texto_fraco = atributos estruturados do Wallapop (auto-preenchidos,
     # mentem chip). None = perfil sem corroboração (tudo passa).
     corroborate: Callable[[dict, str, str], tuple[dict, dict]] | None = None
-    # data BRUTO do LLM -> descrição curta do que o catálogo não reconheceu, ou
-    # None. Só é consultado quando o anúncio É do produto mas nenhuma chave saiu:
-    # é o modelo novo que a lista fechada rejeita calada (ADR 0018 da OLX).
+    # data EFETIVO (o payload DEPOIS de `corroborate`) -> descrição curta do que
+    # o catálogo não reconheceu, ou None. Só é consultado quando o anúncio É do
+    # produto mas nenhuma chave saiu: é o modelo novo que a lista fechada
+    # rejeita calada (ADR 0018 da OLX).
+    #
+    # EFETIVO, e não bruto, e o contrato é este porque o bruto erra dos DOIS
+    # lados num perfil com corroboração (medido no Ray-Ban Meta, T1.11):
+    #
+    # - a spec que a IA INVENTOU e o texto não confirma continua no bruto, então
+    #   o anúncio some calado justamente no caso que a corroboração existe para
+    #   pegar (lá: a IA alega "gen 2" sem eco nenhum);
+    # - a spec que o TEXTO declara e a IA omitiu não está no bruto, então o
+    #   painel conta como "não declarado" um anúncio que declarou (lá: a IA
+    #   omite e o vendedor escreveu "gen 1", que é fora do corte e sai calado).
+    #
+    # O payload efetivo é o único que sabe as duas coisas, porque é o que a
+    # chave de variante também usa: contar no painel o que não bate com a chave
+    # seria um número que não explica nada.
+    #
+    # Perfil SEM `corroborate` não vê diferença (efetivo == bruto).
     unknown_spec: Callable[[dict], str | None] = lambda _d: None
     # data BRUTO do LLM -> item do catálogo que a IA recusou alegando não
     # existir, ou None. É o inverso do unknown_spec: lá o catálogo não conhece o
     # modelo (e quem avisa é o painel); aqui o catálogo conhece e a IA é que
     # está errada, então o anúncio volta para a fila em vez de morrer calado
     # (ADR 0019 da OLX). Só consultado quando a IA recusou o anúncio.
+    #
+    # BRUTO aqui, ao contrário do `unknown_spec`, e de propósito: o que interessa
+    # é o que a IA DISSE, inclusive (e principalmente) o que ela disse errado. A
+    # evidência textual não entra na conta, porque a recusa mora na lista
+    # `inconsistencies`, que a corroboração não toca.
     denied_spec: Callable[[dict], str | None] = lambda _d: None
     # A régua do que é DEFEITO GRAVE, por perfil. Roda sobre a lista `defects`
     # do LLM (frases curtas e diretas), não sobre a descrição inteira.

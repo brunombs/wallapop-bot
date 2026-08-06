@@ -259,9 +259,20 @@ def _unknown_spec(data: dict) -> str | None:
     número que o dono quer ver: é o tamanho do mercado que o bot está deixando
     passar por falta de uma palavra no anúncio.
 
-    Serve tanto ao payload BRUTO quanto ao EFETIVO: `_corroborate` zera a
-    geração que não tem eco, então a alegação que a IA inventou também cai
-    aqui quando é o efetivo que chega.
+    RECEBE O PAYLOAD EFETIVO (depois de `corroborate`), e é o contrato do hook
+    em `base.py`. Com o bruto este contador erra dos DOIS lados, e os dois erros
+    são justamente sobre a decisão central deste perfil:
+
+    - a IA ALEGOU "gen 2" e o texto não confirma: no bruto a geração ainda está
+      lá, o anúncio sai calado e o painel não conta o caso que a corroboração
+      existe para pegar;
+    - a IA OMITIU e o vendedor escreveu "gen 1": no bruto não há geração
+      nenhuma, e o painel contaria como "não declarada" uma geração declarada
+      (só que fora do corte, onde o certo é o silêncio).
+
+    O efetivo sabe as duas coisas porque é o mesmo payload de que sai a chave:
+    contar no painel o que não bate com a chave seria um número que não explica
+    nada.
     """
     if _to_int(data.get("geracao")) is None:
         return _SEM_GERACAO
@@ -506,28 +517,47 @@ _text_flags_compartilhados = senales_es.construir_text_flags(_FLAGS)
 # defeito É a negação: "sin estuche" quer dizer que ele não vem, e aplicá-la ali
 # apagaria exatamente o sinal que se quer pegar.
 #
+# O ENCHIMENTO entre o substantivo e o defeito ("el cristal TIENE arañazos",
+# "lentes CON arañazos"), com três palavras de folga, que é o que cobre o
+# "están un poco rayadas" do anúncio real sem soltar o substantivo do defeito.
+# A pontuação já é limite natural (`\w+\s+` não atravessa vírgula), então a
+# folga não vaza para a frase seguinte. Ele NÃO pode atravessar uma negação, e é a
+# parte que custa dinheiro: a guarda de negação de `senales_es` olha o que vem
+# ANTES do casamento, então um enchimento que engolisse o "sin" de "lentes sin
+# rayas ni arañazos" deixaria a guarda sem nada para ver, e o argumento de
+# venda viraria defeito.
+_ENCHIMENTO = r"(?:(?!\b(?:no|sin|ni|nunca|jam[áa]s|cero)\b)\w+\s+){0,3}"
+# As formas do risco: "rayado/rayada/rayas", "raya" seca, "arañazo" (o
+# substantivo, que é como o vendedor espanhol descreve) e "arañado".
+_RISCO = r"ray(?:a|ad)|ara[ñn]az|ara[ñn]ad"
+#
 # O dia em que um segundo perfil precisar de um destes, ele MUDA para
 # `senales_es` em vez de ser copiado, e há teste que avisa se o nome passar a
 # existir nos dois lugares.
 _SINAIS_RAYBAN: tuple[tuple[str, "re.Pattern[str]", bool], ...] = tuple(
     (nome, re.compile(padrao), guarda)
     for nome, padrao, guarda in (
+        # A lente rayada nas DUAS ordens em que o anúncio espanhol a escreve, e
+        # com enchimento entre o substantivo e o defeito nas duas, porque a
+        # adjacência estrita perdia justamente as frases mais comuns: "el
+        # cristal tiene arañazos", "lentes con arañazos", "cristal con arañazos
+        # leves", "tiene una raya en la lente". Risco na lente que não desconta
+        # nada é um par arranhado medido como par inteiro, ou seja, alerta
+        # falso, que é o erro caro deste sistema.
+        #
         # DESVIO do brief, e o único: lá o padrão é `ar[añn]ad`, que não casa
         # palavra nenhuma do espanhol ("arañado" tem um "a" entre o "ar" e o
         # "ñ"). Escrito como está no brief, o ramo do arranhão nunca dispararia,
         # e sinal que nunca dispara é desconto que nunca acontece, em silêncio,
-        # para sempre. Corrigido para `ara[ñn]ad`, mais o substantivo
-        # ("arañazos") que é como o vendedor espanhol descreve o risco.
+        # para sempre. Daí `ara[ñn]ad`, mais o substantivo ("arañazos") e a
+        # "raya" seca, que é como se descreve um risco só.
+        #
+        # A flag entra uma vez só (ver `_text_flags`), então o anúncio que
+        # escreve das duas formas não desconta em dobro.
         ("lente_rayada",
-         r"(lente|cristal)e?s?\s*(rayad|ara[ñn]ad|ara[ñn]azo)", True),
-        # A MESMA flag na ordem inversa, que é como metade dos anúncios escreve:
-        # "tiene arañazos en el cristal". Sem ela o risco na lente não descontava
-        # nada, e um par arranhado com preço de par inteiro viraria alerta, que é
-        # o erro caro. As duas palavras de folga cobrem o "en el"/"en la" do
-        # meio; a flag entra uma vez só (ver `_text_flags`), então o peso não sai
-        # em dobro quando o anúncio escreve das duas formas.
+         rf"(lente|cristal)e?s?\s*{_ENCHIMENTO}({_RISCO})", True),
         ("lente_rayada",
-         r"(rayad|ara[ñn]az|ara[ñn]ad)[oa]?s?\s+(?:\w+\s+){0,2}(lente|cristal)", True),
+         rf"({_RISCO})[oa]?s?\s+{_ENCHIMENTO}(lente|cristal)", True),
         ("bisagra_floja", r"bisagra\s*(floj|rot|suelt)", True),
         # O estojo É o carregador destas gafas: faltar não é acessório a menos,
         # é o aparelho sem como carregar.

@@ -921,10 +921,23 @@ class TestSinais:
             ("no enciende", "no_enciende"),
             ("para piezas", "piezas"),
             ("se mojo en la piscina", "mojado"),
+            ("se mojó en la piscina", "mojado"),
+            ("se mojaron los dos relojes", "mojado"),
         ],
     )
     def test_sinal_afirmado(self, texto, flag):
         assert flag in _text_flags(texto)
+
+    def test_a_negacao_nao_apaga_o_dano_por_agua(self):
+        # A entrada `mojado` da tabela compartilhada tem a guarda de negacao
+        # DESLIGADA, e a calibracao da T1.11 nao mexeu nisso: e o mesmo
+        # tratamento que ela ja dava ao plural e ao "mojado" seco. O motivo e
+        # que a guarda ali erraria para o lado caro: "no enciende, se mojo" tem
+        # uma negacao a menos de 25 caracteres do sinal e apagaria o dano por
+        # agua declarado. Ligar a guarda so para esta entrada e recalibracao da
+        # TABELA, com efeito nos quatro perfis, e nao cabia nesta tarefa.
+        assert "mojado" in _text_flags("no enciende, se mojó")
+        assert "mojado" in _text_flags("nunca se mojó")
 
     @pytest.mark.parametrize(
         "texto,flag",
@@ -965,6 +978,12 @@ class TestSinais:
             "no enciende",
             "para piezas",
             "esta mojado por dentro",
+            # Singular e plural na MESMA classe: a calibracao deferida pela
+            # T1.10 foi fechada na T1.11, com as gafas como gatilho.
+            "se mojo con la lluvia",
+            "se mojó con la lluvia",
+            "se mojaron con la lluvia",
+            "se cayeron al agua",
             "solo caja",
             "solo cambio",
             "es una replica",
