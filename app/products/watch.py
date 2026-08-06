@@ -1,0 +1,669 @@
+"""Perfil de produto: Apple Watch (Wallapop, corte assimétrico da seção 2).
+
+Não veio da OLX (lá não existe perfil de relógio). O MECANISMO é o dos perfis
+Apple deste repositório, e o molde mais próximo é o iPad: catálogo com mais de
+uma linha, futuro aceito por regra, corroboração por eco e a conectividade
+dentro da chave, com a negação atada à frase.
+
+O que muda, e é a razão de o arquivo existir em vez de uma linha nova no iPad:
+
+- o CORTE é assimétrico. Series 10 em diante (a Apple mudou a caixa em 2024, e
+  o que veio antes é outro produto no bolso do comprador), TODO Ultra (inclusive
+  o de 2022, que continua caro) e NENHUM SE, que é a linha barata e não é o
+  negócio deste bot;
+- o Ultra não tem eixo de configuração. A Apple vende UM Ultra por geração
+  (49mm, titânio, celular), então a chave dele é a geração e mais nada; partir
+  aquela amostra em sufixos que não existem só deixaria a variante muda;
+- o Series tem três eixos (caixa, material, conectividade) e os três seguem a
+  mesma régua do resto do repositório: sem eco do vendedor, cai para a
+  configuração MAIS BARATA (42mm, alumínio, GPS). Se o preço é bom no pior
+  caso, é bom de verdade.
+
+A chave de variante é `watch_series_{ger}_{caixa}_{material}_{gps|cell}`
+(ex: `watch_series_10_46_aluminio_gps`) ou `watch_ultra_{ger}`; a de fallback é
+`watch_series_{ger}` / `watch_ultra_{ger}`.
+
+O catálogo, os cortes, as regexes e os pesos abaixo vêm do brief da tarefa
+(T1.10) e estão preservados como foram escritos, porque eles são a fonte.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+
+from app.products import senales_es
+from app.products.base import ProductProfile, register
+
+# --- Catálogo ---------------------------------------------------------------
+# (linha, geração) -> (ano, caixas mm, materiais). Tabela, e não regra, porque
+# nada aqui é derivável: a caixa mudou de 41/45 para 42/46 no Series 10, e o
+# titânio só existe a partir dele (antes era aço). O que continua sendo REGRA é
+# o futuro (ver `_config`).
+_SERIES: dict[int, tuple[int, tuple[int, ...], tuple[str, ...]]] = {
+    10: (2024, (42, 46), ("aluminio", "titanio")),
+    11: (2025, (42, 46), ("aluminio", "titanio")),
+}
+# Ultra: sempre 49mm titânio cellular, uma configuração por geração.
+_ULTRA: dict[int, int] = {1: 2022, 2: 2023, 3: 2025}
+
+_SERIES_MIN = 10                         # Series 9 e anteriores ficam fora
+_GERACAO_MAX_CONHECIDA = max(_SERIES)    # Series acima: aceita por regra (anual)
+_ULTRA_MAX_CONHECIDO = max(_ULTRA)
+_CAIXA_BASE = 42                         # a menor e a mais barata
+_MATERIAL_BASE = "aluminio"
+# Geração acima da conhecida herda este ano e a configuração da última conhecida.
+_ANO_FUTURO = 2026
+
+_PREFIXO = "watch"
+_SERIE = "series"
+_ULTRA_NOME = "ultra"
+
+
+def _texto(valor: str | None) -> str:
+    """Grafia de anúncio -> texto comparável: sem acento, sem pontuação.
+
+    Os anúncios são espanhóis e vêm com "46 mm.", "titanio natural" e traços
+    da própria IA. Uma única normalização serve o parser do modelo E a
+    corroboração, e é por isso que "e-SIM" ecoa o celular.
+    """
+    if not valor:
+        return ""
+    s = unicodedata.normalize("NFKD", str(valor).strip().lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = re.sub(r"[^a-z0-9]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _to_int(v):
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        return int(float(v))
+    except (ValueError, TypeError):
+        return None
+
+
+def _linha_de(valor: str | None) -> str | None:
+    """O campo `linha` da IA -> "series", "ultra", "se", ou None.
+
+    Aceita a frase inteira ("apple watch series 10") além do valor do enum,
+    porque o LLM devolve o enum na maioria das vezes e a frase no resto, e o
+    custo de aceitar as duas formas é um `search` em vez de um `==`.
+
+    O "se" é reconhecido justamente para poder sair CALADO: sem ele, todo Apple
+    Watch SE viraria "catálogo incompleto" no painel e afogaria o aviso que o
+    ADR 0018 criou.
+    """
+    t = _texto(valor)
+    if not t:
+        return None
+    if re.search(rf"\b{_ULTRA_NOME}\b", t):
+        return _ULTRA_NOME
+    # Antes do "series" de propósito: "se" e "series" começam igual, e é o `\b`
+    # que os separa ("series" não casa `\bse\b`).
+    if re.search(r"\bse\b", t):
+        return "se"
+    if re.search(r"\bseries?\b", t):
+        return _SERIE
+    return None
+
+
+def _normalize_model(linha: str | None, geracao=None) -> str | None:
+    """(linha, geração) -> chave canônica, ou None se estiver fora do escopo.
+
+    Devolver None para o Series 9 e para o SE é DELIBERADO e não é a mesma coisa
+    que devolver None para "galaxy watch": quem separa os dois casos é
+    `_unknown_spec`, para que o modelo fora do corte saia calado e a linha
+    desconhecida apareça no painel (ADR 0018 da OLX).
+
+    Ultra SEM geração é o Ultra 1, e isso não é suposição: "Apple Watch Ultra"
+    é o nome comercial do aparelho de 2022. Series sem geração é dado faltando,
+    e vira None (o prompt manda omitir o campo quando o anúncio não diz).
+    """
+    nome = _linha_de(linha)
+    ger = _to_int(geracao)
+    if nome == _ULTRA_NOME:
+        ger = 1 if ger is None else ger
+        return f"{_PREFIXO}_{_ULTRA_NOME}_{ger}" if ger >= 1 else None
+    if nome == _SERIE:
+        if ger is None or ger < _SERIES_MIN:
+            return None
+        return f"{_PREFIXO}_{_SERIE}_{ger}"
+    return None
+
+
+def _partes(model_key: str) -> tuple[str, int]:
+    """Chave canônica -> (linha, geração)."""
+    _pref, nome, ger = model_key.split("_", 2)
+    return nome, int(ger)
+
+
+def _config(model_key: str) -> tuple[int, tuple[int, ...], tuple[str, ...]]:
+    """(ano, caixas, materiais) do modelo canônico.
+
+    Geração FUTURA (aceita por regra) não está na tabela: herda `_ANO_FUTURO` e
+    a configuração da maior geração conhecida da MESMA linha. Se a Apple mudar a
+    caixa numa geração nova, a correção é UMA linha em `_SERIES`.
+    """
+    nome, ger = _partes(model_key)
+    if nome == _ULTRA_NOME:
+        return _ULTRA.get(ger, _ANO_FUTURO), (49,), ("titanio",)
+    if ger in _SERIES:
+        return _SERIES[ger]
+    _ano, caixas, materiais = _SERIES[max(_SERIES)]
+    return _ANO_FUTURO, caixas, materiais
+
+
+def _unknown_spec(data: dict) -> str | None:
+    """A linha que o catálogo não reconheceu, e SÓ ela.
+
+    Três destinos para um Apple Watch que não vira chave, e a diferença entre
+    eles é o que o painel mostra:
+
+    - SE, Series 9 ou anterior: fora de escopo por decisão, silêncio;
+    - Series ou Ultra acima do conhecido: tratado como real, vira chave;
+    - qualquer outra linha: aqui, que é o caso do ADR 0018.
+
+    A linha VAZIA ou "unknown" também sai calada: o prompt manda omitir os
+    campos quando o anúncio só diz "Apple Watch", e falta de dado não é catálogo
+    incompleto. Avisar ali afogaria o aviso que interessa.
+    """
+    bruto = str(data.get("linha") or "").strip()
+    if not bruto or _texto(bruto) == "unknown":
+        return None
+    if _linha_de(bruto) is not None:
+        return None
+    return f"linha {bruto}"
+
+
+def _build_keys(data: dict):
+    """data extraída -> (variant_key, fallback_key, specs assumidas).
+
+    A chave da seção 8: linha + geração + caixa + material + GPS/celular.
+    """
+    model = _normalize_model(data.get("linha"), data.get("geracao"))
+    if model is None:
+        return None, None, []
+    nome, _ger = _partes(model)
+    # O Ultra é configuração ÚNICA: a chave é a geração e mais nada. Aceitar os
+    # eixos do Series aqui partiria a amostra em variantes que a Apple não
+    # vende, e variante sem amostra fica muda para sempre.
+    if nome == _ULTRA_NOME:
+        return model, model, []
+
+    _ano, caixas, materiais = _config(model)
+    assumed: list[str] = []
+    # Caixa que aquela geração não vende não é configuração rara, é dado errado
+    # (41mm é a caixa do Series 9, que está fora do escopo). E o estrago não é
+    # no anúncio, é na RÉGUA: a chave inexistente vira uma variante própria e
+    # passa a ser o preço de referência de si mesma (o `iphone_17_128` fantasma
+    # medido na OLX em 02/08/2026).
+    caixa = _to_int(data.get("caixa_mm"))
+    if caixa not in caixas:
+        caixa = _CAIXA_BASE if _CAIXA_BASE in caixas else min(caixas)
+        assumed.append("caixa")
+    material = _texto(data.get("material"))
+    if material not in materiais:
+        material = _MATERIAL_BASE if _MATERIAL_BASE in materiais else materiais[0]
+        assumed.append("material")
+    # GPS é a configuração mais barata: assumi-la é o pior caso para quem
+    # compra. `cellular=False` não é suposição, é o vendedor dizendo que não tem.
+    cell = "cell" if data.get("cellular") else "gps"
+    if data.get("cellular") is None:
+        assumed.append("conectividade")
+    return f"{model}_{caixa}_{material}_{cell}", model, assumed
+
+
+# Rótulo em pt-BR (é o dono quem lê a notificação), com acento, ao contrário
+# das chaves, que são ASCII para nunca dependerem de normalização.
+_MATERIAL_HUMANO = {"aluminio": "alumínio", "titanio": "titânio"}
+_CONECTIVIDADE_HUMANA = {"gps": "GPS", "cell": "Cellular"}
+
+
+def _nome(model_key: str) -> str:
+    """Modelo canônico -> nome humano. O primeiro Ultra não tem número."""
+    nome, ger = _partes(model_key)
+    if nome == _ULTRA_NOME:
+        return "Apple Watch Ultra" + (f" {ger}" if ger > 1 else "")
+    return f"Apple Watch Series {ger}"
+
+
+# As duas formas de chave que este perfil produz, e SÓ elas. O rótulo é lido a
+# partir de chave gravada no banco, que pode ser antiga ou de uma versão
+# anterior do catálogo: casar a forma inteira (em vez de fatiar por posição)
+# é o que impede uma chave estranha de virar exceção dentro da notificação, que
+# é justamente onde o alerta se perderia sem ninguém ver.
+_CHAVE_RX = re.compile(
+    rf"^{_PREFIXO}_({_SERIE}|{_ULTRA_NOME})_(\d+)(?:_(\d+)_([a-z]+)_(gps|cell))?$"
+)
+
+
+def _label(variant_key: str | None) -> str:
+    """Rótulo humano da variante para as notificações.
+
+    Serve a variante e a `fallback_key` ("watch_series_10"), que também aparece
+    no painel: ler os eixos sem checar a forma transformaria a fallback num
+    rótulo quebrado.
+    """
+    m = _CHAVE_RX.match(variant_key or "")
+    if m is None:
+        return "Apple Watch nao identificado"
+    linha, ger, caixa, material, conectividade = m.groups()
+    nome = _nome(f"{_PREFIXO}_{linha}_{ger}")
+    if caixa is None:
+        return nome
+    return (
+        f"{nome} {caixa}mm "
+        f"{_MATERIAL_HUMANO.get(material, material)} "
+        f"{_CONECTIVIDADE_HUMANA.get(conectividade, conectividade)}"
+    )
+
+
+def _frase_modelos_reais(series=None, ultra=None) -> str:
+    """Lista os modelos com o ano, para o prompt AFIRMAR que existem.
+
+    Derivada, não escrita à mão: o modelo que entrar no catálogo passa a ser
+    afirmado sozinho. Prosa modelo a modelo só protege o modelo que alguém
+    lembrou de citar (a lição do Neo, ADR 0018 da OLX).
+    """
+    series = _SERIES if series is None else series
+    ultra = _ULTRA if ultra is None else ultra
+    itens = [(f"Series {ger}", dados[0]) for ger, dados in sorted(series.items())]
+    itens += [
+        (_nome(f"{_PREFIXO}_{_ULTRA_NOME}_{ger}").removeprefix("Apple Watch "), ano)
+        for ger, ano in sorted(ultra.items())
+    ]
+    return ", ".join(f"{nome} ({ano})" for nome, ano in itens)
+
+
+# A IA de lote foi treinada antes dos modelos mais novos e recusa em BLOCO: no
+# MacBook da OLX isso custou 388 anúncios e 24 lotes com 80-100% de recusa (ADR
+# 0019). Listar o modelo no campo `linha` não basta: o prompt AFIRMA que ele
+# existe.
+_PROMPT_RULES = f"""\
+- Os Apple Watch a seguir EXISTEM: {_frase_modelos_reais()}. A Apple lanca um por \
+ano: Series ou Ultra maior que os listados e REAL, preencha normalmente e NAO \
+recuse. NUNCA registre em `inconsistencies` que um deles nao existe.
+- Os anuncios estao em ESPANHOL (Wallapop, Espanha).
+- `is_target`: false para correas vendidas sozinhas, cargadores, clones \
+(smartwatch generico) e outros smartwatches.
+- `linha`: "series", "ultra" ou "se". `geracao`: o numero (10, 11, 2, 3...). \
+Se o anuncio disser so "Apple Watch" sem serie nem ano, OMITA os dois.
+- ESCOPO: Series 10 em diante e todo Ultra. SE e Series 9 ou anterior: preencha \
+com o que o anuncio diz e siga, o sistema decide.
+- `caixa_mm`: 42, 46 ou 49, SO se o vendedor disser. `material`: "aluminio" ou \
+"titanio", so com mencao explicita. `cellular`: true so com "celular"/"LTE"/"eSIM".
+- SINAIS QUE DESVALORIZAM (em `defects`): pantalla rota/rajada, bateria degradada, \
+bloqueo de activacion/icloud, no enciende, mojado (mesmo sendo resistente, se o \
+vendedor declara dano por agua), "solo caja", "solo cambio", sin correa, sin \
+cargador.
+- `positives`: factura, garantia, AppleCare, caja, precintado, correas extras.
+- Registre em `inconsistencies` divergencias entre titulo, descricao e campos."""
+
+_EXTRA_FIELDS = {
+    "linha": {"type": "string", "enum": ["series", "ultra", "se", "unknown"]},
+    "geracao": {"type": "integer"},
+    "caixa_mm": {"type": "integer"},
+    "material": {"type": "string", "enum": ["aluminio", "titanio", "unknown"]},
+    "cellular": {"type": "boolean"},
+}
+
+
+# --- Corroboração textual (ADR 0008 da OLX) ----------------------------------
+# A régua: a chave de variante (que decide COM QUEM o preço é comparado) só usa
+# spec com evidência. A geração exige a palavra do vendedor; o que não se prova
+# cai para a base (a configuração mais barata).
+#
+# Diferença de plataforma: o formulário do Wallapop oferece valores EXATOS, não
+# faixas de filtro como a OLX. O `_sem_faixas` daquele perfil NÃO é portado,
+# porque não há rótulo de faixa a apagar; o eco continua obrigatório porque o
+# campo é auto-preenchível e mente (ADR 0022).
+
+# A linha Ultra, sem geração. É evidência da LINHA e é o que permite o Ultra 2
+# alegado num anúncio que só escreve "Ultra" cair para o Ultra 1, o mais barato,
+# em vez de sair sem chave.
+_LINHA_ULTRA_RX = re.compile(rf"\b{_ULTRA_NOME}\b")
+
+
+def _eco_alternativas(model_key: str) -> list[str]:
+    """As grafias que PROVAM aquele modelo no texto do vendedor.
+
+    O Series aceita as três formas com que o vendedor espanhol escreve a
+    geração ("series 10", "serie 10", "s10") mais o "watch 10" do título curto;
+    o Ultra aceita "ultra 2", e o Ultra 1 aceita também o "ultra" seco, que é
+    como a Apple batizou o aparelho de 2022.
+    """
+    nome, ger = _partes(model_key)
+    if nome == _ULTRA_NOME:
+        alternativas = [rf"{_ULTRA_NOME}\s*{ger}"]
+        if ger == 1:
+            alternativas.append(_ULTRA_NOME)
+        return alternativas
+    return [rf"series?\s*{ger}", rf"s{ger}", rf"watch\s*{ger}"]
+
+
+def _eco_rx(model_key: str) -> "re.Pattern[str]":
+    return re.compile(r"\b(?:" + "|".join(_eco_alternativas(model_key)) + r")\b")
+
+
+def _eco_caixa_rx(model_key: str, caixa: int) -> "re.Pattern[str]":
+    """O eco da caixa: "46mm", "46 mm", ou o número solto COLADO à geração.
+
+    A adjacência não é enfeite: um "46" solto em qualquer lugar do anúncio é
+    tão provavelmente um preço, um envio ou um número de série quanto uma
+    caixa, e ler o 46mm onde o vendedor tem um 42mm compara o aparelho com a
+    mediana MAIS CARA, que é o erro que produz alerta falso.
+    """
+    eco = "|".join(_eco_alternativas(model_key))
+    return re.compile(rf"\b{caixa}\s*mm\b|\b(?:{eco})\s*{caixa}\b")
+
+
+# O eco de cada material. O titânio é o que custa mais caro, então é o que a IA
+# tem incentivo a inventar; o alumínio também exige eco, não porque mudaria a
+# chave (ele É a base), mas porque `assumed` é o que o painel mostra sobre a
+# evidência, e dizer "assumido" sobre uma palavra escrita seria mentir.
+_ECO_MATERIAL: dict[str, "re.Pattern[str]"] = {
+    "aluminio": re.compile(r"\balumini?(?:o|um)\b"),
+    "titanio": re.compile(r"\btitani(?:o|um)\b"),
+}
+
+# O eco do celular. Curto de propósito: é o vocabulário inteiro com que um
+# anúncio espanhol diz que o relógio tem rede móvel. O `e\s*sim` cobre "esim" e
+# o "e-SIM" que `_texto` transforma em "e sim".
+_CELULAR_RX = re.compile(r"\b(?:celular|cellular|lte|e\s*sim)\b")
+# A NEGAÇÃO do celular, ATADA à frase e não a uma distância em caracteres. A
+# guarda genérica da tabela espanhola tem janela de 25 caracteres porque foi
+# calibrada para defeito colado na negação ("sin true tone"); a negação da rede
+# móvel é uma frase longa ("no tiene la version con esim") e escaparia dela.
+#
+# O limite de seis palavras é generoso de propósito, porque os dois erros não
+# custam o mesmo: deixar passar a negação mede um GPS contra a mediana do
+# celular, que é mais alta, e transforma preço normal em desconto aparente
+# (alerta falso, o erro caro). Negar demais só compara o aparelho com a variante
+# mais barata, que é o pior caso assumido em todo este perfil.
+_CELULAR_NEGADO_RX = re.compile(
+    r"\b(?:no|sin|ni|tampoco|jam[áa]s)\b(?:\s+\w+){0,6}?\s*"
+    r"\b(?:celular|cellular|lte|e\s*sim)\b"
+)
+# "Solo GPS" e "versión GPS" são a forma POSITIVA de dizer que não há rede
+# móvel: não têm negativa nenhuma para uma guarda achar, e são justamente como
+# metade dos anúncios de Watch GPS se descrevem.
+_SO_GPS_RX = re.compile(
+    r"\b(?:solo|solamente|unicamente)\s+(?:es\s+|la\s+|version\s+|modelo\s+)?gps\b"
+    r"|\bversion\s+gps\b"
+)
+
+
+def _celular_negado(texto: str) -> bool:
+    """O anúncio DIZ que não tem rede móvel, das duas formas com que se diz."""
+    return bool(_SO_GPS_RX.search(texto) or _CELULAR_NEGADO_RX.search(texto))
+
+
+def _tem_celular(texto: str) -> bool:
+    """O anúncio AFIRMA rede móvel, sem se desdizer em seguida."""
+    return not _celular_negado(texto) and bool(_CELULAR_RX.search(texto))
+
+
+def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
+    eff = dict(data)
+    ev: dict = {}
+    strong = _texto(strong)
+    weak = _texto(weak)
+    tudo = strong + " " + weak
+    model = _normalize_model(data.get("linha"), data.get("geracao"))
+    if model is None:
+        return eff, ev
+
+    rx = _eco_rx(model)
+    for texto, marca in ((strong, "text"), (weak, "props")):
+        if rx.search(texto):
+            ev["model"] = marca
+            break
+        if model.startswith(f"{_PREFIXO}_{_ULTRA_NOME}_") and _LINHA_ULTRA_RX.search(texto):
+            # A linha ecoa, a geração não. Cai para o Ultra 1: comparar contra a
+            # mediana mais barata da linha é o pior caso, e é preferível a sair
+            # sem chave (calado) ou a medir um Ultra 1 contra a mediana do 2.
+            eff["geracao"] = None
+            ev["geracao"] = "none"
+            ev["model"] = marca
+            break
+    else:
+        eff["linha"] = None   # sem eco não há chave: o anúncio fica sem comparável
+        ev["model"] = "none"
+        return eff, ev
+    if ev.get("model") == "props":
+        ev["confidence_cap"] = 0.4
+
+    model = _normalize_model(eff.get("linha"), eff.get("geracao")) or model
+    caixa = _to_int(data.get("caixa_mm"))
+    if caixa is not None and not _eco_caixa_rx(model, caixa).search(tudo):
+        eff["caixa_mm"] = None   # _build_keys assume a caixa base
+        ev["caixa_mm"] = "none"
+    material = _texto(data.get("material"))
+    if material in _ECO_MATERIAL and not _ECO_MATERIAL[material].search(tudo):
+        eff["material"] = None   # _build_keys assume o alumínio
+        ev["material"] = "none"
+    # Celular custa mais caro que GPS, então ele é o que a IA tem incentivo a
+    # inventar e o campo estruturado a errar.
+    #
+    # A NEGAÇÃO é lida mesmo quando a IA não preencheu o campo, e só ela: "solo
+    # GPS" é como metade dos anúncios de Watch se descreve, e sem isto o
+    # aparelho sairia como GPS *assumido* num anúncio em que o vendedor
+    # ESCREVEU a palavra, ou seja, o painel mostraria menos evidência do que o
+    # anúncio tem. O lado positivo continua exigindo o campo da IA: promover um
+    # anúncio a celular só porque o texto cita a palavra é o erro caro (mediana
+    # mais alta, desconto aparente, alerta falso).
+    if _celular_negado(tudo):
+        eff["cellular"] = False   # declaração do vendedor, não suposição
+        ev["cellular"] = "negado"
+    elif data.get("cellular") and not _tem_celular(tudo):
+        eff["cellular"] = None
+        ev["cellular"] = "none"
+    return eff, ev
+
+
+# --- Escopo comercial pelo título (espanhol) ---------------------------------
+# Modelo fora de escopo nomeado no título: nem vale a requisição do detalhe.
+#
+# O `\b` depois do "se" NÃO é detalhe: sem ele, `watch\s*se` casaria com o "se"
+# de "Apple Watch SEMINUEVO", uma das palavras mais comuns do Wallapop, e o
+# anúncio seria descartado antes de qualquer requisição, em silêncio, que é o
+# pior jeito de errar neste sistema.
+#
+# CUSTO ACEITO do terceiro ramo: "apple watch 2 correas" (duas pulseiras) é lido
+# como Series 2 e descartado. É um anúncio perdido de vez em quando, contra a
+# alternativa de gastar requisição em toda a era pré-2024, que é volume grande e
+# constante.
+_TITULO_FORA_RX = re.compile(
+    r"\bwatch\s*se\b"
+    r"|\bseries\s*[1-9]\b(?!\d)"          # series 1..9
+    r"|\bwatch\s*(?:serie\s*)?[1-9]\b(?!\d)"
+)
+# Modelo DENTRO do escopo nomeado no título. Se aparecer, o anúncio segue o
+# caminho normal mesmo que também cite um antigo ("Series 10, cambio por 8").
+_TITULO_DENTRO_RX = re.compile(
+    r"\bseries\s*1[0-9]\b|\bultra\b|\bserie\s*1[0-9]\b"
+)
+
+
+def _out_of_scope(titulo: str | None) -> bool:
+    """O título nomeia SÓ modelo antigo? Então nem vale a requisição do detalhe.
+
+    Olha só o TÍTULO, de propósito: os campos estruturados são auto-preenchidos
+    e já mentiram chip na OLX (ADR 0022), e pular um anúncio por causa deles
+    seria perder uma oportunidade sem nunca saber que ela existiu.
+
+    Conservador: título sem geração, ambíguo, ou que cite os dois, segue o
+    caminho normal. Uma requisição custa orçamento; um negócio perdido custa o
+    negócio.
+    """
+    t = (titulo or "").lower()
+    return bool(_TITULO_FORA_RX.search(t)) and not _TITULO_DENTRO_RX.search(t)
+
+
+# --- Recusa contraditória (ADR 0019 da OLX) ----------------------------------
+# A negação aceita as DUAS línguas: o prompt é escrito em pt-BR e a IA pode
+# responder nele, mas o anúncio é espanhol e "no existe" também aparece.
+_NEGACAO_DE_MODELO_RX = re.compile(
+    r"n[ãa]?o\s+existe|inexistente|n[ãa]?o\s+(?:foi\s+|fue\s+)?lan[çcz]ad"
+)
+# Distância máxima, em caracteres, entre o modelo e a negação para que a negação
+# seja SOBRE ele: sem isto, "el numero de serie no existe, y el vendedor dice
+# que es un series 11" (recusa correta) seria lida como negação do Series 11.
+_PERTO = 40
+
+
+def _denied_spec(data: dict) -> str | None:
+    """O modelo do catálogo que a IA recusou alegando não existir.
+
+    Isto não é julgamento, é CONTRADIÇÃO: o catálogo é a fonte da verdade sobre
+    o que a Apple vende, e a IA de lote foi treinada antes do Series 11 e do
+    Ultra 3.
+
+    Só vale para modelo que o catálogo CONHECE (ou aceita por regra, o futuro).
+    "Este smartwatch no es un Apple Watch" está certo, e proteger isso
+    transformaria a trava em defensora de clone. Modelo fora de escopo (SE,
+    Series 9) também não é protegido: recusá-lo não é contradição, e devolver à
+    fila só queimaria tentativa.
+    """
+    if data.get("is_target"):
+        return None
+    modelo = _normalize_model(data.get("linha"), data.get("geracao"))
+    if modelo is None:
+        return None
+    alvo = _eco_rx(modelo)
+    for item in data.get("inconsistencies") or []:
+        texto = _texto(str(item))
+        neg = _NEGACAO_DE_MODELO_RX.search(texto)
+        if not neg:
+            continue
+        for m in alvo.finditer(texto):
+            if min(abs(m.start() - neg.end()), abs(neg.start() - m.end())) <= _PERTO:
+                return modelo
+    return None
+
+
+# --- Sinais de desvalorização ------------------------------------------------
+# Os padrões COMPARTILHADOS moram em `app/products/senales_es.py`: é o mesmo
+# vendedor espanhol escrevendo sobre iPhone, iPad e Watch, e uma cópia por
+# perfil garante o pior desfecho (alguém melhora a regex do iCloud num arquivo e
+# os outros ficam com a versão velha sem nada acusar).
+_GRAVE_RX = senales_es.GRAVE_RX
+
+# O subconjunto DESTE perfil, enumerado. Escrever `tuple(SINAIS)` seria mais
+# curto e ERRADO: inverteria o contrato do módulo compartilhado, e a flag que
+# uma tarefa futura escrever para outro produto entraria aqui sozinha, mudando o
+# que o Watch pontua sem ninguém abrir este arquivo.
+#
+# Ficam de FORA, e é deliberado: `face_id_inoperante` (o Watch não tem Face ID),
+# `trasera_rota` (a traseira é cerâmica/safira e o trinco sem lado declarado já
+# desce para a tela, que é o pior caso), `camara_o_audio` (não tem câmera) e
+# `pantalla_cambiada` (não existe mercado de tela genérica de Watch: o que se
+# troca é o módulo inteiro, e aí o vendedor diz outra coisa).
+_FLAGS = (
+    "icloud_bloqueado",
+    # O Watch celular tem IMEI e pode ser bloqueado pela operadora. A flag não
+    # pesa (é grave, e grave zera pela condição), mas sem ela o anúncio seria
+    # zerado por `_GRAVE_RX` sem nada explicar o motivo no painel.
+    "imei_bloqueado",
+    "no_enciende",
+    "piezas",
+    "mojado",
+    "pantalla_rota",
+    "precintado_o_garantia",
+)
+
+_text_flags_compartilhados = senales_es.construir_text_flags(_FLAGS)
+
+# Os sinais que só existem NESTE produto, e por isso não moram na tabela
+# compartilhada: nenhum outro perfil Apple tem correa, e a bateria do Watch é o
+# consumível que define o preço dele (o iPhone usa `battery_health_pct`
+# numérico; iPad e MacBook não pontuam bateria degradada).
+#
+# (flag, padrão, aplica_guarda_de_negação). A guarda NÃO se aplica quando o
+# defeito É a negação: "sin correa" quer dizer que ela não vem, e aplicá-la ali
+# apagaria exatamente o sinal que se quer pegar.
+#
+# O dia em que um segundo perfil precisar de `bateria_degradada`, ela MUDA para
+# `senales_es` em vez de ser copiada (é a regra do módulo compartilhado, e há
+# teste que avisa se o nome passar a existir nos dois lugares).
+_SINAIS_WATCH: tuple[tuple[str, "re.Pattern[str]", bool], ...] = tuple(
+    (nome, re.compile(padrao), guarda)
+    for nome, padrao, guarda in (
+        ("bateria_degradada",
+         r"bater[íi]a\s*(degradad|agotad|para\s*cambiar|mal)"
+         r"|salud\s*(de\s*)?bater[íi]a\s*(baja|al\s*[0-7]\d\s*%)", True),
+        ("sin_correa", r"sin\s*correa", False),
+    )
+)
+
+
+def _text_flags(texto: str) -> list[str]:
+    """Sinais lidos direto do TEXTO do vendedor, das duas procedências.
+
+    Roda sobre título mais descrição COMPLETA, e é aí que ela ganha do prompt: a
+    IA só enxerga os primeiros 700 caracteres, e o "sin correa" costuma estar
+    depois disso. Sendo código puro, roda de novo em cada rescore de graça
+    (ADR 0001 da OLX).
+    """
+    t = (texto or "").lower()
+    flags = _text_flags_compartilhados(t)
+    for nome, rx, guarda in _SINAIS_WATCH:
+        # O `not in` não é enfeite: a mesma flag pode ganhar um segundo padrão
+        # depois, e sem ele o peso seria descontado em dobro.
+        if nome not in flags and senales_es.afirmado(rx, t, guarda):
+            flags.append(nome)
+    return flags
+
+
+# Pesos em pontos do score (0-100), do brief. As flags GRAVES não aparecem aqui
+# de propósito: elas zeram pela condição, e somar peso seria descontar duas
+# vezes a mesma coisa.
+#
+# `pantalla_rota` (-10) pesa como no iPad e não como no iPhone (-8): a tela do
+# Watch é colada ao corpo e a troca custa quase o preço do aparelho usado, então
+# aqui ela não é a oportunidade de revenda que é no iPhone.
+_PESOS: dict[str, int] = {
+    "pantalla_rota": -10,
+    "bateria_degradada": -6,
+    "sin_correa": -2,
+    "precintado_o_garantia": 3,
+}
+
+
+def _score_penalty(ext: dict) -> float:
+    """Soma dos sinais. Sem saúde de bateria numérica: o anúncio de Watch quase
+    nunca a cita, e o campo viraria o `battery_cycles` que base.py registra
+    (extraído, gravado e nunca consultado)."""
+    return float(sum(_PESOS.get(f, 0) for f in ext.get("flags") or []))
+
+
+PROFILE = ProductProfile(
+    key="watch",
+    display_name="Apple Watch",
+    display_name_plural="Apple Watches",
+    noun="Apple Watch",
+    prompt_rules=_PROMPT_RULES,
+    extra_fields=_EXTRA_FIELDS,
+    build_keys=_build_keys,
+    unknown_spec=_unknown_spec,  # sem isto uma linha nova sumiria calada (ADR 0018)
+    denied_spec=_denied_spec,    # sem isto a recusa em bloco mata o lote (ADR 0019)
+    grave_defect_rx=_GRAVE_RX,
+    text_flags=_text_flags,
+    score_penalty=_score_penalty,
+    out_of_scope=_out_of_scope,
+    label=_label,
+    corroborate=_corroborate,
+    spec_props=("brand", "model", "condition"),
+    # Decisão 3 da spec: o Apple Watch tem piso próprio de 60 EUR. O piso padrão
+    # (100) foi calibrado com iPhone e MacBook, e aqui apagaria comparável
+    # legítimo: o piso existe contra preço SIMBÓLICO, o "escríbeme", não contra
+    # produto barato.
+    ref_price_floor_eur=60,
+    example_url=(
+        "https://es.wallapop.com/search?keywords=apple%20watch%20series%2010"
+        "&min_sale_price=150"
+    ),
+)
+
+register(PROFILE)
