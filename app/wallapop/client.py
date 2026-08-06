@@ -29,6 +29,21 @@ class WallapopSchemaError(WallapopError):
     pass
 
 
+def _shipping_tri(shipping: dict | None) -> bool | None:
+    # Tres estados. "user_allows_shipping" e a escolha do vendedor e manda:
+    # na fixture real ha itens com "item_is_shippable" verdadeiro e o vendedor
+    # com envio desligado. "item_is_shippable" (capacidade da plataforma) so
+    # entra como reserva, e a ausencia dos dois vira desconhecido (None),
+    # nunca falso.
+    if not isinstance(shipping, dict):
+        return None
+    if "user_allows_shipping" in shipping:
+        return bool(shipping["user_allows_shipping"])
+    if "item_is_shippable" in shipping:
+        return bool(shipping["item_is_shippable"])
+    return None
+
+
 def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
     if "id" not in raw or "title" not in raw or "price" not in raw:
         raise WallapopSchemaError("item de busca sem id, titulo ou preco")
@@ -46,7 +61,7 @@ def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
         "price": price,
         "currency": currency,
         "reserved": bool((raw.get("reserved") or {}).get("flag")),
-        "shipping": bool((raw.get("shipping") or {}).get("item_is_shippable")),
+        "shipping": _shipping_tri(raw.get("shipping")),
         "refurbished": bool((raw.get("is_refurbished") or {}).get("flag")),
         "bumped": ((raw.get("bump") or {}).get("type") or "none") != "none",
         "posted_at_ms": raw.get("created_at"),
@@ -95,6 +110,7 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
         "id": str(raw["id"]),
         "description": _extract_description(raw.get("description")),
         "attrs": attrs,
+        "shipping": _shipping_tri(raw.get("shipping")),
         "views": views,
         "favorites": favorites,
     }

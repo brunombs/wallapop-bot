@@ -44,7 +44,7 @@ class Listing(Base):
     attrs: Mapped[str] = mapped_column(default="{}")  # JSON marca/modelo/etc
     model_key: Mapped[str | None] = mapped_column(default=None)
     condition: Mapped[str | None] = mapped_column(default=None)
-    shipping: Mapped[bool] = mapped_column(default=False)
+    shipping: Mapped[bool | None] = mapped_column(default=None)  # None = desconhecido
     refurbished: Mapped[bool] = mapped_column(default=False)
     reserved: Mapped[bool] = mapped_column(default=False)
     city: Mapped[str | None] = mapped_column(default=None)

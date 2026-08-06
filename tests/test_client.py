@@ -35,7 +35,43 @@ def test_normalize_search_item_contra_fixture_real():
     assert raw["is_refurbished"] == {"flag": False}
     assert item["refurbished"] is False
     assert item["reserved"] == bool((raw.get("reserved") or {}).get("flag"))
-    assert item["shipping"] == bool((raw.get("shipping") or {}).get("item_is_shippable"))
+    # Envio segue a escolha do vendedor (user_allows_shipping), nao a
+    # capacidade da plataforma (item_is_shippable).
+    assert item["shipping"] == raw["shipping"]["user_allows_shipping"]
+
+
+def test_shipping_da_fixture_real_diverge_de_item_is_shippable():
+    # Na fixture real ha itens com item_is_shippable=true e
+    # user_allows_shipping=false: ler o campo errado inverteria o envio deles.
+    itens = load("search_page_full.json")["data"]["section"]["payload"]["items"]
+    divergentes = [i for i in itens
+                   if (i.get("shipping") or {}).get("item_is_shippable")
+                   and not (i.get("shipping") or {}).get("user_allows_shipping")]
+    assert len(divergentes) >= 3
+    assert all(normalize_search_item(i)["shipping"] is False for i in divergentes)
+
+
+def _item_bruto(**kw) -> dict:
+    """Item cru minimo da busca (id, title e price sao os campos exigidos)."""
+    base = {"id": "abc123", "title": "iPhone 13 Pro",
+            "price": {"amount": 250.0, "currency": "EUR"}}
+    base.update(kw)
+    return base
+
+
+def test_shipping_usa_user_allows_shipping():
+    raw = _item_bruto(shipping={"item_is_shippable": True, "user_allows_shipping": False})
+    assert normalize_search_item(raw)["shipping"] is False
+
+
+def test_shipping_cai_para_item_is_shippable_quando_user_ausente():
+    raw = _item_bruto(shipping={"item_is_shippable": True})
+    assert normalize_search_item(raw)["shipping"] is True
+
+
+def test_shipping_ausente_e_desconhecido_nunca_falso():
+    raw = _item_bruto(shipping=None)
+    assert normalize_search_item(raw)["shipping"] is None
 
 
 def test_normalize_search_item_rejeita_sem_campos():
@@ -55,6 +91,13 @@ def test_normalize_detail_contra_fixture_real():
     assert isinstance(raw["description"], dict)
     assert isinstance(det["description"], str)
     assert det["description"]
+
+
+def test_normalize_detail_traz_shipping_com_a_mesma_regra():
+    raw = load("item_detail.json")
+    assert raw["shipping"]["user_allows_shipping"] is True
+    assert normalize_detail(raw)["shipping"] is True
+    assert normalize_detail({**raw, "shipping": None})["shipping"] is None
 
 
 def test_item_detail_monta_url_e_normaliza(cfg):

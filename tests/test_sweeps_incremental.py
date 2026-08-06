@@ -118,6 +118,23 @@ def test_detalhe_e_buscado_fora_da_transacao(sf, cfg):
         assert get_setting(s, "probe_novo2") == "ok"
 
 
+def test_atualizacao_corrige_envio_do_anuncio_conhecido(sf, cfg):
+    # O vendedor pode ligar ou desligar o envio depois de publicado, e o valor
+    # antigo pode ter vindo da leitura errada do campo. O ramo de update do
+    # upsert reavalia shipping, inclusive para desconhecido (None).
+    search_id = _setup(sf, cfg, [item("k0", shipping=False)])
+    with sf() as s:
+        assert s.get(Listing, "k0").shipping is False
+    client = FakeWallapopClient(pages=[[item("k0", shipping=True)]])
+    assert run_incremental(sf, client, search_id, cfg) == []
+    with sf() as s:
+        assert s.get(Listing, "k0").shipping is True
+    client2 = FakeWallapopClient(pages=[[item("k0", shipping=None)]])
+    run_incremental(sf, client2, search_id, cfg)
+    with sf() as s:
+        assert s.get(Listing, "k0").shipping is None
+
+
 def test_reexecutar_nao_duplica_analise(sf, cfg):
     search_id = _setup(sf, cfg, [item("k0")])
     page = [item("novo9"), item("k0")]

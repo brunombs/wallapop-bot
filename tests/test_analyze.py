@@ -60,6 +60,17 @@ def test_prompt_contem_fatos_do_anuncio(sf):
     assert "pantalla rota" in prompt
 
 
+def test_prompt_declara_envio_em_tres_estados(sf):
+    with sf() as s:
+        search = make_search(s)
+        casos = [(make_listing(s, search, shipping=valor), esperado)
+                 for valor, esperado in ((True, "sim"), (False, "nao"),
+                                         (None, "desconhecido"))]
+    for listing, esperado in casos:
+        prompt = build_user_prompt(listing, Stats(None, 0, None, None, None, 0))
+        assert f"ENVIO: {esperado}\n" in prompt
+
+
 def test_score_baixo_nao_confirma_nem_notifica(sf, cfg):
     _search_id, listing_id = _pending(sf)
     pool = FakePool([verdict_dict(score=40)])

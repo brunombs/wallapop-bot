@@ -58,6 +58,19 @@ def test_render_alert_completo(sf):
     assert "nao confirmado" not in text
 
 
+def test_render_alert_omite_envio_quando_desconhecido(sf):
+    with sf() as s:
+        search = make_search(s)
+        com_envio = make_listing(s, search, shipping=True)
+        desconhecido = make_listing(s, search, shipping=None)
+        sem_envio = make_listing(s, search, shipping=False)
+        textos = [render_alert(lst, _analysis(lst), ST, "new")
+                  for lst in (com_envio, desconhecido, sem_envio)]
+    assert "envio disponivel" in textos[0]
+    assert "envio disponivel" not in textos[1]
+    assert "envio disponivel" not in textos[2]
+
+
 def test_render_alert_queda_e_nao_confirmado(sf):
     with sf() as s:
         search = make_search(s)

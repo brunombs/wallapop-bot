@@ -91,6 +91,13 @@ def parse_verdict(data: dict) -> Verdict:
     )
 
 
+def _tri(valor: bool | None) -> str:
+    """Booleano de tres estados no prompt (None e desconhecido, nao negativo)."""
+    if valor is None:
+        return "desconhecido"
+    return "sim" if valor else "nao"
+
+
 def build_user_prompt(listing: Listing, st: Stats) -> str:
     stats_line = "sem comparaveis suficientes no banco"
     if st.median is not None:
@@ -105,7 +112,7 @@ def build_user_prompt(listing: Listing, st: Stats) -> str:
             f"ATRIBUTOS DO VENDEDOR: {listing.attrs or '{}'}\n"
             f"CONDICAO: {listing.condition or 'nao informada'}\n"
             f"RECONDICIONADO: {'sim' if listing.refurbished else 'nao'}\n"
-            f"ENVIO DISPONIVEL: {'sim' if listing.shipping else 'nao'}\n"
+            f"ENVIO: {_tri(listing.shipping)}\n"
             f"RESERVADO: {'sim' if listing.reserved else 'nao'}\n"
             f"VISUALIZACOES: {listing.views} FAVORITOS: {listing.favorites}\n"
             f"ESTATISTICA (fato calculado do banco, nao chute preco de mercado): "

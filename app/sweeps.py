@@ -67,6 +67,10 @@ def upsert_listing(session: Session, search: Search,
         session.add(PricePoint(listing_id=listing.id, price=item["price"]))
     listing.title = item["title"]
     listing.reserved = item["reserved"]
+    # Envio e reavaliado a cada varredura (o vendedor pode liga-lo ou
+    # desliga-lo depois de publicar, e valores gravados por leitura antiga
+    # do campo so se corrigem aqui).
+    listing.shipping = item["shipping"]
     listing.last_seen_at = utcnow()
     if listing.status == "gone":
         listing.status = "active"
@@ -77,6 +81,8 @@ def apply_detail(listing: Listing, detail: dict) -> None:
     if detail.get("description"):
         listing.description = detail["description"]
     listing.attrs = json.dumps(detail["attrs"], ensure_ascii=False)
+    if detail.get("shipping") is not None:
+        listing.shipping = detail["shipping"]
     listing.condition = detail["attrs"].get("condition") or listing.condition
     listing.views = detail["views"]
     listing.favorites = detail["favorites"]
