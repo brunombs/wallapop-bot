@@ -72,11 +72,16 @@ class FakePool:
     `### id=`), que e como os testes conferem o fatiamento sem espiar o modulo.
     """
 
-    def __init__(self, responses):
+    def __init__(self, responses, quotas=None):
         self.responses = list(responses)  # list/dict ou Exception
         self.calls = []
         self.chain_analyze = ["fake-analyze"]
         self.chain_confirm = ["fake-confirm"]
+        # cota por modelo, so para quem testa a espera adaptativa da
+        # confirmacao premium (T1.14): lista de {"model", "used", "rpd"},
+        # mesmo formato de ProviderPool.quotas_today. Vazio por padrao, que e
+        # "sem juiz configurado" (nunca espera).
+        self._quotas = quotas or []
 
     def complete_json(self, chain, system, user, exclude=frozenset(),
                       response_schema=None):
@@ -87,3 +92,6 @@ class FakePool:
         if isinstance(result, Exception):
             raise result
         return result, chain[0]
+
+    def quotas_today(self):
+        return self._quotas

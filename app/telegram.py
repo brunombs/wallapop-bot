@@ -10,6 +10,7 @@ import time
 import httpx
 from sqlalchemy import func, select
 
+from app.ai.confirm import AVISO_SEM_JUIZ, juiz_no_envio, saiu_sem_juiz
 from app.db import utcnow
 from app.models import Analysis, Listing, Notification, PricePoint, Search
 from app.settings_store import get_setting, set_setting
@@ -84,7 +85,7 @@ def _linha_de_preco(listing: Listing, analysis: Analysis) -> str:
 
 
 def render_alert(listing: Listing, analysis: Analysis, reason: str,
-                 prev_price: float | None = None) -> str:
+                 prev_price: float | None = None, min_score: int = 70) -> str:
     title = html.escape(listing.title)
     lines = [f"{_emoji(analysis.score)} <b>{analysis.score}/100</b> "
              f"<a href=\"{html.escape(listing.web_url, quote=True)}\">{title}</a>"]
@@ -114,8 +115,11 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
     lines.append(" | ".join(extras))
     if analysis.verdict:
         lines.append(html.escape(analysis.verdict))
-    if not analysis.deal_confirmed:
-        lines.append("(score nao confirmado, cota premium esgotada)")
+    # Fonte UNICA do aviso (T1.14, ADR 0029 da OLX): `saiu_sem_juiz` e o mesmo
+    # calculo que decide o carimbo `Notification.juiz_no_envio` em
+    # `enqueue_alert`, para os dois nunca divergirem.
+    if saiu_sem_juiz(analysis, min_score):
+        lines.append(AVISO_SEM_JUIZ)
     return "\n".join(lines)
 
 
@@ -131,12 +135,14 @@ def _previous_price(session, listing_id: str) -> float | None:
 def enqueue_alert(session, listing: Listing, analysis: Analysis,
                   reason: str, search: Search) -> None:
     prev = _previous_price(session, listing.id) if reason == "price_drop" else None
-    text = render_alert(listing, analysis, reason, prev_price=prev)
+    text = render_alert(listing, analysis, reason, prev_price=prev,
+                        min_score=search.min_score)
     session.add(Notification(listing_id=listing.id, search_id=search.id,
                              chat_id=search.chat_id,
                              reason=reason, text=text,
                              photo_url=listing.image_url,
-                             score=analysis.score, price_at=listing.price))
+                             score=analysis.score, price_at=listing.price,
+                             juiz_no_envio=juiz_no_envio(analysis)))
 
 
 def notify_ops(session, text: str) -> None:

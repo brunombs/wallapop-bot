@@ -1,6 +1,7 @@
 import pytest
 
 from app.ai.analyze import process_pending
+from app.ai.providers import AllProvidersExhausted
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
 from app.sweeps import run_baseline, run_incremental, upsert_listing
 from app.wallapop.client import WallapopBlocked
@@ -188,8 +189,8 @@ def test_anuncio_visto_pela_busca_b_ganha_vinculo_e_analise_na_b(sf, cfg):
     run_incremental(sf, FakeWallapopClient(pages=[pagina],
                                            details={"comum": detail("comum")}),
                     id_a, cfg)
-    process_pending(sf, FakePool([[extraido("comum")]]), cfg,
-                    pontuar=nota_fixa(90))
+    process_pending(sf, FakePool([[extraido("comum")], AllProvidersExhausted("cota")]),
+                    cfg, pontuar=nota_fixa(90))
     with sf() as s:
         assert s.query(Notification).one().chat_id == "chatA"
 

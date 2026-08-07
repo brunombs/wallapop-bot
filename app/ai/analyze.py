@@ -7,16 +7,20 @@ por busca vinculada).
 """
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 
 from sqlalchemy import or_, select
 
+from app.ai.confirm import confirm_batch
 from app.ai.extract import extract_batch
 from app.ai.providers import AllProvidersExhausted
 from app.ai.score import score_analysis
 from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
+
+logger = logging.getLogger(__name__)
 
 # Quanto o anuncio espera pelo detalhe antes de ser analisado sem ele. O
 # detalhe (descricao completa e atributos) melhora muito a extracao, mas o
@@ -168,6 +172,12 @@ def notificar_vinculo_novo(session, listing: Listing, search: Search,
         .order_by(Analysis.id.desc()).limit(1)).scalars().first()
     if analysis is None:
         return False
+    # A confirmacao premium veta o ENVIO, e o veto vale para toda busca que
+    # vincular este anuncio depois, nao so para a primeira que o pontuou
+    # (T1.14): sem este portao, uma segunda busca ligada ao mesmo anuncio
+    # alertaria um anuncio que o juiz ja rejeitou explicitamente.
+    if analysis.deal_confirmed is False:
+        return False
     if not should_notify(session, listing, search, analysis.score):
         return False
     # Para esta busca o anuncio e novidade, qualquer que tenha sido o gatilho da
@@ -208,8 +218,34 @@ def _lotes(analises: list[Analysis], tamanho: int) -> list[list[str]]:
     return lotes
 
 
-def _resolver(sf, cfg: Config, ids: list[str], enqueue, pontuar) -> None:
-    """Pontua e notifica o que o lote acabou de extrair."""
+def _candidatos_a_confirmar(session, analises: list[Analysis]) -> list[tuple[Listing, Analysis]]:
+    """As analises que estao prestes a alertar ALGUEM e ainda nao tem decisao
+    do juiz (T1.14). So estas pagam a chamada premium: a mesma restricao do
+    `_deal_decision`/`should_notify`, pontuada aqui de novo porque a decisao
+    do juiz precisa saber quem esta de fato prestes a sair."""
+    candidatos: list[tuple[Listing, Analysis]] = []
+    for analysis in analises:
+        if analysis.score is None or analysis.deal_confirmed is not None:
+            continue
+        listing = session.get(Listing, analysis.listing_id)
+        if listing is None:
+            continue
+        for search in buscas_vinculadas(session, listing.id):
+            if should_notify(session, listing, search, analysis.score):
+                candidatos.append((listing, analysis))
+                break
+    return candidatos
+
+
+def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar) -> None:
+    """Pontua, confirma (o portao premium da T1.14) e notifica o que o lote
+    acabou de extrair.
+
+    A confirmacao roda ENTRE a pontuacao e o enfileiramento, so para quem vai
+    de fato ser notificado (ADR 0026 da OLX): veta o ENVIO, nunca o numero (o
+    score de `pontuar` ja esta gravado e nao muda aqui), e um juiz
+    indisponivel nunca impede o alerta (fail-open, T1.14).
+    """
     with sf() as s:
         analises = s.execute(
             select(Analysis).where(Analysis.listing_id.in_(ids),
@@ -218,8 +254,31 @@ def _resolver(sf, cfg: Config, ids: list[str], enqueue, pontuar) -> None:
         for analysis in analises:
             listing = s.get(Listing, analysis.listing_id)
             pontuar(s, cfg, listing, analysis)
+        s.commit()
+        candidatos = _candidatos_a_confirmar(s, analises)
+
+    if candidatos:
+        try:
+            confirm_batch(sf, pool, cfg, candidatos)
+        except Exception:  # noqa: BLE001 - fail-open por decisao (o juiz veta
+            # o envio, nunca o numero): erro de LLM aqui nao pode bloquear a
+            # fila, so deixar os candidatos sem decisao (None).
+            logger.warning("Confirmacao premium indisponivel para %d candidato(s)",
+                           len(candidatos))
+
+    with sf() as s:
+        analises = s.execute(
+            select(Analysis).where(Analysis.listing_id.in_(ids),
+                                   Analysis.status == "done")
+            .order_by(Analysis.id)).scalars().all()
+        for analysis in analises:
             if analysis.score is None:
                 continue
+            # Veto explicito: tira da fila, com motivo (T1.14). Nunca chega
+            # aqui por fail-open (fail-open e `None`, nao `False`).
+            if analysis.deal_confirmed is False:
+                continue
+            listing = s.get(Listing, analysis.listing_id)
             for search in buscas_vinculadas(s, listing.id):
                 if should_notify(s, listing, search, analysis.score):
                     enqueue(s, listing, analysis, reason=analysis.trigger,
@@ -255,5 +314,5 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
             # Ninguem atendeu: a fila fica intacta, sem tentativa queimada, e o
             # proximo ciclo remonta o mesmo lote quando a cota renovar.
             break
-        _resolver(sf, cfg, ids, enqueue, pontuar)
+        _resolver(sf, pool, cfg, ids, enqueue, pontuar)
     return feitos

@@ -188,6 +188,11 @@ class Notification(Base):
     error: Mapped[str | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     sent_at: Mapped[datetime | None] = mapped_column(default=None)
+    # o carimbo da confirmacao premium (T1.14): "premium" | "sem_juiz" | None
+    # (linhas anteriores a esta coluna, ou avisos de ops sem juiz nenhum).
+    # Fonte unica em app.ai.confirm.juiz_no_envio, para nunca divergir do
+    # aviso que o leitor ve na mensagem (app.ai.confirm.saiu_sem_juiz).
+    juiz_no_envio: Mapped[str | None] = mapped_column(String(12), default=None)
 
 
 Index("ix_notifications_status", Notification.status)

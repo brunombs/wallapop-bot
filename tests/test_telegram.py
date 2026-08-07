@@ -1,5 +1,6 @@
 import json
 
+from app.ai.confirm import AVISO_SEM_JUIZ
 from app.models import Analysis, Notification, PricePoint
 from app.settings_store import get_setting, set_setting
 from app.telegram import (
@@ -64,7 +65,7 @@ def test_render_alert_completo(sf):
     assert "200€" in text and "mediana 285€" in text and "30% abaixo" in text
     assert "iPhone 13 Pro 128GB" in text and "amostra 41" in text
     assert "bateria 84%" in text
-    assert "nao confirmado" not in text
+    assert AVISO_SEM_JUIZ not in text
 
 
 def test_render_alert_sem_mediana_so_mostra_o_preco(sf):
@@ -110,14 +111,27 @@ def test_render_alert_omite_envio_quando_desconhecido(sf):
     assert "envio disponivel" not in textos[2]
 
 
-def test_render_alert_queda_e_nao_confirmado(sf):
+def test_render_alert_queda_e_sem_juiz_mostra_aviso(sf):
+    """`confirmed=None` (T1.14): a confirmacao premium nunca decidiu (fail-open,
+    cota esgotada ou similar). `False` seria VETO, que nem chega a `render_alert`
+    porque `analyze.py` tira o anuncio da fila antes de enfileirar."""
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=240.0)
-        text = render_alert(listing, _analysis(listing, confirmed=False),
+        text = render_alert(listing, _analysis(listing, confirmed=None),
                             "price_drop", prev_price=300.0)
     assert "300€ para 240€" in text
-    assert "nao confirmado" in text
+    assert AVISO_SEM_JUIZ in text
+
+
+def test_render_alert_vetado_nao_mostra_aviso_de_sem_juiz(sf):
+    """Veto explicito (`deal_confirmed=False`) nao e "sem juiz": o juiz rodou e
+    decidiu. `saiu_sem_juiz` so vale para `None` (T1.14)."""
+    with sf() as s:
+        search = make_search(s)
+        listing = make_listing(s, search, price=240.0)
+        text = render_alert(listing, _analysis(listing, confirmed=False), "new")
+    assert AVISO_SEM_JUIZ not in text
 
 
 def test_enqueue_alert_grava_notification_com_preco_anterior(sf):

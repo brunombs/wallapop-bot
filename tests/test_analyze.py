@@ -8,6 +8,7 @@ from app.ai.analyze import (
     process_pending,
     should_notify,
 )
+from app.ai.confirm import AVISO_SEM_JUIZ
 from app.ai.extract import MAX_ATTEMPTS, payload
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
 from app.db import utcnow
@@ -71,8 +72,11 @@ def test_sem_nota_ninguem_e_notificado(sf, cfg):
 def test_com_nota_acima_do_corte_a_busca_vinculada_e_avisada(sf, cfg):
     _sid, listing_id = _pendente(sf)
     recorder = EnqueueRecorder()
-    process_pending(sf, FakePool([[_extraido(listing_id)]]), cfg,
-                    enqueue=recorder, pontuar=nota_fixa(88))
+    # 2a resposta: a confirmacao premium (T1.14), que roda antes do
+    # enfileiramento para quem vai ser notificado. Cota esgotada e fail-open:
+    # nao muda o score nem impede o aviso.
+    pool = FakePool([[_extraido(listing_id)], AllProvidersExhausted("cota")])
+    process_pending(sf, pool, cfg, enqueue=recorder, pontuar=nota_fixa(88))
     assert recorder.calls == [{"listing": listing_id, "score": 88,
                                "reason": "new"}]
 
@@ -227,3 +231,59 @@ def test_vinculo_novo_alerta_sem_gastar_ia(sf):
         assert notificar_vinculo_novo(s, listing, segunda,
                                       enqueue=recorder) is True
     assert recorder.calls[0]["score"] == 90
+
+
+def test_vinculo_novo_respeita_veto_do_juiz(sf):
+    """A confirmacao premium veta o ENVIO (T1.14): o veto vale para toda busca
+    que vincular o anuncio depois, nao so para a primeira."""
+    recorder = EnqueueRecorder()
+    with sf() as s:
+        primeira = make_search(s, profile_key="iphone")
+        listing = make_listing(s, primeira)
+        s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
+                       score=90, profile_key="iphone", deal_confirmed=False))
+        segunda = make_search(s, profile_key="iphone")
+        s.flush()
+        assert notificar_vinculo_novo(s, listing, segunda,
+                                      enqueue=recorder) is False
+    assert recorder.calls == []
+
+
+# --- confirmacao premium (T1.14): o portao antes de enfileirar --------------
+
+def test_juiz_veta_e_tira_o_anuncio_da_fila(sf, cfg):
+    _sid, listing_id = _pendente(sf)
+    pool = FakePool([[_extraido(listing_id)],
+                     [{"id": listing_id, "confirmado": False,
+                       "motivo": "texto diz M1, identificado M4"}]])
+    process_pending(sf, pool, cfg, pontuar=nota_fixa(90))
+    with sf() as s:
+        assert s.query(Notification).count() == 0
+        analysis = s.query(Analysis).one()
+        assert analysis.deal_confirmed is False
+        assert analysis.confirm_reason == "texto diz M1, identificado M4"
+        assert analysis.score == 90  # o veto nunca muda o numero
+
+
+def test_juiz_confirma_e_a_mensagem_leva_o_verdict(sf, cfg):
+    _sid, listing_id = _pendente(sf)
+    pool = FakePool([[_extraido(listing_id)],
+                     [{"id": listing_id, "confirmado": True,
+                       "verdict": "estado impecavel, sem defeitos"}]])
+    process_pending(sf, pool, cfg, pontuar=nota_fixa(90))
+    with sf() as s:
+        n = s.query(Notification).one()
+        assert n.juiz_no_envio == "premium"
+        assert "estado impecavel" in n.text
+        assert AVISO_SEM_JUIZ not in n.text
+
+
+def test_cota_esgotada_envia_com_aviso_e_carimbo_sem_juiz(sf, cfg):
+    _sid, listing_id = _pendente(sf)
+    pool = FakePool([[_extraido(listing_id)], AllProvidersExhausted("cota")])
+    process_pending(sf, pool, cfg, pontuar=nota_fixa(90))
+    with sf() as s:
+        n = s.query(Notification).one()
+        assert n.juiz_no_envio == "sem_juiz"
+        assert AVISO_SEM_JUIZ in n.text
+        assert s.query(Analysis).one().score == 90  # fail-open nunca muda o numero
