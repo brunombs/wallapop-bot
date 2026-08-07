@@ -85,10 +85,17 @@ def _pool_atual(request: Request, cfg=None):
 
 
 def _client(request: Request):
+    """O cliente da previa do cadastro, na MESMA fila do worker.
+
+    Antes, a previa criava um cliente com o espacamento dele proprio e furava o
+    do worker: os dois batiam no Wallapop ao mesmo tempo, cada um convencido de
+    estar respeitando o intervalo.
+    """
     factory = request.app.state.client_factory
     if factory is not None:
         return factory()
-    return WallapopClient(request.app.state.cfg)
+    return WallapopClient(request.app.state.cfg,
+                          gate=request.app.state.gate)
 
 
 @router.get("/searches")

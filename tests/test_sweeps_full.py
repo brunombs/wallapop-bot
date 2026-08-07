@@ -1,7 +1,11 @@
+import json
+from datetime import timedelta
+
+from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Search
 from app.sweeps import run_baseline, run_full_sweep
 from tests.factories import make_search
-from tests.fakes import FakeWallapopClient, item
+from tests.fakes import FakeWallapopClient, detail, item, token_de_cursor
 
 
 def _setup(sf, cfg, baseline_items):
@@ -102,3 +106,134 @@ def test_novo_descoberto_na_completa_entra_na_fila(sf, cfg):
     with sf() as s:
         pend = s.query(Analysis).filter_by(status="pending").one()
         assert (pend.listing_id, pend.trigger) == ("surpresa", "new")
+
+
+def _menos_paginas(cfg, quantas):
+    return type(cfg)(**{**cfg.__dict__, "max_pages": quantas})
+
+
+def test_heartbeat_bate_a_cada_pagina(sf, cfg):
+    search_id = _setup(sf, cfg, [item("a")])
+    client = FakeWallapopClient(pages=[[item("a")], [item("b")], [item("c")]])
+    batidas = []
+    run_full_sweep(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
+    assert len(batidas) == 3
+
+
+def test_varredura_truncada_nao_carimba_a_data_da_completa(sf, cfg):
+    """O defeito herdado da T1.1: truncada carimbava e provava cobertura falsa.
+
+    Com o carimbo indevido, o anuncio que ficou nas paginas nao lidas passava a
+    parecer coberto por esta busca e podia virar `gone` cedo demais, com o
+    alerta perdido no caminho.
+    """
+    search_id = _setup(sf, cfg, [item("a"), item("b")])
+    client = FakeWallapopClient(pages=[[item("a")], [item("b")]])
+    result = run_full_sweep(sf, client, search_id, _menos_paginas(cfg, 1))
+    assert result.completed is False
+    with sf() as s:
+        busca = s.get(Search, search_id)
+        assert busca.last_full_sweep_at is None
+        assert busca.full_sweep_cursor is not None
+
+
+def test_retomada_continua_do_cursor_em_vez_de_recomecar(sf, cfg):
+    search_id = _setup(sf, cfg, [item("a")])
+    paginas = [[item("a")], [item("b")], [item("c")]]
+    uma_pagina = _menos_paginas(cfg, 1)
+
+    primeira = FakeWallapopClient(pages=paginas)
+    run_full_sweep(sf, primeira, search_id, uma_pagina)
+    assert [c["next_page"] for c in primeira.search_calls] == [None]
+
+    segunda = FakeWallapopClient(pages=paginas)
+    run_full_sweep(sf, segunda, search_id, uma_pagina)
+    # retomou na pagina 2, nao recomecou do topo
+    assert [c["next_page"] for c in segunda.search_calls] == ["1"]
+
+    terceira = FakeWallapopClient(pages=paginas)
+    result = run_full_sweep(sf, terceira, search_id, uma_pagina)
+    assert [c["next_page"] for c in terceira.search_calls] == ["2"]
+    assert result.completed is True
+    with sf() as s:
+        busca = s.get(Search, search_id)
+        assert busca.full_sweep_cursor is None       # completou: cursor limpo
+        assert busca.last_full_sweep_at is not None  # e so agora carimba
+
+
+def test_retomada_nao_mata_o_que_a_primeira_parte_ja_tinha_visto(sf, cfg):
+    """O carimbo da varredura e o inicio da PRIMEIRA parte, e vai no cursor.
+
+    Sem isso, a parte final carimbaria a propria hora de inicio e tudo que a
+    parte anterior viu ficaria com `last_seen_at` mais velho que o carimbo, ou
+    seja, o anuncio vivo da pagina 1 morreria por causa da retomada.
+    """
+    search_id = _setup(sf, cfg, [item("a"), item("b")])
+    paginas = [[item("a")], [item("b")]]
+    uma_pagina = _menos_paginas(cfg, 1)
+    run_full_sweep(sf, FakeWallapopClient(pages=paginas), search_id, uma_pagina)
+    result = run_full_sweep(sf, FakeWallapopClient(pages=paginas), search_id,
+                            uma_pagina)
+    assert (result.completed, result.gone) == (True, 0)
+    with sf() as s:
+        assert s.get(Listing, "a").status == "active"
+        assert s.get(Listing, "b").status == "active"
+
+
+def test_cursor_velho_demais_e_descartado(sf, cfg):
+    search_id = _setup(sf, cfg, [item("a")])
+    with sf() as s:
+        s.get(Search, search_id).full_sweep_cursor = json.dumps({
+            "token": "1", "paginas": 1,
+            "inicio": (utcnow() - timedelta(days=3)).isoformat()})
+        s.commit()
+    client = FakeWallapopClient(pages=[[item("a")]])
+    result = run_full_sweep(sf, client, search_id, cfg)
+    assert [c["next_page"] for c in client.search_calls] == [None]
+    assert result.completed is True
+
+
+def test_total_remoto_da_primeira_pagina_e_persistido(sf, cfg):
+    search_id = _setup(sf, cfg, [item("a")])
+    client = FakeWallapopClient(pages=[[item("a")], [item("b")]],
+                                tokens=[token_de_cursor(6512)])
+    run_full_sweep(sf, client, search_id, cfg)
+    with sf() as s:
+        assert s.get(Search, search_id).total_remoto == 6512
+
+
+def test_detalhe_com_mais_de_sete_dias_volta_ao_orcamento(sf, cfg):
+    search_id = _setup(sf, cfg, [item("a", price=300.0), item("b", price=300.0)])
+    with sf() as s:
+        velho = s.get(Listing, "a")
+        velho.detail_fetched = True
+        velho.detail_fetched_at = utcnow() - timedelta(days=8)
+        recente = s.get(Listing, "b")
+        recente.detail_fetched = True
+        recente.detail_fetched_at = utcnow() - timedelta(days=2)
+        s.commit()
+    client = FakeWallapopClient(
+        pages=[[item("a", price=300.0), item("b", price=300.0)]],
+        details={"a": detail("a", views=99, favorites=7, price=280.0),
+                 "b": detail("b")})
+    run_full_sweep(sf, client, search_id, cfg)
+    assert client.detail_calls == ["a"]  # o de 2 dias nao custa requisicao
+    with sf() as s:
+        anuncio = s.get(Listing, "a")
+        assert (anuncio.views, anuncio.favorites) == (99, 7)
+        assert anuncio.price == 280.0  # o preco do detalhe corrige o da busca
+
+
+def test_redetalhe_nao_rouba_o_orcamento_do_anuncio_novo(sf, cfg):
+    """Anuncio novo vem primeiro: ele e o que pode virar alerta hoje."""
+    um_detalhe = type(cfg)(**{**cfg.__dict__, "detail_budget_per_cycle": 1})
+    search_id = _setup(sf, um_detalhe, [item("a")])
+    with sf() as s:
+        velho = s.get(Listing, "a")
+        velho.detail_fetched = True
+        velho.detail_fetched_at = utcnow() - timedelta(days=30)
+        s.commit()
+    client = FakeWallapopClient(pages=[[item("a"), item("novo")]],
+                                details={"a": detail("a"), "novo": detail("novo")})
+    run_full_sweep(sf, client, search_id, um_detalhe)
+    assert client.detail_calls == ["novo"]

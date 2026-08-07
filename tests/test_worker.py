@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from app.db import MADRID, now_madrid, utcnow
 from app.models import Analysis, Notification, Search
 from app.settings_store import set_setting
+from app.wallapop.client import WallapopBlocked
 from app.worker import Worker, full_sweep_due, incremental_due, run_backup
 from tests.factories import make_listing, make_search
 from tests.fakes import FakePool, FakeWallapopClient, item
@@ -71,23 +72,28 @@ def test_loop_roda_baseline_e_incremental(sf, cfg):
     assert worker.last_loop_at is not None
 
 
-def test_bloqueio_ativa_cooldown_e_alerta(sf, cfg):
+def test_bloqueio_pausa_a_busca_e_alerta_com_todas_paradas(sf, cfg):
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
         make_search(s)
         s.commit()
     client = FakeWallapopClient()
     client.raise_blocked = True
-    worker, fake_time = _worker(sf, cfg, client=client, block_alert_minutes=0)
+    worker, _fake_time = _worker(sf, cfg, client=client, block_alert_minutes=0)
     worker.loop_once()
-    assert worker.cooldown_until == 1000.0 + 300.0
-    with sf() as s:  # alerta de bloqueio no grupo de erros
+    with sf() as s:
+        busca = s.query(Search).one()
+        assert busca.block_level == 1
+        assert busca.blocked_until > utcnow()
+        # alerta de bloqueio no grupo de erros: a unica busca ativa esta parada
         assert s.query(Notification).filter_by(reason="ops").count() == 1
-    calls_before = len(client.search_calls)
-    worker.loop_once()  # ainda em cooldown: nao chama o wallapop
-    assert len(client.search_calls) == calls_before
-    # cooldown vence e o wallapop volta: mensagem de normalizacao
-    fake_time[0] += 301.0
+    worker.loop_once()  # busca em cooldown: nem tenta, entao nao corta de novo
+    with sf() as s:
+        assert s.query(Search).one().block_level == 1
+    # o prazo vence e o wallapop volta: mensagem de normalizacao
+    with sf() as s:
+        s.query(Search).one().blocked_until = utcnow() - timedelta(seconds=1)
+        s.commit()
     client.raise_blocked = False
     client.pages = [[]]
     worker.loop_once()
@@ -95,6 +101,161 @@ def test_bloqueio_ativa_cooldown_e_alerta(sf, cfg):
         ops = s.query(Notification).filter_by(reason="ops").all()
         assert len(ops) == 2
         assert "normalizadas" in ops[1].text
+        busca = s.query(Search).one()
+        assert (busca.block_level, busca.blocked_until) == (0, None)
+
+
+class _BloqueiaUma(FakeWallapopClient):
+    """Bloqueia so a busca cujas palavras-chave sao o alvo."""
+
+    def __init__(self, alvo, **kw):
+        super().__init__(**kw)
+        self.alvo = alvo
+
+    def search_page(self, params, next_page=None):
+        if params.get("keywords") == self.alvo:
+            raise WallapopBlocked("HTTP 429")
+        return super().search_page(params, next_page)
+
+
+def _duas_buscas(s):
+    azarada = make_search(s, name="azarada",
+                          api_params='{"keywords": "azarada"}')
+    outra = make_search(s, name="outra", api_params='{"keywords": "outra"}')
+    return azarada.id, outra.id
+
+
+def test_bloqueio_de_uma_busca_nao_para_as_demais(sf, cfg):
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        id_azarada, id_outra = _duas_buscas(s)
+        s.commit()
+    client = _BloqueiaUma("azarada", pages=[[item("a1")]])
+    worker, _t = _worker(sf, cfg, client=client, block_alert_minutes=0)
+    worker.loop_once()
+    with sf() as s:
+        assert s.get(Search, id_azarada).block_level == 1
+        assert s.get(Search, id_outra).block_level in (0, None)
+        assert s.get(Search, id_outra).last_incremental_at is not None
+        # so uma busca bloqueada nao e bloqueio de IP: ninguem acorda o dono
+        assert s.query(Notification).filter_by(reason="ops").count() == 0
+
+
+def test_alerta_de_ops_espera_todas_bloqueadas_pelo_prazo(sf, cfg):
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        _duas_buscas(s)
+        s.commit()
+    client = FakeWallapopClient()
+    client.raise_blocked = True
+    worker, fake_time = _worker(sf, cfg, client=client, block_alert_minutes=30)
+    worker.loop_once()
+    with sf() as s:  # todas bloqueadas, mas o prazo ainda nao correu
+        assert s.query(Notification).filter_by(reason="ops").count() == 0
+    fake_time[0] += 30 * 60
+    worker.loop_once()
+    with sf() as s:
+        assert s.query(Notification).filter_by(reason="ops").count() == 1
+    fake_time[0] += 30 * 60
+    worker.loop_once()
+    with sf() as s:  # uma vez por episodio
+        assert s.query(Notification).filter_by(reason="ops").count() == 1
+
+
+def test_bloqueio_corta_o_autofreio_uma_vez_por_ciclo(sf, cfg):
+    from app import limites
+    with sf() as s:
+        _duas_buscas(s)
+        s.commit()
+    client = FakeWallapopClient()
+    client.raise_blocked = True
+    worker, _t = _worker(sf, cfg, client=client)
+    worker.loop_once()
+    with sf() as s:
+        # duas buscas bloqueadas no mesmo ciclo, um corte so: o sinal e o
+        # Wallapop reclamando, e ele reclamou uma vez
+        assert limites.fator_do_freio(s) == 70
+
+
+def test_teto_de_paginas_esgotado_pula_as_varreduras(sf, cfg):
+    from app import limites
+    with sf() as s:
+        make_search(s)
+        limites.registrar_consumo(s, paginas=100000)
+        s.commit()
+    client = FakeWallapopClient(pages=[[item("a1")]])
+    worker, _t = _worker(sf, cfg, client=client)
+    worker.loop_once()
+    assert client.search_calls == []
+
+
+def test_consumo_do_ciclo_e_contabilizado(sf, cfg):
+    from app import limites
+    with sf() as s:
+        make_search(s, baseline_done=False)
+        s.commit()
+    client = FakeWallapopClient(pages=[[item("a1")]])
+    worker, _t = _worker(sf, cfg, client=client)
+    worker.loop_once()
+    with sf() as s:
+        assert limites.resta_paginas(s) < limites.teto(s, limites.CHAVE_PAGINAS_HORA)
+
+
+def test_feed_mudo_avisa_uma_vez_por_episodio(sf, cfg):
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        make_search(s, interval_minutes=0)
+        make_search(s, interval_minutes=0)
+        s.commit()
+    client = FakeWallapopClient(pages=[[]])
+    worker, _t = _worker(sf, cfg, client=client)
+    for _ in range(2):
+        worker.loop_once()
+    with sf() as s:
+        assert s.query(Notification).filter_by(reason="ops").count() == 0
+    worker.loop_once()
+    with sf() as s:
+        ops = s.query(Notification).filter_by(reason="ops").all()
+        assert len(ops) == 1
+        assert "emudeceu" in ops[0].text
+    worker.loop_once()
+    with sf() as s:
+        assert s.query(Notification).filter_by(reason="ops").count() == 1
+
+
+def test_uma_busca_com_itens_desarma_o_detector_de_feed_mudo(sf, cfg):
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        make_search(s, interval_minutes=0, api_params='{"keywords": "vazia"}')
+        make_search(s, interval_minutes=0, api_params='{"keywords": "cheia"}')
+        s.commit()
+
+    class _SoUmaTrazItens(FakeWallapopClient):
+        def search_page(self, params, next_page=None):
+            self.pages = [[item("visto")]] if params.get("keywords") == "cheia" \
+                else [[]]
+            return super().search_page(params, next_page)
+
+    worker, _t = _worker(sf, cfg, client=_SoUmaTrazItens())
+    for _ in range(5):
+        worker.loop_once()
+    with sf() as s:
+        assert s.query(Notification).filter_by(reason="ops").count() == 0
+
+
+def test_incremental_due_ganha_ruido_por_busca_e_ciclo(sf, cfg):
+    """O jitter tira as buscas do alinhamento sem mudar o intervalo medio."""
+    from app import limites
+    agora = datetime(2026, 8, 7, 12, 30)
+    vencidas = 0
+    for search_id in range(1, 60):
+        busca = _search(id=search_id, interval_minutes=10,
+                        last_incremental_at=agora - timedelta(minutes=10))
+        ruido = limites.ruido_do_intervalo(search_id, agora)
+        # a due-ness segue exatamente o ruido daquela busca naquele ciclo
+        assert incremental_due(busca, agora) is (ruido <= 0)
+        vencidas += int(incremental_due(busca, agora))
+    assert 0 < vencidas < 59  # nem todas juntas, nem nenhuma
 
 
 def test_backlog_alerta_uma_vez_por_dia(sf, cfg):
@@ -232,3 +393,18 @@ def test_heartbeat_durante_varreduras(sf, cfg):
     # inicio + 1 por busca no minimo (2 buscas) + apos IA: >= 4 no shape atual,
     # >= 3 mantem o teste robusto a pequenos ajustes de onde o heartbeat bate.
     assert len(calls) >= 3
+
+
+def test_busca_que_nem_varreu_nao_ganha_o_nivel_zero_de_graca(sf, cfg):
+    """Perdao so por varredura limpa, nunca por ciclo em que ela nao venceu."""
+    with sf() as s:
+        busca = make_search(s, interval_minutes=600,
+                            last_incremental_at=utcnow(),
+                            last_full_sweep_at=utcnow())
+        busca.block_level = 2
+        busca.blocked_until = utcnow() - timedelta(seconds=1)
+        s.commit()
+    worker, _t = _worker(sf, cfg, client=FakeWallapopClient(pages=[[]]))
+    worker.loop_once()
+    with sf() as s:
+        assert s.query(Search).one().block_level == 2

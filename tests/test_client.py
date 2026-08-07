@@ -289,3 +289,32 @@ def test_normalize_detail_sem_valor_de_maquina_nao_inventa_a_chave():
     attrs = normalize_detail({**raw, "type_attributes": sem_value})["attrs"]
     assert attrs["condition"] == "Como nuevo"
     assert "condition_value" not in attrs
+
+
+class _GateFalso:
+    def __init__(self):
+        self.vezes = 0
+
+    def wait(self):
+        self.vezes += 1
+
+
+def test_toda_requisicao_pede_a_vez_a_fila_unica(cfg):
+    """O espacamento nao mora mais no cliente: ele pede a vez ao portao.
+
+    Sem a fila unica, worker e prévia do painel espacavam cada um por sua
+    conta e a soma dos dois batia no Wallapop mais rapido que qualquer um.
+    """
+    gate = _GateFalso()
+    client = make_client(cfg, [_Resp(200, load("search_page_full.json"))])
+    client._gate = gate
+    client.search_page({"keywords": "x"})
+    assert gate.vezes == 1
+
+
+def test_cada_retentativa_tambem_pede_a_vez(cfg):
+    gate = _GateFalso()
+    client = make_client(cfg, [_Resp(500, {}), _Resp(200, load("search_page_full.json"))])
+    client._gate = gate
+    client.search_page({"keywords": "x"})
+    assert gate.vezes == 2

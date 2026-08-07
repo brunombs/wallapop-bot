@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import Config, load_config
 from app.db import make_engine, make_session_factory
+from app.limites import RequestGate
 from app.migrate import run_migrations
 
 
@@ -35,7 +36,8 @@ def create_app(cfg: Config | None = None,
             from app.wallapop.client import WallapopClient
             from app.worker import Watchdog, Worker
 
-            client = WallapopClient(cfg)
+            # mesma fila do painel: worker e previa do cadastro espacam JUNTOS
+            client = WallapopClient(cfg, gate=app.state.gate)
             # o pool nasce com as chaves do painel, se houver: sem isto o bot
             # subiria batendo com a chave do .env ate a primeira mudanca
             pool = pool_efetivo(sf, cfg)
@@ -59,6 +61,10 @@ def create_app(cfg: Config | None = None,
     app = FastAPI(title="Wallapop Bot", lifespan=lifespan)
     app.state.cfg = cfg
     app.state.sf = sf
+    # A fila UNICA de requisicoes ao Wallapop deste processo. Nasce aqui, antes
+    # das threads, porque o worker e as rotas do painel precisam da MESMA
+    # instancia: duas filas espacando em paralelo nao sao um espacamento.
+    app.state.gate = RequestGate(cfg.request_delay_min, cfg.request_delay_max)
     app.state.worker = None
     # ponto de injecao para teste; em producao quem manda e `worker.pool`
     app.state.pool = None

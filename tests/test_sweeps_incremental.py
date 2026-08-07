@@ -282,3 +282,11 @@ def test_preco_simbolico_abaixo_do_piso_do_perfil_nao_gasta_detalhe(sf, cfg):
         # segue na fila da IA (o piso e sobre o DETALHE, nao sobre a analise)
         assert s.query(Analysis).filter_by(listing_id="isca").one().status \
             == "pending"
+
+
+def test_heartbeat_bate_a_cada_pagina(sf, cfg):
+    search_id = _setup(sf, cfg, [item("k0")])
+    client = FakeWallapopClient(pages=[[item("k0")]])
+    batidas = []
+    run_incremental(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
+    assert len(batidas) == 1

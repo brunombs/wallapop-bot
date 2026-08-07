@@ -75,3 +75,13 @@ def test_upsert_detecta_queda_de_um_centavo(sf):
         assert listing.price == 249.99
         s.commit()
         assert s.query(PricePoint).filter_by(listing_id="c1").count() == 2
+
+
+def test_heartbeat_bate_a_cada_pagina(sf, cfg):
+    with sf() as s:
+        search_id = make_search(s, baseline_done=False).id
+        s.commit()
+    client = FakeWallapopClient(pages=[[item("a")], [item("b")]])
+    batidas = []
+    run_baseline(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
+    assert len(batidas) == 2

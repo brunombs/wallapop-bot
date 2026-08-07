@@ -6,11 +6,13 @@ import os
 import sqlite3
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import func, select
 
+from app import limites
 from app.ai.analyze import process_pending
 from app.config import Config
 from app.config_dinamica import assinatura_de_config, config_efetiva
@@ -23,16 +25,22 @@ from app.wallapop.client import WallapopBlocked, WallapopError, WallapopSchemaEr
 
 log = logging.getLogger(__name__)
 
-_COOLDOWNS = (300.0, 900.0, 3600.0)
-
 
 def incremental_due(search: Search, now: datetime) -> bool:
+    """A busca esta vencida? Com ruido de +-20% por busca e por ciclo.
+
+    Sem o ruido, buscas com o mesmo intervalo vencem no mesmo segundo para
+    sempre e o bot bate em rajada, que e o padrao mais facil de reconhecer do
+    lado de la. O ruido e DETERMINISTICO (semente por busca, dia e hora), entao
+    ele desalinha sem tornar o agendamento imprevisivel para quem depura.
+    """
     if not search.baseline_done:
         return False
     if search.last_incremental_at is None:
         return True
+    ruido = limites.ruido_do_intervalo(search.id, now)
     return now >= search.last_incremental_at + timedelta(
-        minutes=search.interval_minutes)
+        minutes=search.interval_minutes * (1 + ruido))
 
 
 def full_sweep_due(search: Search, madrid_now: datetime, hour: int) -> bool:
@@ -60,6 +68,35 @@ def run_backup(db_path: str, backup_dir: str, keep: int = 7) -> Path:
     for old in backups[:-keep]:
         old.unlink()
     return dest
+
+
+class _ClienteContado:
+    """O cliente do ciclo, com um contador em volta.
+
+    Duas contas saem daqui, e as duas sao GLOBAIS (do ciclo, nao da busca): o
+    que ja se gastou do teto anti-ban e quantos itens a API devolveu. Medir no
+    limite do cliente e o que faz a segunda conta significar "o feed", e nao "o
+    que era novo": um feed que emudece devolve zero itens, inclusive conhecidos,
+    enquanto uma varredura sem novidade devolve os de sempre.
+    """
+
+    def __init__(self, alvo):
+        self._alvo = alvo
+        self.paginas = 0
+        self.detalhes = 0
+        self.itens = 0
+
+    def search_page(self, params, next_page=None):
+        # Conta ANTES de chamar: a requisicao que levantou excecao bateu no
+        # Wallapop do mesmo jeito e gasta o teto igual.
+        self.paginas += 1
+        items, token = self._alvo.search_page(params, next_page)
+        self.itens += len(items)
+        return items, token
+
+    def item_detail(self, item_id: str):
+        self.detalhes += 1
+        return self._alvo.item_detail(item_id)
 
 
 def _pool_padrao(cfg: Config, sf):
@@ -91,10 +128,16 @@ class Worker(threading.Thread):
         self._assinatura = assinatura_de_config(getattr(pool, "cfg", cfg))
         self._clock = clock
         self.stop_event = stop_event or threading.Event()
-        self.cooldown_until = 0.0
-        self._block_level = 0
-        self._block_since: float | None = None
-        self._block_notified = False
+        # Desde quando TODAS as buscas ativas estao bloqueadas (relogio
+        # monotonico). O bloqueio de uma busca so e rotina; o de todas e o sinal
+        # de que quem esta barrado e o IP, e so esse acorda o dono.
+        self._bloqueio_geral_desde: float | None = None
+        self._bloqueio_notificado = False
+        # Varreduras incrementais seguidas SEM NENHUM ITEM, por busca. Em
+        # memoria de proposito: um restart rearma o detector, e um detector
+        # rearmado erra para o lado de nao gritar.
+        self._incrementais_vazias: dict[int, int] = {}
+        self._feed_mudo_notificado = False
         self.last_loop_at: datetime | None = None
 
     @property
@@ -157,18 +200,10 @@ class Worker(threading.Thread):
     def loop_once(self) -> None:
         self._heartbeat()
         self._sync_config()
-        if self._clock() >= self.cooldown_until:
-            try:
-                self._run_sweeps()
-                self._clear_block()
-            except WallapopBlocked as exc:
-                self._on_blocked(str(exc))
-            except WallapopSchemaError as exc:
-                self._alert_once(
-                    "schema_alert_date",
-                    f"Wallapop mudou o formato da API, preciso de manutencao: {exc}")
-            except WallapopError as exc:
-                log.warning("wallapop indisponivel, tentando no proximo ciclo: %s", exc)
+        with self._sf() as s:
+            limites.relaxar_freio(s)
+            s.commit()
+        self._run_sweeps()
         process_pending(self._sf, self._pool, self.cfg_efetiva,
                         limit=self.cfg_efetiva.ai_budget_per_cycle)
         self._heartbeat()
@@ -181,48 +216,190 @@ class Worker(threading.Thread):
             searches = s.execute(select(Search).where(
                 Search.active.is_(True),
                 Search.archived.is_(False))).scalars().all()
+            paginas_livres = limites.resta_paginas(s)
+            detalhes_livres = limites.resta_detalhes(s)
+        if not searches:
+            return
+        if paginas_livres <= 0:
+            log.warning("teto de paginas esgotado nesta janela, nenhuma "
+                        "varredura neste ciclo")
+            return
         now = utcnow()
         madrid = now_madrid()
-        for search in searches:
-            if self.stop_event.is_set():
-                return
-            if not search.baseline_done:
-                run_baseline(self._sf, self._client, search.id, self.cfg_efetiva)
-            elif incremental_due(search, now):
-                run_incremental(self._sf, self._client, search.id, self.cfg_efetiva)
-            self._heartbeat()
-        for search in searches:
-            if self.stop_event.is_set():
-                return
-            if full_sweep_due(search, madrid, self.cfg_efetiva.full_sweep_hour):
-                run_full_sweep(self._sf, self._client, search.id, self.cfg_efetiva)
-            self._heartbeat()
+        # Um cliente contado por ciclo: e por ele que passa TODA requisicao das
+        # varreduras, e e dai que saem as duas contas globais (o consumo do
+        # orcamento e o silencio do feed). Contar dentro de cada varredura faria
+        # o teto valer N vezes o numero de buscas.
+        contado = _ClienteContado(self._client)
+        bloqueadas: set[int] = set()
+        cortou = False
+        try:
+            for search in searches:
+                if self.stop_event.is_set():
+                    return
+                if limites.busca_bloqueada(search, now):
+                    bloqueadas.add(search.id)
+                    continue
+                cfg_da_vez = self._cfg_da_vez(paginas_livres, detalhes_livres,
+                                              contado)
+                if cfg_da_vez is None:
+                    break
+                try:
+                    if not search.baseline_done:
+                        run_baseline(self._sf, contado, search.id, cfg_da_vez,
+                                     heartbeat=self._heartbeat)
+                        self._varredura_limpa(search.id)
+                    elif incremental_due(search, now):
+                        antes = contado.itens
+                        run_incremental(self._sf, contado, search.id, cfg_da_vez,
+                                        heartbeat=self._heartbeat)
+                        self._registra_incremental(search.id,
+                                                   contado.itens - antes)
+                        # So quem VARREU limpo zera o nivel: uma busca que nem
+                        # chegou a perguntar nao provou que o Wallapop a atende
+                        # de novo, e perdoa-la aqui devolveria o nivel zero de
+                        # graca a cada ciclo em que ela nao estivesse vencida.
+                        self._varredura_limpa(search.id)
+                except WallapopBlocked as exc:
+                    cortou = self._bloquear(search.id, exc, cortou)
+                    bloqueadas.add(search.id)
+                except WallapopSchemaError as exc:
+                    self._alert_once(
+                        "schema_alert_date",
+                        f"Wallapop mudou o formato da API, preciso de "
+                        f"manutencao: {exc}")
+                except WallapopError as exc:
+                    log.warning("wallapop indisponivel na busca %s, tentando no "
+                                "proximo ciclo: %s", search.id, exc)
+                self._heartbeat()
+            for search in searches:
+                if self.stop_event.is_set():
+                    return
+                if search.id in bloqueadas or not full_sweep_due(
+                        search, madrid, self.cfg_efetiva.full_sweep_hour):
+                    continue
+                cfg_da_vez = self._cfg_da_vez(paginas_livres, detalhes_livres,
+                                              contado)
+                if cfg_da_vez is None:
+                    break
+                try:
+                    run_full_sweep(self._sf, contado, search.id, cfg_da_vez,
+                                   heartbeat=self._heartbeat)
+                    self._varredura_limpa(search.id)
+                except WallapopBlocked as exc:
+                    cortou = self._bloquear(search.id, exc, cortou)
+                    bloqueadas.add(search.id)
+                except WallapopSchemaError as exc:
+                    self._alert_once(
+                        "schema_alert_date",
+                        f"Wallapop mudou o formato da API, preciso de "
+                        f"manutencao: {exc}")
+                except WallapopError as exc:
+                    log.warning("wallapop indisponivel na varredura completa da "
+                                "busca %s: %s", search.id, exc)
+                self._heartbeat()
+        finally:
+            # O gasto e debitado mesmo se o ciclo morreu no meio: requisicao
+            # feita e requisicao feita, e o teto existe para contar o que bateu
+            # no Wallapop, nao o que terminou bem.
+            if contado.paginas or contado.detalhes:
+                with self._sf() as s:
+                    limites.registrar_consumo(s, paginas=contado.paginas,
+                                              detalhes=contado.detalhes)
+                    s.commit()
+        self._avaliar_bloqueio_geral(searches, bloqueadas)
+        self._avaliar_feed_mudo(searches, bloqueadas)
 
-    def _on_blocked(self, message: str) -> None:
-        wait = _COOLDOWNS[min(self._block_level, len(_COOLDOWNS) - 1)]
-        self._block_level += 1
-        self.cooldown_until = self._clock() + wait
-        if self._block_since is None:
-            self._block_since = self._clock()
-        blocked_for = self._clock() - self._block_since
-        if (blocked_for >= self.cfg_efetiva.block_alert_minutes * 60
-                and not self._block_notified):
-            with self._sf() as s:
-                notify_ops(s, f"Wallapop esta bloqueando ({message}). Varreduras "
-                              f"pausadas com backoff progressivo, aviso quando "
-                              f"normalizar.")
-                s.commit()
-            self._block_notified = True
-        log.warning("bloqueado pelo wallapop (%s), esperando %.0fs", message, wait)
+    def _cfg_da_vez(self, paginas_livres: int, detalhes_livres: int,
+                    contado) -> Config | None:
+        """A config desta varredura, ja aparada pelo que resta do orcamento.
 
-    def _clear_block(self) -> None:
-        if self._block_notified:
-            with self._sf() as s:
-                notify_ops(s, "Wallapop voltou a responder, varreduras normalizadas.")
+        A sobra e recalculada A CADA busca com o que o ciclo ja gastou: ler a
+        sobra uma vez e usa-la dentro do laco faria o teto valer uma vez por
+        busca, que e o vazamento classico deste tipo de contabilidade.
+        """
+        paginas = paginas_livres - contado.paginas
+        if paginas <= 0:
+            log.warning("teto de paginas esgotado no meio do ciclo")
+            return None
+        detalhes = max(0, detalhes_livres - contado.detalhes)
+        return replace(
+            self.cfg_efetiva,
+            max_pages=min(self.cfg_efetiva.max_pages, paginas),
+            detail_budget_per_cycle=min(self.cfg_efetiva.detail_budget_per_cycle,
+                                        detalhes))
+
+    def _bloquear(self, search_id: int, exc: Exception, ja_cortou: bool) -> bool:
+        """Pausa a busca e, no maximo uma vez por ciclo, corta o autofreio.
+
+        Um corte por ciclo, e nao um por busca: o corte mede o Wallapop
+        reclamando, e ele reclamou uma vez. Tres buscas topando no mesmo
+        bloqueio derrubariam o fator ao piso de uma vez so.
+        """
+        with self._sf() as s:
+            limites.bloquear_busca(s.get(Search, search_id))
+            if not ja_cortou:
+                fator = limites.registrar_bloqueio(s)
+                log.warning("bloqueado pelo wallapop (%s), autofreio em %d%%",
+                            exc, fator)
+            s.commit()
+        return True
+
+    def _varredura_limpa(self, search_id: int) -> None:
+        """Varredura sem bloqueio: esta busca volta ao nivel zero."""
+        with self._sf() as s:
+            search = s.get(Search, search_id)
+            if search.block_level or search.blocked_until:
+                limites.liberar_busca(search)
                 s.commit()
-        self._block_level = 0
-        self._block_since = None
-        self._block_notified = False
+
+    def _avaliar_bloqueio_geral(self, searches, bloqueadas: set[int]) -> None:
+        """Todas as buscas paradas por tempo demais e o sinal de IP barrado."""
+        if bloqueadas and len(bloqueadas) == len(searches):
+            if self._bloqueio_geral_desde is None:
+                self._bloqueio_geral_desde = self._clock()
+            parado = self._clock() - self._bloqueio_geral_desde
+            if (parado >= self.cfg_efetiva.block_alert_minutes * 60
+                    and not self._bloqueio_notificado):
+                with self._sf() as s:
+                    notify_ops(s, "Wallapop esta bloqueando todas as buscas. "
+                                  "Varreduras pausadas com recuo progressivo, "
+                                  "aviso quando normalizar.")
+                    s.commit()
+                self._bloqueio_notificado = True
+            return
+        if self._bloqueio_notificado:
+            with self._sf() as s:
+                notify_ops(s, "Wallapop voltou a responder, varreduras "
+                              "normalizadas.")
+                s.commit()
+        self._bloqueio_geral_desde = None
+        self._bloqueio_notificado = False
+
+    def _registra_incremental(self, search_id: int, itens: int) -> None:
+        self._incrementais_vazias[search_id] = (
+            0 if itens else self._incrementais_vazias.get(search_id, 0) + 1)
+
+    def _avaliar_feed_mudo(self, searches, bloqueadas: set[int]) -> None:
+        """O feed emudeceu com "sucesso"? O modo de falha realista da API.
+
+        Uma busca vazia e rotina (consulta estreita, madrugada). TODAS as buscas
+        ativas devolvendo zero itens tres vezes seguidas, sem erro nenhum, e
+        outra coisa: o contrato da API mudou e o normalizador esta lendo um
+        campo que nao existe mais. Busca bloqueada nao conta, ela nem perguntou.
+        """
+        vivas = [s for s in searches if s.id not in bloqueadas]
+        mudas = [s for s in vivas
+                 if self._incrementais_vazias.get(s.id, 0) >= limites.DEAD_MAN_RUNS]
+        if vivas and len(mudas) == len(vivas):
+            if not self._feed_mudo_notificado:
+                with self._sf() as s:
+                    notify_ops(s, "🪦 o feed emudeceu: 3 varreduras seguidas sem "
+                                  "nenhum item; o contrato da API pode ter mudado")
+                    s.commit()
+                self._feed_mudo_notificado = True
+        elif not mudas:
+            self._feed_mudo_notificado = False
 
     def _alert_once(self, key: str, text: str) -> None:
         with self._sf() as s:

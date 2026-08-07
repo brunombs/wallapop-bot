@@ -46,6 +46,20 @@ class Search(Base):
     baseline_done: Mapped[bool] = mapped_column(default=False)
     last_incremental_at: Mapped[datetime | None] = mapped_column(default=None)
     last_full_sweep_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Bloqueio POR BUSCA (T1.17): um 403 numa varredura pausa so a busca que o
+    # levou, com escala de 300/900/3600 s, e as demais seguem. Bloqueio numa
+    # busca so costuma ser a consulta azarada, nao o IP barrado; o alerta de
+    # ops espera TODAS as buscas paradas, que e o sinal do bloqueio de verdade.
+    blocked_until: Mapped[datetime | None] = mapped_column(default=None)
+    block_level: Mapped[int] = mapped_column(default=0)
+    # Onde a ultima varredura completa parou, em JSON: o cursor da API, a hora
+    # em que ela COMECOU (o carimbo de cobertura, que a retomada precisa
+    # preservar) e quantas paginas ja leu. Nulo quando nao ha varredura pela
+    # metade.
+    full_sweep_cursor: Mapped[str | None] = mapped_column(Text, default=None)
+    # `remaining_documents` do cursor da ultima varredura completa: quantos
+    # anuncios o Wallapop diz ter para esta busca. None e "nao sei", nunca zero.
+    total_remoto: Mapped[int | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 

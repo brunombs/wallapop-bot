@@ -1,7 +1,25 @@
 """Dubles de teste com a mesma interface dos objetos reais."""
+import base64
+import json
 import re
 
 from app.wallapop.client import WallapopBlocked, WallapopError
+
+
+def token_de_cursor(remaining: int | None = None) -> str:
+    """Um cursor JWT como o do `/search/section`, sem assinatura de verdade.
+
+    `app.wallapop.cursor` le o segundo segmento sem validar nada, entao o duble
+    so precisa do corpo em base64url. E dele que sai o `remaining_documents`
+    que a varredura persiste em `Search.total_remoto`.
+    """
+    pointers = ({"ORGANIC": {"remaining_documents": remaining}}
+                if remaining is not None else {})
+    corpo = {"params": {"nextPageParams": {"pointers": pointers}}}
+    cabeca = base64.urlsafe_b64encode(b'{"alg":"HS256"}').rstrip(b"=").decode()
+    meio = base64.urlsafe_b64encode(
+        json.dumps(corpo).encode()).rstrip(b"=").decode()
+    return f"{cabeca}.{meio}.assinatura-falsa"
 
 
 def item(i: str, price: float = 250.0, **kw) -> dict:
@@ -17,29 +35,47 @@ def detail(i: str, **kw) -> dict:
     # normalize_detail sempre emite shipping (None quando desconhecido), entao
     # o duble tambem emite: sem a chave, nenhum teste exercitava o ramo de
     # envio de apply_detail.
+    # `price` acompanha `normalize_detail`, que tambem o emite (None quando o
+    # payload nao traz): e ele que corrige o preco na re-busca de detalhe.
     base = dict(id=i, description="Perfecto estado, con caja y factura",
                 attrs={"brand": "Apple", "model": "iPhone 13 Pro",
                        "storage_capacity": "128 GB", "condition": "Good condition"},
-                shipping=True, views=10, favorites=2)
+                shipping=True, views=10, favorites=2, price=None)
     base.update(kw)
     return base
 
 
 class FakeWallapopClient:
-    def __init__(self, pages=None, details=None):
+    def __init__(self, pages=None, details=None, tokens=None):
         self.pages = pages or []      # list[list[dict]]
         self.details = details or {}  # id -> dict
+        # token devolvido por cada pagina; sem isto o duble usa o proprio
+        # indice como token. Quem quer exercitar o cursor de verdade (total
+        # remoto, retomada) passa `token_de_cursor(...)` aqui.
+        self.tokens = tokens
         self.search_calls = []
         self.detail_calls = []
         self.raise_blocked = False
+
+    def _indice(self, next_page) -> int:
+        if not next_page:
+            return 0
+        if self.tokens and next_page in self.tokens:
+            return self.tokens.index(next_page) + 1
+        return int(next_page)
 
     def search_page(self, params, next_page=None):
         if self.raise_blocked:
             raise WallapopBlocked("HTTP 403")
         self.search_calls.append({"params": dict(params), "next_page": next_page})
-        index = int(next_page) if next_page else 0
+        index = self._indice(next_page)
         items = self.pages[index] if index < len(self.pages) else []
-        token = str(index + 1) if index + 1 < len(self.pages) else None
+        if index + 1 >= len(self.pages):
+            token = None
+        elif self.tokens:
+            token = self.tokens[index]
+        else:
+            token = str(index + 1)
         return items, token
 
     def item_detail(self, item_id):

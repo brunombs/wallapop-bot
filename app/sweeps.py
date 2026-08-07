@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,10 +14,36 @@ from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, PricePoint, Search
 from app.products import get_profile
+from app.wallapop import cursor as cursor_api
 from app.wallapop.client import WallapopBlocked, WallapopError
 from app.wallapop.urlmap import params_for_sweep
 
+log = logging.getLogger(__name__)
+
 _STOP_AFTER_KNOWN = 5
+
+# Anuncio ativo cujo detalhe tem mais de uma semana volta ao orcamento da
+# varredura completa: `views`, `favorites` e o preco do detalhe sao o que o
+# painel usa para medir interesse, e depois de uma semana eles ja nao descrevem
+# o anuncio de hoje.
+REDETALHE_DIAS = 7
+
+# Cursor mais velho que isto e descartado e a varredura recomeca. Token de
+# paginacao nao e feito para durar dias, e retomar de um cursor vencido
+# gastaria a requisicao para receber um erro; alem disso, uma varredura que
+# ficou dias pela metade ja nao prova cobertura de nada.
+VALIDADE_DO_CURSOR_H = 24
+
+
+def _bate(heartbeat) -> None:
+    """Avisa quem esta vivo entre uma pagina e outra.
+
+    Uma varredura completa legitima passa dos 600 s do watchdog so no
+    espacamento entre requisicoes; sem esta batida, o watchdog derrubaria o
+    processo no meio de uma varredura que estava indo bem.
+    """
+    if heartbeat is not None:
+        heartbeat()
 
 
 @dataclass
@@ -173,7 +200,31 @@ def upsert_listing(session: Session, search: Search,
     return listing, criado, prev_price, vinculo_novo
 
 
-def apply_detail(listing: Listing, detail: dict) -> None:
+def _registra_total_remoto(search: Search, token: str | None) -> None:
+    """Guarda quantos anuncios o Wallapop ainda declara ter para esta busca.
+
+    So a primeira pagina de uma varredura NOVA serve: o `remaining_documents`
+    e relativo ao ponto do cursor, entao a pagina de uma retomada mediria o que
+    falta, e nao o tamanho da busca. Ausente nao apaga o valor conhecido: "nao
+    veio no cursor de hoje" nao e "a busca encolheu para nada".
+    """
+    total = cursor_api.remaining_documents(token)
+    if total is not None:
+        search.total_remoto = total
+
+
+def apply_detail(listing: Listing, detail: dict) -> float | None:
+    """Aplica o detalhe ao anuncio e devolve o preco anterior, se ele mudou.
+
+    O preco vem de volta porque so quem tem sessao pode gravar o `PricePoint`
+    da mudanca, e este modulo prefere nao abrir uma: a funcao ja e chamada de
+    dentro da transacao da pagina.
+    """
+    anterior: float | None = None
+    preco = detail.get("price")
+    if preco is not None and round(listing.price, 2) != round(float(preco), 2):
+        anterior = listing.price
+        listing.price = float(preco)
     if detail.get("description"):
         listing.description = detail["description"]
     listing.attrs = json.dumps(detail["attrs"], ensure_ascii=False)
@@ -194,6 +245,22 @@ def apply_detail(listing: Listing, detail: dict) -> None:
         listing.detail_raw = json.dumps(detail["raw"], ensure_ascii=False)
     listing.detail_fetched = True
     listing.detail_fetched_at = utcnow()
+    return anterior
+
+
+def _aplica_detalhes(session: Session, fetched: dict[str, dict]) -> None:
+    for listing_id, det in fetched.items():
+        listing = session.get(Listing, listing_id)
+        anterior = apply_detail(listing, det)
+        if anterior is not None:
+            session.add(PricePoint(listing_id=listing.id, price=listing.price))
+
+
+def _detalhe_vencido(listing: Listing, agora: datetime) -> bool:
+    """O detalhe deste anuncio ativo ja passou da validade?"""
+    return (listing.status == "active" and not listing.discarded
+            and listing.detail_fetched_at is not None
+            and listing.detail_fetched_at < agora - timedelta(days=REDETALHE_DIAS))
 
 
 def _fetch_detail_safe(client, listing_id: str) -> dict | None:
@@ -205,7 +272,8 @@ def _fetch_detail_safe(client, listing_id: str) -> dict | None:
         return None
 
 
-def run_baseline(sf, client, search_id: int, cfg: Config) -> SweepResult:
+def run_baseline(sf, client, search_id: int, cfg: Config,
+                 heartbeat=None) -> SweepResult:
     with sf() as s:
         search = s.get(Search, search_id)
         params = params_for_sweep(json.loads(search.api_params), incremental=False)
@@ -216,10 +284,13 @@ def run_baseline(sf, client, search_id: int, cfg: Config) -> SweepResult:
         result.pages += 1
         with sf() as s:
             search = s.get(Search, search_id)
+            if result.pages == 1:
+                _registra_total_remoto(search, next_page)
             for it in items:
                 _listing, criado, _prev, _vinculo = upsert_listing(s, search, it)
                 result.new += int(criado)
             s.commit()
+        _bate(heartbeat)
         if not items or not next_page:
             result.completed = True
             break
@@ -229,7 +300,8 @@ def run_baseline(sf, client, search_id: int, cfg: Config) -> SweepResult:
     return result
 
 
-def run_incremental(sf, client, search_id: int, cfg: Config) -> list[str]:
+def run_incremental(sf, client, search_id: int, cfg: Config,
+                    heartbeat=None) -> list[str]:
     with sf() as s:
         search = s.get(Search, search_id)
         params = params_for_sweep(json.loads(search.api_params), incremental=True)
@@ -277,9 +349,9 @@ def run_incremental(sf, client, search_id: int, cfg: Config) -> list[str]:
                 fetched[listing_id] = det
         if fetched:
             with sf() as s:
-                for listing_id, det in fetched.items():
-                    apply_detail(s.get(Listing, listing_id), det)
+                _aplica_detalhes(s, fetched)
                 s.commit()
+        _bate(heartbeat)
         if not items or not next_page:
             break
     return new_ids
@@ -294,10 +366,10 @@ def _coberto_por_busca_ativa(session: Session, listing_id: str) -> bool:
     completa (numa varredura ou numa incremental posterior). Buscas pausadas e
     arquivadas nao contam, elas nao varrem nada.
 
-    Uma varredura truncada tambem carimba last_full_sweep_at, entao ela nao
-    prova cobertura do que ficou nas paginas que nao foram lidas; o anuncio
-    pode virar "gone" cedo demais e volta a "active" assim que for visto de
-    novo, que e o mesmo remendo que o campo status ja tinha.
+    Varredura truncada NAO carimba last_full_sweep_at (T1.17): ela nao leu as
+    paginas do fim, entao nao pode provar cobertura do que estava la. Enquanto
+    ela nao termina, esta busca continua respondendo "ainda nao varri tudo" e
+    segura o `gone`, que e a resposta correta.
     """
     linhas = session.execute(
         select(ListingSearch.last_seen_at, Search.last_full_sweep_at)
@@ -308,25 +380,61 @@ def _coberto_por_busca_ativa(session: Session, listing_id: str) -> bool:
                for visto, varredura in linhas)
 
 
-def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
+def _cursor_gravado(search: Search, agora: datetime) -> tuple[str | None, datetime, int]:
+    """Le a varredura pela metade desta busca: (token, inicio, paginas ja lidas).
+
+    Sem cursor valido devolve (None, agora, 0), que e "comeca do topo agora".
+    O `inicio` guardado e o que preserva a prova de cobertura entre as partes:
+    a parte final carimbaria a propria hora, e tudo que a parte anterior viu
+    ficaria com `last_seen_at` mais velho que o carimbo, ou seja, anuncio vivo
+    da primeira pagina morrendo por causa da retomada.
+    """
+    if not search.full_sweep_cursor:
+        return None, agora, 0
+    try:
+        dados = json.loads(search.full_sweep_cursor)
+        inicio = datetime.fromisoformat(dados["inicio"])
+        token = dados.get("token")
+    except (ValueError, TypeError, KeyError):
+        log.warning("cursor de varredura ilegivel na busca %s, recomecando",
+                    search.id)
+        return None, agora, 0
+    if not token or inicio < agora - timedelta(hours=VALIDADE_DO_CURSOR_H):
+        return None, agora, 0
+    return token, inicio, int(dados.get("paginas") or 0)
+
+
+def _grava_cursor(search: Search, token: str | None, inicio: datetime,
+                  paginas: int) -> None:
+    search.full_sweep_cursor = json.dumps(
+        {"token": token, "inicio": inicio.isoformat(), "paginas": paginas})
+
+
+def run_full_sweep(sf, client, search_id: int, cfg: Config,
+                   heartbeat=None) -> SweepResult:
+    agora = utcnow()
     with sf() as s:
         search = s.get(Search, search_id)
         params = params_for_sweep(json.loads(search.api_params), incremental=False)
         drop_threshold = search.price_drop_pct
+        # O carimbo da varredura e a hora em que ela comecou: o vinculo visto
+        # durante a varredura fica com last_seen_at posterior a ele, e e essa
+        # ordem que prova que a busca ainda enxerga o anuncio. Numa retomada,
+        # esse carimbo e o da PRIMEIRA parte, e vem do cursor.
+        next_page, inicio, lidas_antes = _cursor_gravado(search, agora)
     result = SweepResult()
     seen: set[str] = set()
     details_left = cfg.detail_budget_per_cycle
-    next_page = None
-    # O carimbo da varredura e a hora em que ela comecou: o vinculo visto
-    # durante a varredura fica com last_seen_at posterior a ele, e e essa
-    # ordem que prova que a busca ainda enxerga o anuncio.
-    inicio = utcnow()
+    retomada = next_page is not None
     while result.pages < cfg.max_pages:
         items, next_page = client.search_page(params, next_page)
         result.pages += 1
         to_fetch: list[str] = []
+        rebuscar: list[str] = []
         with sf() as s:
             search = s.get(Search, search_id)
+            if result.pages == 1 and not retomada:
+                _registra_total_remoto(search, next_page)
             for it in items:
                 listing, criado, prev_price, vinculo_novo = upsert_listing(
                     s, search, it)
@@ -338,6 +446,11 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
                         details_left -= 1
                         to_fetch.append(listing.id)
                     continue
+                if _detalhe_vencido(listing, agora):
+                    # Candidato a re-busca, mas na FILA DE TRAS: o anuncio novo
+                    # e o que pode virar alerta hoje, e o orcamento e dele
+                    # primeiro. So o que sobrar atualiza contadores e preco.
+                    rebuscar.append(listing.id)
                 if vinculo_novo:
                     result.new += 1
                     notificar_vinculo_novo(s, listing, search)
@@ -356,26 +469,41 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
                         if (drop_pct >= drop_threshold
                                 and enfileirar_analise(s, listing, "price_drop")):
                             result.drops += 1
+            # O que sobrou do orcamento vai para os detalhes vencidos.
+            for listing_id in rebuscar[:max(0, details_left)]:
+                details_left -= 1
+                to_fetch.append(listing_id)
             s.commit()
         fetched: dict[str, dict] = {}
         for listing_id in to_fetch:
             det = _fetch_detail_safe(client, listing_id)
             if det is not None:
                 fetched[listing_id] = det
-        if fetched:
-            with sf() as s:
-                for listing_id, det in fetched.items():
-                    apply_detail(s.get(Listing, listing_id), det)
-                s.commit()
-        if not items or not next_page:
-            result.completed = True
+        with sf() as s:
+            if fetched:
+                _aplica_detalhes(s, fetched)
+            if not items or not next_page:
+                result.completed = True
+            # O cursor e gravado A CADA PAGINA: interrompida no meio (bloqueio,
+            # watchdog, restart), a proxima execucao retoma daqui em vez de
+            # gastar de novo as paginas que ja leu.
+            search = s.get(Search, search_id)
+            if result.completed:
+                search.full_sweep_cursor = None
+            else:
+                _grava_cursor(search, next_page, inicio,
+                              lidas_antes + result.pages)
+            s.commit()
+        _bate(heartbeat)
+        if result.completed:
             break
     with sf() as s:
         search = s.get(Search, search_id)
-        # O carimbo vai antes da conta do "gone": e ele que prova que esta
-        # busca acabou de varrer tudo e nao encontrou o anuncio.
-        search.last_full_sweep_at = inicio
         if result.completed:
+            # O carimbo vai antes da conta do "gone": e ele que prova que esta
+            # busca acabou de varrer tudo e nao encontrou o anuncio. Truncada
+            # nao carimba, porque nao leu o fim e nao prova nada (T1.17).
+            search.last_full_sweep_at = inicio
             vinculados = set(s.execute(
                 select(ListingSearch.listing_id)
                 .join(Listing, Listing.id == ListingSearch.listing_id)

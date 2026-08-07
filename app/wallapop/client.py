@@ -1,7 +1,6 @@
 """Cliente da API interna do Wallapop. Toda chamada ao Wallapop passa por aqui."""
 from __future__ import annotations
 
-import random
 import time
 import uuid
 from typing import Any
@@ -127,6 +126,15 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
         return value.get("value") if isinstance(value, dict) else None
 
     counters = raw.get("counters") or {}
+    # O detalhe traz o preco embrulhado em {"cash": {...}}, formato diferente do
+    # item de busca. E a leitura mais nova que existe do preco, e e ela que a
+    # re-busca periodica de detalhe (T1.17) usa para corrigir o valor gravado.
+    # Ausente vira None, nunca zero: "nao veio" nao e "de graca".
+    preco = ((raw.get("price") or {}).get("cash") or {}).get("amount")
+    try:
+        preco = float(preco) if preco is not None else None
+    except (TypeError, ValueError):
+        preco = None
     attrs = {}
     for key in ("brand", "model", "storage_capacity", "color", "condition"):
         if attr(key):
@@ -157,6 +165,7 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
         "description": _extract_description(raw.get("description")),
         "attrs": attrs,
         "shipping": _shipping_tri(raw.get("shipping")),
+        "price": preco,
         "views": views,
         "favorites": favorites,
         # Mesma regra do item de busca, e aqui pesa mais: o detalhe e a
@@ -167,11 +176,20 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 class WallapopClient:
-    def __init__(self, cfg: Config, sleep=time.sleep):
+    def __init__(self, cfg: Config, sleep=time.sleep, gate=None):
         from curl_cffi import requests as curl_requests
+
+        from app.limites import RequestGate
 
         self._cfg = cfg
         self._sleep = sleep
+        # A FILA UNICA do processo. Sem ela, cada cliente espacava por conta
+        # propria e a soma do worker com a previa do painel chegava no Wallapop
+        # mais rapido do que qualquer um dos dois sozinho. O `gate` injetado e o
+        # compartilhado (`app.state.gate`); o proprio so existe para o cliente
+        # avulso de um teste ou de um script.
+        self._gate = gate or RequestGate(cfg.request_delay_min,
+                                         cfg.request_delay_max, sleep=sleep)
         device_id = str(uuid.uuid4())
         mpid = str(-(uuid.uuid4().int >> 65))
         self._headers = build_headers(device_id, mpid)
@@ -182,8 +200,9 @@ class WallapopClient:
         for wait in _RETRY_WAITS:
             if wait:
                 self._sleep(wait)
-            self._sleep(random.uniform(self._cfg.request_delay_min,
-                                       self._cfg.request_delay_max))
+            # Cada TENTATIVA pede a vez: uma retentativa e uma requisicao de
+            # verdade e conta no espacamento como qualquer outra.
+            self._gate.wait()
             try:
                 resp = self._session.get(url, params=params,
                                          headers=self._headers, timeout=30)

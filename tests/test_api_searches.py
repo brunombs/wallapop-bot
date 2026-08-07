@@ -71,3 +71,20 @@ def test_acao_em_busca_inexistente_redireciona(web):
     client, _app = web
     resp = client.post("/searches/9999/toggle", follow_redirects=False)
     assert resp.status_code == 303
+
+
+def test_previa_do_cadastro_passa_pela_fila_unica(web):
+    """A prévia furava o espacamento: agora ela entra na mesma fila do worker."""
+    from app.api.routes import _client
+    from app.limites import RequestGate
+
+    client, app = web
+    assert isinstance(app.state.gate, RequestGate)
+    app.state.client_factory = None
+
+    class _Requisicao:
+        pass
+
+    req = _Requisicao()
+    req.app = app
+    assert _client(req)._gate is app.state.gate
