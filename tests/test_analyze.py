@@ -13,23 +13,16 @@ from app.ai.providers import AllProvidersExhausted, MalformedResponse
 from app.db import utcnow
 from app.models import Analysis, Listing, Notification
 from tests.factories import make_listing, make_search
-from tests.fakes import FakePool
+from tests.fakes import FakePool, nota_fixa
 
 
 class EnqueueRecorder:
     def __init__(self):
         self.calls = []
 
-    def __call__(self, session, listing, analysis, st, reason, search):
+    def __call__(self, session, listing, analysis, reason, search):
         self.calls.append({"listing": listing.id, "score": analysis.score,
                            "reason": reason})
-
-
-def nota_fixa(valor: int):
-    """O encaixe da T1.13: sem nota, nenhuma analise notifica (e esta certo)."""
-    def pontuar(_session, _listing, analysis, _profile):
-        analysis.score = valor
-    return pontuar
 
 
 def _extraido(listing_id, **kw) -> dict:

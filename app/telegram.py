@@ -55,16 +55,40 @@ def _emoji(score: int | None) -> str:
     return "ℹ️"
 
 
-def render_alert(listing: Listing, analysis: Analysis, st, reason: str,
+def _linha_de_preco(listing: Listing, analysis: Analysis) -> str:
+    """O preco com a REGUA que o decidiu, quando ela existe.
+
+    A mediana e o desconto vem da analise (`ref_price`/`discount_pct`), e nao de
+    uma segunda estatistica calculada na hora do envio: o alerta tem de mostrar
+    exatamente o numero que produziu a nota. Duas reguas divergentes seriam o
+    pior dos mundos, porque a que aparece no Telegram nao seria a que filtrou.
+
+    O rotulo do modelo vem do PERFIL, que e quem sabe traduzir a chave
+    (`iphone_13_pro_256` -> "iPhone 13 Pro 256GB"), e a chave mostrada e a que
+    de fato virou mediana: a fina no `exact`, a grossa no `fallback`.
+    """
+    linha = f"<b>{listing.price:.0f}€</b>"
+    if analysis.ref_price is None or analysis.discount_pct is None:
+        return linha
+    from app.products import get_profile
+
+    chave = (analysis.variant_key if analysis.ref_kind == "exact"
+             else analysis.fallback_key)
+    rotulo = get_profile(analysis.profile_key).label(chave)
+    pct = round(analysis.discount_pct * 100)
+    # "-3% abaixo" nao e portugues: acima da mediana o alerta diz acima.
+    lado = "abaixo" if pct >= 0 else "acima"
+    return (f"{linha} (mediana {analysis.ref_price:.0f}€ de "
+            f"{html.escape(rotulo)}, {abs(pct)}% {lado}, "
+            f"amostra {analysis.ref_count or 0})")
+
+
+def render_alert(listing: Listing, analysis: Analysis, reason: str,
                  prev_price: float | None = None) -> str:
     title = html.escape(listing.title)
     lines = [f"{_emoji(analysis.score)} <b>{analysis.score}/100</b> "
              f"<a href=\"{html.escape(listing.web_url, quote=True)}\">{title}</a>"]
-    price_line = f"<b>{listing.price:.0f}€</b>"
-    if st is not None and st.median is not None:
-        price_line += (f" (mediana {st.median:.0f}€, {st.pct_below}% abaixo, "
-                       f"amostra {st.n})")
-    lines.append(price_line)
+    lines.append(_linha_de_preco(listing, analysis))
     if reason == "price_drop":
         if prev_price:
             lines.append(f"Queda de preco: {prev_price:.0f}€ para {listing.price:.0f}€")
@@ -104,10 +128,10 @@ def _previous_price(session, listing_id: str) -> float | None:
     return rows[1] if len(rows) == 2 else None
 
 
-def enqueue_alert(session, listing: Listing, analysis: Analysis, st,
+def enqueue_alert(session, listing: Listing, analysis: Analysis,
                   reason: str, search: Search) -> None:
     prev = _previous_price(session, listing.id) if reason == "price_drop" else None
-    text = render_alert(listing, analysis, st, reason, prev_price=prev)
+    text = render_alert(listing, analysis, reason, prev_price=prev)
     session.add(Notification(listing_id=listing.id, search_id=search.id,
                              chat_id=search.chat_id,
                              reason=reason, text=text,

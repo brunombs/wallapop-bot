@@ -9,7 +9,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.analyze import notificar_vinculo_novo
-from app.ai.stats import model_key_heuristic
 from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, PricePoint, Search
@@ -141,7 +140,6 @@ def upsert_listing(session: Session, search: Search,
             id=item["id"], title=item["title"],
             description=item["description"], price=item["price"],
             currency=item["currency"],
-            model_key=model_key_heuristic(item["title"], {}),
             shipping=item["shipping"], refurbished=item["refurbished"],
             reserved=item["reserved"], city=item["city"],
             seller_id=item["user_id"],
@@ -183,9 +181,13 @@ def apply_detail(listing: Listing, detail: dict) -> None:
     listing.condition = detail["attrs"].get("condition") or listing.condition
     listing.views = detail["views"]
     listing.favorites = detail["favorites"]
-    better = model_key_heuristic(listing.title, detail["attrs"])
-    if better:
-        listing.model_key = better
+    # AQUI HAVIA a heuristica de `model_key`: uma regex sobre o titulo que
+    # adivinhava "iphone 13 pro|128gb" e servia de chave dos comparaveis
+    # enquanto nao havia perfis. Ela morreu com eles: quem agrupa a mediana
+    # agora e `variant_key`/`fallback_key`, derivada do payload da IA com
+    # corroboracao textual e catalogo por tras (app/ai/extract.py). A coluna
+    # `Listing.model_key` continua no esquema para nao gastar migracao com
+    # ela, mas ninguem mais a escreve nem a le.
     # O detalhe e a requisicao CARA e nao se repete de graca: o payload cru fica
     # guardado para reprocessar sem gastar o orcamento anti-ban de novo.
     if detail.get("raw") is not None:

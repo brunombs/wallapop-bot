@@ -57,8 +57,9 @@ def extraido(listing_id: str, **kw) -> dict:
 
 
 def nota_fixa(valor: int):
-    """O encaixe da nota (T1.13): a extracao desta fase nao produz nenhuma."""
-    def pontuar(_session, _listing, analysis, _profile):
+    """A nota de verdade vem da estatistica (app/ai/score.py); aqui ela e fixa
+    porque o que se testa e a ORQUESTRACAO, nao a regua de preco."""
+    def pontuar(_session, _cfg, _listing, analysis):
         analysis.score = valor
     return pontuar
 

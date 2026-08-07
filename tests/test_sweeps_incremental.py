@@ -34,7 +34,6 @@ def test_novos_sao_detectados_analisados_e_enfileirados(sf, cfg):
     with sf() as s:
         lst = s.get(Listing, "novo1")
         assert lst.detail_fetched is True
-        assert lst.model_key == "apple iphone 13 pro|128gb"
         pend = s.query(Analysis).filter_by(status="pending").all()
         assert [(a.listing_id, a.trigger) for a in pend] == [("novo1", "new")]
         assert s.get(Search, search_id).last_incremental_at is not None

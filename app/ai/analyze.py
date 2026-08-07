@@ -13,11 +13,10 @@ from sqlalchemy import or_, select
 
 from app.ai.extract import extract_batch
 from app.ai.providers import AllProvidersExhausted
-from app.ai.stats import comparables
+from app.ai.score import score_analysis
 from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
-from app.products import get_profile
 
 # Quanto o anuncio espera pelo detalhe antes de ser analisado sem ele. O
 # detalhe (descricao completa e atributos) melhora muito a extracao, mas o
@@ -171,23 +170,10 @@ def notificar_vinculo_novo(session, listing: Listing, search: Search,
         return False
     if not should_notify(session, listing, search, analysis.score):
         return False
-    st = comparables(session, listing.model_key, listing.price)
     # Para esta busca o anuncio e novidade, qualquer que tenha sido o gatilho da
     # analise que a outra busca ja pagou.
-    enqueue(session, listing, analysis, st, reason="new", search=search)
+    enqueue(session, listing, analysis, reason="new", search=search)
     return True
-
-
-def score_analysis(session, listing: Listing, analysis: Analysis,
-                   profile) -> None:
-    """A nota, que vem da ESTATISTICA e chega na T1.13.
-
-    Existe vazia de proposito, e nao como um `pass` escondido dentro do laco: e
-    o encaixe declarado entre a extracao (que nao produz nota nenhuma neste
-    desenho, e essa e a mudanca central da tarefa) e a notificacao, que so
-    dispara com nota. Enquanto ela nao chega, nenhuma analise notifica, e isso e
-    o comportamento correto, nao uma falha silenciosa.
-    """
 
 
 def _fechar_sem_ia(session, motivo: str) -> int:
@@ -231,13 +217,12 @@ def _resolver(sf, cfg: Config, ids: list[str], enqueue, pontuar) -> None:
             .order_by(Analysis.id)).scalars().all()
         for analysis in analises:
             listing = s.get(Listing, analysis.listing_id)
-            pontuar(s, listing, analysis, get_profile(analysis.profile_key))
+            pontuar(s, cfg, listing, analysis)
             if analysis.score is None:
                 continue
-            st = comparables(s, listing.model_key, listing.price)
             for search in buscas_vinculadas(s, listing.id):
                 if should_notify(s, listing, search, analysis.score):
-                    enqueue(s, listing, analysis, st, reason=analysis.trigger,
+                    enqueue(s, listing, analysis, reason=analysis.trigger,
                             search=search)
         s.commit()
 

@@ -19,7 +19,6 @@ def test_baseline_salva_tudo_sem_notificar(sf, cfg):
         assert s.query(Notification).count() == 0
         assert s.get(Search, search_id).baseline_done is True
         lst = s.get(Listing, "a1")
-        assert lst.model_key == "iphone 13 pro"
         assert lst.web_url == "https://es.wallapop.com/item/slug-a1"
 
 

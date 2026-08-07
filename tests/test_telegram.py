@@ -1,6 +1,5 @@
 import json
 
-from app.ai.stats import Stats
 from app.models import Analysis, Notification, PricePoint
 from app.settings_store import get_setting, set_setting
 from app.telegram import (
@@ -34,18 +33,24 @@ class FakeHttp:
         return self.responses.pop(0)
 
 
-def _analysis(listing, score=85, confirmed=True, defects=None, flags=None):
+def _analysis(listing, score=85, confirmed=True, defects=None, flags=None,
+              **kw):
     # Os defeitos vem do payload da extracao (`extracted`), nao de coluna
     # propria: e o que o LLM disse, e o bruto e o unico lugar onde isso nao se
     # mistura com o que o codigo derivou depois.
+    #
+    # A regua de preco (mediana, desconto, tamanho da amostra) vem da propria
+    # analise: e o numero que produziu a nota, e nao uma segunda estatistica
+    # calculada na hora do envio.
+    dados = dict(ref_price=285.0, discount_pct=0.2982, ref_count=41,
+                 ref_kind="exact", variant_key="iphone_13_pro_128",
+                 profile_key="iphone")
+    dados.update(kw)
     return Analysis(listing_id=listing.id, trigger="new", score=score,
                     deal_confirmed=confirmed, verdict="otimo preco",
                     condition="Bom estado",
                     extracted=json.dumps({"defects": defects or []}),
-                    risk_flags=json.dumps(flags or []))
-
-
-ST = Stats(median=285.0, n=41, percentile=10, pct_below=30, median_gone=None, n_gone=0)
+                    risk_flags=json.dumps(flags or []), **dados)
 
 
 def test_render_alert_completo(sf):
@@ -53,12 +58,43 @@ def test_render_alert_completo(sf):
         search = make_search(s)
         listing = make_listing(s, search, title="iPhone <13> Pro", price=200.0)
         text = render_alert(listing, _analysis(listing, defects=["bateria 84%"]),
-                            ST, "new")
+                            "new")
     assert "85/100" in text
     assert "iPhone &lt;13&gt; Pro" in text
     assert "200€" in text and "mediana 285€" in text and "30% abaixo" in text
+    assert "iPhone 13 Pro 128GB" in text and "amostra 41" in text
     assert "bateria 84%" in text
     assert "nao confirmado" not in text
+
+
+def test_render_alert_sem_mediana_so_mostra_o_preco(sf):
+    # `ref_kind` none/carona/ambiguous: sem regua, o alerta nao inventa uma.
+    with sf() as s:
+        search = make_search(s)
+        listing = make_listing(s, search, price=200.0)
+        text = render_alert(listing, _analysis(listing, ref_price=None,
+                                               discount_pct=None,
+                                               ref_kind="none"), "new")
+    assert "200€" in text and "mediana" not in text
+
+
+def test_render_alert_acima_da_mediana_nao_diz_abaixo(sf):
+    with sf() as s:
+        search = make_search(s)
+        listing = make_listing(s, search, price=320.0)
+        text = render_alert(listing, _analysis(listing, ref_price=285.0,
+                                               discount_pct=-0.1228), "new")
+    assert "12% acima" in text
+
+
+def test_render_alert_usa_a_chave_grossa_quando_a_mediana_veio_dela(sf):
+    with sf() as s:
+        search = make_search(s)
+        listing = make_listing(s, search, price=200.0)
+        text = render_alert(listing, _analysis(listing, ref_kind="fallback",
+                                               fallback_key="iphone_13_pro"),
+                            "new")
+    assert "iPhone 13 Pro," in text  # o rotulo da grossa, sem a capacidade
 
 
 def test_render_alert_omite_envio_quando_desconhecido(sf):
@@ -67,7 +103,7 @@ def test_render_alert_omite_envio_quando_desconhecido(sf):
         com_envio = make_listing(s, search, shipping=True)
         desconhecido = make_listing(s, search, shipping=None)
         sem_envio = make_listing(s, search, shipping=False)
-        textos = [render_alert(lst, _analysis(lst), ST, "new")
+        textos = [render_alert(lst, _analysis(lst), "new")
                   for lst in (com_envio, desconhecido, sem_envio)]
     assert "envio disponivel" in textos[0]
     assert "envio disponivel" not in textos[1]
@@ -79,7 +115,7 @@ def test_render_alert_queda_e_nao_confirmado(sf):
         search = make_search(s)
         listing = make_listing(s, search, price=240.0)
         text = render_alert(listing, _analysis(listing, confirmed=False),
-                            ST, "price_drop", prev_price=300.0)
+                            "price_drop", prev_price=300.0)
     assert "300€ para 240€" in text
     assert "nao confirmado" in text
 
@@ -95,7 +131,7 @@ def test_enqueue_alert_grava_notification_com_preco_anterior(sf):
         analysis = _analysis(listing)
         s.add(analysis)
         s.flush()
-        enqueue_alert(s, listing, analysis, ST, reason="price_drop", search=search)
+        enqueue_alert(s, listing, analysis, reason="price_drop", search=search)
         s.commit()
         n = s.query(Notification).one()
         assert n.chat_id == search.chat_id
@@ -203,7 +239,7 @@ def test_render_alert_escapa_url_com_ampersand(sf):
         search = make_search(s)
         listing = make_listing(s, search,
                                web_url="https://es.wallapop.com/item/x?a=1&b=2")
-        text = render_alert(listing, _analysis(listing), ST, "new")
+        text = render_alert(listing, _analysis(listing), "new")
     assert 'href="https://es.wallapop.com/item/x?a=1&amp;b=2"' in text
 
 
