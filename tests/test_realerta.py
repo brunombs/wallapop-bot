@@ -5,11 +5,15 @@ e a orquestracao: repontua de graca (score_analysis, sem IA) e reabre o
 alerta reutilizando a MESMA linha de Notification por par (anuncio, busca),
 nunca duplicando (indice unico da migracao 007).
 """
+from datetime import timedelta
+
 from app.ai.analyze import _price_drop_action, handle_price_drop
+from app.ai.score import SCORE_VERSION
 from app.db import utcnow
-from app.models import Analysis, Notification
+from app.models import Analysis, Notification, Search
+from app.sweeps import run_baseline, run_full_sweep
 from tests.factories import make_listing, make_search
-from tests.fakes import nota_fixa
+from tests.fakes import FakeWallapopClient, item, nota_fixa
 
 
 # --- _price_drop_action: maquina de estados pura ----------------------------
@@ -256,3 +260,79 @@ def test_score_none_apos_repontuar_nao_notifica_nem_quebra(sf, cfg):
     with sf() as s:
         n = s.query(Notification).one()
         assert n.text == "texto antigo"  # intocada
+
+
+# --- integracao ponta a ponta, com o scorer de VERDADE (sem pontuar) --------
+
+def test_run_full_sweep_realerta_com_scorer_real(sf, cfg):
+    """`run_full_sweep` -> `handle_price_drop` -> `score_analysis` real, sem
+    nenhum `pontuar` injetado: prova que a nota que sai do realerta vem da
+    estatistica de verdade (mediana dos comparaveis), nao de um duble.
+
+    Reusa o mesmo ponto de curva que
+    `test_score.py::TestScoreAnalysis::test_fim_a_fim_pontua_e_carimba_a_versao`
+    ja confere (mediana 400€, desconto de 20% -> score 84), so que aqui a
+    queda de preco E o gatilho: 400€ na baseline, 320€ na varredura completa
+    (20% de queda, acima do limiar de 10% da busca).
+    """
+    with sf() as s:
+        search = make_search(s, price_drop_pct=10, min_score=70,
+                             baseline_done=False)
+        search_id = search.id
+        s.commit()
+
+    # baseline: o alvo entra a 400€, sem desconto nenhum ainda
+    run_baseline(sf, FakeWallapopClient(pages=[[item("alvo", price=400.0)]]),
+                search_id, cfg)
+
+    with sf() as s:
+        search = s.get(Search, search_id)
+        # 5 comparaveis DE VERDADE, ja analisados, com a mesma variante: a
+        # mediana real fica em 400€.
+        for i, preco in enumerate([380.0, 400.0, 400.0, 420.0, 400.0]):
+            quando = utcnow() - timedelta(days=i + 1)
+            comp = make_listing(s, search, price=preco, first_seen_at=quando,
+                                last_seen_at=quando)
+            s.add(Analysis(listing_id=comp.id, trigger="new", status="done",
+                           profile_key="iphone", is_product=True,
+                           variant_key="iphone_13_pro_128", condition="bom",
+                           confidence=1.0))
+        # o retrato do alvo, ja com selo premium (a queda vai derrubar)
+        alvo = Analysis(listing_id="alvo", trigger="new", status="done",
+                        profile_key="iphone", is_product=True,
+                        variant_key="iphone_13_pro_128", condition="bom",
+                        confidence=1.0, deal_confirmed=True,
+                        confirm_reason="ja confirmado antes")
+        s.add(alvo)
+        # notificacao ja enviada no preco antigo: e ela que o realerta reusa
+        s.add(Notification(listing_id="alvo", search_id=search_id,
+                           chat_id=search.chat_id, reason="new",
+                           text="texto antigo", score=70, price_at=400.0,
+                           status="sent"))
+        s.commit()
+        alvo_id = alvo.id
+
+    # queda de 20% (400 -> 320), acima do limiar de 10% da busca
+    client = FakeWallapopClient(pages=[[item("alvo", price=320.0)]])
+    result = run_full_sweep(sf, client, search_id, cfg)
+    assert result.drops == 1
+
+    with sf() as s:
+        analysis = s.get(Analysis, alvo_id)
+        # o scorer de VERDADE rodou: mediana 400, alvo a 320 -> 20% de
+        # desconto, o mesmo ponto de curva que test_score.py ja confere
+        assert analysis.ref_kind == "exact"
+        assert analysis.ref_price == 400.0
+        assert analysis.discount_pct == 0.2
+        assert analysis.score == 84
+        assert analysis.score_version == SCORE_VERSION
+        assert analysis.deal_confirmed is None  # selo caiu de verdade
+
+        assert s.query(Notification).filter_by(listing_id="alvo").count() == 1
+        n = s.query(Notification).filter_by(
+            listing_id="alvo", search_id=search_id).one()
+        assert n.status == "pending"
+        assert n.reason == "price_drop"
+        assert "PRECO CAIU" in n.text
+        assert n.price_at == 320.0
+        assert n.score == 84
