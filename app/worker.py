@@ -12,7 +12,7 @@ from pathlib import Path
 
 from sqlalchemy import func, select
 
-from app import limites
+from app import limites, retencao
 from app.ai.analyze import process_pending
 from app.config import Config
 from app.config_dinamica import assinatura_de_config, config_efetiva
@@ -231,6 +231,7 @@ class Worker(threading.Thread):
         self._heartbeat()
         self._check_backlog()
         self._maybe_backup()
+        self._faxina_de_espaco()
         self._heartbeat()
 
     def _run_sweeps(self) -> None:
@@ -478,6 +479,29 @@ class Worker(threading.Thread):
         with self._sf() as s:
             set_setting(s, "last_backup_date", today_madrid())
             s.commit()
+
+    def _faxina_de_espaco(self) -> None:
+        """Poda, retencao e teto (app/retencao.py), num try so.
+
+        Depois do backup de proposito: a copia do dia sai antes de qualquer
+        exclusao, entao um defeito na purga tem de onde voltar mesmo com o
+        acervo ja apagado.
+
+        `cfg_efetiva` e nao `_cfg`: `retencao_dias`, `poda_payload_dias` e o
+        teto sao editaveis pelo painel, e o `cfg` do boot faria o numero que o
+        dono salva na tela ser exibido de volta e ignorado pela purga de
+        verdade, sem erro e sem log. E a falha mais cara possivel aqui, porque
+        parece que funcionou.
+
+        Nenhuma destas rotinas e urgente e todas apagam: uma falha (banco
+        travado, medicao indisponivel) custa uma rodada de faxina, nunca o
+        ciclo de varredura.
+        """
+        try:
+            with self._sf() as s:
+                retencao.faxina_de_espaco(s, self.cfg_efetiva)
+        except Exception:
+            log.exception("faxina de espaco falhou neste ciclo")
 
 
 WATCHDOG_STALE_S = 600.0
