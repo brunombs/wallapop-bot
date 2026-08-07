@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Status</h1>
+
+<h2>Worker</h2>
+<p>Heartbeat:
+{% if heartbeat_idade_s is not none %}ha {{ heartbeat_idade_s }}s{% else %}nunca rodou{% endif %}
+| processo {{ "vivo" if worker_vivo else "sem worker (rotas em modo teste ou processo parado)" }}</p>
+<table>
+<tr><th>Fila</th><th>Pendentes</th><th>Mais velho</th></tr>
+<tr><td>IA</td><td>{{ fila.ia_pendentes }}</td>
+    <td>{{ fila.ia_mais_velha.strftime("%d/%m %H:%M") if fila.ia_mais_velha else "-" }}</td></tr>
+<tr><td>Telegram</td><td>{{ fila.tg_pendentes }}</td>
+    <td>{{ fila.tg_mais_velha.strftime("%d/%m %H:%M") if fila.tg_mais_velha else "-" }}</td></tr>
+</table>
+
+<h2>Buscas</h2>
+<table>
+<tr><th>Nome</th><th>Ultima incremental</th><th>Ultima completa</th>
+    <th>Bloqueio</th><th>Total remoto</th><th>Retomada</th><th>Vazias seguidas</th></tr>
+{% for b in buscas %}
+<tr>
+  <td>{{ b.nome }}{{ "" if b.ativa else " (pausada)" }}</td>
+  <td>{{ b.ultima_incremental.strftime("%d/%m %H:%M") if b.ultima_incremental else "nunca" }}</td>
+  <td>{{ b.ultima_completa.strftime("%d/%m %H:%M") if b.ultima_completa else "nunca" }}</td>
+  <td>{% if b.bloqueada %}<span class="badge">bloqueada, nivel {{ b.block_level }}, ate {{ b.blocked_until.strftime("%d/%m %H:%M") }}</span>
+      {% elif b.block_level %}nivel {{ b.block_level }} (liberada){% else %}livre{% endif %}</td>
+  <td>{{ b.total_remoto if b.total_remoto is not none else "?" }}</td>
+  <td>{{ "parcial em retomada" if b.retomada_parcial else "-" }}</td>
+  <td>{{ b.vazias_seguidas }}</td>
+</tr>
+{% else %}<tr><td colspan="7">nenhuma busca cadastrada</td></tr>{% endfor %}
+</table>
+
+<h2>Cotas de IA</h2>
+<table>
+<tr><th>Modelo</th><th>Uso hoje</th><th>Barra</th><th>Dia vigente (fuso do provedor)</th></tr>
+{% for q in quotas %}
+<tr>
+  <td>{{ q.model }}</td>
+  <td>{{ q.used }}/{{ q.rpd }}</td>
+  <td>{{ ((100 * q.used / q.rpd) | round(0) | int) if q.rpd else 0 }}%</td>
+  <td>{{ q.dia }}</td>
+</tr>
+{% else %}<tr><td colspan="4">nenhuma chave de IA configurada</td></tr>{% endfor %}
+</table>
+
+<h2>Autofreio</h2>
+<p>Fator atual: <strong>{{ freio.fator }}%</strong>
+{% if freio.ativo %}<span class="badge">{{ "critico" if freio.critico else "ativo" }}</span>{% else %}<span class="badge">sem freio</span>{% endif %}
+| desde {{ freio.desde or "-" }}</p>
+<table>
+<tr><th>Teto</th><th>Configurado</th><th>Efetivo</th></tr>
+<tr><td>Paginas/dia</td><td>{{ freio.teto_paginas_dia_configurado }}</td><td>{{ freio.teto_paginas_dia_efetivo }}</td></tr>
+<tr><td>Paginas/hora</td><td>{{ freio.teto_paginas_hora_configurado }}</td><td>{{ freio.teto_paginas_hora_efetivo }}</td></tr>
+<tr><td>Detalhes/dia</td><td>{{ freio.teto_detalhes_dia_configurado }}</td><td>{{ freio.teto_detalhes_dia_efetivo }}</td></tr>
+</table>
+
+<h2>Silencio contavel (ADR 0024/0029)</h2>
+
+<h3>Recusas por motivo</h3>
+<p>Total: <strong>{{ recusas.total }}</strong></p>
+<table><tr><th>Motivo</th><th>Quantos</th></tr>
+{% for motivo, quantos in recusas.top %}<tr><td>{{ motivo }}</td><td>{{ quantos }}</td></tr>
+{% else %}<tr><td colspan="2">nenhuma recusa registrada</td></tr>{% endfor %}</table>
+
+<h3>Fora de catalogo (unknown por valor)</h3>
+<p>Total: <strong>{{ fora_catalogo.total }}</strong></p>
+<table><tr><th>Valor</th><th>Quantos</th></tr>
+{% for valor, quantos in fora_catalogo.top %}<tr><td>{{ valor }}</td><td>{{ quantos }}</td></tr>
+{% else %}<tr><td colspan="2">nenhum</td></tr>{% endfor %}</table>
+
+<h3>Anuncios sem chave, por perfil</h3>
+<table><tr><th>Perfil</th><th>Quantos</th></tr>
+{% for linha in sem_chave %}<tr><td>{{ linha.perfil }}</td><td>{{ linha.quantos }}</td></tr>
+{% else %}<tr><td colspan="2">nenhum</td></tr>{% endfor %}</table>
+
+<h3>Alertas entregues: com/sem juiz premium</h3>
+<table><tr><th>Com juiz (premium)</th><th>Sem juiz (fail-open)</th><th>Nao registrado</th></tr>
+<tr><td>{{ juiz.premium }}</td><td>{{ juiz.sem_juiz }}</td><td>{{ juiz.nao_registrado }}</td></tr>
+</table>
+
+<h3>Vetos premium por motivo</h3>
+<p>Total: <strong>{{ vetos.total }}</strong></p>
+<table><tr><th>Motivo</th><th>Quantos</th></tr>
+{% for motivo, quantos in vetos.top %}<tr><td>{{ motivo }}</td><td>{{ quantos }}</td></tr>
+{% else %}<tr><td colspan="2">nenhum veto registrado</td></tr>{% endfor %}</table>
+
+<h2>Banco</h2>
+<p>Medido em {{ banco.medido_em }} | faixa <span class="badge">{{ banco.faixa }}</span>
+| {{ (banco.banco_bytes / 1048576) | round(1) }} MB de {{ (banco.teto_bytes / 1048576) | round(0) | int }} MB</p>
+<p>Ultima poda: {{ banco.ultima_poda or "nunca" }}
+| ultima retencao: {{ banco.ultima_retencao or "nunca" }}
+| ultima passagem do teto: {{ banco.ultima_passagem_do_teto or "nunca" }}</p>
+<table><tr><th>Tabela</th><th>MB</th><th>Linhas</th></tr>
+{% for t in banco.tabelas %}<tr><td>{{ t.tabela }}</td><td>{{ (t.bytes / 1048576) | round(2) }}</td><td>{{ t.linhas }}</td></tr>
+{% else %}<tr><td colspan="3">quebra por tabela indisponivel (dbstat ausente)</td></tr>{% endfor %}</table>
+{% endblock %}

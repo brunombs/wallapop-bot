@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -12,6 +13,8 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 
+from app import espaco, limites
+from app.ai.extract import SEM_MOTIVO_DECLARADO
 from app.config_dinamica import config_efetiva, origens
 from app.db import utcnow
 from app.models import (
@@ -314,6 +317,182 @@ def system_page(request: Request, msg: str = ""):
                  "error_chat": error_chat, "backups": backups,
                  "cfg": cfg, "origem_ia": origem_ia,
                  "gemini_key_set": gemini_key_set, "groq_key_set": groq_key_set})
+
+
+# ------------------------------------------------------------------- /status
+#
+# Agrega o que ja existe (T1.19): nenhuma fonte nova, so leitura e exibicao do
+# que as tarefas anteriores ja produzem. Ver notas da tarefa 1.19.
+
+
+def _extraido(bruto: str | None) -> dict:
+    """O `extracted` de uma Analysis como dict. Coluna torta ou vazia vira {}."""
+    try:
+        dados = json.loads(bruto or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return dados if isinstance(dados, dict) else {}
+
+
+def _quotas_com_dia(pool) -> list[dict]:
+    """`quotas_today()` (T1.3) com o dia vigente no fuso de cada provedor, para
+    a barra do dia saber quando ela vira sem o painel repetir o fuso."""
+    from app.ai.providers import dia_da_cota
+
+    especificacoes = {}
+    for spec in list(getattr(pool, "chain_analyze", None) or []) + \
+                list(getattr(pool, "chain_confirm", None) or []):
+        nome = getattr(spec, "name", None)
+        if nome and nome not in especificacoes:
+            especificacoes[nome] = spec
+    saida = []
+    for quota in pool.quotas_today():
+        provider = getattr(especificacoes.get(quota["model"]), "provider", "gemini")
+        saida.append({**quota, "dia": dia_da_cota(provider)})
+    return saida
+
+
+def _incrementais_vazias(request: Request) -> dict[int, int]:
+    """O contador de morte silenciosa (varreduras incrementais seguidas sem
+    nenhum item, por busca). Vive SO em memoria no worker, de proposito (ver
+    app/worker.py): sem worker rodando (testes, processo recem-subido) o
+    painel mostra zero, nunca erro.
+    """
+    worker = request.app.state.worker
+    return dict(getattr(worker, "_incrementais_vazias", {}) or {})
+
+
+def _por_busca(session, agora: datetime, vazias: dict[int, int]) -> list[dict]:
+    """Uma linha por busca viva: agenda, bloqueio (T1.17) e o total remoto
+    (`Search.total_remoto`, o oraculo de `cursor.remaining_documents`)."""
+    searches = session.execute(
+        select(Search).where(Search.archived.is_(False))
+        .order_by(Search.created_at)).scalars().all()
+    return [{
+        "id": search.id,
+        "nome": search.name,
+        "ativa": search.active,
+        "ultima_incremental": search.last_incremental_at,
+        "ultima_completa": search.full_sweep_done_at,
+        "bloqueada": limites.busca_bloqueada(search, agora),
+        "blocked_until": search.blocked_until,
+        "block_level": search.block_level,
+        "total_remoto": search.total_remoto,
+        "retomada_parcial": search.full_sweep_cursor is not None,
+        "vazias_seguidas": vazias.get(search.id, 0),
+    } for search in searches]
+
+
+def _fila_status(session) -> dict:
+    """Backlog das duas filas persistidas, com a idade do item mais velho."""
+    ia_pendentes = session.execute(
+        select(func.count()).select_from(Analysis)
+        .where(Analysis.status == "pending")).scalar()
+    ia_mais_velha = session.execute(
+        select(func.min(Analysis.created_at))
+        .where(Analysis.status == "pending")).scalar()
+    tg_pendentes = session.execute(
+        select(func.count()).select_from(Notification)
+        .where(Notification.status == "pending")).scalar()
+    tg_mais_velha = session.execute(
+        select(func.min(Notification.created_at))
+        .where(Notification.status == "pending")).scalar()
+    return {"ia_pendentes": ia_pendentes, "ia_mais_velha": ia_mais_velha,
+            "tg_pendentes": tg_pendentes, "tg_mais_velha": tg_mais_velha}
+
+
+def _recusas(session, limite: int = 10) -> dict:
+    """Recusas da IA por motivo (T1.12): `refused_reason` mora no payload
+    guardado (`Analysis.extracted`), nunca numa coluna propria."""
+    brutos = session.execute(
+        select(Analysis.extracted).where(Analysis.is_product.is_(False))
+    ).scalars().all()
+    contagem = Counter(
+        _extraido(bruto).get("refused_reason") or SEM_MOTIVO_DECLARADO
+        for bruto in brutos)
+    return {"top": contagem.most_common(limite), "total": sum(contagem.values())}
+
+
+def _fora_do_catalogo_e_sem_chave(session, limite: int = 10) -> tuple[dict, list[dict]]:
+    """Duas leituras da MESMA populacao (T1.11): anuncios reconhecidos como
+    produto mas sem chave nenhuma (`variant_key` e `fallback_key` nulos), onde
+    `unknown_spec` mora. "geracao nao declarada" do Ray-Ban aparece aqui.
+    """
+    linhas = session.execute(
+        select(Analysis.profile_key, Analysis.extracted)
+        .where(Analysis.is_product.is_(True),
+              Analysis.variant_key.is_(None),
+              Analysis.fallback_key.is_(None))
+    ).all()
+    contagem_unknown: Counter = Counter()
+    contagem_perfil: Counter = Counter()
+    for profile_key, bruto in linhas:
+        contagem_perfil[profile_key or "generico"] += 1
+        unknown = _extraido(bruto).get("unknown")
+        if unknown:
+            contagem_unknown[str(unknown)] += 1
+    fora_catalogo = {"top": contagem_unknown.most_common(limite),
+                     "total": sum(contagem_unknown.values())}
+    sem_chave = [{"perfil": perfil, "quantos": quantos}
+                for perfil, quantos in contagem_perfil.most_common()]
+    return fora_catalogo, sem_chave
+
+
+def _vetos_premium(session, limite: int = 10) -> dict:
+    """Vetos do juiz premium por motivo (T1.14: `deal_confirmed=False`)."""
+    linhas = session.execute(
+        select(Analysis.confirm_reason, func.count())
+        .where(Analysis.deal_confirmed.is_(False))
+        .group_by(Analysis.confirm_reason)
+    ).all()
+    contagem: Counter = Counter()
+    for motivo, quantos in linhas:
+        contagem[motivo or SEM_MOTIVO_DECLARADO] += quantos
+    return {"top": contagem.most_common(limite), "total": sum(contagem.values())}
+
+
+def _alertas_por_juiz(session) -> dict:
+    """Alertas ENVIADOS, com/sem a confirmacao premium (ADR 0024/0029, T1.14):
+    fonte unica `Notification.juiz_no_envio`, o mesmo carimbo que o aviso
+    `AVISO_SEM_JUIZ` na mensagem."""
+    linhas = session.execute(
+        select(Notification.juiz_no_envio, func.count())
+        .where(Notification.status == "sent")
+        .group_by(Notification.juiz_no_envio)
+    ).all()
+    saida = {"premium": 0, "sem_juiz": 0, "nao_registrado": 0}
+    for valor, quantos in linhas:
+        chave = valor if valor in ("premium", "sem_juiz") else "nao_registrado"
+        saida[chave] += quantos
+    return saida
+
+
+@router.get("/status")
+def status_page(request: Request, msg: str = ""):
+    agora = utcnow()
+    with _sf(request)() as s:
+        cfg = config_efetiva(s, request.app.state.cfg)
+        buscas = _por_busca(s, agora, _incrementais_vazias(request))
+        fila = _fila_status(s)
+        freio = limites.estado_freio(s)
+        banco = espaco.retrato(s, cfg)
+        recusas = _recusas(s)
+        fora_catalogo, sem_chave = _fora_do_catalogo_e_sem_chave(s)
+        vetos = _vetos_premium(s)
+        juiz = _alertas_por_juiz(s)
+    quotas = _quotas_com_dia(_pool_atual(request, cfg))
+    worker = request.app.state.worker
+    heartbeat_idade_s = None
+    if worker is not None and worker.last_loop_at is not None:
+        heartbeat_idade_s = int((agora - worker.last_loop_at).total_seconds())
+    return templates.TemplateResponse(
+        request=request, name="status.html",
+        context={"msg": msg, "buscas": buscas, "fila": fila, "freio": freio,
+                 "banco": banco, "recusas": recusas,
+                 "fora_catalogo": fora_catalogo, "sem_chave": sem_chave,
+                 "vetos": vetos, "juiz": juiz, "quotas": quotas,
+                 "heartbeat_idade_s": heartbeat_idade_s,
+                 "worker_vivo": bool(worker is not None and worker.is_alive())})
 
 
 @router.post("/system/telegram")

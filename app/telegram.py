@@ -10,6 +10,7 @@ import time
 import httpx
 from sqlalchemy import func, select
 
+from app import limites
 from app.ai.confirm import AVISO_SEM_JUIZ, juiz_no_envio, saiu_sem_juiz
 from app.db import utcnow
 from app.models import Analysis, Listing, Notification, PricePoint, Search
@@ -197,6 +198,18 @@ def build_status_text(session, quotas: list[dict]) -> str:
     lines.append(f"Fila de IA: {backlog} pendentes")
     for quota in quotas:
         lines.append(f"- {quota['model']}: {quota['used']}/{quota['rpd']} hoje")
+    # Resumo curto do silencio contavel (T1.19, ADR 0024/0029): as mesmas
+    # fontes da aba /status, so que em duas linhas em vez de tabelas.
+    freio = limites.estado_freio(session)
+    freio_txt = f"Autofreio: {freio['fator']}%"
+    if freio["critico"]:
+        freio_txt += " (critico)"
+    lines.append(freio_txt)
+    recusas = session.execute(select(func.count()).select_from(Analysis).where(
+        Analysis.is_product.is_(False))).scalar()
+    vetos = session.execute(select(func.count()).select_from(Analysis).where(
+        Analysis.deal_confirmed.is_(False))).scalar()
+    lines.append(f"Recusas da IA: {recusas} | Vetos premium: {vetos}")
     return "\n".join(lines)
 
 

@@ -248,6 +248,26 @@ def test_status_e_command_poller(sf):
         assert get_setting(s, "tg_offset") == "7"
 
 
+def test_status_do_telegram_resume_freio_e_silencio_contavel(sf):
+    """T1.19: o /status do Telegram ganha um resumo curto das mesmas fontes da
+    aba web (autofreio, recusas da IA, vetos premium), sem virar tabela."""
+    with sf() as s:
+        search = make_search(s)
+        recusado = make_listing(s, search, id="recusado-tg")
+        s.add(Analysis(listing_id=recusado.id, trigger="new", status="skipped",
+                       is_product=False,
+                       extracted=json.dumps({"refused_reason": "sem motivo declarado"})))
+        vetado = make_listing(s, search, id="vetado-tg")
+        s.add(Analysis(listing_id=vetado.id, trigger="new", status="done",
+                       is_product=True, score=90, deal_confirmed=False,
+                       confirm_reason="texto contradiz o modelo"))
+        s.commit()
+        status = build_status_text(s, [])
+    assert "Autofreio: 100%" in status
+    assert "Recusas da IA: 1" in status
+    assert "Vetos premium: 1" in status
+
+
 def test_render_alert_escapa_url_com_ampersand(sf):
     with sf() as s:
         search = make_search(s)
