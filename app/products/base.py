@@ -40,11 +40,25 @@ def estado_declarado(attrs: dict | None) -> str | None:
     um desconto absurdo ainda virar alerta. Ou seja: clicar "como nuevo"
     compraria credibilidade para um preço fora da curva.
 
-    O atributo vem normalmente como `{"value": ..., "title": ..., "text": ...}`,
-    mas a API às vezes o achata em string, então os dois formatos são aceitos.
+    O que se lê aqui é o VALOR DE MÁQUINA (`has_given_it_all`), nunca o texto de
+    exibição ("Lo ha dado todo"): o normalizador do detalhe guarda os dois, em
+    `condition_value` e em `condition`, justamente porque esta função compara
+    com uma lista fechada e a frase em espanhol não casa com nada dela.
+
+    A ordem de leitura é `condition_value` primeiro e `condition` depois, e a
+    segunda perna não é decoração: o atributo cru da API vem como
+    `{"value": ..., "title": ..., "text": ...}`, e um `attrs` que não passou
+    pelo normalizador (payload guardado, teste, uma origem futura) ainda carrega
+    o dicionário inteiro. O que NÃO vale é a string de exibição achatada, e é
+    por isso que a segunda perna só aceita `dict`: aceitar texto solto aqui
+    faria "Lo ha dado todo" e "Como nuevo" caírem no mesmo silêncio de antes,
+    sem nada acusar.
     """
-    valor = ((attrs or {}).get("condition") or {})
-    return valor.get("value") if isinstance(valor, dict) else (valor or None)
+    fechado = (attrs or {}).get("condition_value")
+    if fechado:
+        return str(fechado)
+    valor = (attrs or {}).get("condition")
+    return valor.get("value") if isinstance(valor, dict) else None
 
 
 # O separador com que TÍTULO e DESCRIÇÃO viram o "texto forte" de um anúncio.

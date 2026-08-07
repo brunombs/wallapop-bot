@@ -122,11 +122,31 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
             return value.get("text") or value.get("value")
         return None
 
+    def valor_de_maquina(key: str) -> str | None:
+        value = type_attrs.get(key) or {}
+        return value.get("value") if isinstance(value, dict) else None
+
     counters = raw.get("counters") or {}
     attrs = {}
     for key in ("brand", "model", "storage_capacity", "color", "condition"):
         if attr(key):
             attrs[key] = str(attr(key))
+    # O MENU DE ESTADO tem duas leituras, e as duas precisam sobreviver: `text`
+    # e o que a pessoa le ("Como nuevo", "Lo ha dado todo") e `value` e o que o
+    # codigo compara (`as_good_as_new`, `has_given_it_all`).
+    #
+    # Guardar so o texto deixava MORTA a unica porta que cruza a declaracao de
+    # DEFEITO do vendedor com a descricao (`declarou_defeito`, em
+    # app/products/base.py): nenhuma string de exibicao casa com o valor de
+    # maquina, entao a porta nunca abria e o anuncio que o proprio vendedor
+    # marcou como defeituoso seguia "excelente", com bonus na nota.
+    #
+    # Chave DEDICADA em vez de trocar o conteudo de `condition`: quem exibe
+    # (`listings.condition`, a linha de specs do painel) continua com a frase em
+    # espanhol, e quem decide passa a ter o valor fechado. Um so campo obrigaria
+    # a escolher entre um painel ilegivel e uma porta morta.
+    if valor_de_maquina("condition"):
+        attrs["condition_value"] = str(valor_de_maquina("condition"))
     try:
         views = int(counters.get("views") or 0)
         favorites = int(counters.get("favorites") or 0)

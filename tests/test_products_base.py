@@ -213,7 +213,26 @@ class TestEstadoDeclarado:
         assert declarou_defeito(None) is False
         assert declarou_defeito({}) is False
 
-    def test_condition_como_string_crua(self):
-        """A API as vezes devolve o atributo achatado; nao pode explodir."""
-        assert estado_declarado({"condition": "has_given_it_all"}) == "has_given_it_all"
-        assert declarou_defeito({"condition": "has_given_it_all"}) is True
+    def test_string_achatada_em_condition_e_exibicao_e_nao_vale_nota(self):
+        """`condition` achatado e o texto que a PESSOA le, nunca o valor fechado.
+
+        O normalizador do detalhe guarda ali "Como nuevo" e "Lo ha dado todo",
+        e so em `condition_value` guarda `as_good_as_new`/`has_given_it_all`.
+        Enquanto esta funcao aceitava a string solta, ela devolvia a frase em
+        espanhol como se fosse valor de maquina: `declarou_defeito` comparava
+        "Lo ha dado todo" com a lista fechada, nunca casava, e a porta ficava
+        MORTA em producao enquanto testes que fabricavam
+        `{"condition": "has_given_it_all"}` na mao passavam de verde.
+        """
+        assert estado_declarado({"condition": "Lo ha dado todo"}) is None
+        assert declarou_defeito({"condition": "Lo ha dado todo"}) is False
+        # a forma achatada que VALE e a chave dedicada
+        assert estado_declarado({"condition_value": "has_given_it_all"}) \
+            == "has_given_it_all"
+        assert declarou_defeito({"condition_value": "has_given_it_all"}) is True
+
+    def test_valor_de_maquina_vence_o_texto_de_exibicao(self):
+        attrs = {"condition": {"value": "good", "text": "En buen estado"},
+                 "condition_value": "has_given_it_all"}
+        assert estado_declarado(attrs) == "has_given_it_all"
+        assert declarou_defeito(attrs) is True

@@ -136,6 +136,13 @@ def _valor_do_attr(valor) -> str:
     return "" if valor is None else str(valor)
 
 
+# As DUAS leituras do menu de estado: o texto de exibicao e o valor de maquina.
+# Nenhuma das duas entra no prompt, e o motivo esta em `_ad_block`. Sao duas
+# chaves porque o normalizador guarda as duas (ver `normalize_detail`), e
+# filtrar so uma deixaria a outra entregando "Lo ha dado todo" ao modelo.
+_CAMPOS_DE_ESTADO = ("condition", "condition_value")
+
+
 def _ad_block(listing: Listing) -> str:
     """O bloco de UM anuncio no prompt do lote.
 
@@ -151,7 +158,7 @@ def _ad_block(listing: Listing) -> str:
         f"{sanitize_for_prompt(str(chave), 60)}="
         f"{sanitize_for_prompt(_valor_do_attr(valor), 120)}"
         for chave, valor in _attrs(listing).items()
-        if chave != "condition" and _valor_do_attr(valor)
+        if chave not in _CAMPOS_DE_ESTADO and _valor_do_attr(valor)
     )
     desc = sanitize_for_prompt(listing.description)
     return (
@@ -267,6 +274,56 @@ def _guardar(analysis: Analysis, dados: dict) -> None:
     analysis.extracted = json.dumps(dados, ensure_ascii=False)
 
 
+# As duas linguas do bot: o prompt e escrito em pt-BR e o anuncio e espanhol,
+# entao o modelo devolve "sim" e "si" com a mesma naturalidade com que devolve
+# "true". `"0"`/`"1"` aparecem quando ele confunde booleano com inteiro.
+_VERDADEIROS = {"true", "yes", "si", "sim", "1", "y", "s", "verdadeiro"}
+_FALSOS = {"false", "no", "nao", "não", "0", "n", "falso"}
+
+
+def _para_bool(valor):
+    """Booleano de verdade, ou None quando a resposta nao afirma nem nega.
+
+    None (campo ausente) e o destino certo do irreconhecivel: em `is_target`
+    ele significa "nao e o produto", que e o lado seguro, e nas demais chaves
+    significa "spec sem prova", que e o resto do desenho.
+    """
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, (int, float)) and valor in (0, 1):
+        return bool(valor)
+    if isinstance(valor, str):
+        texto = valor.strip().lower()
+        if texto in _VERDADEIROS:
+            return True
+        if texto in _FALSOS:
+            return False
+    return None
+
+
+def _para_numero(valor):
+    """Numero, ou None. `bool` fica de fora: `True` nao e o inteiro 1 aqui."""
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, (int, float)):
+        return valor
+    if isinstance(valor, str):
+        try:
+            return float(valor.strip().replace(",", "."))
+        except ValueError:
+            return None
+    return None
+
+
+def _para_inteiro(valor):
+    numero = _para_numero(valor)
+    return None if numero is None else int(numero)
+
+
+_ESCALARES = {"boolean": _para_bool, "number": _para_numero,
+              "integer": _para_inteiro}
+
+
 def _normalizar_tipos(data: dict, profile: ProductProfile) -> dict:
     """Poe o payload do LLM nos tipos que o schema pediu, ou tira o campo.
 
@@ -277,10 +334,19 @@ def _normalizar_tipos(data: dict, profile: ProductProfile) -> dict:
     que ela supoe ser texto. `AttributeError` nao e erro de provedor: escapa do
     tratamento e derruba o LOTE INTEIRO com a requisicao ja paga.
 
-    Duas conversoes, as duas conservadoras:
+    Quatro conversoes, todas conservadoras:
 
     - lista de UM item escalar onde se espera escalar: vale o item (e o caso
       comum, o modelo embrulhou a resposta certa);
+    - BOOLEANO em texto: `"no"`, `"false"`, `"0"` sao FALSOS. Sem isto o
+      `is_target: "no"` da perna sem schema era lido como `bool("no")`, que e
+      True, e o anuncio que a IA RECUSOU entrava na base de precos como produto,
+      virando regua de preco para os outros. E o mesmo defeito de `[false]`, so
+      que pela outra forma;
+    - NUMERO em texto: `"0.75"` vira `0.75`. Aqui a conversao e conveniencia
+      (`confidence` ja passava por um `float()` protegido), mas os campos
+      numericos dos perfis nao passam, e um `geracao: "2"` que nao converte cai
+      fora do catalogo em silencio;
     - qualquer outra forma torta: o campo vira ausente, que e o mesmo destino de
       uma spec que ninguem provou. Sem chave e melhor que uma variante
       inventada.
@@ -316,6 +382,15 @@ def _normalizar_tipos(data: dict, profile: ProductProfile) -> dict:
         elif isinstance(valor, dict):
             out[campo] = None
             ajustados.append(campo)
+        # `_ESCALARES` roda sobre o valor JA desembrulhado da lista, e nao antes:
+        # `is_target: ["no"]` e as duas formas tortas de uma vez.
+        coator = _ESCALARES.get(regra.get("type"))
+        if coator is not None and out[campo] is not None:
+            corrigido = coator(out[campo])
+            if corrigido is not out[campo]:
+                out[campo] = corrigido
+                if campo not in ajustados:
+                    ajustados.append(campo)
     if ajustados:
         logger.warning("Payload do LLM fora do tipo declarado em %s, normalizado",
                        ", ".join(ajustados))
@@ -661,13 +736,14 @@ def extract_batch(sf, pool, cfg: Config, listings: list[Listing]) -> int:
     return _extrair(sf, pool, cfg, [lst.id for lst in listings])
 
 
-def _extrair(sf, pool, cfg: Config, ids: list[str]) -> int:
+def _extrair(sf, pool, cfg: Config, ids: list[str],
+             pode_fatiar: bool = True) -> int:
     if not ids:
         return 0
     try:
         return _uma_chamada(sf, pool, cfg, ids)
     except MalformedResponse as exc:
-        if len(ids) < 2:
+        if len(ids) < 2 or not pode_fatiar:
             with sf() as s:
                 for analysis in _pendentes_por_anuncio(s, ids).values():
                     analysis.last_provider = exc.model or analysis.last_provider
@@ -678,12 +754,22 @@ def _extrair(sf, pool, cfg: Config, ids: list[str]) -> int:
         # modelo trunca a saida no limite de tokens. Fatiar ao meio e insistir e
         # melhor que devolver tudo para a fila, porque a metade que couber ja
         # fica paga, e devolver o lote inteiro desfaria esse trabalho pago.
+        #
+        # UM fatiamento so, e o teto e o ponto: truncagem e a causa provavel,
+        # nao a unica. Resposta de FORMA errada (o objeto que `_desembrulhar`
+        # nao reconhece, o normal da perna sem schema quando ela erra o embrulho)
+        # nao melhora ao meio, e a recursao sem teto gastaria 2N-1 requisicoes
+        # para avancar UMA tentativa de cada anuncio: num lote de 8, quinze
+        # requisicoes de uma cota que e contada por requisicao. Com o teto sao
+        # tres, e o que nao couber em quatro volta pela fila como qualquer outra
+        # falha.
         meio = len(ids) // 2
         logger.info("Resposta malformada com %d anuncios, fatiando em %d + %d",
                     len(ids), meio, len(ids) - meio)
-        feitos = _extrair(sf, pool, cfg, ids[:meio])
+        feitos = _extrair(sf, pool, cfg, ids[:meio], pode_fatiar=False)
         try:
-            return feitos + _extrair(sf, pool, cfg, ids[meio:])
+            return feitos + _extrair(sf, pool, cfg, ids[meio:],
+                                     pode_fatiar=False)
         except AllProvidersExhausted:
             # A segunda metade nao chegou a ser tentada: a cota nao foi tocada e
             # ela volta intacta pela fila, SEM tentativa contada. Deixar a

@@ -266,3 +266,26 @@ def test_formato_inesperado_vira_schema_error(cfg):
     client = make_client(cfg, [_Resp(200, {"data": {}})])
     with pytest.raises(WallapopSchemaError):
         client.search_page({"keywords": "x"})
+
+
+def test_normalize_detail_preserva_o_valor_de_maquina_do_estado():
+    """O menu de estado tem DUAS leituras, e as duas precisam sobreviver.
+
+    `text` e o que a pessoa le no painel ("Como nuevo"); `value` e o que o
+    codigo compara (`as_good_as_new`, `has_given_it_all`). Guardar so o texto
+    matava a unica porta que cruza a declaracao de DEFEITO com a descricao,
+    porque nenhuma string de exibicao casa com o valor de maquina.
+    """
+    raw = load("item_detail.json")
+    attrs = normalize_detail(raw)["attrs"]
+    assert attrs["condition"] == "Como nuevo"        # exibicao, intacta
+    assert attrs["condition_value"] == "as_good_as_new"
+
+
+def test_normalize_detail_sem_valor_de_maquina_nao_inventa_a_chave():
+    raw = load("item_detail.json")
+    sem_value = {**raw["type_attributes"],
+                 "condition": {"title": "Estado", "text": "Como nuevo"}}
+    attrs = normalize_detail({**raw, "type_attributes": sem_value})["attrs"]
+    assert attrs["condition"] == "Como nuevo"
+    assert "condition_value" not in attrs

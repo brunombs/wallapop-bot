@@ -175,25 +175,12 @@ def test_defeito_grave_declarado_rebaixa_a_condicao(sf):
     assert analysis.condition == "defeito_grave"
 
 
-def test_menu_de_defeito_mais_texto_confirmando_rebaixa_para_leve(sf):
-    """Terceira porta: o menu sozinho nao vale nada, com eco no texto vale."""
-    attrs = json.dumps({"brand": "Apple", "condition": "has_given_it_all"})
-    analysis = _deriva(sf, "iphone",
-                       _extraido("x", model="iphone 13 pro", storage=128,
-                                 condition="excelente"),
-                       title="iPhone 13 Pro 128GB", attrs=attrs,
-                       description="el altavoz no funciona bien, lo demas perfecto")
-    assert analysis.condition == "defeito_leve"
-
-
-def test_menu_de_defeito_sem_eco_no_texto_nao_rebaixa(sf):
-    attrs = json.dumps({"brand": "Apple", "condition": "has_given_it_all"})
-    analysis = _deriva(sf, "iphone",
-                       _extraido("x", model="iphone 13 pro", storage=128,
-                                 condition="excelente"),
-                       title="iPhone 13 Pro 128GB", attrs=attrs,
-                       description="todo perfecto, con caja")
-    assert analysis.condition == "excelente"
+# A terceira porta (menu de estado cruzado com o texto) e exercitada SEMPRE a
+# partir do payload cru da API, em `_deriva_do_detalhe_cru`, mais abaixo. Havia
+# aqui duas versoes que fabricavam `attrs` na mao com
+# `{"condition": "has_given_it_all"}`, um formato que o normalizador NUNCA
+# produz: elas passavam de verde enquanto a porta estava morta em producao, que
+# e o pior desfecho possivel para um teste.
 
 
 def test_condicao_fora_do_vocabulario_vira_unknown(sf):
@@ -388,3 +375,145 @@ def test_re_extracao_que_muda_a_identificacao_derruba_o_selo_premium(sf):
     assert (analysis.deal_confirmed, analysis.confirm_reason) == (None, None)
     # a contagem da vida inteira do anuncio nunca e zerada
     assert analysis.confirm_count == 1
+
+
+# --- o menu de estado, do payload CRU ate a condicao --------------------------
+
+def _detalhe_cru(condition_value: str, descricao: str) -> dict:
+    """O detalhe como a API do Wallapop o devolve, sem nada pre-fabricado."""
+    return {
+        "id": "real1",
+        "description": {"original": descricao},
+        "type_attributes": {
+            "brand": {"value": "Apple", "title": "Marca", "text": "Apple"},
+            "condition": {"value": condition_value, "title": "Estado",
+                          "text": "Lo ha dado todo"},
+        },
+        "counters": {"views": 3, "favorites": 1},
+        "shipping": None,
+    }
+
+
+def _deriva_do_detalhe_cru(sf, cru, bruto):
+    """Passa pelo normalizador e pelo `apply_detail` de verdade antes de derivar."""
+    from app.sweeps import apply_detail
+    from app.wallapop.client import normalize_detail
+
+    with sf() as s:
+        search = make_search(s, profile_key="iphone")
+        listing = make_listing(s, search, id="real1",
+                               title="iPhone 13 Pro 128GB")
+        apply_detail(listing, normalize_detail(cru))
+        analysis = Analysis(listing_id=listing.id, trigger="new",
+                            profile_key="iphone", is_product=True,
+                            extracted=json.dumps(bruto, ensure_ascii=False))
+        s.add(analysis)
+        s.flush()
+        derive(listing, analysis, get_profile("iphone"))
+        s.commit()
+        s.refresh(analysis)
+        return analysis
+
+
+def test_menu_de_defeito_do_payload_real_rebaixa_a_condicao(sf):
+    """A porta estava MORTA: o normalizador so guardava a string de exibicao.
+
+    Este teste nao fabrica `attrs`: ele parte do `type_attributes` cru, como a
+    API o entrega, e passa pelo `normalize_detail` e pelo `apply_detail` de
+    verdade. Com o texto no lugar do valor, a condicao ficava "excelente" e o
+    anuncio ainda levava bonus.
+    """
+    bruto = _extraido("real1", model="iphone 13 pro", storage=128,
+                      condition="excelente")
+    analysis = _deriva_do_detalhe_cru(
+        sf, _detalhe_cru("has_given_it_all", "el altavoz no funciona bien"),
+        bruto)
+    assert analysis.condition == "defeito_leve"
+
+
+def test_menu_bom_do_payload_real_nao_rebaixa_nada(sf):
+    """O lado BOM do menu nao vale nota nenhuma, e continua nao valendo."""
+    bruto = _extraido("real1", model="iphone 13 pro", storage=128,
+                      condition="excelente")
+    analysis = _deriva_do_detalhe_cru(
+        sf, _detalhe_cru("as_good_as_new", "el altavoz no funciona bien"),
+        bruto)
+    assert analysis.condition == "excelente"
+
+
+def test_menu_de_defeito_sem_eco_no_texto_nao_rebaixa(sf):
+    """O menu sozinho continua nao valendo nada: um clique erra, e erra barato."""
+    bruto = _extraido("real1", model="iphone 13 pro", storage=128,
+                      condition="excelente")
+    analysis = _deriva_do_detalhe_cru(
+        sf, _detalhe_cru("has_given_it_all", "todo perfecto, con caja"), bruto)
+    assert analysis.condition == "excelente"
+
+
+def test_o_valor_de_maquina_do_estado_nao_entra_no_prompt(sf, cfg):
+    """Mesma regra do texto de exibicao: o menu e um clique, nao evidencia."""
+    ids = _pendentes(sf, "iphone", attrs=json.dumps(
+        {"brand": "Apple", "condition": "Lo ha dado todo",
+         "condition_value": "has_given_it_all"}))
+    pool = FakePool([[_extraido(ids[0])]])
+    extract_batch(sf, pool, cfg, _anuncios(sf, ids))
+    prompt = pool.calls[0]["user"]
+    assert "has_given_it_all" not in prompt and "Lo ha dado todo" not in prompt
+    assert "brand=Apple" in prompt
+
+
+# --- coercao de escalares na perna sem schema --------------------------------
+
+def test_booleano_em_texto_do_leg_sem_schema_e_coagido(sf, cfg):
+    """`is_target: "no"` e truthy em Python: o nao-alvo entrava como produto."""
+    for texto, esperado in (("no", False), ("false", False), ("0", False),
+                            ("si", True), ("true", True), ("1", True),
+                            ("YES", True), ("No", False)):
+        ids = _pendentes(sf, "iphone")
+        pool = FakePool([[{"id": ids[0], "is_target": texto,
+                           "confidence": 0.5}]])
+        extract_batch(sf, pool, cfg, _anuncios(sf, ids))
+        assert _analise(sf, ids[0]).is_product is esperado, texto
+
+
+def test_booleano_irreconhecivel_descarta_o_campo(sf, cfg):
+    """Sem campo e o mesmo destino de uma spec que ninguem provou: recusa."""
+    ids = _pendentes(sf, "iphone")
+    pool = FakePool([[{"id": ids[0], "is_target": "quizas", "confidence": 0.5}]])
+    extract_batch(sf, pool, cfg, _anuncios(sf, ids))
+    analysis = _analise(sf, ids[0])
+    assert analysis.is_product is False
+    assert payload(analysis).get("is_target") is None
+
+
+def test_numero_em_texto_e_coagido_e_lixo_e_descartado(sf):
+    analysis = _deriva(sf, "iphone",
+                       {"id": "x", "is_target": True, "confidence": "0.75",
+                        "model": "iphone 13 pro", "storage": "128"},
+                       title="iPhone 13 Pro 128GB")
+    assert analysis.confidence == 0.75
+    assert analysis.variant_key == "iphone_13_pro_128"
+    quebrado = _deriva(sf, "iphone",
+                       {"id": "x", "is_target": True, "confidence": "alta",
+                        "model": "iphone 13 pro", "storage": 128},
+                       title="iPhone 13 Pro 128GB")
+    assert quebrado.confidence == 0.0
+
+
+# --- teto do fatiamento ------------------------------------------------------
+
+def test_lote_sempre_malformado_tem_teto_de_requisicoes(sf, cfg):
+    """Fatiar so conserta TRUNCAGEM. Resposta de forma errada nao melhora ao
+    meio, e sem teto um lote de 8 gastaria 15 requisicoes para avancar uma
+    tentativa de cada, numa cota que e contada por requisicao.
+    """
+    from app.ai.providers import MalformedResponse
+
+    ids = _pendentes(sf, "iphone", quantos=8)
+    pool = FakePool([MalformedResponse("m1", "objeto sem lista reconhecivel")]
+                    * 20)
+    assert extract_batch(sf, pool, cfg, _anuncios(sf, ids)) == 0
+    # um fatiamento so: 8 + 4 + 4
+    assert [len(c["ids"]) for c in pool.calls] == [8, 4, 4]
+    with sf() as s:
+        assert {a.attempts for a in s.query(Analysis).all()} == {1}
