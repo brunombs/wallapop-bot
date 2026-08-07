@@ -24,6 +24,20 @@ class Search(Base):
     interval_minutes: Mapped[int] = mapped_column(default=5)
     min_score: Mapped[int] = mapped_column(default=70)
     price_drop_pct: Mapped[int] = mapped_column(default=10)
+    # notify_enabled=False -> busca SENSOR (porte do ADR 0006 do scrapper-olx-ai):
+    # varre, persiste e repontua normalmente, mas NUNCA enfileira
+    # Notification. Papel: manter a mediana larga quando os canais de alerta
+    # sao buscas estreitas (sem o sensor, a mediana das variantes de
+    # fronteira enviesa e os descontos somem). O gate mora so no
+    # enfileiramento (app.ai.analyze.should_notify), nunca na varredura nem
+    # na pontuacao.
+    notify_enabled: Mapped[bool] = mapped_column(default=True)
+    # notify_backlog=False -> o acervo que a busca encontra ANTES de terminar
+    # o proprio baseline fica calado; so alerta o que nasce depois dele.
+    # notify_backlog=True libera o acervo tambem. Depois que a baseline
+    # termina (baseline_done=True) este campo deixa de valer: tudo que vem
+    # dai em diante alerta normalmente.
+    notify_backlog: Mapped[bool] = mapped_column(default=False)
     # Perfil de produto desta busca (app/products). E daqui que sai o perfil do
     # anuncio, carimbado na primeira busca que o viu e nunca reclassificado.
     profile_key: Mapped[str] = mapped_column(String(12), default="generico")

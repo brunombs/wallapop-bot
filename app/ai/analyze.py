@@ -135,7 +135,18 @@ def buscas_vinculadas(session, listing_id: str) -> list[Search]:
 
 
 def should_notify(session, listing: Listing, search: Search, score: int) -> bool:
-    """Decisao por par (anuncio, busca): cada busca tem seu corte e seu chat."""
+    """Decisao por par (anuncio, busca): cada busca tem seu corte e seu chat.
+
+    O gate sensor/alerta (T1.15, porte do ADR 0006 do scrapper-olx-ai) mora SO
+    aqui: a varredura, a persistencia e a pontuacao seguem identicas para uma
+    busca sensor, so o enfileiramento da Notification e cortado.
+    """
+    if not search.notify_enabled:  # sensor: alimenta a mediana em silencio
+        return False
+    if not search.baseline_done and not search.notify_backlog:
+        # acervo anterior ao fim da propria baseline fica calado por padrao;
+        # depois da baseline (baseline_done=True) este ramo nunca mais barra.
+        return False
     if score < search.min_score or listing.reserved or listing.discarded:
         return False
     if not search.chat_id:

@@ -9,12 +9,14 @@
   <p><input name="chat_id" placeholder="chat id do grupo do Telegram" required size="24">
      score minimo <input name="min_score" type="number" value="70" min="0" max="100" style="width:70px">
      intervalo (min) <input name="interval_minutes" type="number" value="5" min="1" style="width:70px">
-     queda (%) <input name="price_drop_pct" type="number" value="10" min="1" style="width:70px">
+     queda (%) <input name="price_drop_pct" type="number" value="10" min="1" style="width:70px"></p>
+  <p><label><input type="checkbox" name="sensor"> sensor 🛰️ (varre e alimenta a mediana, nunca notifica)</label>
+     <label><input type="checkbox" name="notify_backlog"> notificar acervo (alerta tambem o que a baseline encontrar)</label>
      <button type="submit">Criar e validar</button></p>
 </form>
 </fieldset>
 <table>
-<tr><th>Nome</th><th>Estado</th><th>Baseline</th><th>Ultima varredura</th><th>Score min</th><th>Grupo</th><th>Acoes</th></tr>
+<tr><th>Nome</th><th>Estado</th><th>Baseline</th><th>Ultima varredura</th><th>Score min</th><th>Grupo</th><th>Papel</th><th>Acoes</th></tr>
 {% for s in searches %}
 <tr>
   <td><a href="/listings?search_id={{ s.id }}">{{ s.name }}</a></td>
@@ -23,6 +25,7 @@
   <td>{{ s.last_incremental_at.strftime("%d/%m %H:%M") if s.last_incremental_at else "nunca" }}</td>
   <td>{{ s.min_score }}</td>
   <td>{{ s.chat_id }}</td>
+  <td>{{ "sensor 🛰️" if not s.notify_enabled else ("acervo" if s.notify_backlog else "alerta") }}</td>
   <td>
     <form class="inline" method="post" action="/searches/{{ s.id }}/toggle"><button>{{ "pausar" if s.active else "retomar" }}</button></form>
     <form class="inline" method="post" action="/searches/{{ s.id }}/rebaseline"><button>refazer baseline</button></form>
@@ -34,7 +37,9 @@
            <input name="chat_id" value="{{ s.chat_id }}" size="18"></p>
         <p>score <input name="min_score" type="number" value="{{ s.min_score }}" style="width:70px">
            intervalo <input name="interval_minutes" type="number" value="{{ s.interval_minutes }}" style="width:70px">
-           queda % <input name="price_drop_pct" type="number" value="{{ s.price_drop_pct }}" style="width:70px">
+           queda % <input name="price_drop_pct" type="number" value="{{ s.price_drop_pct }}" style="width:70px"></p>
+        <p><label><input type="checkbox" name="sensor" {{ "checked" if not s.notify_enabled else "" }}> sensor 🛰️</label>
+           <label><input type="checkbox" name="notify_backlog" {{ "checked" if s.notify_backlog else "" }}> notificar acervo</label>
            <button>salvar</button></p>
       </form>
     </details>

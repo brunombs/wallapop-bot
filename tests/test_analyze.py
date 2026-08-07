@@ -249,6 +249,56 @@ def test_vinculo_novo_respeita_veto_do_juiz(sf):
     assert recorder.calls == []
 
 
+# --- sensor vs alerta (T1.15): o gate mora so no enfileiramento ------------
+
+def test_sensor_alimenta_a_mediana_sem_notificar_na_descoberta(sf, cfg):
+    with sf() as s:
+        search = make_search(s, profile_key="iphone", notify_enabled=False)
+        listing = make_listing(s, search, detail_fetched=True)
+        s.add(Analysis(listing_id=listing.id, trigger="new",
+                       price_at=listing.price, profile_key="iphone"))
+        s.commit()
+        listing_id = listing.id
+    recorder = EnqueueRecorder()
+    pool = FakePool([[_extraido(listing_id)]])
+    process_pending(sf, pool, cfg, enqueue=recorder, pontuar=nota_fixa(95))
+    assert recorder.calls == []
+    with sf() as s:
+        # o sensor varre, persiste e repontua normalmente: so o envio calou.
+        analysis = s.query(Analysis).one()
+        assert (analysis.status, analysis.score) == ("done", 95)
+
+
+def test_sensor_nunca_notifica_na_queda_de_preco(sf, cfg):
+    with sf() as s:
+        search = make_search(s, profile_key="iphone", notify_enabled=False)
+        listing = make_listing(s, search, detail_fetched=True)
+        s.add(Analysis(listing_id=listing.id, trigger="price_drop",
+                       price_at=listing.price, profile_key="iphone"))
+        s.commit()
+        listing_id = listing.id
+    recorder = EnqueueRecorder()
+    pool = FakePool([[_extraido(listing_id)]])
+    process_pending(sf, pool, cfg, enqueue=recorder, pontuar=nota_fixa(95))
+    assert recorder.calls == []
+
+
+def test_notify_backlog_silencia_o_acervo_da_baseline_e_libera_depois(sf):
+    with sf() as s:
+        search = make_search(s, baseline_done=False, notify_backlog=False)
+        listing = make_listing(s, search, price=250.0)
+        s.flush()
+        # busca ainda na propria baseline, sem pedido de acervo: fica calada.
+        assert should_notify(s, listing, search, 90) is False
+        search.notify_backlog = True
+        assert should_notify(s, listing, search, 90) is True
+        search.notify_backlog = False
+        search.baseline_done = True
+        # baseline concluida: o que vem dai em diante alerta, mesmo sem
+        # notify_backlog (ele so cobre o acervo ANTERIOR ao fim da baseline).
+        assert should_notify(s, listing, search, 90) is True
+
+
 # --- confirmacao premium (T1.14): o portao antes de enfileirar --------------
 
 def test_juiz_veta_e_tira_o_anuncio_da_fila(sf, cfg):

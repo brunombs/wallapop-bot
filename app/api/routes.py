@@ -103,7 +103,8 @@ def searches_page(request: Request, msg: str = ""):
 @router.post("/searches")
 def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                   chat_id: str = Form(...), min_score: int = Form(70),
-                  interval_minutes: int = Form(5), price_drop_pct: int = Form(10)):
+                  interval_minutes: int = Form(5), price_drop_pct: int = Form(10),
+                  sensor: bool = Form(False), notify_backlog: bool = Form(False)):
     with _sf(request)() as s:
         # o centro regional que vale (painel por cima do .env) entra nos
         # api_params gravados, entao toda varredura desta busca sai com ele
@@ -119,7 +120,8 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                      api_params=json.dumps(params, ensure_ascii=False),
                      chat_id=chat_id.strip(), min_score=min_score,
                      interval_minutes=interval_minutes,
-                     price_drop_pct=price_drop_pct))
+                     price_drop_pct=price_drop_pct,
+                     notify_enabled=not sensor, notify_backlog=notify_backlog))
         s.commit()
     return _redirect("/searches",
                      f"Busca criada, {len(items)} anuncios na primeira pagina. "
@@ -165,7 +167,8 @@ def archive_search(request: Request, search_id: int):
 def update_search(request: Request, search_id: int, name: str = Form(...),
                   chat_id: str = Form(...), min_score: int = Form(...),
                   interval_minutes: int = Form(...),
-                  price_drop_pct: int = Form(...)):
+                  price_drop_pct: int = Form(...),
+                  sensor: bool = Form(False), notify_backlog: bool = Form(False)):
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
@@ -175,6 +178,8 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         search.min_score = min_score
         search.interval_minutes = interval_minutes
         search.price_drop_pct = price_drop_pct
+        search.notify_enabled = not sensor
+        search.notify_backlog = notify_backlog
         s.commit()
     return _redirect("/searches", "Busca atualizada.")
 
