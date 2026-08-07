@@ -1,7 +1,9 @@
 """Fabricas de objetos validos para os testes."""
 import itertools
+from datetime import timedelta
 
-from app.models import Listing, ListingSearch, Search
+from app.db import utcnow
+from app.models import Analysis, Listing, ListingSearch, Search
 
 _seq = itertools.count(1)
 
@@ -39,3 +41,23 @@ def make_listing(session, search=None, **kw) -> Listing:
         session.add(ListingSearch(listing_id=listing.id, search_id=search.id))
         session.flush()
     return listing
+
+
+def make_comparaveis(session, search, precos,
+                     variante="iphone_13_pro_128",
+                     profile_key="iphone") -> None:
+    """Comparaveis DE VERDADE (anuncio + analise concluida) para a mediana.
+
+    Sem eles o scorer real devolve `score=None` e alerta nenhum sai: a
+    estatistica e a unica juiza do preco. Um dia de diferenca entre eles, para
+    o teste de fluxo tambem passar pela cobertura quando ela for consultada.
+    """
+    for i, preco in enumerate(precos):
+        quando = utcnow() - timedelta(days=i + 1)
+        comp = make_listing(session, search, price=preco, first_seen_at=quando,
+                            last_seen_at=quando)
+        session.add(Analysis(listing_id=comp.id, trigger="new", status="done",
+                             profile_key=profile_key, is_product=True,
+                             variant_key=variante, condition="bom",
+                             confidence=1.0))
+    session.flush()

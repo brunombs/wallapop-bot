@@ -13,7 +13,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 
 from app import limites, retencao
-from app.ai.analyze import process_pending
+from app.ai.analyze import process_pending, repontuar_pendentes
 from app.config import Config
 from app.config_dinamica import assinatura_de_config, config_efetiva
 from app.db import now_madrid, today_madrid, utcnow
@@ -230,6 +230,8 @@ class Worker(threading.Thread):
         self._run_sweeps()
         process_pending(self._sf, self._pool, self.cfg_efetiva,
                         limit=self.cfg_efetiva.ai_budget_per_cycle)
+        self._heartbeat()
+        self._repontuar()
         self._heartbeat()
         self._check_backlog()
         self._maybe_backup()
@@ -476,6 +478,25 @@ class Worker(threading.Thread):
             notify_ops(s, text)
             set_setting(s, key, today_madrid())
             s.commit()
+
+    def _repontuar(self) -> None:
+        """Acorda a espera por comparaveis (T1.22, achado F7).
+
+        Depois da fila de IA de proposito: o lote deste ciclo acabou de
+        alimentar a base, e a analise que estava esperando pode ja ter os
+        comparaveis que faltavam.
+
+        Guardado como a faxina, e nao cru como `process_pending`: este passo
+        nao e urgente e vive de dados velhos, entao uma falha aqui pode custar
+        uma volta, nunca a varredura ou a fila do ciclo. `self.pool` (e nao
+        `self._pool`) para o repontuador usar a cadeia que vale AGORA, com a
+        troca de chave do painel ja aplicada.
+        """
+        try:
+            repontuar_pendentes(self._sf, self.pool, self.cfg_efetiva)
+        except Exception:
+            log.exception("repontuacao da espera por comparaveis falhou "
+                          "neste ciclo")
 
     def _check_backlog(self) -> None:
         with self._sf() as s:

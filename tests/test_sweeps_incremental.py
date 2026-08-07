@@ -1,11 +1,19 @@
+from datetime import timedelta
+
 import pytest
 
 from app.ai.analyze import process_pending
 from app.ai.providers import AllProvidersExhausted
+from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
-from app.sweeps import run_baseline, run_incremental, upsert_listing
+from app.sweeps import (
+    run_baseline,
+    run_full_sweep,
+    run_incremental,
+    upsert_listing,
+)
 from app.wallapop.client import WallapopBlocked
-from tests.factories import make_search
+from tests.factories import make_comparaveis, make_listing, make_search
 from tests.fakes import (
     FakePool,
     FakeWallapopClient,
@@ -282,6 +290,114 @@ def test_preco_simbolico_abaixo_do_piso_do_perfil_nao_gasta_detalhe(sf, cfg):
         # segue na fila da IA (o piso e sobre o DETALHE, nao sobre a analise)
         assert s.query(Analysis).filter_by(listing_id="isca").one().status \
             == "pending"
+
+
+def test_queda_vista_pela_incremental_realerta(sf, cfg):
+    """A queda mais comum do Wallapop e vista PRIMEIRO aqui (T1.22, achado F1).
+
+    A incremental roda a cada ~30 min e a completa uma vez por dia, e o padrao
+    do vendedor e subir o anuncio (bump) junto com a rebaja. Enquanto a
+    incremental descartava o preco anterior que `upsert_listing` devolve, a
+    queda morria: a completa do dia seguinte ja via o preco NOVO, sem nada com
+    que comparar, e o realerta nunca acontecia. Fluxo inteiro, com o scorer
+    real: 400 EUR alertados, 320 EUR vistos pela incremental.
+    """
+    with sf() as s:
+        search = make_search(s, price_drop_pct=10, min_score=70,
+                             baseline_done=False)
+        search_id = search.id
+        s.commit()
+    run_baseline(sf, FakeWallapopClient(pages=[[item("alvo", price=400.0)]]),
+                 search_id, cfg)
+    with sf() as s:
+        search = s.get(Search, search_id)
+        make_comparaveis(s, search, [380.0, 400.0, 400.0, 420.0, 400.0])
+        s.add(Analysis(listing_id="alvo", trigger="new", status="done",
+                       profile_key="iphone", is_product=True,
+                       variant_key="iphone_13_pro_128", condition="bom",
+                       confidence=1.0))
+        s.add(Notification(listing_id="alvo", search_id=search_id,
+                           chat_id=search.chat_id, reason="new",
+                           text="texto antigo", score=70, price_at=400.0,
+                           status="sent"))
+        s.commit()
+
+    client = FakeWallapopClient(pages=[[item("alvo", price=320.0, bumped=True)]])
+    run_incremental(sf, client, search_id, cfg)
+
+    with sf() as s:
+        n = s.query(Notification).filter_by(listing_id="alvo").one()
+        assert (n.status, n.reason, n.price_at) == ("pending", "price_drop", 320.0)
+        assert "PRECO CAIU" in n.text
+        # o realerta repontuou de graca com a estatistica de verdade
+        assert s.query(Analysis).filter_by(listing_id="alvo").one().score == 84
+
+
+def test_queda_pequena_na_incremental_enfileira_analise_quando_falta_retrato(sf, cfg):
+    """Sem retrato nenhum, a queda cai no caminho caro: fila de extracao.
+
+    E o mesmo par de acoes da varredura completa (`handle_price_drop` primeiro,
+    `enfileirar_analise` como plano B), e o limiar da busca vale aqui tambem.
+    """
+    search_id = _setup(sf, cfg, [item("a", price=300.0), item("b", price=300.0)])
+    client = FakeWallapopClient(
+        pages=[[item("a", price=240.0, bumped=True),
+                item("b", price=295.0, bumped=True)]])
+    run_incremental(sf, client, search_id, cfg)
+    with sf() as s:
+        pend = s.query(Analysis).filter_by(status="pending").all()
+        # queda de 20% sim, queda de 1.6% nao
+        assert [(a.listing_id, a.trigger, a.price_at) for a in pend] == [
+            ("a", "price_drop", 240.0)]
+
+
+def test_anuncio_que_volta_do_gone_volta_para_a_fila(sf, cfg):
+    """gone -> reaparece era silencio permanente e sem contador (T1.22, F5).
+
+    A analise pendente no momento em que o anuncio sai do ar e fechada sem IA;
+    quando o vendedor o reativa, `criado` e `vinculo_novo` sao os dois falsos e
+    nada re-enfileirava. So uma queda de preco acima do limiar o resgataria.
+    """
+    search_id = _setup(sf, cfg, [item("k0")])
+    client = FakeWallapopClient(pages=[[item("volta"), item("k0")]],
+                                details={"volta": detail("volta")})
+    assert run_incremental(sf, client, search_id, cfg) == ["volta"]
+
+    # o vendedor pausa o anuncio: a completa o marca gone e a fila fecha a
+    # pendente sem gastar requisicao
+    run_full_sweep(sf, FakeWallapopClient(pages=[[item("k0")]]), search_id, cfg)
+    process_pending(sf, FakePool([]), cfg)
+    with sf() as s:
+        assert s.get(Listing, "volta").status == "gone"
+        assert s.query(Analysis).filter_by(listing_id="volta").one().status \
+            == "skipped"
+
+    # e reativa: o anuncio volta ao feed e precisa voltar tambem para a fila
+    run_incremental(sf, FakeWallapopClient(pages=[[item("volta"), item("k0")]]),
+                    search_id, cfg)
+    with sf() as s:
+        assert s.get(Listing, "volta").status == "active"
+        assert s.query(Analysis).filter_by(listing_id="volta",
+                                           status="pending").count() == 1
+
+
+def test_anuncio_que_volta_do_gone_com_retrato_pronto_nao_regasta_ia(sf, cfg):
+    """Quem ja foi extraido uma vez nao volta para a fila: a volta ao ar nao
+    apaga o retrato, e re-analisar de graca custaria cota de verdade."""
+    search_id = _setup(sf, cfg, [item("k0")])
+    run_incremental(sf, FakeWallapopClient(pages=[[item("volta"), item("k0")]]),
+                    search_id, cfg)
+    with sf() as s:
+        analise = s.query(Analysis).filter_by(listing_id="volta").one()
+        analise.status = "done"
+        analise.is_product = True
+        s.get(Listing, "volta").status = "gone"
+        s.commit()
+    run_incremental(sf, FakeWallapopClient(pages=[[item("volta"), item("k0")]]),
+                    search_id, cfg)
+    with sf() as s:
+        assert s.get(Listing, "volta").status == "active"
+        assert s.query(Analysis).filter_by(listing_id="volta").count() == 1
 
 
 def test_heartbeat_bate_a_cada_pagina(sf, cfg):

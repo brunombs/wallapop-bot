@@ -1,4 +1,5 @@
 """Orquestrador da fila de IA: quem entra no lote, em que ordem, e o que sai."""
+import json
 from datetime import timedelta
 
 from app.ai.analyze import (
@@ -6,14 +7,15 @@ from app.ai.analyze import (
     fila_por_perfil,
     notificar_vinculo_novo,
     process_pending,
+    repontuar_pendentes,
     should_notify,
 )
 from app.ai.confirm import AVISO_SEM_JUIZ
 from app.ai.extract import MAX_ATTEMPTS, payload
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
 from app.db import utcnow
-from app.models import Analysis, Listing, Notification
-from tests.factories import make_listing, make_search
+from app.models import Analysis, Listing, Notification, Search
+from tests.factories import make_comparaveis, make_listing, make_search
 from tests.fakes import FakePool, nota_fixa
 
 
@@ -31,6 +33,16 @@ def _extraido(listing_id, **kw) -> dict:
             "model": "iphone 13 pro", "storage": 128}
     base.update(kw)
     return base
+
+
+# O payload de um anuncio JA extraido, para quem precisa de uma analise pronta
+# sem passar pelo lote. O repontuador re-DERIVA as chaves a partir daqui, entao
+# `extracted` vazio (o atalho tentador) provaria o contrario do que se quer.
+# `storage_gb` (o nome que o perfil le de verdade) e confianca cheia para o
+# resultado cair no MESMO ponto de curva que test_score.py ja confere: mediana
+# 400 EUR, anuncio a 320, desconto de 20%, nota 84.
+PAYLOAD_IPHONE = json.dumps({"is_target": True, "confidence": 1.0,
+                             "model": "iphone 13 pro", "storage_gb": 128})
 
 
 def _pendente(sf, profile_key="iphone", **listing_kw):
@@ -337,3 +349,107 @@ def test_cota_esgotada_envia_com_aviso_e_carimbo_sem_juiz(sf, cfg):
         assert n.juiz_no_envio == "sem_juiz"
         assert AVISO_SEM_JUIZ in n.text
         assert s.query(Analysis).one().score == 90  # fail-open nunca muda o numero
+
+
+# --- repontuador da espera por comparaveis (T1.22, achado F7) ---------------
+
+def _em_espera(sf, cfg, price=320.0):
+    """Um anuncio extraido de verdade que nasceu SEM comparaveis.
+
+    Passa pelo `process_pending` real de proposito: o repontuador re-deriva as
+    chaves a partir do payload gravado, e um `Analysis` montado na mao com
+    `extracted` vazio nao provaria nada.
+    """
+    with sf() as s:
+        search = make_search(s, profile_key="iphone", min_score=70)
+        search_id = search.id
+        listing = make_listing(s, search, price=price, detail_fetched=True)
+        listing_id = listing.id
+        s.add(Analysis(listing_id=listing_id, trigger="new",
+                       price_at=listing.price, profile_key="iphone"))
+        s.commit()
+    extraido = _extraido(listing_id, storage_gb=128, confidence=1.0)
+    process_pending(sf, FakePool([[extraido]]), cfg, enqueue=EnqueueRecorder())
+    return search_id, listing_id
+
+
+def test_analise_sem_comparaveis_nasce_esperando(sf, cfg):
+    """O estado inicial do achado: nota nenhuma e o contador da espera."""
+    _sid, listing_id = _em_espera(sf, cfg)
+    with sf() as s:
+        analysis = s.query(Analysis).filter_by(listing_id=listing_id).one()
+        assert analysis.status == "done"
+        assert analysis.score is None
+        assert analysis.ref_kind in ("none", "carona")
+
+
+def test_repontuador_resolve_a_espera_quando_a_base_cresce(sf, cfg):
+    """A espera por comparaveis nunca terminava (T1.22, F7).
+
+    `compute_reference` promete que a notificacao ESPERA ("eles estao vindo"),
+    mas `rescore` nao tinha chamador e `score_analysis` so rodava na extracao e
+    na queda de preco: os primeiros anuncios de TODA variante nova, e o acervo
+    inteiro das primeiras semanas, ficavam sem nota para sempre.
+    """
+    search_id, listing_id = _em_espera(sf, cfg)
+    with sf() as s:
+        make_comparaveis(s, s.get(Search, search_id),
+                         [380.0, 400.0, 400.0, 420.0, 400.0])
+        s.commit()
+
+    recorder = EnqueueRecorder()
+    pool = FakePool([[{"id": listing_id, "confirmado": True,
+                       "verdict": "estado impecavel"}]])
+    assert repontuar_pendentes(sf, pool, cfg, enqueue=recorder) == 1
+
+    with sf() as s:
+        analysis = s.query(Analysis).filter_by(listing_id=listing_id).one()
+        assert analysis.ref_kind == "exact"
+        assert analysis.ref_price == 400.0
+        assert analysis.score == 84  # mediana 400, anuncio a 320: 20% off
+        assert analysis.deal_confirmed is True  # passou pelo portao premium
+    assert [(c["listing"], c["score"]) for c in recorder.calls] == [
+        (listing_id, 84)]
+
+
+def test_repontuador_nao_toca_em_quem_ja_tem_nota(sf, cfg):
+    """A base do repontuador e so a espera: `score` nulo com ref_kind none ou
+    carona. Quem ja foi julgado nao volta para a fila de graca."""
+    _sid, listing_id = _pendente(sf)
+    process_pending(sf, FakePool([[_extraido(listing_id)]]), cfg,
+                    enqueue=EnqueueRecorder(), pontuar=nota_fixa(90))
+    recorder = EnqueueRecorder()
+    assert repontuar_pendentes(sf, FakePool([]), cfg, enqueue=recorder) == 0
+    assert recorder.calls == []
+
+
+def test_repontuador_tem_teto_por_ciclo_e_comeca_pelos_mais_antigos(sf, cfg):
+    """Teto por ciclo para o repontuador nunca virar a varredura do acervo
+    inteiro num loop de 5 s; os mais antigos primeiro, e como `scored_at` e
+    reescrito a cada passagem, o rodizio cobre todo o backlog."""
+    with sf() as s:
+        search = make_search(s, profile_key="iphone", min_score=70)
+        for i in range(4):
+            listing = make_listing(s, search, price=300.0 + i)
+            s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
+                           profile_key="iphone", is_product=True, score=None,
+                           ref_kind="none", extracted=PAYLOAD_IPHONE,
+                           variant_key="iphone_13_pro_128", confidence=0.9,
+                           scored_at=utcnow() - timedelta(days=10 - i)))
+        s.commit()
+    with sf() as s:
+        antigos = {a.listing_id for a in s.query(Analysis)
+                   .order_by(Analysis.scored_at).limit(2)}
+
+    assert repontuar_pendentes(sf, FakePool([]), cfg, limite=2,
+                               enqueue=EnqueueRecorder()) == 2
+
+    with sf() as s:
+        # os dois mais antigos foram os repontuados, e por isso agora sao os
+        # dois carimbos mais NOVOS: o rodizio cobre o backlog inteiro
+        novos = {a.listing_id for a in s.query(Analysis)
+                 .order_by(Analysis.scored_at.desc()).limit(2)}
+        assert novos == antigos
+        # e continuam na espera (3 comparaveis entre si, abaixo dos 5)
+        assert all(a.score is None and a.ref_kind in ("none", "carona")
+                   for a in s.query(Analysis).all())

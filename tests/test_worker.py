@@ -172,6 +172,37 @@ class _BloqueiaUma(FakeWallapopClient):
         return super().search_page(params, next_page)
 
 
+def test_ciclo_acorda_a_espera_por_comparaveis(sf, cfg):
+    """O repontuador so existe se o ciclo o chamar (T1.22, achado F7).
+
+    Ate aqui `rescore` nao tinha chamador nenhum e `score_analysis` so rodava
+    na extracao e na queda de preco: a analise que nasceu sem comparaveis ficava
+    sem nota para sempre, mesmo depois de a variante encher de anuncios.
+    """
+    from tests.factories import make_comparaveis
+    from tests.test_analyze import PAYLOAD_IPHONE
+
+    with sf() as s:
+        search = make_search(s, profile_key="iphone", min_score=70)
+        alvo = make_listing(s, search, price=320.0)
+        alvo_id = alvo.id
+        s.add(Analysis(listing_id=alvo_id, trigger="new", status="done",
+                       profile_key="iphone", is_product=True, score=None,
+                       ref_kind="none", extracted=PAYLOAD_IPHONE,
+                       variant_key="iphone_13_pro_128", confidence=1.0))
+        make_comparaveis(s, search, [380.0, 400.0, 400.0, 420.0, 400.0])
+        s.commit()
+
+    worker, _t = _worker(sf, cfg)
+    worker.loop_once()
+
+    with sf() as s:
+        analise = s.query(Analysis).filter_by(listing_id=alvo_id).one()
+        assert analise.ref_kind == "exact"
+        assert analise.score == 84
+        assert s.query(Notification).filter_by(listing_id=alvo_id).count() == 1
+
+
 def _duas_buscas(s):
     azarada = make_search(s, name="azarada",
                           api_params='{"keywords": "azarada"}')

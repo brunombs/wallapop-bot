@@ -153,6 +153,43 @@ def _garante_vinculo(session: Session, listing_id: str, search_id: int) -> bool:
     return False
 
 
+def _tem_retrato(session: Session, listing_id: str) -> bool:
+    """O anuncio ja foi extraido pelo menos uma vez?"""
+    return session.execute(select(Analysis.id).where(
+        Analysis.listing_id == listing_id,
+        Analysis.status == "done")).first() is not None
+
+
+def queda_de_preco(session: Session, cfg: Config, listing: Listing,
+                   prev_price: float | None, drop_threshold: float) -> int:
+    """A queda de preco, tratada IGUAL nos tres caminhos que a observam.
+
+    Os tres sao a varredura completa, a incremental e o detalhe re-buscado, e
+    ate a T1.22 so o primeiro chamava o handler: a incremental roda a cada ~30
+    min e a completa uma vez ao dia, entao quase toda queda era vista primeiro
+    pela incremental, morria ali, e a completa do dia seguinte ja encontrava o
+    preco NOVO, sem nada com que comparar. O sinal mais forte de oportunidade
+    do sistema sumia em silencio.
+
+    A dupla e a mesma da T1.16: anuncio com retrato repontua de graca e
+    realerta reutilizando a linha do par; anuncio sem retrato nenhum cai no
+    caminho caro da extracao, e so acima do limiar da busca (`price_drop_pct`),
+    porque ai a queda esta pagando uma requisicao de IA.
+
+    Devolve quantas quedas contam para o resultado da varredura.
+    """
+    if not prev_price or listing.price >= prev_price:
+        return 0
+    tratadas = handle_price_drop(session, cfg, listing, prev_price)
+    if tratadas is not None:
+        return tratadas
+    drop_pct = 100 * (prev_price - listing.price) / prev_price
+    if (drop_pct >= drop_threshold
+            and enfileirar_analise(session, listing, "price_drop")):
+        return 1
+    return 0
+
+
 def upsert_listing(session: Session, search: Search,
                    item: dict) -> tuple[Listing, bool, float | None, bool]:
     """Grava o anuncio (global) e o vinculo com a busca que o viu.
@@ -165,6 +202,7 @@ def upsert_listing(session: Session, search: Search,
     listing = session.get(Listing, item["id"])
     criado = listing is None
     prev_price: float | None = None
+    ressuscitou = False
     if criado:
         listing = Listing(
             id=item["id"], title=item["title"],
@@ -199,7 +237,17 @@ def upsert_listing(session: Session, search: Search,
         listing.last_seen_at = utcnow()
         if listing.status == "gone":
             listing.status = "active"
+            ressuscitou = True
     vinculo_novo = _garante_vinculo(session, listing.id, search.id)
+    if ressuscitou and not _tem_retrato(session, listing.id):
+        # Pausar e reativar o anuncio e rotina de vendedor no Wallapop, e a
+        # analise que estava pendente na hora em que ele saiu do ar foi fechada
+        # sem IA (`_fechar_sem_ia`). Na volta, `criado` e `vinculo_novo` sao os
+        # dois falsos e nada mais o re-enfileirava: silencio permanente e sem
+        # contador, so quebrado por uma queda de preco acima do limiar. Quem ja
+        # tem retrato NAO volta para a fila: a volta ao ar nao apaga o que ja
+        # foi extraido, e re-extrair custaria cota de verdade.
+        enfileirar_analise(session, listing, "new")
     return listing, criado, prev_price, vinculo_novo
 
 
@@ -251,12 +299,25 @@ def apply_detail(listing: Listing, detail: dict) -> float | None:
     return anterior
 
 
-def _aplica_detalhes(session: Session, fetched: dict[str, dict]) -> None:
+def _aplica_detalhes(session: Session, cfg: Config, fetched: dict[str, dict],
+                     drop_threshold: float) -> int:
+    """Aplica os detalhes buscados e devolve quantas quedas eles revelaram.
+
+    O detalhe traz o preco de dentro do anuncio, que as vezes ja caiu enquanto
+    a pagina da busca ainda mostra o antigo. Ate a T1.22 esse caminho so
+    gravava o `PricePoint` e calava: o re-detalhe semanal (`rebuscar`) so pega
+    anuncio ativo e, por definicao, ja com retrato, ou seja, exatamente quem
+    teria realertado de graca.
+    """
+    quedas = 0
     for listing_id, det in fetched.items():
         listing = session.get(Listing, listing_id)
         anterior = apply_detail(listing, det)
         if anterior is not None:
             session.add(PricePoint(listing_id=listing.id, price=listing.price))
+            quedas += queda_de_preco(session, cfg, listing, anterior,
+                                     drop_threshold)
+    return quedas
 
 
 def _detalhe_vencido(listing: Listing, agora: datetime) -> bool:
@@ -323,6 +384,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
     with sf() as s:
         search = s.get(Search, search_id)
         params = params_for_sweep(json.loads(search.api_params), incremental=True)
+        drop_threshold = search.price_drop_pct
     new_ids: list[str] = []
     known_streak = 0
     details_left = cfg.detail_budget_per_cycle
@@ -335,7 +397,14 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
         with sf() as s:
             search = s.get(Search, search_id)
             for it in items:
-                listing, criado, _prev, vinculo_novo = upsert_listing(s, search, it)
+                listing, criado, prev_price, vinculo_novo = upsert_listing(
+                    s, search, it)
+                if not criado:
+                    # A queda vista aqui vale tanto quanto a que a completa ve,
+                    # e chega antes: a incremental roda a cada ~30 min, a
+                    # completa uma vez ao dia, e o combo bump+rebaja (o padrao
+                    # mais comum do Wallapop) passa primeiro por este laco.
+                    queda_de_preco(s, cfg, listing, prev_price, drop_threshold)
                 if vinculo_novo:
                     # Novo para esta busca, mesmo que o anuncio ja fosse
                     # conhecido por outra: o streak recomeca aqui.
@@ -371,7 +440,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
             _bate(heartbeat)
         if fetched:
             with sf() as s:
-                _aplica_detalhes(s, fetched)
+                _aplica_detalhes(s, cfg, fetched, drop_threshold)
                 s.commit()
         _bate(heartbeat)
         if not items or not next_page:
@@ -496,21 +565,12 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
                 if vinculo_novo:
                     result.new += 1
                     notificar_vinculo_novo(s, listing, search)
-                if prev_price and listing.price < prev_price:
-                    # Anuncio que JA tem retrato: a queda repontua de graca e
-                    # realerta reutilizando a linha existente (T1.16), sem
-                    # gastar IA de novo. `None` e o anuncio que ainda nao foi
-                    # extraido nenhuma vez (ex: veio de um baseline silencioso):
-                    # esse cai no caminho velho, caro, de baixo.
-                    handled = handle_price_drop(s, cfg, listing, prev_price)
-                    if handled is not None:
-                        result.drops += handled
-                    else:
-                        drop_pct = (100 * (prev_price - listing.price)
-                                   / prev_price)
-                        if (drop_pct >= drop_threshold
-                                and enfileirar_analise(s, listing, "price_drop")):
-                            result.drops += 1
+                # Anuncio que JA tem retrato: a queda repontua de graca e
+                # realerta reutilizando a linha existente (T1.16), sem gastar
+                # IA de novo. Sem retrato nenhum (ex: veio de um baseline
+                # silencioso), cai no caminho velho e caro da extracao.
+                result.drops += queda_de_preco(s, cfg, listing, prev_price,
+                                               drop_threshold)
             # O que sobrou do orcamento vai para os detalhes vencidos.
             for listing_id in rebuscar[:max(0, details_left)]:
                 details_left -= 1
@@ -527,7 +587,7 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
             _bate(heartbeat)
         with sf() as s:
             if fetched:
-                _aplica_detalhes(s, fetched)
+                result.drops += _aplica_detalhes(s, cfg, fetched, drop_threshold)
             if not items or not next_page:
                 result.completed = True
             # O cursor e gravado A CADA PAGINA: interrompida no meio (bloqueio,

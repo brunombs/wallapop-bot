@@ -4,7 +4,7 @@ from datetime import timedelta
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
 from app.sweeps import run_baseline, run_full_sweep
-from tests.factories import make_search
+from tests.factories import make_comparaveis, make_search
 from tests.fakes import FakeWallapopClient, detail, item, token_de_cursor
 
 
@@ -260,6 +260,51 @@ def test_completa_carimba_a_agenda_com_o_fim_e_a_cobertura_com_o_inicio(sf, cfg)
     with sf() as s:
         busca = s.get(Search, search_id)
         assert busca.last_full_sweep_at <= busca.full_sweep_done_at
+
+
+def test_queda_vista_so_no_detalhe_realerta(sf, cfg):
+    """Re-detalhe semanal: a busca traz o preco velho e so o detalhe cai.
+
+    T1.22, achado F2: `apply_detail` devolvia o preco anterior e
+    `_aplica_detalhes` so gravava o PricePoint, entao a queda vista pelo
+    detalhe (o caminho do `rebuscar`, que por definicao so pega anuncio ativo e
+    ja com retrato) nunca chamava o handler.
+    """
+    with sf() as s:
+        search = make_search(s, price_drop_pct=10, min_score=70,
+                             baseline_done=False)
+        search_id = search.id
+        s.commit()
+    run_baseline(sf, FakeWallapopClient(pages=[[item("alvo", price=400.0)]]),
+                 search_id, cfg)
+    with sf() as s:
+        search = s.get(Search, search_id)
+        make_comparaveis(s, search, [380.0, 400.0, 400.0, 420.0, 400.0])
+        s.add(Analysis(listing_id="alvo", trigger="new", status="done",
+                       profile_key="iphone", is_product=True,
+                       variant_key="iphone_13_pro_128", condition="bom",
+                       confidence=1.0))
+        s.add(Notification(listing_id="alvo", search_id=search_id,
+                           chat_id=search.chat_id, reason="new",
+                           text="texto antigo", score=70, price_at=400.0,
+                           status="sent"))
+        alvo = s.get(Listing, "alvo")
+        alvo.detail_fetched = True
+        alvo.detail_fetched_at = utcnow() - timedelta(days=8)
+        s.commit()
+
+    client = FakeWallapopClient(
+        pages=[[item("alvo", price=400.0)]],
+        details={"alvo": detail("alvo", price=320.0)})
+    result = run_full_sweep(sf, client, search_id, cfg)
+
+    assert client.detail_calls == ["alvo"]
+    assert result.drops == 1
+    with sf() as s:
+        assert s.get(Listing, "alvo").price == 320.0
+        n = s.query(Notification).filter_by(listing_id="alvo").one()
+        assert (n.status, n.reason, n.price_at) == ("pending", "price_drop", 320.0)
+        assert "PRECO CAIU" in n.text
 
 
 def test_cursor_vencido_avisa_ops(sf, cfg):

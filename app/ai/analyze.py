@@ -15,7 +15,7 @@ from sqlalchemy import or_, select
 from app.ai.confirm import confirm_batch
 from app.ai.extract import extract_batch
 from app.ai.providers import AllProvidersExhausted
-from app.ai.score import score_analysis
+from app.ai.score import rescore, score_analysis
 from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
@@ -29,6 +29,12 @@ logger = logging.getLogger(__name__)
 # orcamento esperaria para sempre, calado: analisar so com titulo e preco e
 # pior que analisar com detalhe, e MUITO melhor que nunca analisar.
 ESPERA_POR_DETALHE_MIN = 15
+
+# Teto de analises que o repontuador acorda por ciclo (ver
+# `repontuar_pendentes`). A repontuacao nao gasta cota nenhuma, mas o ciclo do
+# worker roda a cada 5 s e o acervo de producao tem dezenas de milhares de
+# linhas: sem teto, este passo sozinho passaria o ciclo inteiro no banco.
+REPONTUACAO_POR_CICLO = 50
 
 # Volta atual do revezamento entre perfis, para deslocar quem comeca. So importa
 # quando o limite e menor que o numero de perfis (orcamento quase esgotado): sem
@@ -199,6 +205,28 @@ def _price_drop_action(status: str | None, drop_pct: float, realert_pct: float,
     return "skip"
 
 
+def _queda_do_par(notif: Notification | None, listing: Listing,
+                  drop_global: float) -> float:
+    """Quanto o preco caiu DESDE O ULTIMO ENVIO daquele par (anuncio, busca).
+
+    A regua tinha de ser essa e nao era: medida contra o preco imediatamente
+    anterior, a rebaixa gradual (-6%, -6%, -6%, um comportamento comum de
+    vendedor) acumula -17% sobre o preco que o dono viu e nunca cruza os 10% em
+    passo nenhum. Quem ja recebeu o anuncio a 100 quer saber quanto ele caiu
+    desde os 100, nao desde ontem.
+
+    A regua vale nos dois sentidos: o vendedor que subiu para 200 e depois
+    "baixou" para 150 nao gera realerta para quem viu 100, porque a conta do
+    par da negativa.
+
+    Sem linha enviada (par nunca notificado, ou pendente/falho) fica a queda
+    global, que e a regua que aqueles estados usam.
+    """
+    if notif is None or notif.status != "sent" or not notif.price_at:
+        return drop_global
+    return 100 * (notif.price_at - listing.price) / notif.price_at
+
+
 def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
                       enqueue=None, pontuar=None) -> int | None:
     """Queda de preco e o sinal mais forte de oportunidade. Porte de
@@ -248,7 +276,8 @@ def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
         notif = session.execute(select(Notification).where(
             Notification.listing_id == listing.id,
             Notification.search_id == search.id)).scalars().first()
-        action = _price_drop_action(notif.status if notif else None, drop_pct,
+        action = _price_drop_action(notif.status if notif else None,
+                                    _queda_do_par(notif, listing, drop_pct),
                                     search.price_drop_pct, listing.discarded)
         if action == "skip":
             continue
@@ -389,6 +418,48 @@ def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar) -> None:
                     enqueue(s, listing, analysis, reason=analysis.trigger,
                             search=search)
         s.commit()
+
+
+def repontuar_pendentes(sf, pool, cfg: Config,
+                        limite: int = REPONTUACAO_POR_CICLO, enqueue=None,
+                        pontuar=None) -> int:
+    """Acorda a "espera por comparaveis" quando a base cresce (T1.22, F7).
+
+    `compute_reference` promete que a analise sem amostra suficiente ESPERA
+    ("eles estao vindo", `ref_kind="none"`), mas nada re-executava a
+    pontuacao: `rescore` nao tinha chamador e `score_analysis` so roda na
+    extracao e na queda de preco. Na pratica, os primeiros anuncios de TODA
+    variante nova, e o acervo inteiro das primeiras semanas de producao,
+    ficavam com `score=None` para sempre, salvo se o proprio preco caisse. O
+    contador do painel ("2 de 5") existia; a espera e que nunca terminava.
+
+    Barato por construcao: a repontuacao e PURA (sem rede, sem IA), entao o que
+    este passo custa e consulta de banco. O `carona` entra junto com o `none`
+    porque uma busca nova criada depois muda a resposta dos dois.
+
+    TETO por ciclo e ordem por `scored_at` ASC: o ciclo do worker roda a cada
+    5 s e nao pode virar uma varredura do acervo inteiro. Como cada passagem
+    reescreve `scored_at`, o rodizio cobre todo o backlog sem nunca reler o
+    mesmo pedaco.
+    """
+    if enqueue is None:
+        from app.telegram import enqueue_alert as enqueue
+    if pontuar is None:
+        pontuar = rescore
+    with sf() as s:
+        ids = list(s.execute(
+            select(Analysis.listing_id)
+            .where(Analysis.status == "done", Analysis.score.is_(None),
+                   Analysis.ref_kind.in_(("none", "carona")))
+            .order_by(Analysis.scored_at, Analysis.id)
+            .limit(limite)).scalars().all())
+    if not ids:
+        return 0
+    # O MESMO funil da extracao: pontua, passa pelo portao premium e so entao
+    # notifica. Uma nota que nasce aqui tem de valer exatamente o que vale uma
+    # que nasce no lote.
+    _resolver(sf, pool, cfg, ids, enqueue, pontuar)
+    return len(ids)
 
 
 def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,

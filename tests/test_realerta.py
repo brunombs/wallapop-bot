@@ -221,6 +221,57 @@ def test_descartado_manual_nao_reabre_mas_ainda_repontua(sf, cfg):
         assert a.score == 95
 
 
+def test_queda_fatiada_realerta_contra_o_preco_do_ultimo_envio(sf, cfg):
+    """Rebaixa gradual: -6%, -6%, e nenhum passo cruza os 10% (T1.22, F6).
+
+    A regua certa e o preco do ULTIMO ENVIO daquele par, que a propria linha de
+    Notification guarda em `price_at`: o dono ja viu o anuncio a 100 e o que
+    importa para ele e quanto caiu DESDE ENTAO, nao desde ontem.
+    """
+    with sf() as s:
+        search = make_search(s, price_drop_pct=10, min_score=70)
+        listing = make_listing(s, search, price=94.0)
+        s.add(_analise_pronta(listing))
+        s.flush()
+        s.add(Notification(listing_id=listing.id, search_id=search.id,
+                           chat_id=search.chat_id, reason="new",
+                           text="texto antigo", score=80, price_at=100.0,
+                           status="sent"))
+        s.flush()
+        # primeira fatia: -6% sobre 100, ninguem e incomodado
+        assert handle_price_drop(s, cfg, listing, 100.0,
+                                 pontuar=nota_fixa(85)) == 0
+        # segunda fatia: -6.4% sobre 94, mas -12% sobre o preco ALERTADO
+        listing.price = 88.0
+        assert handle_price_drop(s, cfg, listing, 94.0,
+                                 pontuar=nota_fixa(85)) == 1
+        s.commit()
+    with sf() as s:
+        n = s.query(Notification).one()
+        assert (n.status, n.reason, n.price_at) == ("pending", "price_drop", 88.0)
+        assert "PRECO CAIU" in n.text
+
+
+def test_preco_que_subiu_desde_o_envio_nao_realerta(sf, cfg):
+    """A regua do par tambem protege o outro lado: o vendedor que subiu para
+    200 e depois "baixou" para 150 nao merece realerta de quem viu 100."""
+    with sf() as s:
+        search = make_search(s, price_drop_pct=10, min_score=70)
+        listing = make_listing(s, search, price=150.0)
+        s.add(_analise_pronta(listing))
+        s.flush()
+        s.add(Notification(listing_id=listing.id, search_id=search.id,
+                           chat_id=search.chat_id, reason="new",
+                           text="texto antigo", score=80, price_at=100.0,
+                           status="sent"))
+        s.flush()
+        assert handle_price_drop(s, cfg, listing, 200.0,
+                                 pontuar=nota_fixa(85)) == 0
+        s.commit()
+    with sf() as s:
+        assert s.query(Notification).one().text == "texto antigo"
+
+
 def test_sensor_nunca_realerta(sf, cfg):
     with sf() as s:
         search = make_search(s, price_drop_pct=10, min_score=70,

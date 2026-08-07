@@ -329,6 +329,47 @@ class TestCorroboracaoDeSpecs:
         assert chave == "air_m2_8_256"
         assert ev.get("family") == "none"
 
+    @pytest.mark.parametrize(
+        "strong, ssd",
+        [
+            ("macbook air m1. lo vendo por 512 euros", 512),
+            ("macbook air m1, precio 512€", 512),
+            ("macbook air m1 en perfecto estado, 512 eur", 512),
+            ("macbook air m1, lo dejo en 512", 512),
+            ("macbook air m1, precio: 512", 512),
+            ("macbook air m1, precio 1024 euros", 1024),
+        ],
+    )
+    def test_numero_de_preco_nao_prova_ssd(self, strong, ssd):
+        """O eco de SSD por numero SOLTO casava com o preco (T1.22, F4).
+
+        256/512/1024 sao precos plausiveis de MacBook no Wallapop. Ler o preco
+        como armazenamento lava uma spec que ninguem provou (o campo
+        estruturado que mente, ADR 0022), contamina a cesta do 512 e pontua o
+        anuncio contra a mediana errada, que e mais cara: desconto inflado e
+        alerta falso. Sem prova, cai para a config base, como qualquer spec sem
+        eco.
+        """
+        eff, ev = _corroborate(
+            {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": ssd}, strong, "")
+        assert eff["ssd_gb"] is None
+        assert ev["ssd_gb"] == "none"
+        assert _build_variant(eff)[0] == "air_m1_8_256"  # a base, nao o preco
+
+    @pytest.mark.parametrize(
+        "strong",
+        [
+            "macbook air m1 8gb 512gb",
+            "macbook air m1 8/512",
+            "macbook air m1, ssd de 512 impecable",
+            "macbook air m1 512 gb",
+        ],
+    )
+    def test_o_eco_legitimo_de_ssd_continua_valendo(self, strong):
+        chave, _ev = _chave(
+            {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": 512}, strong)
+        assert chave == "air_m1_8_512"
+
 
 class TestIntelRefutado:
     """Os dois bracos de refutacao da OLX, com destino novo: sem chave, nunca
@@ -534,6 +575,43 @@ class TestForaDeEscopoPeloTitulo:
     def test_titulo_vazio(self):
         assert _out_of_scope("") is False
         assert _out_of_scope(None) is False
+
+    @pytest.mark.parametrize(
+        "titulo",
+        [
+            "MacBook Air 2020",
+            "Macbook air 2020 como nuevo",
+            "MacBook Air 13 2020",
+            "macbook pro 2020 con caja",
+        ],
+    )
+    def test_2020_sozinho_nao_pula(self, titulo):
+        """2020 e o ano-vala (T1.22, achado F3).
+
+        O Air M1 e de novembro de 2020 e e o Apple Silicon mais negociado do
+        Wallapop; muito vendedor nao escreve "M1" no titulo. Pular por causa do
+        ano matava justamente ele, sem detalhe, sem IA e sem ninguem saber. O
+        Intel de 2020 titulado so com o ano passa a gastar um detalhe e morre
+        depois no ramo intel da corroboracao, que e o trade correto.
+        """
+        assert _out_of_scope(titulo) is False
+
+    def test_2020_com_sinal_intel_explicito_continua_pulando(self):
+        assert _out_of_scope("MacBook Air 2020 core i5") is True
+        assert _out_of_scope("macbook pro 2020 intel") is True
+
+    def test_air_2020_intel_morre_na_corroboracao_e_nao_na_porta(self):
+        """A guarda que sustenta o fix acima: o ano ainda REFUTA la dentro.
+
+        Chip valioso alegado so no campo estruturado + 2020 no texto = o
+        cenario do ADR 0022. Sem chip nao ha chave, e o Air Intel nunca entra
+        na mediana do M1.
+        """
+        eff, ev = _corroborate(
+            {"family": "air", "chip": "m1"}, "macbook air 13 2020", "m1")
+        assert eff["chip"] is None
+        assert ev["chip_refutado"] == "m1"
+        assert _build_variant(eff)[0] is None
 
 
 class TestDefeitoGrave:

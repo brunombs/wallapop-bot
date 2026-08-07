@@ -435,6 +435,33 @@ def _chip_evidence(chip: str | None, strong: str, weak: str) -> tuple[str | None
     return None, "none"
 
 
+# O numero SOLTO de SSD ("512" sem "gb" ao lado) e o unico eco deste perfil que
+# nao exige unidade nenhuma, e por isso e o unico que colide com dinheiro:
+# 256/512/1024 sao precos plausiveis de MacBook no Wallapop, e "lo vendo por 512
+# euros" provava um SSD de 512 GB (achado F4 da revisao T1.22). O estrago nao e
+# so o rotulo: a spec do campo estruturado, que MENTE (ADR 0022), fica lavada
+# pelo PRECO, o anuncio entra na cesta do 512 e passa a ser medido contra uma
+# mediana mais cara, o que infla o desconto e produz alerta falso.
+#
+# Duas guardas, no espirito da lista de ruido do perfil Watch: nada de moeda ou
+# de unidade estranha DEPOIS do numero, e nada de palavra de preco ANTES dele. O
+# iPhone nao precisa disso (la o eco exige "gb"), e o eco legitimo do MacBook
+# tambem nao perde nada: "512gb", "8/512" e "ssd de 512" seguem provando.
+_RUIDO_APOS_SSD = (
+    r"(?!\s*(?:€|\$|(?:eur|euros?|pavos|d[oó]lares?|dias?|semanas?|meses?"
+    r"|a[nñ]os?|ciclos?|unidades?|piezas?|fotos?|km|cm|mm|wh|mah|nits?|hz)\b))"
+)
+# Cada lookbehind e de largura fixa, que e o que o `re` exige: por isso sao
+# quatro assercoes separadas em vez de uma alternancia.
+_PRECO_ANTES_SSD = (
+    r"(?<!\bpor\s)(?<!\bprecio\s)(?<!\bprecio:\s)(?<!\ben\s)"
+)
+
+
+def _ssd_solto_rx(valor: int) -> "re.Pattern[str]":
+    return re.compile(rf"{_PRECO_ANTES_SSD}\b{valor}\b{_RUIDO_APOS_SSD}")
+
+
 def _num_evidence(value, strong: str, weak: str, is_ssd: bool) -> int | None:
     """RAM/SSD: devolve o valor CANONICO se houver eco ("16gb", "8/256",
     "512" solto p/ SSD, "1tb"), senao None.
@@ -453,8 +480,8 @@ def _num_evidence(value, strong: str, weak: str, is_ssd: bool) -> int | None:
             return canon
         if re.search(rf"\b\d{{1,2}}\s*/\s*{v}\b|\b{v}\s*/\s*\d{{3,4}}\b", strong):
             return canon  # formato "8/256"
-        if is_ssd and v in _SSD_SOLO and re.search(rf"\b{v}\b", strong):
-            return canon  # 256/512 soltos nao sao ano nem tela
+        if is_ssd and v in _SSD_SOLO and _ssd_solto_rx(v).search(strong):
+            return canon  # 256/512 soltos nao sao ano nem tela (nem preco)
     if is_ssd and canon in (1024, 2048) and re.search(
         rf"\b{canon // 1024}\s*tb\b", strong
     ):
@@ -708,13 +735,25 @@ def _score_penalty(ext: dict) -> float:
 
 
 # --- Escopo comercial pelo titulo (espanhol) ---------------------------------
-# Mac Intel explicito no titulo (i5/i7, "core", anos 2006-2020) e o MacBook
+# Mac Intel explicito no titulo (i5/i7, "core", anos 2006-2019) e o MacBook
 # branco de policarbonato: nem valem a requisicao de detalhe. O "blanco" so
 # conta quando nenhum M-series aparece depois dele; "MacBook Air M1 blanco"
 # segue o caminho normal, porque ai o branco e cor, nao o modelo.
+#
+# 2020 esta FORA desta lista, e foi um achado da revisao da fase 1 (T1.22): e o
+# ano-vala. O Air M1 e de novembro de 2020 e e o Apple Silicon mais negociado do
+# Wallapop, e muito vendedor nao escreve "M1" no titulo. "MacBook Air 2020"
+# nascia `skipped`, sem detalhe e sem IA, ou seja, silencio permanente sobre o
+# modelo mais comum do escopo. O Air/Pro Intel de 2020 titulado so com o ano
+# passa a gastar uma requisicao de detalhe e morre depois no ramo intel da
+# corroboracao (sem chip corroborado nao ha chave, e sem chave nao ha alerta):
+# e o trade que este arquivo faz em todo lugar, porque uma requisicao custa
+# orcamento e um negocio perdido custa o negocio. O ano continua em
+# `_INTEL_YEAR_RX`, onde ele e evidencia de refutacao com as guardas do
+# M-series ao redor.
 _TITULO_FORA_RX = re.compile(
     r"\bintel\b|\bcore\s*i[3579]\b|\bi[3579]\b"
-    r"|\b(200[6-9]|201[0-9]|2020)\b"
+    r"|\b(200[6-9]|201[0-9])\b"
     r"|\bwhite\b|\bblanco\b(?!.*\bm[1-9])"
 )
 # Modelo DENTRO do escopo nomeado no titulo: se aparecer, o anuncio segue o
