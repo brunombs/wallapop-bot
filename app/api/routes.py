@@ -8,23 +8,27 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from app import espaco, limites
-from app.ai.extract import SEM_MOTIVO_DECLARADO
+from app.ai.extract import SEM_MOTIVO_DECLARADO, sanitize_for_prompt
 from app.config_dinamica import config_efetiva, origens
 from app.db import utcnow
 from app.models import (
     Analysis,
+    CustomProfile,
     Listing,
     ListingSearch,
     Notification,
     PricePoint,
     Search,
 )
+from app.products import get_profile
+from app.products.declarativo import key_invalida, mapa_de_sinonimos, tokens
 from app.settings_store import get_setting, set_setting, set_settings
 from app.telegram import defeitos_extraidos, send_test
 from app.wallapop.client import WallapopClient, WallapopError
@@ -671,3 +675,336 @@ def manual_backup(request: Request):
     cfg = request.app.state.cfg
     dest = run_backup(cfg.db_path, cfg.backup_dir, cfg.backup_keep)
     return _redirect("/system", f"Backup criado: {dest.name}")
+
+
+# ---------------------------------------------- geracao assistida de perfil
+#
+# T1.20: dois caminhos para o MESMO rascunho de formulario (`_normalizar_sugestao`).
+# Ver notas da tarefa 1.20 e app/products/declarativo.py.
+#
+# Caminho 1 (`POST /profiles/sugestao`): o bot pede ao proprio pool de IA.
+# Caminho 2 (`POST /profiles/sugestao/colar`): o dono pede o texto pronto
+# (`GET /profiles/sugestao/pedido`), cola em outra IA pela web (Gemini, etc.) e
+# traz a resposta de volta, para o dia em que a cota do bot tiver acabado. Sem
+# LLM nenhum aqui, entao sem cota e sem cooldown.
+#
+# Regra longa nao custa cota (a cota do bot e por REQUISICAO por dia, e as
+# regras vao uma vez por lote de 15-20 anuncios). Custa ATENCAO: quem atende o
+# volume e um modelo pequeno, e afogar a regra que separa um modelo do outro em
+# quatrocentas linhas degrada a extracao de tudo.
+MAX_PROMPT_RULES = 6000
+
+# Cooldown POR PROCESSO (`request.app.state.sugestao_last`, inicializado em
+# app/api/main.py): este bot nao tem sessao de usuario, entao um escalar basta
+# (ao contrario do dict por usuario da OLX). Mora no estado do app, e nao numa
+# variavel de modulo, para cada teste (`web`, que sobe um app novo) comecar
+# zerado, sem um teste vazar cooldown para o proximo.
+SUGESTAO_COOLDOWN_SECONDS = 20.0
+
+SUGESTAO_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "display_name": {"type": "string"},
+        "display_name_plural": {"type": "string"},
+        "noun": {"type": "string"},
+        "prompt_rules": {"type": "string"},
+        "ruido": {"type": "array", "items": {"type": "string"}},
+        "acompanha": {"type": "array", "items": {"type": "string"}},
+        "sinonimos": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"de": {"type": "string"}, "para": {"type": "string"}},
+                "required": ["de", "para"],
+            },
+        },
+    },
+    "required": ["display_name", "prompt_rules"],
+}
+
+
+class SugestaoIn(BaseModel):
+    produto: str
+
+
+class ColarIn(BaseModel):
+    texto: str
+
+
+class PerfilNovoIn(BaseModel):
+    """Um perfil criado pelo painel. Tudo dado, nada executavel."""
+
+    key: str
+    display_name: str
+    display_name_plural: str | None = None
+    noun: str | None = None
+    prompt_rules: str | None = None
+    sinonimos: dict[str, str] | None = None
+    ruido: list[str] | None = None
+    acompanha: list[str] | None = None
+    ref_price_floor_eur: int | None = None
+    example_url: str | None = None
+
+
+# Uma resposta de perfil nao passa de alguns milhares de caracteres. O teto
+# esta aqui para o caso de colar a pagina inteira por engano, e nao como
+# validacao de conteudo.
+MAX_TEXTO_COLADO = 40_000
+
+
+def _normalizar_sugestao(saida: dict) -> dict:
+    """Resposta de IA -> os campos do formulario de perfil novo.
+
+    UMA funcao, dois consumidores: a sugestao pedida ao pool e a resposta
+    colada de outra IA tem que chegar ao formulario do mesmo jeito. Duas
+    versoes divergiriam, e o dia em que a colada produzisse um formato
+    diferente seria um dia perdido procurando o erro no lugar errado.
+
+    O que sai daqui e RASCUNHO de formulario, nao configuracao gravada: o
+    truncamento existe para caber nos limites que `criar_profile` cobra
+    depois. A normalizacao do vocabulario e a mesma da porta de escrita
+    (`tokens`, `mapa_de_sinonimos`), para o dono ver no formulario exatamente o
+    que seria gravado.
+    """
+    sinonimos = mapa_de_sinonimos({
+        str(par.get("de", "")): str(par.get("para", ""))
+        for par in (saida.get("sinonimos") or [])
+        if isinstance(par, dict) and par.get("de") and par.get("para")
+    })
+    return {
+        "display_name": str(saida.get("display_name") or "")[:80],
+        "display_name_plural": str(saida.get("display_name_plural") or "")[:80],
+        "noun": str(saida.get("noun") or "")[:40],
+        "prompt_rules": str(saida.get("prompt_rules") or "")[:MAX_PROMPT_RULES],
+        "ruido": tokens(saida.get("ruido"))[:40],
+        "acompanha": tokens(saida.get("acompanha"))[:40],
+        "sinonimos": dict(list(sinonimos.items())[:40]),
+    }
+
+
+def _pedido_de_sugestao(produto: str) -> str:
+    """O texto que descreve o perfil a ser escrito.
+
+    UMA funcao, dois consumidores: a rota que chama o pool de IA e a que
+    devolve o mesmo texto para o dono colar em outra IA quando a cota daqui
+    acabar. Duas versoes divergiriam, e o dia em que a colada produzisse um
+    formato diferente do que o bot espera seria um dia perdido procurando o
+    erro no lugar errado.
+
+    O perfil generico entra como MOLDE, e nao como texto a copiar: `prompt_rules`
+    dele e o que ja prova funcionar sem catalogo (T1.6), e mostrar o formato
+    certo vale mais que qualquer instrucao sobre formato.
+    """
+    modelo = get_profile("generico")
+    return (
+        "Voce configura um robo que garimpa oportunidades de revenda no "
+        "Wallapop, Espanha.\n"
+        "Ele agrupa anuncios do MESMO produto para calcular um preco mediano "
+        "de referencia, e o erro mais caro e o mesmo produto virar dois "
+        "grupos por causa de grafia diferente.\n\n"
+        f"Produto a configurar: {sanitize_for_prompt(produto, 80)}\n\n"
+        "Responda em JSON, com exatamente estas chaves:\n"
+        "- `display_name`: o nome do produto, como aparece na tela.\n"
+        "- `display_name_plural`: o mesmo nome no plural.\n"
+        "- `noun`: como chamar este produto numa frase (ex.: relogio, teclado).\n"
+        "- `prompt_rules`: as regras que o extrator vai ler. Diga o que e `modelo` "
+        "(o produto comercial COM a geracao ou a versao) e o que e `variante` (SO a "
+        "configuracao que muda o preco dentro do mesmo modelo). Use o exemplo do "
+        "fim como MOLDE de formato e de tom.\n"
+        "- `ruido`: lista de palavras que aparecem no anuncio deste produto e NAO "
+        "ajudam a identifica-lo (acessorio, condicao, propaganda). Nao repita as "
+        "obvias de qualquer anuncio (nuevo, usado, precintado), que o robo ja "
+        "conhece. UMA PALAVRA por item: escreva \"sin\" e \"lector\" em itens "
+        "separados, nunca \"sin lector\".\n"
+        "- `acompanha`: lista do que vem JUNTO na venda e nao e o produto (caja, "
+        "cargador, factura). Uma palavra por item, pela mesma regra: \"cable\" "
+        "e \"usb\", nunca \"cable usb-c\".\n"
+        "- `sinonimos`: lista de objetos {\"de\": ..., \"para\": ...} com grafias "
+        "diferentes do mesmo nome. Aqui cada lado PODE ter mais de uma palavra "
+        "(\"iwatch\" -> \"apple watch\"), e o lado `de` tem que cobrir a frase "
+        "inteira que ele normaliza: \"reloj apple\" deixaria o \"watch\" de "
+        "\"reloj apple watch\" sobrando e duplicado.\n\n"
+        "Exemplo de `prompt_rules` de um perfil que funciona:\n"
+        f"{modelo.prompt_rules}\n"
+    )
+
+
+@router.get("/profiles/sugestao/pedido")
+def pedido_de_sugestao(produto: str = ""):
+    """O mesmo pedido, em texto, para colar em outra IA.
+
+    Existe para o dia em que a cota do bot acabar: o dono copia isto, cola no
+    Gemini pela web e traz a resposta de volta para o formulario. Nao gasta
+    requisicao nenhuma, entao nao tem cooldown nem freio de orcamento.
+    """
+    return {"pedido": _pedido_de_sugestao(produto or "ESCREVA AQUI O PRODUTO")}
+
+
+@router.post("/profiles/sugestao")
+def sugerir_profile(request: Request, body: SugestaoIn):
+    """Pede ao pool de IA um rascunho de perfil, para o dono revisar e criar.
+
+    O que volta e DADO validado por schema, que preenche o formulario. Nada e
+    gravado aqui, e nada do que o modelo escreve e executado: o dono confere no
+    fim, olhando o formulario, antes de `POST /profiles`.
+
+    `chain_analyze` (a cadeia de VOLUME, 500 requisicoes/dia) e usada de
+    proposito, e nao `chain_confirm` (20/dia, a cadeia premium que confirma
+    negocio de verdade): gastar uma requisicao escassa num botao de formulario
+    tiraria uma confirmacao de um negocio real. `complete_json` ja tenta cada
+    modelo da cadeia UMA vez e passa para o proximo (nao ha retentativa por
+    modelo nesta base), que e o mesmo efeito do `attempts=1` da OLX.
+    """
+    from app.ai.providers import AllProvidersExhausted, MalformedResponse
+
+    produto = (body.produto or "").strip()
+    if len(produto) < 3:
+        raise HTTPException(400, "Diga que produto e, com pelo menos 3 letras.")
+    if len(produto) > 80:
+        raise HTTPException(400, "Nome de produto longo demais.")
+
+    agora = time.monotonic()
+    ultima = request.app.state.sugestao_last or 0.0
+    if agora - ultima < SUGESTAO_COOLDOWN_SECONDS:
+        faltam = int(SUGESTAO_COOLDOWN_SECONDS - (agora - ultima)) + 1
+        raise HTTPException(
+            429, f"Aguarde {faltam}s antes de pedir outra sugestao.")
+
+    pool = _pool_atual(request)
+    chain = pool.chain_analyze
+    if not chain:
+        raise HTTPException(
+            503, "A IA nao esta configurada. Cadastre a chave em Sistema.")
+
+    prompt = _pedido_de_sugestao(produto)
+    try:
+        saida, _modelo = pool.complete_json(
+            chain,
+            "Voce configura perfis de produto para um robo de garimpo no "
+            "Wallapop. Responda so com o JSON pedido, nada mais.",
+            prompt,
+            response_schema=SUGESTAO_SCHEMA,
+        )
+    except AllProvidersExhausted as exc:
+        raise HTTPException(429, "A cota de IA de hoje acabou. Tente amanha.") from exc
+    except MalformedResponse as exc:
+        raise HTTPException(
+            503, f"A IA nao respondeu no formato esperado ({exc}).") from exc
+
+    if not isinstance(saida, dict):
+        raise HTTPException(503, "A IA respondeu fora do formato esperado.")
+    request.app.state.sugestao_last = agora
+    return _normalizar_sugestao(saida)
+
+
+@router.post("/profiles/sugestao/colar")
+def colar_sugestao(body: ColarIn):
+    """A volta do caminho que `/sugestao/pedido` abriu: o JSON de outra IA.
+
+    O dono copia o pedido, leva a outra IA pela web e traz a resposta. Sem
+    isto ele transcreve varios campos a mao, convertendo a lista de
+    `{de, para}` para linhas e os arrays para texto com virgula, que e
+    justamente onde se erra.
+
+    Nao chama IA nenhuma, nao gasta cota e nao tem cooldown, pelo mesmo motivo
+    de `/sugestao/pedido`: esta rota existe para quando a cota daqui acabou.
+
+    O que sai e o MESMO dicionario de `POST /profiles/sugestao`, pela mesma
+    funcao, e nada e gravado: quem cria continua sendo o dono, olhando o
+    formulario.
+    """
+    texto = (body.texto or "").strip()
+    if not texto:
+        raise HTTPException(400, "Cole a resposta da IA no campo.")
+    if len(texto) > MAX_TEXTO_COLADO:
+        raise HTTPException(
+            400,
+            f"Texto colado grande demais ({len(texto)} caracteres). Cole so o "
+            "JSON da resposta.")
+
+    # A interface web de outra IA entrega o JSON cercado por ```json e as
+    # vezes com uma frase antes ou depois. Recortar do primeiro `{` ao ultimo
+    # `}` e o que atravessa os tres casos sem depender do modelo se comportar.
+    inicio, fim = texto.find("{"), texto.rfind("}")
+    if inicio == -1 or fim <= inicio:
+        raise HTTPException(
+            400,
+            "Nao achei um JSON no que voce colou. Cole a RESPOSTA da IA (o "
+            "texto que comeca com '{'), e nao o pedido.")
+    try:
+        saida = json.loads(texto[inicio:fim + 1])
+    except ValueError as exc:
+        # O erro do parser sozinho manda o dono procurar virgula errada num
+        # texto que talvez nem seja a resposta: o proprio pedido tem chaves
+        # dentro (o exemplo de `sinonimos`), entao cola-lo por engano cai aqui
+        # e nao no teste de campo obrigatorio mais abaixo.
+        raise HTTPException(
+            400,
+            f"O JSON colado esta quebrado ({exc}). Confira se e mesmo a "
+            "RESPOSTA da IA, e nao o pedido que voce copiou para mandar a "
+            "ela.") from exc
+    if not isinstance(saida, dict):
+        raise HTTPException(400, "O JSON colado nao e um objeto com os campos do perfil.")
+    # Sem nenhum dos dois campos obrigatorios, o mais provavel e ter colado
+    # outra coisa (o pedido, um JSON de outra conversa). Dizer isso vale mais
+    # que preencher o formulario com varios campos vazios.
+    if not saida.get("display_name") and not saida.get("prompt_rules"):
+        raise HTTPException(
+            400,
+            "O JSON colado nao tem `display_name` nem `prompt_rules`. Confira "
+            "se e mesmo a resposta ao pedido do perfil.")
+    return _normalizar_sugestao(saida)
+
+
+@router.get("/profiles")
+def profiles_page(request: Request, msg: str = ""):
+    with _sf(request)() as s:
+        criados = s.execute(
+            select(CustomProfile).order_by(CustomProfile.key)).scalars().all()
+    return templates.TemplateResponse(
+        request=request, name="perfis.html", context={"msg": msg, "criados": criados})
+
+
+@router.post("/profiles")
+def criar_profile(request: Request, body: PerfilNovoIn):
+    """Cria um perfil rodando sobre o motor declarativo, sem codigo novo.
+
+    O perfil nasce VAZIO de acervo: o anuncio guarda o `profile_key` de quem o
+    coletou e nunca e reclassificado, entao os anuncios que ja existem em
+    outro perfil nao migram para ca.
+    """
+    key = (body.key or "").strip().lower()
+    motivo = key_invalida(key)
+    if motivo:
+        raise HTTPException(400, f"Identificador invalido: {motivo}")
+    if not (body.display_name or "").strip():
+        raise HTTPException(400, "O perfil precisa de um nome.")
+    if body.prompt_rules and len(body.prompt_rules) > MAX_PROMPT_RULES:
+        raise HTTPException(
+            400,
+            f"As regras tem {len(body.prompt_rules)} caracteres, e o limite e "
+            f"{MAX_PROMPT_RULES}.")
+    if body.ref_price_floor_eur is not None and body.ref_price_floor_eur < 0:
+        raise HTTPException(400, "O piso de preco nao pode ser negativo.")
+
+    with _sf(request)() as s:
+        if s.get(CustomProfile, key) is not None:
+            raise HTTPException(409, f"Ja existe um perfil com o identificador '{key}'.")
+        s.add(CustomProfile(
+            key=key,
+            display_name=body.display_name.strip(),
+            display_name_plural=(body.display_name_plural or "").strip() or None,
+            noun=(body.noun or "").strip() or None,
+            prompt_rules=body.prompt_rules,
+            # Normalizado na ESCRITA, e nao so na leitura, para o painel
+            # mostrar o que de fato vale. `declarativo.montar` normaliza de
+            # novo ao montar o perfil, e e essa segunda passada que cura o que
+            # ja esta gravado torto (nenhuma migracao faz isso).
+            sinonimos=json.dumps(mapa_de_sinonimos(body.sinonimos), ensure_ascii=False),
+            ruido=json.dumps(tokens(body.ruido), ensure_ascii=False),
+            acompanha=json.dumps(tokens(body.acompanha), ensure_ascii=False),
+            ref_price_floor_eur=body.ref_price_floor_eur,
+            example_url=(body.example_url or "").strip() or None,
+        ))
+        s.commit()
+    return {"ok": True, "key": key}

@@ -257,3 +257,66 @@ class Setting(Base):
 
     key: Mapped[str] = mapped_column(primary_key=True)
     value: Mapped[str] = mapped_column(default="")
+
+
+class CustomProfile(Base):
+    """Perfil de produto criado pelo painel, sem codigo (migracao 011, T1.20).
+
+    Roda sobre o motor de `app/products/motor.py`, o mesmo do perfil generico:
+    o que esta linha carrega e DADO (vocabulario, textos, piso), nunca logica
+    (`app/products/declarativo.montar`).
+
+    `key` vira o PREFIXO de toda chave de produto do perfil, e por isso tem o
+    mesmo limite de `Search.profile_key` e `Analysis.profile_key`
+    (`String(12)`): o prefixo come espaco do limite da chave grossa, e o que
+    for cortado sai do modelo, que e o que identifica o produto.
+    """
+
+    __tablename__ = "custom_profiles"
+
+    key: Mapped[str] = mapped_column(String(12), primary_key=True)
+    display_name: Mapped[str]
+    display_name_plural: Mapped[str | None] = mapped_column(default=None)
+    noun: Mapped[str | None] = mapped_column(default=None)
+    prompt_rules: Mapped[str | None] = mapped_column(Text, default=None)
+    # JSON guardado como TEXTO, e nao no tipo JSONB da OLX (so existe em
+    # Postgres): mesmo padrao ja usado em Listing.attrs e Analysis.risk_flags.
+    # `sinonimos` e um objeto ({"de": "para", ...}); `ruido` e `acompanha` sao
+    # listas (["token", ...]). `app/products/declarativo.py` e quem le e
+    # escreve este formato.
+    sinonimos: Mapped[str | None] = mapped_column(Text, default=None)
+    ruido: Mapped[str | None] = mapped_column(Text, default=None)
+    acompanha: Mapped[str | None] = mapped_column(Text, default=None)
+    ref_price_floor_eur: Mapped[int | None] = mapped_column(default=None)
+    example_url: Mapped[str | None] = mapped_column(Text, default=None)
+    # Desativar, nunca apagar: o anuncio guarda o `profile_key` de quem o
+    # coletou e nunca e reclassificado, entao apagar o perfil deixaria aquele
+    # acervo sendo lido com o catalogo errado, em silencio. Sem leitor nem
+    # escritor ainda nesta tarefa (a T1.20 so cria); fica pronta para a tarefa
+    # que trouxer o painel de edicao/desativacao.
+    ativo: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+    created_by: Mapped[str | None] = mapped_column(default=None)
+
+
+class ProfileOverride(Base):
+    """O que o painel sobrescreve de um perfil DE CODIGO (migracao 011).
+
+    Colunas abertas junto com `custom_profiles` para a tarefa que trouxer a
+    edicao completa do painel nao precisar de outra migracao; a T1.20 nao tem
+    leitor nem escritor desta tabela (so cria a coluna `custom_profiles`).
+    Coluna nula = usa o valor do codigo; apagar a linha restaura o perfil
+    original.
+    """
+
+    __tablename__ = "profile_overrides"
+
+    profile_key: Mapped[str] = mapped_column(String(12), primary_key=True)
+    display_name: Mapped[str | None] = mapped_column(default=None)
+    display_name_plural: Mapped[str | None] = mapped_column(default=None)
+    example_url: Mapped[str | None] = mapped_column(Text, default=None)
+    prompt_rules: Mapped[str | None] = mapped_column(Text, default=None)
+    ref_price_floor_eur: Mapped[int | None] = mapped_column(default=None)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_by: Mapped[str | None] = mapped_column(default=None)

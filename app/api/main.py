@@ -72,6 +72,10 @@ def create_app(cfg: Config | None = None,
     app.state.send_test_fn = None
     app.state.ia_pool_fn = None
     app.state.ia_test_last = 0.0  # ultimo teste de IA (cooldown do botao)
+    # cooldown da sugestao assistida de perfil (T1.20): por PROCESSO, e por
+    # isso mora no estado do app (uma instancia por processo) e nao numa
+    # sessao de usuario, que este bot nao tem.
+    app.state.sugestao_last = 0.0
 
     from app.api.routes import router
 

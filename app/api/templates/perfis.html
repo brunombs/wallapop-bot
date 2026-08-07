@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Perfis</h1>
+<p>Cria um perfil de produto sem escrever codigo (T1.20): peca uma sugestao a
+IA ou cole a resposta de outra IA, revise os campos e crie. O perfil nasce
+vazio de acervo e roda sobre o mesmo motor do perfil generico.</p>
+
+<div class="grid">
+<div>
+<h2>1. Pedir sugestao</h2>
+<p>
+  <input id="produto" placeholder="produto (ex: air fryer)" size="30">
+  <button type="button" id="btn-sugestao">Pedir sugestao a IA</button>
+</p>
+<p><a href="#" id="ver-pedido">ver o pedido para colar em outra IA</a></p>
+<textarea id="pedido-texto" rows="6" style="width:100%;display:none"
+         placeholder="pedido"></textarea>
+
+<h2>2. Colar resposta</h2>
+<p>
+  <textarea id="colado" rows="6" style="width:100%"
+           placeholder="cole aqui a resposta em JSON de outra IA"></textarea>
+</p>
+<p><button type="button" id="btn-colar">Usar texto colado</button></p>
+<p id="erro-sugestao" class="flash" style="display:none"></p>
+</div>
+
+<div>
+<h2>3. Revisar e criar</h2>
+<form id="form-criar">
+  <p><input name="key" id="key" placeholder="identificador (2-12 letras, ex: airfryer)"
+           size="24" required></p>
+  <p><input name="display_name" id="display_name" placeholder="nome exibido"
+           size="40" required></p>
+  <p><input name="display_name_plural" id="display_name_plural"
+           placeholder="nome no plural" size="40"></p>
+  <p><input name="noun" id="noun" placeholder="substantivo (ex: air fryer)" size="24"></p>
+  <p><textarea name="prompt_rules" id="prompt_rules" rows="8" style="width:100%"
+             placeholder="regras de extracao"></textarea></p>
+  <p><input name="ruido" id="ruido" placeholder="ruido, separado por virgula" size="60"></p>
+  <p><input name="acompanha" id="acompanha" placeholder="acompanha, separado por virgula"
+           size="60"></p>
+  <p><input name="sinonimos" id="sinonimos" placeholder="sinonimos: de=para, de=para"
+           size="60"></p>
+  <p><input name="example_url" id="example_url" placeholder="url de exemplo do Wallapop"
+           size="60"></p>
+  <p><button type="submit">Criar perfil</button></p>
+</form>
+</div>
+</div>
+
+<h2>Perfis criados</h2>
+<table>
+<tr><th>Chave</th><th>Nome</th><th>Criado em</th></tr>
+{% for p in criados %}
+<tr><td>{{ p.key }}</td><td>{{ p.display_name }}</td>
+<td>{{ p.created_at.strftime("%d/%m %H:%M") }}</td></tr>
+{% else %}
+<tr><td colspan="3">nenhum perfil criado ainda</td></tr>
+{% endfor %}
+</table>
+
+<script>
+function preencher(d) {
+  document.getElementById("display_name").value = d.display_name || "";
+  document.getElementById("display_name_plural").value = d.display_name_plural || "";
+  document.getElementById("noun").value = d.noun || "";
+  document.getElementById("prompt_rules").value = d.prompt_rules || "";
+  document.getElementById("ruido").value = (d.ruido || []).join(", ");
+  document.getElementById("acompanha").value = (d.acompanha || []).join(", ");
+  document.getElementById("sinonimos").value = Object.entries(d.sinonimos || {})
+    .map(function (par) { return par[0] + "=" + par[1]; }).join(", ");
+}
+
+function mostrarErro(msg) {
+  var el = document.getElementById("erro-sugestao");
+  el.style.display = "block";
+  el.textContent = msg;
+}
+
+function limparErro() {
+  var el = document.getElementById("erro-sugestao");
+  el.style.display = "none";
+  el.textContent = "";
+}
+
+async function pedirJson(url, opts) {
+  var resp = await fetch(url, opts);
+  var data = await resp.json();
+  if (!resp.ok) { throw new Error(data.detail || "erro"); }
+  return data;
+}
+
+document.getElementById("btn-sugestao").addEventListener("click", async function () {
+  limparErro();
+  var produto = document.getElementById("produto").value;
+  try {
+    var d = await pedirJson("/profiles/sugestao", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ produto: produto }),
+    });
+    preencher(d);
+  } catch (e) { mostrarErro(e.message); }
+});
+
+document.getElementById("btn-colar").addEventListener("click", async function () {
+  limparErro();
+  var texto = document.getElementById("colado").value;
+  try {
+    var d = await pedirJson("/profiles/sugestao/colar", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ texto: texto }),
+    });
+    preencher(d);
+  } catch (e) { mostrarErro(e.message); }
+});
+
+document.getElementById("ver-pedido").addEventListener("click", async function (ev) {
+  ev.preventDefault();
+  limparErro();
+  var produto = document.getElementById("produto").value;
+  try {
+    var d = await pedirJson(
+      "/profiles/sugestao/pedido?produto=" + encodeURIComponent(produto));
+    var area = document.getElementById("pedido-texto");
+    area.style.display = "block";
+    area.value = d.pedido;
+  } catch (e) { mostrarErro(e.message); }
+});
+
+document.getElementById("form-criar").addEventListener("submit", async function (ev) {
+  ev.preventDefault();
+  limparErro();
+  var sinonimos = {};
+  document.getElementById("sinonimos").value.split(",").forEach(function (par) {
+    var partes = par.split("=");
+    if (partes.length === 2 && partes[0].trim() && partes[1].trim()) {
+      sinonimos[partes[0].trim()] = partes[1].trim();
+    }
+  });
+  var body = {
+    key: document.getElementById("key").value,
+    display_name: document.getElementById("display_name").value,
+    display_name_plural: document.getElementById("display_name_plural").value || null,
+    noun: document.getElementById("noun").value || null,
+    prompt_rules: document.getElementById("prompt_rules").value || null,
+    ruido: document.getElementById("ruido").value.split(",")
+      .map(function (s) { return s.trim(); }).filter(Boolean),
+    acompanha: document.getElementById("acompanha").value.split(",")
+      .map(function (s) { return s.trim(); }).filter(Boolean),
+    sinonimos: sinonimos,
+    example_url: document.getElementById("example_url").value || null,
+  };
+  try {
+    await pedirJson("/profiles", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    window.location = "/profiles?msg=" + encodeURIComponent("Perfil criado.");
+  } catch (e) { mostrarErro(e.message); }
+});
+</script>
+{% endblock %}

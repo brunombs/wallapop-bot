@@ -646,15 +646,18 @@ def test_revisao_010_liga_o_auto_vacuum_em_banco_que_ja_existe(tmp_path):
     from alembic import command
     from sqlalchemy import create_engine
 
-    from app.db import init_db, make_engine
+    from app.db import make_engine
     from app.migrate import _cfg, run_migrations
 
     db = str(tmp_path / "legado.db")
     # engine CRU, sem os pragmas do projeto: e assim que nasce o banco que ja
-    # esta em producao, com o schema da 009 e sem auto_vacuum nenhum
+    # esta em producao, com o schema da 009 e sem auto_vacuum nenhum. Roda a
+    # cadeia de revisoes DE VERDADE ate "009" (e nao `init_db` + `stamp`,
+    # que cria o schema de HOJE): a partir da 011 (T1.20) o schema de hoje tem
+    # tabelas que a 009 ainda nao tinha, e `stamp` sem migrar de verdade
+    # deixaria o `run_migrations` abaixo tentando recriá-las.
     bruto = create_engine(f"sqlite:///{db}")
-    init_db(bruto)
-    command.stamp(_cfg(bruto), "009")
+    command.upgrade(_cfg(bruto), "009")
     bruto.dispose()
 
     con = sqlite3.connect(db)
