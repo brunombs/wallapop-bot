@@ -1,21 +1,19 @@
-import json
+"""Orquestrador da fila de IA: quem entra no lote, em que ordem, e o que sai."""
+from datetime import timedelta
 
 from app.ai.analyze import (
-    MAX_ATTEMPTS,
-    build_user_prompt,
-    parse_verdict,
+    ESPERA_POR_DETALHE_MIN,
+    fila_por_perfil,
+    notificar_vinculo_novo,
     process_pending,
     should_notify,
 )
+from app.ai.extract import MAX_ATTEMPTS, payload
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
-from app.ai.stats import Stats
-from app.models import Analysis, Listing, Notification, Search
+from app.db import utcnow
+from app.models import Analysis, Listing, Notification
 from tests.factories import make_listing, make_search
-from tests.fakes import FakePool, verdict_dict
-
-import pytest
-
-from app.ai.analyze import VerdictParseError
+from tests.fakes import FakePool
 
 
 class EnqueueRecorder:
@@ -24,125 +22,189 @@ class EnqueueRecorder:
 
     def __call__(self, session, listing, analysis, st, reason, search):
         self.calls.append({"listing": listing.id, "score": analysis.score,
-                           "confirmed": analysis.confirmed, "reason": reason})
+                           "reason": reason})
 
 
-def _pending(sf, **listing_kw):
+def nota_fixa(valor: int):
+    """O encaixe da T1.13: sem nota, nenhuma analise notifica (e esta certo)."""
+    def pontuar(_session, _listing, analysis, _profile):
+        analysis.score = valor
+    return pontuar
+
+
+def _extraido(listing_id, **kw) -> dict:
+    base = {"id": listing_id, "is_target": True, "confidence": 0.9,
+            "model": "iphone 13 pro", "storage": 128}
+    base.update(kw)
+    return base
+
+
+def _pendente(sf, profile_key="iphone", **listing_kw):
+    listing_kw.setdefault("detail_fetched", True)
     with sf() as s:
-        search = make_search(s)
+        search = make_search(s, profile_key=profile_key)
         listing = make_listing(s, search, **listing_kw)
-        s.add(Analysis(listing_id=listing.id, trigger="new", price_at=listing.price))
+        s.add(Analysis(listing_id=listing.id, trigger="new",
+                       price_at=listing.price, profile_key=profile_key))
         s.commit()
         return search.id, listing.id
 
 
-def test_parse_verdict_valida_score_e_summary():
-    verdict = parse_verdict(verdict_dict(score=91))
-    assert verdict.score == 91
-    assert verdict.model_key == "apple iphone 13 pro"
-    with pytest.raises(VerdictParseError):
-        parse_verdict({"score": "alto", "summary": "x"})
-    with pytest.raises(VerdictParseError):
-        parse_verdict(verdict_dict(score=101))
-    with pytest.raises(VerdictParseError):
-        parse_verdict(verdict_dict(summary=""))
-
-
-def test_prompt_contem_fatos_do_anuncio(sf):
-    with sf() as s:
-        search = make_search(s)
-        listing = make_listing(s, search, title="iPhone 13 Pro 128GB",
-                               price=200.0, description="pantalla rota")
-    prompt = build_user_prompt(listing, Stats(275.0, 4, 25, 27, None, 0))
-    assert "iPhone 13 Pro 128GB" in prompt
-    assert "200" in prompt
-    assert "mediana dos ativos 275" in prompt
-    assert "pantalla rota" in prompt
-
-
-def test_prompt_declara_envio_em_tres_estados(sf):
-    with sf() as s:
-        search = make_search(s)
-        casos = [(make_listing(s, search, shipping=valor), esperado)
-                 for valor, esperado in ((True, "sim"), (False, "nao"),
-                                         (None, "desconhecido"))]
-    for listing, esperado in casos:
-        prompt = build_user_prompt(listing, Stats(None, 0, None, None, None, 0))
-        assert f"ENVIO: {esperado}\n" in prompt
-
-
-def test_score_baixo_nao_confirma_nem_notifica(sf, cfg):
-    _search_id, listing_id = _pending(sf)
-    pool = FakePool([verdict_dict(score=40)])
-    recorder = EnqueueRecorder()
-    assert process_pending(sf, pool, cfg, enqueue=recorder) == 1
-    assert len(pool.calls) == 1  # so a analise barata
-    assert recorder.calls == []
+def test_lote_extrai_e_a_analise_fica_pronta(sf, cfg):
+    _sid, listing_id = _pendente(sf)
+    pool = FakePool([[_extraido(listing_id, condition="excelente")]])
+    assert process_pending(sf, pool, cfg, enqueue=EnqueueRecorder()) == 1
+    assert len(pool.calls) == 1  # um lote, uma requisicao
     with sf() as s:
         analysis = s.query(Analysis).one()
-        assert (analysis.status, analysis.score, analysis.confirmed) == ("done", 40, False)
+        assert (analysis.status, analysis.is_product) == ("done", True)
+        assert analysis.variant_key == "iphone_13_pro_128"
+        assert payload(analysis)["evidence"]
 
 
-def test_candidato_confirma_e_notifica(sf, cfg):
-    _search_id, listing_id = _pending(sf)
-    pool = FakePool([verdict_dict(score=75), verdict_dict(score=82)])
+def test_sem_nota_ninguem_e_notificado(sf, cfg):
+    """A extracao nao produz nota neste desenho: ela vem da estatistica (T1.13)."""
+    _pendente(sf)
     recorder = EnqueueRecorder()
-    process_pending(sf, pool, cfg, enqueue=recorder)
-    assert len(pool.calls) == 2
-    assert pool.calls[1]["chain"] == ["fake-confirm"]
-    assert pool.calls[1]["exclude"] == {"fake-analyze"}
-    assert recorder.calls == [{"listing": listing_id, "score": 82,
-                               "confirmed": True, "reason": "new"}]
-
-
-def test_confirmacao_esgotada_notifica_sem_confirmar(sf, cfg):
-    _sid, listing_id = _pending(sf)
-    pool = FakePool([verdict_dict(score=75), AllProvidersExhausted("fim")])
-    recorder = EnqueueRecorder()
-    process_pending(sf, pool, cfg, enqueue=recorder)
-    assert recorder.calls == [{"listing": listing_id, "score": 75,
-                               "confirmed": False, "reason": "new"}]
-
-
-def test_confirmacao_derruba_score_e_silencia(sf, cfg):
-    _pending(sf)
-    pool = FakePool([verdict_dict(score=75), verdict_dict(score=55)])
-    recorder = EnqueueRecorder()
+    with sf() as s:
+        listing_id = s.query(Listing).one().id
+    pool = FakePool([[_extraido(listing_id)]])
     process_pending(sf, pool, cfg, enqueue=recorder)
     assert recorder.calls == []
     with sf() as s:
-        assert s.query(Analysis).one().score == 55
+        assert s.query(Analysis).one().score is None
 
 
-def test_malformed_reenfileira_e_depois_falha(sf, cfg):
-    _pending(sf)
-    pool = FakePool([MalformedResponse("fake-analyze")] * MAX_ATTEMPTS)
-    for _ in range(MAX_ATTEMPTS):
-        process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
-    with sf() as s:
-        analysis = s.query(Analysis).one()
-        assert (analysis.status, analysis.attempts) == ("failed", MAX_ATTEMPTS)
-    # a retentativa exclui o modelo que falhou
-    assert pool.calls[1]["exclude"] == {"fake-analyze"}
+def test_com_nota_acima_do_corte_a_busca_vinculada_e_avisada(sf, cfg):
+    _sid, listing_id = _pendente(sf)
+    recorder = EnqueueRecorder()
+    process_pending(sf, FakePool([[_extraido(listing_id)]]), cfg,
+                    enqueue=recorder, pontuar=nota_fixa(88))
+    assert recorder.calls == [{"listing": listing_id, "score": 88,
+                               "reason": "new"}]
+
+
+def test_reservado_nao_notifica(sf, cfg):
+    _sid, listing_id = _pendente(sf, reserved=True)
+    recorder = EnqueueRecorder()
+    process_pending(sf, FakePool([[_extraido(listing_id)]]), cfg,
+                    enqueue=recorder, pontuar=nota_fixa(95))
+    assert recorder.calls == []
+
+
+def test_nota_abaixo_do_corte_da_busca_silencia(sf, cfg):
+    _sid, listing_id = _pendente(sf)
+    recorder = EnqueueRecorder()
+    process_pending(sf, FakePool([[_extraido(listing_id)]]), cfg,
+                    enqueue=recorder, pontuar=nota_fixa(40))
+    assert recorder.calls == []
 
 
 def test_exaustao_na_analise_preserva_a_fila(sf, cfg):
-    _pending(sf)
+    _pendente(sf)
     pool = FakePool([AllProvidersExhausted("fim")])
     assert process_pending(sf, pool, cfg, enqueue=EnqueueRecorder()) == 0
     with sf() as s:
-        assert s.query(Analysis).one().status == "pending"
+        analysis = s.query(Analysis).one()
+        assert (analysis.status, analysis.attempts) == ("pending", 0)
 
 
-def test_reservado_nao_notifica_e_verdict_refina_model_key(sf, cfg):
-    _sid, listing_id = _pending(sf, reserved=True, model_key="iphone 13 pro")
-    pool = FakePool([verdict_dict(score=90, storage="256gb"),
-                     verdict_dict(score=90, storage="256gb")])
-    recorder = EnqueueRecorder()
-    process_pending(sf, pool, cfg, enqueue=recorder)
-    assert recorder.calls == []
+def test_malformada_reenfileira_com_exclude_e_depois_falha(sf, cfg):
+    _pendente(sf)
+    for _ in range(MAX_ATTEMPTS):
+        pool = FakePool([MalformedResponse("fake-analyze", "sem json")])
+        process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
+        # a retentativa nao volta ao modelo que acabou de falhar
+        assert pool.calls[0]["exclude"] in (set(), {"fake-analyze"})
     with sf() as s:
-        assert s.get(Listing, listing_id).model_key == "apple iphone 13 pro|256gb"
+        analysis = s.query(Analysis).one()
+        assert (analysis.status, analysis.attempts) == ("failed", MAX_ATTEMPTS)
+
+
+def test_retentativa_exclui_o_provedor_que_falhou(sf, cfg):
+    _pendente(sf)
+    process_pending(sf, FakePool([MalformedResponse("fake-analyze", "x")]), cfg,
+                    enqueue=EnqueueRecorder())
+    pool = FakePool([MalformedResponse("fake-analyze", "x")])
+    process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
+    assert pool.calls[0]["exclude"] == {"fake-analyze"}
+
+
+def test_descartado_fecha_sem_gastar_ia(sf, cfg):
+    _pendente(sf, discarded=True)
+    pool = FakePool([])
+    assert process_pending(sf, pool, cfg, enqueue=EnqueueRecorder()) == 1
+    assert pool.calls == []
+    with sf() as s:
+        assert s.query(Analysis).one().status == "skipped"
+
+
+def test_anuncio_sem_detalhe_espera_e_depois_entra_no_lote(sf, cfg):
+    """O detalhe melhora a extracao, mas esperar por ele para sempre e pior."""
+    _sid, listing_id = _pendente(sf, detail_fetched=False)
+    assert process_pending(sf, FakePool([]), cfg, enqueue=EnqueueRecorder()) == 0
+    with sf() as s:
+        analysis = s.query(Analysis).one()
+        analysis.created_at = utcnow() - timedelta(
+            minutes=ESPERA_POR_DETALHE_MIN + 1)
+        s.commit()
+    pool = FakePool([[_extraido(listing_id)]])
+    assert process_pending(sf, pool, cfg, enqueue=EnqueueRecorder()) == 1
+
+
+def test_lote_nao_passa_do_tamanho_configurado(sf, cfg):
+    from dataclasses import replace
+
+    ids = []
+    with sf() as s:
+        search = make_search(s, profile_key="iphone")
+        for _ in range(5):
+            listing = make_listing(s, search, detail_fetched=True)
+            s.add(Analysis(listing_id=listing.id, trigger="new",
+                           profile_key="iphone", price_at=listing.price))
+            ids.append(listing.id)
+        s.commit()
+    pool = FakePool([[_extraido(i) for i in ids[:2]],
+                     [_extraido(i) for i in ids[2:4]],
+                     [_extraido(i) for i in ids[4:]]])
+    process_pending(sf, pool, replace(cfg, ai_batch_size=2), limit=10,
+                    enqueue=EnqueueRecorder())
+    assert [len(c["ids"]) for c in pool.calls] == [2, 2, 1]
+
+
+def test_um_lote_nunca_mistura_perfis(sf, cfg):
+    with sf() as s:
+        for chave, titulo in (("iphone", "iPhone 13 Pro"),
+                              ("rayban", "Ray-Ban Meta gen 2")):
+            search = make_search(s, profile_key=chave)
+            listing = make_listing(s, search, title=titulo, detail_fetched=True)
+            s.add(Analysis(listing_id=listing.id, trigger="new",
+                           profile_key=chave, price_at=listing.price))
+        s.commit()
+    pool = FakePool([[], []])
+    process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
+    assert [len(c["ids"]) for c in pool.calls] == [1, 1]
+    assert pool.calls[0]["schema"] != pool.calls[1]["schema"]
+
+
+def test_fila_justa_divide_o_ciclo_entre_os_perfis_com_trabalho(sf, cfg):
+    from app.ai.analyze import _fila_pendente
+
+    with sf() as s:
+        for chave, quantos in (("iphone", 6), ("rayban", 2)):
+            search = make_search(s, profile_key=chave)
+            for _ in range(quantos):
+                listing = make_listing(s, search, detail_fetched=True)
+                s.add(Analysis(listing_id=listing.id, trigger="new",
+                               profile_key=chave, price_at=listing.price))
+        s.commit()
+    with sf() as s:
+        escolhidas = fila_por_perfil(
+            s, _fila_pendente(), [Analysis.created_at, Analysis.id], 4)
+        perfis = [a.profile_key for a in escolhidas]
+    assert len(escolhidas) == 4
+    # a busca grande nao monopoliza: a pequena leva a cota dela
+    assert perfis.count("rayban") == 2
 
 
 def test_should_notify_dedup_por_preco(sf):
@@ -160,28 +222,15 @@ def test_should_notify_dedup_por_preco(sf):
         assert should_notify(s, listing, search, 90) is False
 
 
-def test_descartado_fecha_sem_gastar_ia(sf, cfg):
-    _pending(sf, discarded=True)
-    pool = FakePool([])
-    process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
-    assert pool.calls == []
+def test_vinculo_novo_alerta_sem_gastar_ia(sf):
+    recorder = EnqueueRecorder()
     with sf() as s:
-        assert s.query(Analysis).one().status == "done"
-
-
-def test_verdict_invalido_exclui_provedor_na_retentativa(sf, cfg):
-    _pending(sf)
-    pool = FakePool([verdict_dict(score=999), verdict_dict(score=50)])
-    process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
-    process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
-    assert pool.calls[1]["exclude"] == {"fake-analyze"}
-    with sf() as s:
-        from app.models import Analysis
-        analysis = s.query(Analysis).one()
-        assert (analysis.status, analysis.score) == ("done", 50)
-        assert analysis.attempts == 1
-
-
-def test_pulados_contam_no_retorno(sf, cfg):
-    _pending(sf, discarded=True)
-    assert process_pending(sf, FakePool([]), cfg, enqueue=EnqueueRecorder()) == 1
+        primeira = make_search(s, profile_key="iphone")
+        listing = make_listing(s, primeira)
+        s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
+                       score=90, profile_key="iphone"))
+        segunda = make_search(s, profile_key="iphone")
+        s.flush()
+        assert notificar_vinculo_novo(s, listing, segunda,
+                                      enqueue=recorder) is True
+    assert recorder.calls[0]["score"] == 90

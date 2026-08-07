@@ -35,11 +35,14 @@ class FakeHttp:
 
 
 def _analysis(listing, score=85, confirmed=True, defects=None, flags=None):
+    # Os defeitos vem do payload da extracao (`extracted`), nao de coluna
+    # propria: e o que o LLM disse, e o bruto e o unico lugar onde isso nao se
+    # mistura com o que o codigo derivou depois.
     return Analysis(listing_id=listing.id, trigger="new", score=score,
-                    confirmed=confirmed, summary="otimo preco",
+                    deal_confirmed=confirmed, verdict="otimo preco",
                     condition="Bom estado",
-                    defects=json.dumps(defects or []),
-                    red_flags=json.dumps(flags or []))
+                    extracted=json.dumps({"defects": defects or []}),
+                    risk_flags=json.dumps(flags or []))
 
 
 ST = Stats(median=285.0, n=41, percentile=10, pct_below=30, median_gone=None, n_gone=0)

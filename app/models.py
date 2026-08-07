@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index
+from sqlalchemy import ForeignKey, Index, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.db import utcnow
@@ -24,6 +24,9 @@ class Search(Base):
     interval_minutes: Mapped[int] = mapped_column(default=5)
     min_score: Mapped[int] = mapped_column(default=70)
     price_drop_pct: Mapped[int] = mapped_column(default=10)
+    # Perfil de produto desta busca (app/products). E daqui que sai o perfil do
+    # anuncio, carimbado na primeira busca que o viu e nunca reclassificado.
+    profile_key: Mapped[str] = mapped_column(String(12), default="generico")
     active: Mapped[bool] = mapped_column(default=True)
     archived: Mapped[bool] = mapped_column(default=False)
     baseline_done: Mapped[bool] = mapped_column(default=False)
@@ -41,6 +44,13 @@ class Listing(Base):
     price: Mapped[float]
     currency: Mapped[str] = mapped_column(default="EUR")
     attrs: Mapped[str] = mapped_column(default="{}")  # JSON marca/modelo/etc
+    # Os payloads CRUS da plataforma, guardados para reprocessar sem gastar
+    # requisicao: `raw` e o item da busca (write-once, a busca devolve o mesmo
+    # item a cada varredura e regravar so gastaria escrita) e `detail_raw` e o
+    # detalhe, que e a requisicao cara e nao se repete de graca.
+    raw: Mapped[str | None] = mapped_column(Text, default=None)
+    detail_raw: Mapped[str | None] = mapped_column(Text, default=None)
+    detail_fetched_at: Mapped[datetime | None] = mapped_column(default=None)
     model_key: Mapped[str | None] = mapped_column(default=None)
     condition: Mapped[str | None] = mapped_column(default=None)
     shipping: Mapped[bool | None] = mapped_column(default=None)  # None = desconhecido
@@ -96,34 +106,67 @@ class PricePoint(Base):
 
 
 class Analysis(Base):
+    """A analise de um anuncio: o que a IA extraiu e o que o codigo derivou.
+
+    A separacao e o contrato do desenho (ADR 0008 da OLX): `extracted` guarda o
+    payload BRUTO do LLM e nunca e recalculado, e todas as colunas derivadas
+    (chave de variante, condicao, confianca) saem dele por codigo
+    deterministico. Melhorar a corroboracao corrige o historico inteiro sem
+    gastar cota, porque a derivacao roda de novo de graca.
+    """
+
     __tablename__ = "analyses"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     listing_id: Mapped[str] = mapped_column(ForeignKey("listings.id"))
-    # perfil da primeira busca que viu o anuncio, nunca reclassificado (a
-    # fonte do perfil chega com Search.profile_key na T1.12)
-    profile_key: Mapped[str | None] = mapped_column(default=None)
     trigger: Mapped[str]  # new | price_drop
-    status: Mapped[str] = mapped_column(default="pending")  # pending | done | failed
+    # pending | done | failed | skipped ("skipped" e o anuncio que nasceu fora
+    # do escopo do perfil ou que a IA recusou: ele nao volta para a fila)
+    status: Mapped[str] = mapped_column(default="pending")
     attempts: Mapped[int] = mapped_column(default=0)
     last_provider: Mapped[str | None] = mapped_column(default=None)
     price_at: Mapped[float | None] = mapped_column(default=None)
-    model_key: Mapped[str | None] = mapped_column(default=None)
-    storage: Mapped[str | None] = mapped_column(default=None)
+    # perfil da primeira busca que viu o anuncio, nunca reclassificado
+    profile_key: Mapped[str | None] = mapped_column(String(12), default=None)
+    # None enquanto a extracao nao rodou; False e a IA dizendo que o anuncio
+    # nao e o produto do perfil, e o motivo dela mora em `extracted`
+    is_product: Mapped[bool | None] = mapped_column(default=None)
+    # JSON: payload bruto do LLM + `evidence` + `assumed` + `unknown` +
+    # `flags` + `refused_reason`
+    extracted: Mapped[str] = mapped_column(Text, default="{}")
+    variant_key: Mapped[str | None] = mapped_column(String(80), default=None)
+    fallback_key: Mapped[str | None] = mapped_column(String(60), default=None)
     condition: Mapped[str | None] = mapped_column(default=None)
-    defects: Mapped[str] = mapped_column(default="[]")  # JSON list[str]
-    red_flags: Mapped[str] = mapped_column(default="[]")  # JSON list[str]
-    fair_price: Mapped[float | None] = mapped_column(default=None)
+    confidence: Mapped[float | None] = mapped_column(default=None)
+    # a regua de preco que a T1.13 calcula: qual mediana, de quantos anuncios,
+    # de que natureza (exact | fallback | none | carona | ambiguous)
+    ref_price: Mapped[float | None] = mapped_column(default=None)
+    ref_count: Mapped[int | None] = mapped_column(default=None)
+    ref_kind: Mapped[str | None] = mapped_column(String(12), default=None)
+    discount_pct: Mapped[float | None] = mapped_column(default=None)
     score: Mapped[int | None] = mapped_column(default=None)
-    confirmed: Mapped[bool] = mapped_column(default=False)
-    summary: Mapped[str] = mapped_column(default="")
+    score_version: Mapped[int | None] = mapped_column(default=None)
+    # o portao premium (T1.14): None = nunca julgado, e nao "reprovado"
+    deal_confirmed: Mapped[bool | None] = mapped_column(default=None)
+    confirm_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    confirm_model: Mapped[str | None] = mapped_column(default=None)
+    confirmed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # conta a vida inteira do anuncio: nunca e zerado pela invalidacao
+    confirm_count: Mapped[int] = mapped_column(default=0)
+    verdict: Mapped[str] = mapped_column(Text, default="")
+    risk_flags: Mapped[str] = mapped_column(Text, default="[]")  # JSON list[str]
     provider: Mapped[str | None] = mapped_column(default=None)
     error: Mapped[str | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     analyzed_at: Mapped[datetime | None] = mapped_column(default=None)
+    scored_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 Index("ix_analyses_status", Analysis.status)
+# As duas chaves sao o agrupamento da mediana: sem indice, cada anuncio
+# analisado varre a tabela inteira duas vezes para achar os comparaveis dele.
+Index("ix_analyses_variant_key", Analysis.variant_key)
+Index("ix_analyses_fallback_key", Analysis.fallback_key)
 
 
 class Notification(Base):

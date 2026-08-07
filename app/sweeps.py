@@ -13,6 +13,7 @@ from app.ai.stats import model_key_heuristic
 from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, PricePoint, Search
+from app.products import get_profile
 from app.wallapop.client import WallapopBlocked, WallapopError
 from app.wallapop.urlmap import params_for_sweep
 
@@ -57,9 +58,11 @@ def has_pending_analysis(session: Session, listing_id: str) -> bool:
 def profile_key_do_anuncio(session: Session, listing_id: str) -> str | None:
     """Perfil da primeira busca que viu o anuncio, nunca reclassificado.
 
-    Search ainda nao tem coluna de perfil (ela chega junto com os perfis), por
-    isso o getattr e o resultado nulo por enquanto: o caminho de escrita ja
-    esta ligado, so falta a fonte.
+    Nunca reclassificado de proposito: o mesmo anuncio pode ser coberto depois
+    por uma busca de outro perfil, e trocar o perfil no meio do caminho mudaria
+    a chave de variante do anuncio, ou seja, o grupo com quem o preco dele e
+    comparado. A mediana passaria a se mover por causa de quem entrou na busca,
+    e nao por causa do mercado.
     """
     busca = session.execute(
         select(Search).join(ListingSearch,
@@ -67,17 +70,48 @@ def profile_key_do_anuncio(session: Session, listing_id: str) -> str | None:
         .where(ListingSearch.listing_id == listing_id)
         .order_by(ListingSearch.first_seen_at, ListingSearch.search_id)
         .limit(1)).scalars().first()
-    return getattr(busca, "profile_key", None) if busca is not None else None
+    return busca.profile_key if busca is not None else None
 
 
-def enfileirar_analise(session: Session, listing: Listing, trigger: str) -> bool:
-    """Enfileira a extracao do anuncio, uma so por vez (a fila e por anuncio)."""
+def enfileirar_analise(session: Session, listing: Listing,
+                       trigger: str) -> Analysis | None:
+    """Enfileira a extracao do anuncio, uma so por vez (a fila e por anuncio).
+
+    O anuncio FORA DO ESCOPO comercial do perfil ja nasce `skipped`, e a
+    economia disso nao e a cota de IA: e a requisicao do DETALHE, que e o
+    recurso escasso de verdade (o orcamento anti-ban e por ciclo e as buscas
+    largas trazem muito mais anuncio do que ele alcanca). Filtrar so na frente
+    da IA economizaria a cota que sobra e nao a que falta.
+
+    O filtro le SO o titulo, e e do perfil: os atributos estruturados da
+    plataforma sao auto-preenchidos e pular por causa deles seria perder um
+    negocio sem nunca saber que ele existiu.
+    """
     if has_pending_analysis(session, listing.id):
+        return None
+    profile_key = profile_key_do_anuncio(session, listing.id)
+    fora = get_profile(profile_key).out_of_scope(listing.title)
+    analysis = Analysis(listing_id=listing.id, trigger=trigger,
+                        price_at=listing.price, profile_key=profile_key,
+                        status="skipped" if fora else "pending",
+                        verdict="fora do escopo do perfil" if fora else "")
+    session.add(analysis)
+    return analysis
+
+
+def vale_o_detalhe(session: Session, listing: Listing,
+                   analysis: Analysis | None) -> bool:
+    """O anuncio merece gastar uma requisicao do orcamento de detalhe?
+
+    Duas recusas, e as duas sao sobre nao pagar por informacao que nao muda
+    decisao nenhuma: o anuncio que nasceu fora do escopo do perfil, e o preco
+    SIMBOLICO abaixo do piso do perfil ("1 EUR", o "escribeme" que o vendedor
+    usa em vez de anunciar o preco real).
+    """
+    if analysis is None or analysis.status == "skipped":
         return False
-    session.add(Analysis(listing_id=listing.id, trigger=trigger,
-                         price_at=listing.price,
-                         profile_key=profile_key_do_anuncio(session, listing.id)))
-    return True
+    perfil = get_profile(analysis.profile_key)
+    return listing.price >= perfil.ref_price_floor_eur
 
 
 def _garante_vinculo(session: Session, listing_id: str, search_id: int) -> bool:
@@ -115,6 +149,11 @@ def upsert_listing(session: Session, search: Search,
                      if item["web_slug"] else ""),
             image_url=item["image_url"],
             posted_at=_posted_at(item["posted_at_ms"]),
+            # Write-once: a busca devolve o mesmo item a cada varredura, e
+            # regravar o payload em toda passagem so gastaria escrita. O que
+            # muda de verdade (preco, reservado, envio) tem coluna propria.
+            raw=json.dumps(item.get("raw"), ensure_ascii=False)
+            if item.get("raw") is not None else None,
         )
         session.add(listing)
         session.add(PricePoint(listing_id=listing.id, price=item["price"]))
@@ -147,7 +186,12 @@ def apply_detail(listing: Listing, detail: dict) -> None:
     better = model_key_heuristic(listing.title, detail["attrs"])
     if better:
         listing.model_key = better
+    # O detalhe e a requisicao CARA e nao se repete de graca: o payload cru fica
+    # guardado para reprocessar sem gastar o orcamento anti-ban de novo.
+    if detail.get("raw") is not None:
+        listing.detail_raw = json.dumps(detail["raw"], ensure_ascii=False)
     listing.detail_fetched = True
+    listing.detail_fetched_at = utcnow()
 
 
 def _fetch_detail_safe(client, listing_id: str) -> dict | None:
@@ -206,10 +250,14 @@ def run_incremental(sf, client, search_id: int, cfg: Config) -> list[str]:
                     known_streak = 0
                     new_ids.append(listing.id)
                     if criado:
-                        if details_left > 0:
+                        # A fila decide ANTES do detalhe: quem nasce fora do
+                        # escopo do perfil, ou com preco simbolico, nao gasta a
+                        # requisicao que e o recurso escasso.
+                        analysis = enfileirar_analise(s, listing, "new")
+                        if details_left > 0 and vale_o_detalhe(s, listing,
+                                                               analysis):
                             details_left -= 1
                             to_fetch.append(listing.id)
-                        enfileirar_analise(s, listing, "new")
                     else:
                         # Anuncio ja analisado por outra busca: esta avalia o
                         # proprio min_score sobre o veredito que ja existe.
@@ -283,10 +331,10 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
                 seen.add(listing.id)
                 if criado:
                     result.new += 1
-                    if details_left > 0:
+                    analysis = enfileirar_analise(s, listing, "new")
+                    if details_left > 0 and vale_o_detalhe(s, listing, analysis):
                         details_left -= 1
                         to_fetch.append(listing.id)
-                    enfileirar_analise(s, listing, "new")
                     continue
                 if vinculo_novo:
                     result.new += 1

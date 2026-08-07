@@ -23,7 +23,7 @@ from app.models import (
     Search,
 )
 from app.settings_store import get_setting, set_setting, set_settings
-from app.telegram import send_test
+from app.telegram import defeitos_extraidos, send_test
 from app.wallapop.client import WallapopClient, WallapopError
 from app.wallapop.urlmap import params_for_sweep, search_url_to_params
 from app.worker import run_backup
@@ -254,8 +254,8 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
     chart = price_svg([(p.observed_at, p.price) for p in points])
     attrs = json.loads(listing.attrs or "{}")
     analyses_view = [{"a": a,
-                      "defects": json.loads(a.defects or "[]"),
-                      "red_flags": json.loads(a.red_flags or "[]")}
+                      "defects": defeitos_extraidos(a),
+                      "red_flags": json.loads(a.risk_flags or "[]")}
                      for a in analyses]
     return templates.TemplateResponse(
         request=request, name="listing.html",

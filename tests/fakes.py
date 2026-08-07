@@ -1,4 +1,6 @@
 """Dubles de teste com a mesma interface dos objetos reais."""
+import re
+
 from app.wallapop.client import WallapopBlocked, WallapopError
 
 
@@ -47,27 +49,39 @@ class FakeWallapopClient:
         raise WallapopError("detalhe indisponivel")
 
 
-def verdict_dict(score=80, **kw) -> dict:
-    base = dict(model_key="apple iphone 13 pro", storage="128gb",
-                condition="Bom estado", defects=[], red_flags=[],
-                fair_price=280.0, score=score,
-                summary="preco abaixo da mediana, sem defeitos")
+def extraido(listing_id: str, **kw) -> dict:
+    """Um objeto da resposta do lote, indexado pelo id do anuncio."""
+    base = dict(id=listing_id, is_target=True, confidence=0.9)
     base.update(kw)
     return base
 
 
+def nota_fixa(valor: int):
+    """O encaixe da nota (T1.13): a extracao desta fase nao produz nenhuma."""
+    def pontuar(_session, _listing, analysis, _profile):
+        analysis.score = valor
+    return pontuar
+
+
 class FakePool:
-    """Mesma interface de ProviderPool.complete_json; respostas em ordem."""
+    """Mesma interface de ProviderPool.complete_json; respostas em ordem.
+
+    A extracao e em LOTE, entao a resposta util aqui e uma lista de objetos. O
+    duble ainda guarda os ids do lote (lidos do proprio prompt, pelo separador
+    `### id=`), que e como os testes conferem o fatiamento sem espiar o modulo.
+    """
 
     def __init__(self, responses):
-        self.responses = list(responses)  # dict ou Exception
+        self.responses = list(responses)  # list/dict ou Exception
         self.calls = []
         self.chain_analyze = ["fake-analyze"]
         self.chain_confirm = ["fake-confirm"]
 
-    def complete_json(self, chain, system, user, exclude=frozenset()):
+    def complete_json(self, chain, system, user, exclude=frozenset(),
+                      response_schema=None):
         self.calls.append({"chain": list(chain), "exclude": set(exclude),
-                           "user": user})
+                           "user": user, "schema": response_schema,
+                           "ids": re.findall(r"### id=(\S+)", user)})
         result = self.responses.pop(0)
         if isinstance(result, Exception):
             raise result

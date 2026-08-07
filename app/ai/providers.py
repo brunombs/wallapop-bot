@@ -96,12 +96,62 @@ def parse_chain(raw: str, provider: str = "gemini") -> list[ModelSpec]:
     return specs
 
 
-def _extract_json(text: str) -> dict:
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end <= start:
-        raise ValueError("sem objeto JSON no texto")
+def _extract_json(text: str):
+    """O primeiro objeto OU lista JSON do texto, mesmo com cerca de codigo.
+
+    A lista existe porque a extracao em lote pede um array de objetos, um por
+    anuncio. Vale o delimitador que aparece PRIMEIRO: procurar `{` antes de `[`
+    faria um array de objetos ser lido como o primeiro objeto dele, ou seja, o
+    lote inteiro viraria um anuncio so, calado.
+    """
+    candidatos = [(text.find(abre), abre, fecha)
+                  for abre, fecha in (("{", "}"), ("[", "]"))
+                  if text.find(abre) != -1]
+    if not candidatos:
+        raise ValueError("sem JSON no texto")
+    _pos, abre, fecha = min(candidatos)
+    start, end = text.find(abre), text.rfind(fecha)
+    if end <= start:
+        raise ValueError("sem JSON no texto")
     return json.loads(text[start:end + 1])
+
+
+# As chaves com que um modelo sem `responseSchema` costuma embrulhar a lista
+# que se pediu. A ordem e a da OLX (medida em producao la).
+_CHAVES_DE_EMBRULHO = ("items", "results", "data", "anuncios", "ads")
+
+_INSTRUCAO_DE_EMBRULHO = (
+    '\n\nIMPORTANTE: responda com um UNICO objeto JSON no formato '
+    '{"items": [ ... ]}, onde "items" e a lista pedida.')
+
+
+def _desembrulhar(parsed):
+    """A lista pedida, esteja ela nua ou dentro de um objeto.
+
+    Objeto SEM nenhuma chave conhecida nao e "nenhum anuncio", e a diferenca
+    custa caro: devolver `[]` aqui faria quem chama tratar o lote como omitido
+    inteiro e queimar a tentativa dos N anuncios de uma vez, empurrando todos
+    para `failed` em tres ciclos. Levantar deixa o lote voltar para a fila.
+    """
+    if isinstance(parsed, list):
+        return parsed
+    if isinstance(parsed, dict):
+        for chave in _CHAVES_DE_EMBRULHO:
+            if isinstance(parsed.get(chave), list):
+                return parsed[chave]
+        raise ValueError(f"objeto sem lista reconhecivel "
+                         f"(chaves: {sorted(parsed)[:5]})")
+    raise ValueError("resposta que nao e lista nem objeto")
+
+
+def _aceita_schema(spec: ModelSpec) -> bool:
+    """So o Gemini nao-Gemma aceita `responseSchema`.
+
+    O Groq roda `json_object` puro (sem schema nenhum) e o Gemma nao tem o
+    campo. Nos dois casos a lista e pedida por INSTRUCAO no prompt e conferida
+    no desembrulho, que e o que torna a perna de reserva utilizavel.
+    """
+    return spec.provider != "groq" and not spec.name.startswith("gemma")
 
 
 class ProviderPool:
@@ -189,10 +239,19 @@ class ProviderPool:
         self._last_call[spec.name] = self._clock()
 
     def complete_json(self, chain: list[ModelSpec], system: str, user: str,
-                      exclude=frozenset()) -> tuple[dict, str]:
+                      exclude=frozenset(),
+                      response_schema: dict | None = None) -> tuple:
+        """Primeiro modelo da cadeia que responder JSON valido.
+
+        `response_schema` e o schema JSON da resposta. Quem o aceita recebe a
+        trava de verdade (`responseSchema` do Gemini); quem nao aceita recebe a
+        mesma exigencia por instrucao no prompt, e a resposta e desembrulhada
+        aqui. Schema de array devolve `list`, e nao `dict`.
+        """
         # por que cada modelo ficou de fora, para quem chama poder distinguir
         # "acabou a cota" de "o provedor recusou a chave"
         motivos: dict[str, tuple[str, str]] = {}
+        espera_lista = (response_schema or {}).get("type") == "array"
         for spec in chain:
             if spec.name in exclude:
                 continue
@@ -204,11 +263,15 @@ class ProviderPool:
                 continue
             self._respect_interval(spec)
             self._count(spec)
+            schema = response_schema if _aceita_schema(spec) else None
+            pedido = user
+            if espera_lista and schema is None:
+                pedido += _INSTRUCAO_DE_EMBRULHO
             try:
                 if spec.provider == "groq":
-                    text = self._call_groq(spec, system, user)
+                    text = self._call_groq(spec, system, pedido)
                 else:
-                    text = self._call_gemini(spec, system, user)
+                    text = self._call_gemini(spec, system, pedido, schema)
             except _QuotaExceeded:
                 self._count(spec, burn_all=True)
                 motivos[spec.name] = ("cota", "cota do dia esgotada")
@@ -218,13 +281,15 @@ class ProviderPool:
                 motivos[spec.name] = ("provedor", str(exc) or "erro no provedor")
                 continue
             try:
-                return _extract_json(text), spec.name
+                data = _extract_json(text)
+                return (_desembrulhar(data) if espera_lista else data), spec.name
             except ValueError as exc:
                 raise MalformedResponse(spec.name, f"{spec.name}: {exc}")
         raise AllProvidersExhausted("nenhum modelo de IA disponivel agora",
                                     motivos=motivos)
 
-    def _call_gemini(self, spec: ModelSpec, system: str, user: str) -> str:
+    def _call_gemini(self, spec: ModelSpec, system: str, user: str,
+                     schema: dict | None = None) -> str:
         is_gemma = spec.name.startswith("gemma")
         text = f"{system}\n\n{user}" if is_gemma else user
         body: dict = {
@@ -233,7 +298,9 @@ class ProviderPool:
         }
         if not is_gemma:
             body["system_instruction"] = {"parts": [{"text": system}]}
-            body["generationConfig"]["response_mime_type"] = "application/json"
+            body["generationConfig"]["responseMimeType"] = "application/json"
+            if schema is not None:
+                body["generationConfig"]["responseSchema"] = schema
         url = GEMINI_URL.format(model=spec.name, key=self._cfg.gemini_api_key)
         try:
             resp = self._client().post(url, json=body)

@@ -27,7 +27,7 @@
   <td>{{ "%.0f"|format(listing.price) }}€</td>
   <td>{% if analysis and analysis.score is not none %}
         <span class="score {{ 'hot' if analysis.score >= 85 else ('good' if analysis.score >= 70 else 'meh') }}">{{ analysis.score }}</span>
-        {% if not analysis.confirmed %}<span class="badge">nao conf.</span>{% endif %}
+        {% if not analysis.deal_confirmed %}<span class="badge">nao conf.</span>{% endif %}
       {% else %}<span class="badge">sem analise</span>{% endif %}</td>
   <td>{{ listing.status }}</td>
   <td>{{ listing.first_seen_at.strftime("%d/%m %H:%M") }}</td>

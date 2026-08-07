@@ -27,11 +27,12 @@
 {% for item in analyses %}
 <fieldset>
 <legend><span class="score {{ 'hot' if item.a.score and item.a.score >= 85 else ('good' if item.a.score and item.a.score >= 70 else 'meh') }}">{{ item.a.score if item.a.score is not none else "?" }}</span>
- {{ item.a.trigger }} | {{ item.a.status }}{% if item.a.confirmed %} | confirmado{% endif %}</legend>
-<p>{{ item.a.summary }}</p>
+ {{ item.a.trigger }} | {{ item.a.status }}{% if item.a.deal_confirmed %} | confirmado{% endif %}</legend>
+<p>{{ item.a.verdict }}</p>
 {% if item.defects %}<p>Defeitos: {{ item.defects|join("; ") }}</p>{% endif %}
 {% if item.red_flags %}<p>Alertas: {{ item.red_flags|join("; ") }}</p>{% endif %}
-{% if item.a.fair_price %}<p>Preco justo estimado: {{ "%.0f"|format(item.a.fair_price) }}€</p>{% endif %}
+{% if item.a.ref_price %}<p>Referencia: {{ "%.0f"|format(item.a.ref_price) }}€ ({{ item.a.ref_kind }}, n={{ item.a.ref_count }})</p>{% endif %}
+{% if item.a.variant_key %}<p>Variante: {{ item.a.variant_key }}</p>{% endif %}
 <p><span class="badge">{{ item.a.provider or "" }} {{ item.a.analyzed_at.strftime("%d/%m %H:%M") if item.a.analyzed_at else "" }}</span></p>
 </fieldset>
 {% else %}

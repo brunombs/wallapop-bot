@@ -18,6 +18,12 @@ class Config:
     full_sweep_hour: int = 7
     confirm_margin: int = 10
     ai_budget_per_cycle: int = 10
+    # Anuncios por CHAMADA de extracao. A cota dos provedores e por requisicao
+    # por dia, entao o lote e o que multiplica o alcance de uma cota fixa: 8
+    # anuncios por chamada rendem oito vezes mais que o anuncio por chamada da
+    # versao anterior. Acima de 10 a atencao do `flash-lite` comeca a cair e ele
+    # passa a OMITIR anuncios do lote, que custa a requisicao inteira de novo.
+    ai_batch_size: int = 8
     ai_backlog_alert: int = 50
     block_alert_minutes: int = 30
     gemini_api_key: str = ""
@@ -71,6 +77,7 @@ def load_config() -> Config:
         full_sweep_hour=_get("FULL_SWEEP_HOUR", 7, int),
         confirm_margin=_get("CONFIRM_MARGIN", 10, int),
         ai_budget_per_cycle=_get("AI_BUDGET_PER_CYCLE", 10, int),
+        ai_batch_size=_get("AI_BATCH_SIZE", 8, int),
         ai_backlog_alert=_get("AI_BACKLOG_ALERT", 50, int),
         block_alert_minutes=_get("BLOCK_ALERT_MINUTES", 30, int),
         gemini_api_key=_get("GEMINI_API_KEY", "", str),

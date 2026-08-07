@@ -5,7 +5,14 @@ from app.models import Analysis, Listing, ListingSearch, Notification, Search
 from app.sweeps import run_baseline, run_incremental, upsert_listing
 from app.wallapop.client import WallapopBlocked
 from tests.factories import make_search
-from tests.fakes import FakePool, FakeWallapopClient, detail, item, verdict_dict
+from tests.fakes import (
+    FakePool,
+    FakeWallapopClient,
+    detail,
+    extraido,
+    item,
+    nota_fixa,
+)
 
 
 def _setup(sf, cfg, baseline_items):
@@ -182,8 +189,8 @@ def test_anuncio_visto_pela_busca_b_ganha_vinculo_e_analise_na_b(sf, cfg):
     run_incremental(sf, FakeWallapopClient(pages=[pagina],
                                            details={"comum": detail("comum")}),
                     id_a, cfg)
-    process_pending(sf, FakePool([verdict_dict(score=90),
-                                  verdict_dict(score=90)]), cfg)
+    process_pending(sf, FakePool([[extraido("comum")]]), cfg,
+                    pontuar=nota_fixa(90))
     with sf() as s:
         assert s.query(Notification).one().chat_id == "chatA"
 
@@ -229,3 +236,49 @@ def test_reexecutar_nao_duplica_analise(sf, cfg):
     assert run_incremental(sf, client2, search_id, cfg) == []
     with sf() as s:
         assert s.query(Analysis).filter_by(listing_id="novo9").count() == 1
+
+
+def test_fora_do_escopo_nasce_skipped_sem_gastar_detalhe_nem_ia(sf, cfg):
+    """O filtro do perfil roda na PERSISTENCIA, antes do recurso escasso.
+
+    O escasso nao e a cota de IA, e a requisicao do detalhe: filtrar so na
+    frente da IA economizaria a cota que sobra e nao a que falta.
+    """
+    with sf() as s:
+        search_id = make_search(s, profile_key="rayban",
+                               baseline_done=True).id
+        s.commit()
+    fora = item("stories1", title="Ray-Ban Stories originales")
+    dentro = item("meta1", title="Ray-Ban Meta gen 2")
+    client = FakeWallapopClient(pages=[[fora, dentro]],
+                               details={"meta1": detail("meta1"),
+                                        "stories1": detail("stories1")})
+    run_incremental(sf, client, search_id, cfg)
+
+    assert client.detail_calls == ["meta1"]  # o irmao nem custou requisicao
+    with sf() as s:
+        assert s.query(Analysis).filter_by(listing_id="stories1").one().status \
+            == "skipped"
+        assert s.query(Analysis).filter_by(listing_id="meta1").one().status \
+            == "pending"
+    # e a IA tambem nao o ve: a fila so entrega o que esta pendente
+    pool = FakePool([[extraido("meta1")]])
+    process_pending(sf, pool, cfg)
+    assert pool.calls[0]["ids"] == ["meta1"]
+
+
+def test_preco_simbolico_abaixo_do_piso_do_perfil_nao_gasta_detalhe(sf, cfg):
+    """"1 EUR" e o "escribeme" do vendedor, nao um preco: nao vale a requisicao."""
+    with sf() as s:
+        search_id = make_search(s, profile_key="iphone", baseline_done=True).id
+        s.commit()
+    client = FakeWallapopClient(
+        pages=[[item("isca", title="iPhone 15 Pro", price=1.0),
+                item("real", title="iPhone 15 Pro", price=600.0)]],
+        details={"isca": detail("isca"), "real": detail("real")})
+    run_incremental(sf, client, search_id, cfg)
+    assert client.detail_calls == ["real"]
+    with sf() as s:
+        # segue na fila da IA (o piso e sobre o DETALHE, nao sobre a analise)
+        assert s.query(Analysis).filter_by(listing_id="isca").one().status \
+            == "pending"

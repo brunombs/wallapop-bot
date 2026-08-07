@@ -83,6 +83,11 @@ def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
         "user_id": raw.get("user_id"),
         "city": (raw.get("location") or {}).get("city"),
         "image_url": urls.get("medium") or urls.get("small"),
+        # O payload CRU segue junto para ser guardado: a normalizacao de hoje
+        # descarta campos que uma regra de amanha vai querer (taxonomia,
+        # contadores, bandeiras novas da API), e sem o cru so um re-scrape os
+        # traz de volta, ao preco do orcamento anti-ban.
+        "raw": raw,
     }
 
 
@@ -134,6 +139,10 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
         "shipping": _shipping_tri(raw.get("shipping")),
         "views": views,
         "favorites": favorites,
+        # Mesma regra do item de busca, e aqui pesa mais: o detalhe e a
+        # requisicao cara, e `attrs` guarda so cinco chaves do
+        # `type_attributes` inteiro.
+        "raw": raw,
     }
 
 

@@ -116,7 +116,8 @@ def test_gemma_nao_usa_system_instruction(cfg, sf):
     pool.complete_json(pool.chain_analyze, "SISTEMA", "usuario")
     body = pool._http.calls[0]["json"]
     assert "system_instruction" not in body
-    assert "response_mime_type" not in body["generationConfig"]
+    assert "responseMimeType" not in body["generationConfig"]
+    assert "responseSchema" not in body["generationConfig"]
     assert "SISTEMA" in body["contents"][0]["parts"][0]["text"]
 
 
@@ -208,3 +209,53 @@ def test_dia_da_cota_usa_o_fuso_do_provedor_nao_o_de_madri():
     agora_madrid = datetime(2026, 8, 6, 8, 30, tzinfo=ZoneInfo("Europe/Madrid"))
     assert dia_da_cota("gemini", agora_madrid) == "2026-08-05"
     assert dia_da_cota("groq", agora_madrid) == "2026-08-06"
+
+
+_LOTE = {"type": "array", "items": {"type": "object"}}
+
+
+def test_gemini_manda_o_schema_como_trava_da_resposta(cfg, sf):
+    pool = _pool(cfg, sf, [_gem('[{"id": "a"}]')])
+    data, _model = pool.complete_json(pool.chain_analyze, "s", "u",
+                                      response_schema=_LOTE)
+    gen = pool._http.calls[0]["json"]["generationConfig"]
+    assert gen["responseMimeType"] == "application/json"
+    assert gen["responseSchema"] == _LOTE
+    assert gen["temperature"] == 0.2
+    assert data == [{"id": "a"}]
+
+
+def test_lista_nua_e_lida_como_lista_e_nao_como_o_primeiro_objeto(cfg, sf):
+    """Procurar `{` antes de `[` faria o lote inteiro virar um anuncio so."""
+    pool = _pool(cfg, sf, [_gem('[{"id": "a"}, {"id": "b"}]')])
+    data, _ = pool.complete_json(pool.chain_analyze, "s", "u",
+                                 response_schema=_LOTE)
+    assert data == [{"id": "a"}, {"id": "b"}]
+
+
+def test_groq_pede_embrulho_no_prompt_e_desembrulha_a_resposta(cfg, sf):
+    pool = _pool(cfg, sf, [_groq('{"items": [{"id": "a"}]}')],
+                 gemini_analyze_models="m1:2:0", groq_api_key="grk",
+                 groq_model="g")
+    data, model = pool.complete_json(pool.chain_analyze, "s", "u",
+                                     exclude={"m1"}, response_schema=_LOTE)
+    assert (data, model) == ([{"id": "a"}], "g")
+    pedido = pool._http.calls[0]["json"]["messages"][1]["content"]
+    assert '{"items": [ ... ]}' in pedido
+
+
+def test_gemma_tambem_recebe_a_instrucao_de_embrulho(cfg, sf):
+    pool = _pool(cfg, sf, [_gem('{"results": [{"id": "a"}]}')],
+                 gemini_analyze_models="gemma-4-31b-it:10:0")
+    data, _ = pool.complete_json(pool.chain_analyze, "s", "u",
+                                 response_schema=_LOTE)
+    assert data == [{"id": "a"}]
+    enviado = pool._http.calls[0]["json"]["contents"][0]["parts"][0]["text"]
+    assert "IMPORTANTE" in enviado
+
+
+def test_objeto_sem_lista_reconhecivel_nao_vira_lote_vazio(cfg, sf):
+    """`[]` aqui faria o lote inteiro contar como omitido e queimar tentativa."""
+    pool = _pool(cfg, sf, [_gem('{"anuncio": {"id": "a"}}')])
+    with pytest.raises(MalformedResponse):
+        pool.complete_json(pool.chain_analyze, "s", "u", response_schema=_LOTE)

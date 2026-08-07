@@ -38,6 +38,14 @@ def send_test(token: str, chat_id: str, http=None) -> tuple[bool, str]:
     return False, str(data.get("description") or "falha desconhecida")
 
 
+def defeitos_extraidos(analysis: Analysis) -> list:
+    """A lista `defects` do payload da extracao, ou vazia."""
+    from app.ai.extract import payload
+
+    defeitos = payload(analysis).get("defects") or []
+    return defeitos if isinstance(defeitos, list) else [defeitos]
+
+
 def _emoji(score: int | None) -> str:
     value = score or 0
     if value >= 85:
@@ -64,10 +72,13 @@ def render_alert(listing: Listing, analysis: Analysis, st, reason: str,
             lines.append("Queda de preco")
     if analysis.condition:
         lines.append(f"Estado: {html.escape(analysis.condition)}")
-    defects = json.loads(analysis.defects or "[]")
+    # Os defeitos moram no payload da extracao, e nao numa coluna propria: eles
+    # sao o que o LLM disse, e o payload bruto e o unico lugar onde o que ele
+    # disse nao se mistura com o que o codigo derivou depois.
+    defects = [str(d) for d in (defeitos_extraidos(analysis) or [])]
     if defects:
         lines.append("Defeitos: " + html.escape("; ".join(defects)))
-    red_flags = json.loads(analysis.red_flags or "[]")
+    red_flags = json.loads(analysis.risk_flags or "[]")
     if red_flags:
         lines.append("Alertas: " + html.escape("; ".join(red_flags)))
     extras = []
@@ -77,9 +88,9 @@ def render_alert(listing: Listing, analysis: Analysis, st, reason: str,
         extras.append(html.escape(listing.city))
     extras.append(f"{listing.views} views, {listing.favorites} favs")
     lines.append(" | ".join(extras))
-    if analysis.summary:
-        lines.append(html.escape(analysis.summary))
-    if not analysis.confirmed:
+    if analysis.verdict:
+        lines.append(html.escape(analysis.verdict))
+    if not analysis.deal_confirmed:
         lines.append("(score nao confirmado, cota premium esgotada)")
     return "\n".join(lines)
 
