@@ -10,8 +10,15 @@
      score minimo <input name="min_score" type="number" value="70" min="0" max="100" style="width:70px">
      intervalo (min) <input name="interval_minutes" type="number" value="5" min="1" style="width:70px">
      queda (%) <input name="price_drop_pct" type="number" value="10" min="1" style="width:70px"></p>
+  <p>tipo de produto
+     <select name="profile_key">
+       {% for p in perfis %}
+       <option value="{{ p.key }}" {{ "selected" if p.key == "generico" else "" }}>{{ p.display_name }}</option>
+       {% endfor %}
+     </select></p>
   <p><label><input type="checkbox" name="sensor"> sensor 🛰️ (varre e alimenta a mediana, nunca notifica)</label>
      <label><input type="checkbox" name="notify_backlog"> notificar acervo (alerta tambem o que a baseline encontrar)</label>
+     <span class="badge">(sem efeito ate o fluxo de acervo existir)</span>
      <button type="submit">Criar e validar</button></p>
 </form>
 </fieldset>
@@ -38,8 +45,15 @@
         <p>score <input name="min_score" type="number" value="{{ s.min_score }}" style="width:70px">
            intervalo <input name="interval_minutes" type="number" value="{{ s.interval_minutes }}" style="width:70px">
            queda % <input name="price_drop_pct" type="number" value="{{ s.price_drop_pct }}" style="width:70px"></p>
+        <p>tipo de produto
+           <select name="profile_key">
+             {% for p in perfis %}
+             <option value="{{ p.key }}" {{ "selected" if p.key == s.profile_key else "" }}>{{ p.display_name }}</option>
+             {% endfor %}
+           </select></p>
         <p><label><input type="checkbox" name="sensor" {{ "checked" if not s.notify_enabled else "" }}> sensor 🛰️</label>
            <label><input type="checkbox" name="notify_backlog" {{ "checked" if s.notify_backlog else "" }}> notificar acervo</label>
+           <span class="badge">(sem efeito ate o fluxo de acervo existir)</span>
            <button>salvar</button></p>
       </form>
     </details>

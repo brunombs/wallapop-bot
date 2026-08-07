@@ -73,6 +73,71 @@ def test_acao_em_busca_inexistente_redireciona(web):
     assert resp.status_code == 303
 
 
+# --------------------------------------------- seletor de perfil (T1.21) ---
+#
+# Ate aqui o formulario de busca nao tinha campo nenhum de tipo de produto:
+# toda busca nascia "generico" e os outros cinco perfis de codigo ficavam
+# inalcancaveis em producao (ver preocupacao #1 do relatorio da T1.12, e o
+# item designado a esta tarefa no ledger).
+
+def test_pagina_de_buscas_mostra_o_seletor_de_perfil(web):
+    client, _app = web
+    page = client.get("/searches")
+    assert 'name="profile_key"' in page.text
+    assert 'value="iphone"' in page.text
+    assert 'value="macbook"' in page.text
+
+
+def test_pagina_de_buscas_avisa_que_notificar_acervo_ainda_nao_tem_efeito(web):
+    client, _app = web
+    page = client.get("/searches")
+    assert "sem efeito ate o fluxo de acervo existir" in page.text
+
+
+def test_criar_busca_com_perfil_grava_profile_key(web):
+    client, app = web
+    app.state.client_factory = lambda: FakeWallapopClient(
+        pages=[[item("y1")]])
+    resp = client.post("/searches", data={
+        "name": "macbooks", "url": URL, "chat_id": "-100555",
+        "min_score": "70", "interval_minutes": "5", "price_drop_pct": "10",
+        "profile_key": "macbook"}, follow_redirects=False)
+    assert resp.status_code == 303
+    with app.state.sf() as s:
+        search = s.query(Search).one()
+        assert search.profile_key == "macbook"
+
+
+def test_criar_busca_com_perfil_desconhecido_nao_cria(web):
+    client, app = web
+    app.state.client_factory = lambda: FakeWallapopClient(
+        pages=[[item("y1")]])
+    resp = client.post("/searches", data={
+        "name": "x", "url": URL, "chat_id": "-100555",
+        "min_score": "70", "interval_minutes": "5", "price_drop_pct": "10",
+        "profile_key": "nao_existe"}, follow_redirects=False)
+    assert resp.status_code == 303
+    with app.state.sf() as s:
+        assert s.query(Search).count() == 0
+
+
+def test_editar_busca_troca_o_perfil(web):
+    client, app = web
+    _create(client, app)
+    with app.state.sf() as s:
+        search = s.query(Search).one()
+        search.baseline_done = True
+        s.commit()
+        sid = search.id
+
+    client.post(f"/searches/{sid}/update", data={
+        "name": "iphone 13 pro ES", "chat_id": "-100777",
+        "min_score": "80", "interval_minutes": "10", "price_drop_pct": "15",
+        "profile_key": "iphone"})
+    with app.state.sf() as s:
+        assert s.get(Search, sid).profile_key == "iphone"
+
+
 def test_previa_do_cadastro_passa_pela_fila_unica(web):
     """A prévia furava o espacamento: agora ela entra na mesma fila do worker."""
     from app.api.routes import _client

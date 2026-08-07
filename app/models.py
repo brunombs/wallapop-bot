@@ -318,5 +318,12 @@ class ProfileOverride(Base):
     example_url: Mapped[str | None] = mapped_column(Text, default=None)
     prompt_rules: Mapped[str | None] = mapped_column(Text, default=None)
     ref_price_floor_eur: Mapped[int | None] = mapped_column(default=None)
+    # JSON guardado como TEXTO (migracao 012, T1.21): lista de
+    # {"gatilho": "regex", "texto": "..."}. Ao contrario dos campos acima,
+    # nao entra direto no `dataclasses.replace` do perfil efetivo: precisa
+    # ser COMPILADO (`app/products/overrides.compilar_blocos`), e um gatilho
+    # que nao compila e ignorado (com o erro guardado), nunca derruba o
+    # perfil inteiro.
+    prompt_blocks: Mapped[str | None] = mapped_column(Text, default=None)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_by: Mapped[str | None] = mapped_column(default=None)

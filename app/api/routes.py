@@ -25,9 +25,11 @@ from app.models import (
     ListingSearch,
     Notification,
     PricePoint,
+    ProfileOverride,
     Search,
 )
-from app.products import get_profile
+from app.products import all_profiles, get_profile, perfis_de_codigo
+from app.products import overrides
 from app.products.declarativo import key_invalida, mapa_de_sinonimos, tokens
 from app.settings_store import get_setting, set_setting, set_settings
 from app.telegram import defeitos_extraidos, send_test
@@ -105,20 +107,31 @@ def _client(request: Request):
                           gate=request.app.state.gate)
 
 
+def _profile_key_valida(key: str) -> bool:
+    """A chave veio de um `<select>` populado por `all_profiles()`, mas o
+    formulario chega por POST como qualquer outro texto: confere de novo do
+    lado do servidor, mesmo padrao de `_perfil_ou_404` da OLX."""
+    return get_profile(key).key == key
+
+
 @router.get("/searches")
 def searches_page(request: Request, msg: str = ""):
     with _sf(request)() as s:
         searches = s.execute(select(Search).where(Search.archived.is_(False))
                              .order_by(Search.created_at)).scalars().all()
-    return templates.TemplateResponse(request=request, name="searches.html",
-                                      context={"msg": msg, "searches": searches})
+    return templates.TemplateResponse(
+        request=request, name="searches.html",
+        context={"msg": msg, "searches": searches, "perfis": all_profiles()})
 
 
 @router.post("/searches")
 def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                   chat_id: str = Form(...), min_score: int = Form(70),
                   interval_minutes: int = Form(5), price_drop_pct: int = Form(10),
+                  profile_key: str = Form("generico"),
                   sensor: bool = Form(False), notify_backlog: bool = Form(False)):
+    if not _profile_key_valida(profile_key):
+        return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
     with _sf(request)() as s:
         # o centro regional que vale (painel por cima do .env) entra nos
         # api_params gravados, entao toda varredura desta busca sai com ele
@@ -134,7 +147,7 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                      api_params=json.dumps(params, ensure_ascii=False),
                      chat_id=chat_id.strip(), min_score=min_score,
                      interval_minutes=interval_minutes,
-                     price_drop_pct=price_drop_pct,
+                     price_drop_pct=price_drop_pct, profile_key=profile_key,
                      notify_enabled=not sensor, notify_backlog=notify_backlog))
         s.commit()
     return _redirect("/searches",
@@ -182,7 +195,10 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
                   chat_id: str = Form(...), min_score: int = Form(...),
                   interval_minutes: int = Form(...),
                   price_drop_pct: int = Form(...),
+                  profile_key: str = Form("generico"),
                   sensor: bool = Form(False), notify_backlog: bool = Form(False)):
+    if not _profile_key_valida(profile_key):
+        return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
@@ -192,6 +208,10 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         search.min_score = min_score
         search.interval_minutes = interval_minutes
         search.price_drop_pct = price_drop_pct
+        # So vale para o que a busca coletar DAQUI PRA FRENTE: o anuncio ja
+        # coletado guarda o perfil da PRIMEIRA busca que o viu
+        # (app.sweeps.profile_key_do_anuncio) e nunca e reclassificado.
+        search.profile_key = profile_key
         search.notify_enabled = not sensor
         search.notify_backlog = notify_backlog
         s.commit()
@@ -956,13 +976,157 @@ def colar_sugestao(body: ColarIn):
     return _normalizar_sugestao(saida)
 
 
+def _blocos_json_para_texto(bruto_json: str | None) -> str:
+    """A coluna CRUA de `prompt_blocks` (JSON), de volta ao texto do
+    formulario ('gatilho | texto', um por linha).
+
+    Le o JSON direto, e NUNCA por `overrides.compilar_blocos`: aquela funcao
+    tem o efeito colateral de acrescentar a `_erros` a cada chamada (para o
+    painel mostrar o gatilho que nao compilou), e chama-la de novo so para
+    formatar o textarea duplicaria a mesma mensagem de erro a cada carga da
+    pagina.
+    """
+    if not bruto_json:
+        return ""
+    try:
+        itens = json.loads(bruto_json)
+    except (TypeError, ValueError):
+        return ""
+    if not isinstance(itens, list):
+        return ""
+    linhas = [f"{item['gatilho']} | {item['texto']}" for item in itens
+             if isinstance(item, dict) and item.get("gatilho") and item.get("texto")]
+    return "\n".join(linhas)
+
+
+def _parse_blocos(texto: str) -> list[dict]:
+    """Um bloco por linha, 'gatilho | texto'. Linha sem '|' e ignorada.
+
+    A validacao de verdade (o gatilho compila como regex?) acontece na
+    LEITURA (`app.products.overrides.compilar_blocos`), nunca aqui: um
+    gatilho que nao compila vira erro visivel no painel sem derrubar o
+    perfil, e duplicar a checagem aqui so criaria duas fontes de verdade
+    sobre a mesma pergunta ("isto compila?").
+    """
+    blocos = []
+    for linha in (texto or "").splitlines():
+        if "|" not in linha:
+            continue
+        gatilho, _, corpo = linha.partition("|")
+        gatilho, corpo = gatilho.strip(), corpo.strip()
+        if gatilho and corpo:
+            blocos.append({"gatilho": gatilho, "texto": corpo})
+    return blocos
+
+
+def _perfis_de_codigo_com_saude(s, saude: dict, todos_erros: dict) -> list[dict]:
+    """Um item por perfil DE CODIGO, ja achatado para o template: o efetivo,
+    os campos CRUS da sobreposicao (para o formulario mostrar exatamente o
+    que esta gravado, nunca o valor herdado do codigo, senao salvar sem
+    mexer em nada congelaria o valor do codigo como override permanente), a
+    saude e os erros de compilacao.
+    """
+    linhas = {
+        linha.profile_key: linha
+        for linha in s.execute(select(ProfileOverride)).scalars().all()
+    }
+    itens = []
+    for codigo in perfis_de_codigo():
+        linha = linhas.get(codigo.key)
+        itens.append({
+            "key": codigo.key,
+            "efetivo": get_profile(codigo.key),
+            "codigo": codigo,
+            "tem_override": linha is not None,
+            "display_name": (linha.display_name or "") if linha else "",
+            "display_name_plural": (linha.display_name_plural or "") if linha else "",
+            "example_url": (linha.example_url or "") if linha else "",
+            "prompt_rules": (linha.prompt_rules or "") if linha else "",
+            "ref_price_floor_eur": (
+                linha.ref_price_floor_eur
+                if linha is not None and linha.ref_price_floor_eur is not None else ""),
+            "blocos_texto": _blocos_json_para_texto(
+                linha.prompt_blocks) if linha is not None else "",
+            "saude": saude.get(codigo.key, {}),
+            "erros": todos_erros.get(codigo.key, []),
+        })
+    return itens
+
+
 @router.get("/profiles")
 def profiles_page(request: Request, msg: str = ""):
     with _sf(request)() as s:
+        overrides.talvez_recarregar(s)
         criados = s.execute(
             select(CustomProfile).order_by(CustomProfile.key)).scalars().all()
+        saude = overrides.saude(s)
+        todos_erros = overrides.erros()
+        de_codigo = _perfis_de_codigo_com_saude(s, saude, todos_erros)
     return templates.TemplateResponse(
-        request=request, name="perfis.html", context={"msg": msg, "criados": criados})
+        request=request, name="perfis.html",
+        context={"msg": msg, "criados": criados, "de_codigo": de_codigo,
+                 "saude_criados": saude, "erros_criados": todos_erros})
+
+
+@router.post("/profiles/{key}/override")
+def salvar_override(request: Request, key: str,
+                    display_name: str = Form(""),
+                    display_name_plural: str = Form(""),
+                    example_url: str = Form(""),
+                    prompt_rules: str = Form(""),
+                    ref_price_floor_eur: str = Form(""),
+                    prompt_blocks: str = Form("")):
+    """Grava a diferenca de um perfil DE CODIGO. Campo em branco = usa o
+    valor do codigo (`app.products.overrides._sobrepor` ignora nulo/vazio)."""
+    if not _profile_key_valida(key) or key not in {p.key for p in perfis_de_codigo()}:
+        return _redirect("/profiles", f"Perfil de codigo desconhecido: {key}")
+    if prompt_rules and len(prompt_rules) > MAX_PROMPT_RULES:
+        return _redirect(
+            "/profiles",
+            f"As regras tem {len(prompt_rules)} caracteres, e o limite e "
+            f"{MAX_PROMPT_RULES}.")
+    piso = None
+    bruto_piso = ref_price_floor_eur.strip()
+    if bruto_piso:
+        try:
+            piso = int(bruto_piso)
+        except ValueError:
+            return _redirect("/profiles",
+                             "O piso de preco precisa ser um numero inteiro.")
+        if piso < 0:
+            return _redirect("/profiles", "O piso de preco nao pode ser negativo.")
+    blocos = _parse_blocos(prompt_blocks)
+    with _sf(request)() as s:
+        linha = s.get(ProfileOverride, key)
+        if linha is None:
+            linha = ProfileOverride(profile_key=key)
+            s.add(linha)
+        linha.display_name = display_name.strip() or None
+        linha.display_name_plural = display_name_plural.strip() or None
+        linha.example_url = example_url.strip() or None
+        linha.prompt_rules = prompt_rules.strip() or None
+        linha.ref_price_floor_eur = piso
+        linha.prompt_blocks = json.dumps(blocos, ensure_ascii=False) if blocos else None
+        linha.updated_at = utcnow()
+        s.commit()
+        # A propria requisicao ja responde com o perfil novo (o proximo GET
+        # /profiles), em vez de esperar o intervalo de checagem do worker.
+        overrides.limpar_cache()
+        overrides.talvez_recarregar(s)
+    return _redirect("/profiles", f"Perfil '{key}' atualizado.")
+
+
+@router.post("/profiles/{key}/override/apagar")
+def apagar_override(request: Request, key: str):
+    """Apaga a sobreposicao inteira: o perfil volta a ser o do codigo."""
+    with _sf(request)() as s:
+        linha = s.get(ProfileOverride, key)
+        if linha is not None:
+            s.delete(linha)
+            s.commit()
+        overrides.limpar_cache()
+        overrides.talvez_recarregar(s)
+    return _redirect("/profiles", f"Perfil '{key}' voltou ao padrao do codigo.")
 
 
 @router.post("/profiles")
@@ -1007,4 +1171,10 @@ def criar_profile(request: Request, body: PerfilNovoIn):
             example_url=(body.example_url or "").strip() or None,
         ))
         s.commit()
+        # Sem isto o perfil so ficaria USAVEL (get_profile resolvendo,
+        # aparecendo no <select> de busca) quando o worker rodasse o proximo
+        # ciclo: a propria requisicao de criacao ja aplica o registro efetivo
+        # (T1.21, mesmo padrao de `salvar_override`/`apagar_override`).
+        overrides.limpar_cache()
+        overrides.talvez_recarregar(s)
     return {"ok": True, "key": key}

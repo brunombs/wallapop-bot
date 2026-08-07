@@ -222,3 +222,123 @@ def test_pagina_perfis_lista_perfis_criados(web):
     page = client.get("/profiles")
     assert "airfryer" in page.text
     assert "Air Fryer" in page.text
+
+
+# --------------------------- ligacao com o registro efetivo (T1.21, ledger) -
+#
+# T1.20 criou `custom_profiles`/`declarativo.montar` mas nao ligou ao registro
+# que `get_profile` usa de verdade (o comentario em app/products/base.py ja
+# avisava). Esta secao prova a ligacao pelas DUAS pontas: a rota que grava (a
+# propria requisicao ja aplica) e o startup do app (aplica antes do primeiro
+# request, sem esperar o worker).
+
+def test_criar_perfil_fica_usavel_via_get_profile_na_mesma_requisicao(web):
+    from app.products import get_profile
+
+    client, _app = web
+    resp = client.post("/profiles", json={
+        "key": "airfryer", "display_name": "Air Fryer", "prompt_rules": "regras"})
+    assert resp.status_code == 200
+    # sem esperar o worker: a propria rota de criacao ja aplicou o registro
+    assert get_profile("airfryer").key == "airfryer"
+    assert get_profile("airfryer").display_name == "Air Fryer"
+
+
+def test_criar_perfil_aparece_no_seletor_de_busca_na_mesma_sessao(web):
+    client, _app = web
+    client.post("/profiles", json={"key": "airfryer", "display_name": "Air Fryer"})
+    page = client.get("/searches")
+    assert 'value="airfryer"' in page.text
+
+
+def test_app_aplica_o_registro_efetivo_no_startup_antes_do_primeiro_request(cfg):
+    """Um override ja gravado no banco (por um processo anterior, ex.:
+    deploy anterior) tem que valer na PRIMEIRA requisicao do processo novo,
+    sem esperar o worker rodar (que nem roda em `start_threads=False`)."""
+    from fastapi.testclient import TestClient
+
+    from app.api.main import create_app
+    from app.db import make_engine, make_session_factory
+    from app.migrate import run_migrations
+    from app.models import ProfileOverride
+    from app.products import get_profile
+    from app.products import overrides
+
+    engine = make_engine(cfg.db_path)
+    run_migrations(engine)
+    sf = make_session_factory(engine)
+    with sf() as s:
+        s.add(ProfileOverride(profile_key="iphone", display_name="iPhone (painel)"))
+        s.commit()
+    engine.dispose()
+
+    overrides.limpar_cache()
+    app = create_app(cfg=cfg, start_threads=False)
+    try:
+        assert get_profile("iphone").display_name == "iPhone (painel)"
+        with TestClient(app) as client:
+            resp = client.get("/searches")
+            assert resp.status_code == 200
+    finally:
+        overrides.limpar_cache()
+
+
+# ------------------------------------------------- overrides editaveis -----
+
+def test_salvar_override_muda_o_efetivo_na_mesma_requisicao(web):
+    from app.products import get_profile
+
+    client, _app = web
+    resp = client.post("/profiles/iphone/override", data={
+        "display_name": "iPhone (loja)", "ref_price_floor_eur": "150"},
+        follow_redirects=False)
+    assert resp.status_code == 303
+    assert get_profile("iphone").display_name == "iPhone (loja)"
+    assert get_profile("iphone").ref_price_floor_eur == 150
+
+
+def test_salvar_override_com_campo_vazio_nao_sobrescreve(web):
+    from app.products import get_profile
+
+    client, _app = web
+    codigo_prompt = get_profile("iphone").prompt_rules
+    client.post("/profiles/iphone/override", data={"display_name": "iPhone (loja)"})
+    assert get_profile("iphone").prompt_rules == codigo_prompt
+
+
+def test_apagar_override_restaura_o_padrao_do_codigo(web):
+    from app.products import get_profile
+
+    client, _app = web
+    codigo = get_profile("iphone").display_name
+    client.post("/profiles/iphone/override", data={"display_name": "iPhone (loja)"})
+    assert get_profile("iphone").display_name == "iPhone (loja)"
+    client.post("/profiles/iphone/override/apagar")
+    assert get_profile("iphone").display_name == codigo
+
+
+def test_salvar_override_de_perfil_desconhecido_nao_grava(web):
+    client, app = web
+    resp = client.post("/profiles/naoexiste/override",
+                       data={"display_name": "x"}, follow_redirects=False)
+    assert resp.status_code == 303
+    with app.state.sf() as s:
+        from app.models import ProfileOverride
+        assert s.get(ProfileOverride, "naoexiste") is None
+
+
+def test_salvar_override_piso_negativo_da_erro_sem_gravar(web):
+    client, app = web
+    client.post("/profiles/iphone/override",
+               data={"ref_price_floor_eur": "-5"}, follow_redirects=False)
+    with app.state.sf() as s:
+        from app.models import ProfileOverride
+        assert s.get(ProfileOverride, "iphone") is None
+
+
+def test_pagina_perfis_mostra_perfis_de_codigo_com_override(web):
+    client, _app = web
+    client.post("/profiles/macbook/override", data={"display_name": "MacBook (loja)"})
+    page = client.get("/profiles")
+    assert "MacBook (loja)" in page.text
+    assert "sobrescrito" in page.text

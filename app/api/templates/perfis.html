@@ -49,14 +49,74 @@ vazio de acervo e roda sobre o mesmo motor do perfil generico.</p>
 </div>
 </div>
 
+<h2>Perfis de codigo</h2>
+<p>Sobrescreve so o que o formulario preencher (T1.21): campo em branco usa o
+valor do codigo. "voltar ao padrao" apaga a sobreposicao inteira de uma vez.</p>
+<table>
+<tr><th>Chave</th><th>Nome efetivo</th><th>Saude</th><th>Acoes</th></tr>
+{% for item in de_codigo %}
+<tr>
+  <td>{{ item.key }}{% if item.tem_override %} <span class="badge">sobrescrito</span>{% endif %}</td>
+  <td>{{ item.efetivo.display_name }}</td>
+  <td>
+    coletados {{ item.saude.get("coletados", 0) }} ·
+    analisados {{ item.saude.get("analisados", 0) }} ·
+    com chave {{ item.saude.get("com_chave", 0) }} ·
+    com referencia {{ item.saude.get("com_referencia", 0) }} ·
+    repontuando {{ item.saude.get("repontuando", 0) }}
+    {% if item.saude.get("mudo") %}<br><span class="flash">perfil mudo: analisou {{ item.saude.get("analisados", 0) }} e nunca montou chave nenhuma</span>{% endif %}
+    {% for erro in item.erros %}<br><span class="flash">{{ erro }}</span>{% endfor %}
+  </td>
+  <td>
+    <details>
+      <summary>editar</summary>
+      <form method="post" action="/profiles/{{ item.key }}/override">
+        <p><input name="display_name" value="{{ item.display_name }}"
+                 placeholder="{{ item.codigo.display_name }}" size="30"></p>
+        <p><input name="display_name_plural" value="{{ item.display_name_plural }}"
+                 placeholder="{{ item.codigo.display_name_plural or item.codigo.display_name }}" size="30"></p>
+        <p><input name="example_url" value="{{ item.example_url }}"
+                 placeholder="{{ item.codigo.example_url }}" size="50"></p>
+        <p><textarea name="prompt_rules" rows="6" style="width:100%"
+                   placeholder="{{ item.codigo.prompt_rules }}">{{ item.prompt_rules }}</textarea></p>
+        <p>piso de preco (EUR)
+           <input name="ref_price_floor_eur" value="{{ item.ref_price_floor_eur }}"
+                 placeholder="{{ item.codigo.ref_price_floor_eur }}" size="8"></p>
+        <p>blocos condicionais (um por linha, "regex do gatilho | texto do bloco")<br>
+           <textarea name="prompt_blocks" rows="4" style="width:100%"
+                    placeholder="pro | Regra so para anuncios com 'pro' no titulo.">{{ item.blocos_texto }}</textarea></p>
+        <p><button type="submit">salvar</button></p>
+      </form>
+      <form method="post" action="/profiles/{{ item.key }}/override/apagar"
+           onsubmit="return confirm('Apagar a sobreposicao e voltar ao padrao do codigo?')">
+        <button type="submit">voltar ao padrao</button>
+      </form>
+    </details>
+  </td>
+</tr>
+{% endfor %}
+</table>
+
 <h2>Perfis criados</h2>
 <table>
-<tr><th>Chave</th><th>Nome</th><th>Criado em</th></tr>
+<tr><th>Chave</th><th>Nome</th><th>Criado em</th><th>Saude</th></tr>
 {% for p in criados %}
-<tr><td>{{ p.key }}</td><td>{{ p.display_name }}</td>
-<td>{{ p.created_at.strftime("%d/%m %H:%M") }}</td></tr>
+<tr>
+  <td>{{ p.key }}</td><td>{{ p.display_name }}</td>
+  <td>{{ p.created_at.strftime("%d/%m %H:%M") }}</td>
+  <td>
+    {% set s = saude_criados.get(p.key, {}) %}
+    coletados {{ s.get("coletados", 0) }} ·
+    analisados {{ s.get("analisados", 0) }} ·
+    com chave {{ s.get("com_chave", 0) }} ·
+    com referencia {{ s.get("com_referencia", 0) }} ·
+    repontuando {{ s.get("repontuando", 0) }}
+    {% if s.get("mudo") %}<br><span class="flash">perfil mudo: analisou {{ s.get("analisados", 0) }} e nunca montou chave nenhuma</span>{% endif %}
+    {% for erro in erros_criados.get(p.key, []) %}<br><span class="flash">{{ erro }}</span>{% endfor %}
+  </td>
+</tr>
 {% else %}
-<tr><td colspan="3">nenhum perfil criado ainda</td></tr>
+<tr><td colspan="4">nenhum perfil criado ainda</td></tr>
 {% endfor %}
 </table>
 
