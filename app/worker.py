@@ -44,11 +44,18 @@ def incremental_due(search: Search, now: datetime) -> bool:
 
 
 def full_sweep_due(search: Search, madrid_now: datetime, hour: int) -> bool:
+    """Uma volta completa por dia, contada pelo FIM da anterior.
+
+    Pelo fim, e nao pelo inicio (`last_full_sweep_at`, que e prova de cobertura
+    e nao agenda): com a retomada parcial, uma varredura comeca as 23h40 e
+    termina as 00h20, e agendar pelo inicio daria a volta por vencida no mesmo
+    dia em que ela acabou de terminar.
+    """
     if not search.baseline_done or madrid_now.hour < hour:
         return False
-    if search.last_full_sweep_at is None:
+    if search.full_sweep_done_at is None:
         return True
-    last_madrid = search.last_full_sweep_at.replace(
+    last_madrid = search.full_sweep_done_at.replace(
         tzinfo=timezone.utc).astimezone(madrid_now.tzinfo)
     return last_madrid.date() < madrid_now.date()
 
@@ -71,31 +78,45 @@ def run_backup(db_path: str, backup_dir: str, keep: int = 7) -> Path:
 
 
 class _ClienteContado:
-    """O cliente do ciclo, com um contador em volta.
+    """O cliente do ciclo, com o medidor do orcamento em volta.
 
     Duas contas saem daqui, e as duas sao GLOBAIS (do ciclo, nao da busca): o
     que ja se gastou do teto anti-ban e quantos itens a API devolveu. Medir no
     limite do cliente e o que faz a segunda conta significar "o feed", e nao "o
     que era novo": um feed que emudece devolve zero itens, inclusive conhecidos,
     enquanto uma varredura sem novidade devolve os de sempre.
+
+    O debito e por REQUISICAO, gravado antes de a requisicao sair. Fechar a
+    conta so no fim do ciclo perdia tudo quando o watchdog derrubava o processo
+    (`os._exit(1)`), e um processo em ciclo de morte voltaria a cada restart
+    lendo gasto zerado e regastando o teto inteiro: o freio ficaria MENOS
+    conservador exatamente na hora em que ele precisa apertar.
     """
 
-    def __init__(self, alvo):
+    def __init__(self, alvo, sf):
         self._alvo = alvo
+        self._sf = sf
         self.paginas = 0
         self.detalhes = 0
         self.itens = 0
+
+    def _debita(self, paginas: int = 0, detalhes: int = 0) -> None:
+        with self._sf() as s:
+            limites.registrar_consumo(s, paginas=paginas, detalhes=detalhes)
+            s.commit()
 
     def search_page(self, params, next_page=None):
         # Conta ANTES de chamar: a requisicao que levantou excecao bateu no
         # Wallapop do mesmo jeito e gasta o teto igual.
         self.paginas += 1
+        self._debita(paginas=1)
         items, token = self._alvo.search_page(params, next_page)
         self.itens += len(items)
         return items, token
 
     def item_detail(self, item_id: str):
         self.detalhes += 1
+        self._debita(detalhes=1)
         return self._alvo.item_detail(item_id)
 
 
@@ -138,6 +159,7 @@ class Worker(threading.Thread):
         # rearmado erra para o lado de nao gritar.
         self._incrementais_vazias: dict[int, int] = {}
         self._feed_mudo_notificado = False
+        self._teto_notificado = False
         self.last_loop_at: datetime | None = None
 
     @property
@@ -220,25 +242,34 @@ class Worker(threading.Thread):
             detalhes_livres = limites.resta_detalhes(s)
         if not searches:
             return
-        if paginas_livres <= 0:
-            log.warning("teto de paginas esgotado nesta janela, nenhuma "
-                        "varredura neste ciclo")
-            return
         now = utcnow()
         madrid = now_madrid()
+        # O conjunto de bloqueadas sai daqui, antes de qualquer saida
+        # antecipada: sem ele, o caminho do teto esgotado avaliaria o bloqueio
+        # geral com o conjunto vazio e engoliria (ou inverteria) o episodio.
+        bloqueadas = {s.id for s in searches if limites.busca_bloqueada(s, now)}
+        if paginas_livres <= 0:
+            # Teto no fim para o bot INTEIRO, incrementais junto, e nenhum dos
+            # tres detectores enxerga isso: o heartbeat continua batendo, o
+            # watchdog fica satisfeito e o detector de feed mudo so conta
+            # incremental que rodou. Sem este aviso o dono ve uma tela saudavel
+            # enquanto nenhum alerta sai.
+            self._avisar_teto_esgotado()
+            self._avaliar_bloqueio_geral(searches, bloqueadas)
+            return
+        self._teto_notificado = False
+        reserva = limites.reserva_para_incrementais(len(searches))
         # Um cliente contado por ciclo: e por ele que passa TODA requisicao das
         # varreduras, e e dai que saem as duas contas globais (o consumo do
         # orcamento e o silencio do feed). Contar dentro de cada varredura faria
         # o teto valer N vezes o numero de buscas.
-        contado = _ClienteContado(self._client)
-        bloqueadas: set[int] = set()
+        contado = _ClienteContado(self._client, self._sf)
         cortou = False
         try:
             for search in searches:
                 if self.stop_event.is_set():
                     return
-                if limites.busca_bloqueada(search, now):
-                    bloqueadas.add(search.id)
+                if search.id in bloqueadas:
                     continue
                 cfg_da_vez = self._cfg_da_vez(paginas_livres, detalhes_livres,
                                               contado)
@@ -279,7 +310,7 @@ class Worker(threading.Thread):
                         search, madrid, self.cfg_efetiva.full_sweep_hour):
                     continue
                 cfg_da_vez = self._cfg_da_vez(paginas_livres, detalhes_livres,
-                                              contado)
+                                              contado, reserva=reserva)
                 if cfg_da_vez is None:
                     break
                 try:
@@ -299,28 +330,44 @@ class Worker(threading.Thread):
                                 "busca %s: %s", search.id, exc)
                 self._heartbeat()
         finally:
-            # O gasto e debitado mesmo se o ciclo morreu no meio: requisicao
-            # feita e requisicao feita, e o teto existe para contar o que bateu
-            # no Wallapop, nao o que terminou bem.
-            if contado.paginas or contado.detalhes:
-                with self._sf() as s:
-                    limites.registrar_consumo(s, paginas=contado.paginas,
-                                              detalhes=contado.detalhes)
-                    s.commit()
+            self._heartbeat()
         self._avaliar_bloqueio_geral(searches, bloqueadas)
         self._avaliar_feed_mudo(searches, bloqueadas)
 
+    def _avisar_teto_esgotado(self) -> None:
+        """Um aviso por episodio, no padrao do bloqueio: fala uma vez e cala.
+
+        Reaberto (`_teto_notificado = False`) assim que sobra teto de novo, que
+        e o que faz o proximo esgotamento voltar a falar em vez de o bot ficar
+        mudo para sempre depois do primeiro.
+        """
+        if self._teto_notificado:
+            return
+        with self._sf() as s:
+            estado = limites.estado_freio(s)
+            notify_ops(s, f"Teto de paginas esgotado nesta janela (freio em "
+                          f"{estado['fator']}%): nenhuma varredura, e portanto "
+                          f"nenhum alerta, ate a janela virar.")
+            s.commit()
+        self._teto_notificado = True
+        log.warning("teto de paginas esgotado nesta janela, nenhuma varredura")
+
     def _cfg_da_vez(self, paginas_livres: int, detalhes_livres: int,
-                    contado) -> Config | None:
+                    contado, reserva: int = 0) -> Config | None:
         """A config desta varredura, ja aparada pelo que resta do orcamento.
 
         A sobra e recalculada A CADA busca com o que o ciclo ja gastou: ler a
         sobra uma vez e usa-la dentro do laco faria o teto valer uma vez por
         busca, que e o vazamento classico deste tipo de contabilidade.
+
+        `reserva` e o piso que a varredura completa nao encosta, para ela nao
+        levar o balde inteiro e deixar as incrementais (que sao o alerta) sem
+        nada pelo resto da hora.
         """
-        paginas = paginas_livres - contado.paginas
+        paginas = paginas_livres - contado.paginas - reserva
         if paginas <= 0:
-            log.warning("teto de paginas esgotado no meio do ciclo")
+            log.info("teto de paginas no fim, %s adiada para o proximo ciclo",
+                     "varredura completa" if reserva else "varredura")
             return None
         detalhes = max(0, detalhes_livres - contado.detalhes)
         return replace(

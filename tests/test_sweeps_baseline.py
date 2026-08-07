@@ -85,3 +85,39 @@ def test_heartbeat_bate_a_cada_pagina(sf, cfg):
     batidas = []
     run_baseline(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
     assert len(batidas) == 2
+
+
+def test_baseline_truncada_nao_se_declara_pronta(sf, cfg):
+    """Baseline que fecha na metade entrega o resto do acervo a completa como
+    anuncio NOVO, e o acervo velho vira enxurrada de alerta: e exatamente o
+    que a baseline silenciosa existe para evitar."""
+    uma_pagina = type(cfg)(**{**cfg.__dict__, "max_pages": 1})
+    with sf() as s:
+        search_id = make_search(s, baseline_done=False).id
+        s.commit()
+    paginas = [[item("a")], [item("b")]]
+    result = run_baseline(sf, FakeWallapopClient(pages=paginas), search_id,
+                          uma_pagina)
+    assert result.completed is False
+    with sf() as s:
+        busca = s.get(Search, search_id)
+        assert busca.baseline_done is False
+        assert busca.full_sweep_cursor is not None
+
+
+def test_baseline_retoma_do_cursor_e_so_ai_fecha(sf, cfg):
+    uma_pagina = type(cfg)(**{**cfg.__dict__, "max_pages": 1})
+    with sf() as s:
+        search_id = make_search(s, baseline_done=False).id
+        s.commit()
+    paginas = [[item("a")], [item("b")]]
+    run_baseline(sf, FakeWallapopClient(pages=paginas), search_id, uma_pagina)
+    segunda = FakeWallapopClient(pages=paginas)
+    result = run_baseline(sf, segunda, search_id, uma_pagina)
+    assert [c["next_page"] for c in segunda.search_calls] == ["1"]
+    assert result.completed is True
+    with sf() as s:
+        busca = s.get(Search, search_id)
+        assert busca.baseline_done is True
+        assert busca.full_sweep_cursor is None
+        assert s.get(Listing, "b") is not None

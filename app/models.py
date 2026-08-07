@@ -45,7 +45,16 @@ class Search(Base):
     archived: Mapped[bool] = mapped_column(default=False)
     baseline_done: Mapped[bool] = mapped_column(default=False)
     last_incremental_at: Mapped[datetime | None] = mapped_column(default=None)
+    # DOIS relogios para a varredura completa, e eles medem coisas diferentes:
+    # `last_full_sweep_at` e o INICIO da ultima varredura completa e serve de
+    # prova de cobertura (o anuncio visto depois dele ainda esta la, e e assim
+    # que o `gone` e decidido); `full_sweep_done_at` e o FIM dela e serve de
+    # agenda (uma volta por dia). Um campo so obrigaria a escolher entre marcar
+    # como morto o anuncio que a propria busca acabou de ver (carimbando o fim)
+    # e disparar uma segunda volta completa no mesmo dia quando a varredura
+    # atravessa a meia-noite retomada (carimbando o inicio).
     last_full_sweep_at: Mapped[datetime | None] = mapped_column(default=None)
+    full_sweep_done_at: Mapped[datetime | None] = mapped_column(default=None)
     # Bloqueio POR BUSCA (T1.17): um 403 numa varredura pausa so a busca que o
     # levou, com escala de 300/900/3600 s, e as demais seguem. Bloqueio numa
     # busca so costuma ser a consulta azarada, nao o IP barrado; o alerta de

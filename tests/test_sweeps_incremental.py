@@ -290,3 +290,13 @@ def test_heartbeat_bate_a_cada_pagina(sf, cfg):
     batidas = []
     run_incremental(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
     assert len(batidas) == 1
+
+
+def test_heartbeat_bate_tambem_entre_os_detalhes(sf, cfg):
+    search_id = _setup(sf, cfg, [item("k0")])
+    client = FakeWallapopClient(
+        pages=[[item("n1"), item("n2"), item("k0")]],
+        details={"n1": detail("n1"), "n2": detail("n2")})
+    batidas = []
+    run_incremental(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
+    assert len(batidas) == 3  # 1 pagina + 1 por detalhe

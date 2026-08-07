@@ -323,3 +323,12 @@ def test_gate_serializa_worker_e_dashboard():
     for t in threads:
         t.join(timeout=5)
     assert eventos == ["entra", "sai"] * 4
+
+
+# ------------------------------------------- reserva para as incrementais
+
+
+def test_reserva_de_paginas_cresce_com_as_buscas_ativas():
+    assert limites.reserva_para_incrementais(0) == 0
+    assert limites.reserva_para_incrementais(1) == limites.PAGINAS_RESERVADAS_POR_BUSCA
+    assert limites.reserva_para_incrementais(4) == 4 * limites.PAGINAS_RESERVADAS_POR_BUSCA

@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 
+from app import limites as limites_mod
 from app.db import MADRID, now_madrid, utcnow
 from app.models import Analysis, Notification, Search
 from app.settings_store import set_setting
@@ -29,13 +30,26 @@ def test_incremental_due():
 def test_full_sweep_due():
     madrid_8h = datetime(2026, 7, 20, 8, 0, tzinfo=MADRID)
     madrid_6h = datetime(2026, 7, 20, 6, 0, tzinfo=MADRID)
-    never = _search(last_full_sweep_at=None)
+    never = _search(full_sweep_done_at=None)
     assert full_sweep_due(never, madrid_8h, 7) is True
     assert full_sweep_due(never, madrid_6h, 7) is False
-    done_today = _search(last_full_sweep_at=datetime(2026, 7, 20, 5, 30))
+    done_today = _search(full_sweep_done_at=datetime(2026, 7, 20, 5, 30))
     assert full_sweep_due(done_today, madrid_8h, 7) is False
-    done_yesterday = _search(last_full_sweep_at=datetime(2026, 7, 19, 5, 30))
+    done_yesterday = _search(full_sweep_done_at=datetime(2026, 7, 19, 5, 30))
     assert full_sweep_due(done_yesterday, madrid_8h, 7) is True
+
+
+def test_completa_que_atravessou_a_meia_noite_nao_dispara_de_novo(sf, cfg):
+    """A agenda olha o FIM da varredura; a cobertura do gone, o inicio.
+
+    Uma completa retomada comeca ontem e termina hoje. Carimbar a agenda com o
+    inicio faria `full_sweep_due` dizer "ontem, esta vencida" e uma segunda
+    volta completa sairia no mesmo dia, no pior momento possivel.
+    """
+    madrid_8h = datetime(2026, 7, 20, 8, 0, tzinfo=MADRID)
+    atravessou = _search(last_full_sweep_at=datetime(2026, 7, 19, 23, 40),
+                         full_sweep_done_at=datetime(2026, 7, 20, 0, 20))
+    assert full_sweep_due(atravessou, madrid_8h, 7) is False
 
 
 def test_run_backup_cria_e_poda(cfg, sf):
@@ -263,7 +277,7 @@ def test_backlog_alerta_uma_vez_por_dia(sf, cfg):
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
         search = make_search(s)
-        search.last_full_sweep_at = utcnow()
+        search.full_sweep_done_at = utcnow()
         for i in range(3):
             listing = make_listing(s, search)
             s.add(Analysis(listing_id=listing.id, trigger="new"))
@@ -400,7 +414,7 @@ def test_busca_que_nem_varreu_nao_ganha_o_nivel_zero_de_graca(sf, cfg):
     with sf() as s:
         busca = make_search(s, interval_minutes=600,
                             last_incremental_at=utcnow(),
-                            last_full_sweep_at=utcnow())
+                            full_sweep_done_at=utcnow())
         busca.block_level = 2
         busca.blocked_until = utcnow() - timedelta(seconds=1)
         s.commit()
@@ -408,3 +422,112 @@ def test_busca_que_nem_varreu_nao_ganha_o_nivel_zero_de_graca(sf, cfg):
     worker.loop_once()
     with sf() as s:
         assert s.query(Search).one().block_level == 2
+
+
+def _zera_o_gasto(sf):
+    with sf() as s:
+        for chave in (limites_mod.CHAVE_GASTO_PAGINAS_DIA,
+                      limites_mod.CHAVE_GASTO_PAGINAS_HORA,
+                      limites_mod.CHAVE_GASTO_DETALHES_DIA):
+            set_setting(s, chave, "")
+        s.commit()
+
+
+def test_teto_esgotado_avisa_uma_vez_e_rearma_quando_a_janela_abre(sf, cfg):
+    """Teto no fim para TUDO, inclusive as incrementais: o dono precisa saber.
+
+    Sem o aviso, o bot fica em silencio com o heartbeat batendo, o watchdog
+    satisfeito e o detector de feed mudo cego (ele so conta incremental que
+    rodou): a tela inteira diz que esta tudo bem enquanto nenhum alerta sai.
+    """
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        make_search(s)
+        limites_mod.registrar_consumo(s, paginas=100000)
+        s.commit()
+    client = FakeWallapopClient(pages=[[item("a1")]])
+    worker, _t = _worker(sf, cfg, client=client)
+    worker.loop_once()
+    worker.loop_once()
+    assert client.search_calls == []
+    with sf() as s:
+        ops = s.query(Notification).filter_by(reason="ops").all()
+        assert len(ops) == 1  # uma vez por episodio, nao um por ciclo de 5 s
+        assert "teto" in ops[0].text.lower()
+    _zera_o_gasto(sf)
+    worker.loop_once()          # janela abriu: volta a varrer e rearma o aviso
+    assert client.search_calls != []
+    with sf() as s:
+        limites_mod.registrar_consumo(s, paginas=100000)
+        s.commit()
+    worker.loop_once()
+    with sf() as s:
+        assert s.query(Notification).filter_by(reason="ops").count() == 2
+
+
+def test_teto_esgotado_nao_retem_o_aviso_de_normalizacao(sf, cfg):
+    """O return precoce nao pode engolir o "voltou a responder" pendente."""
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        make_search(s)
+        s.commit()
+    client = FakeWallapopClient()
+    client.raise_blocked = True
+    worker, _t = _worker(sf, cfg, client=client, block_alert_minutes=0)
+    worker.loop_once()
+    with sf() as s:
+        s.query(Search).one().blocked_until = utcnow() - timedelta(seconds=1)
+        limites_mod.registrar_consumo(s, paginas=100000)
+        s.commit()
+    worker.loop_once()
+    with sf() as s:
+        textos = [n.text for n in s.query(Notification).filter_by(reason="ops")]
+    assert any("normalizadas" in t for t in textos)
+
+
+def test_completa_cede_a_vez_quando_o_teto_esta_no_fim(sf, cfg):
+    """As incrementais sao o alerta; a completa e manutencao e espera.
+
+    Sem a reserva, uma completa truncada (que agora retenta a cada ciclo)
+    drenaria o teto horario nos primeiros minutos e as incrementais ficariam
+    sem nada pelo resto da hora.
+    """
+    with sf() as s:
+        _duas_buscas(s)
+        sobra = limites_mod.reserva_para_incrementais(2) + 2
+        limites_mod.registrar_consumo(
+            s, paginas=limites_mod.teto(s, limites_mod.CHAVE_PAGINAS_HORA) - sobra)
+        s.commit()
+    client = FakeWallapopClient(pages=[[item("a1")]])
+    worker, _t = _worker(sf, cfg, client=client)
+    worker.loop_once()
+    with sf() as s:
+        buscas = s.query(Search).all()
+        assert all(b.last_incremental_at is not None for b in buscas)
+        assert all(b.last_full_sweep_at is None for b in buscas)
+
+
+def test_gasto_e_debitado_pagina_a_pagina(sf, cfg):
+    """Debito no fim do ciclo some no os._exit(1) do watchdog, e um kill loop
+    faria o bot regastar o teto inteiro a cada restart, que e o oposto do que
+    o anti-ban quer."""
+    class _EspiaSobra(FakeWallapopClient):
+        def __init__(self, sf_, **kw):
+            super().__init__(**kw)
+            self._sf = sf_
+            self.sobras = []
+
+        def search_page(self, params, next_page=None):
+            with self._sf() as s:
+                self.sobras.append(limites_mod.resta_paginas(s))
+            return super().search_page(params, next_page)
+
+    with sf() as s:
+        make_search(s, baseline_done=False)
+        s.commit()
+    client = _EspiaSobra(sf, pages=[[item("a")], [item("b")], [item("c")]])
+    worker, _t = _worker(sf, cfg, client=client)
+    worker.loop_once()
+    assert len(client.sobras) >= 3
+    # a sobra ja encolheu ANTES do ciclo terminar
+    assert client.sobras[0] > client.sobras[1] > client.sobras[2]

@@ -2,7 +2,7 @@ import json
 from datetime import timedelta
 
 from app.db import utcnow
-from app.models import Analysis, Listing, ListingSearch, Search
+from app.models import Analysis, Listing, ListingSearch, Notification, Search
 from app.sweeps import run_baseline, run_full_sweep
 from tests.factories import make_search
 from tests.fakes import FakeWallapopClient, detail, item, token_de_cursor
@@ -117,7 +117,9 @@ def test_heartbeat_bate_a_cada_pagina(sf, cfg):
     client = FakeWallapopClient(pages=[[item("a")], [item("b")], [item("c")]])
     batidas = []
     run_full_sweep(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
-    assert len(batidas) == 3
+    # 3 paginas + 1 por tentativa de detalhe dos dois novos (b e c); a tentativa
+    # que falha tambem gastou tempo de rede e tambem precisa da batida
+    assert len(batidas) == 5
 
 
 def test_varredura_truncada_nao_carimba_a_data_da_completa(sf, cfg):
@@ -237,3 +239,41 @@ def test_redetalhe_nao_rouba_o_orcamento_do_anuncio_novo(sf, cfg):
                                 details={"a": detail("a"), "novo": detail("novo")})
     run_full_sweep(sf, client, search_id, um_detalhe)
     assert client.detail_calls == ["novo"]
+
+
+def test_heartbeat_bate_tambem_entre_os_detalhes(sf, cfg):
+    """Ate 20 detalhes cabem entre duas paginas; a API lenta estoura os 600 s
+    do watchdog no meio deles e o processo morre em loop."""
+    search_id = _setup(sf, cfg, [item("a")])
+    client = FakeWallapopClient(
+        pages=[[item("a"), item("n1"), item("n2")]],
+        details={"n1": detail("n1"), "n2": detail("n2")})
+    batidas = []
+    run_full_sweep(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
+    assert client.detail_calls == ["n1", "n2"]
+    assert len(batidas) == 3  # 1 pagina + 1 por detalhe
+
+
+def test_completa_carimba_a_agenda_com_o_fim_e_a_cobertura_com_o_inicio(sf, cfg):
+    search_id = _setup(sf, cfg, [item("a")])
+    run_full_sweep(sf, FakeWallapopClient(pages=[[item("a")]]), search_id, cfg)
+    with sf() as s:
+        busca = s.get(Search, search_id)
+        assert busca.last_full_sweep_at <= busca.full_sweep_done_at
+
+
+def test_cursor_vencido_avisa_ops(sf, cfg):
+    """Reinicio silencioso e a busca grande relendo a cabeca para sempre: nunca
+    carimba, nunca marca gone, e consome teto toda hora sem ninguem saber."""
+    from app.settings_store import set_setting
+    search_id = _setup(sf, cfg, [item("a")])
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        s.get(Search, search_id).full_sweep_cursor = json.dumps({
+            "token": "1", "paginas": 40,
+            "inicio": (utcnow() - timedelta(days=2)).isoformat()})
+        s.commit()
+    run_full_sweep(sf, FakeWallapopClient(pages=[[item("a")]]), search_id, cfg)
+    with sf() as s:
+        ops = s.query(Notification).filter_by(reason="ops").one()
+        assert "recomecando" in ops.text or "recomecar" in ops.text

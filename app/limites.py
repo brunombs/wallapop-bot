@@ -94,6 +94,20 @@ ESCALA_DE_BLOQUEIO = (300, 900, 3600)
 # anti-bot enxerga primeiro.
 RUIDO_MAXIMO = 0.20
 
+# Paginas que a varredura completa NAO pode tocar, por busca ativa. A completa
+# e manutencao diaria e agora retoma a cada ciclo ate fechar, entao ela chega
+# primeiro no balde e o esvazia: sem esta reserva, uma busca grande drenaria o
+# teto horario nos primeiros minutos e as incrementais, que sao o alerta,
+# ficariam sem nada pelo resto da hora. Tres paginas por busca porque a
+# incremental le o topo do feed e para depois de 5 conhecidos (uma pagina
+# resolve o caso comum; tres cobrem a busca que teve rajada de novidade).
+PAGINAS_RESERVADAS_POR_BUSCA = 3
+
+
+def reserva_para_incrementais(buscas_ativas: int) -> int:
+    return buscas_ativas * PAGINAS_RESERVADAS_POR_BUSCA
+
+
 # Tres varreduras incrementais seguidas SEM NENHUM ITEM (nem conhecido) em
 # TODAS as buscas ativas. O modo de falha realista nao e a excecao ruidosa, e a
 # API mudar de contrato e o feed emudecer com "sucesso".
