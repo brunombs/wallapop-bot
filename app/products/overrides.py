@@ -121,19 +121,61 @@ def compilar_blocos(profile_key: str,
     return tuple(blocos)
 
 
+def _valor_valido(profile_key: str, campo: str, valor: object) -> bool:
+    """Tipo/faixa de um CAMPO SIMPLES, antes de deixa-lo entrar no `replace`.
+
+    `ProfileOverride` e uma tabela SQLite, e SQLite nao aplica o tipo da
+    coluna (affinity, nao STRICT): uma linha gravada por fora da rota (psql
+    na mao, uma migracao futura torta) pode ter `ref_price_floor_eur`
+    guardado como o texto `'garbage'`, ou como um inteiro negativo (`-999`),
+    e o SQLAlchemy devolve exatamente isso na leitura, sem erro nenhum.
+
+    Sem esta checagem, o valor ruim atravessa o merge, vira um campo do
+    dataclass do perfil VIVO, e so explode muito mais tarde: `ref_price_floor_eur`
+    e comparado com preco (`app.sweeps.vale_o_detalhe`, `price >= floor`)
+    DENTRO do laco do worker, e uma excecao ali nao e capturada por busca, e
+    sim so no topo de `Worker.run` (`app/worker.py`), o que aborta o CICLO
+    INTEIRO (todas as buscas, a fila de IA, o backup) a cada 5s ate alguem
+    consertar a linha no banco na mao.
+
+    Campo invalido e IGNORADO (o perfil de codigo fica com o valor do
+    codigo) e registrado em `_erros`, nunca silencioso.
+    """
+    if campo == "ref_price_floor_eur":
+        if isinstance(valor, bool) or not isinstance(valor, int) or valor < 0:
+            _erros.setdefault(profile_key, []).append(
+                f"{campo}: valor invalido ({valor!r}), perfil ficou com o padrao do codigo")
+            return False
+        return True
+    # os demais CAMPOS_SIMPLES sao texto (display_name, display_name_plural,
+    # example_url, prompt_rules); qualquer outra coisa e descartada pelo
+    # mesmo motivo.
+    if not isinstance(valor, str):
+        _erros.setdefault(profile_key, []).append(
+            f"{campo}: valor invalido ({valor!r}), perfil ficou com o padrao do codigo")
+        return False
+    return True
+
+
 def _sobrepor(perfil: ProductProfile, linha: ProfileOverride) -> ProductProfile:
     """O perfil de codigo mais o que a linha sobrescreve.
 
     `ProductProfile` e `frozen=True`, e `dataclasses.replace` existe
     exatamente para isto. Campo nulo (ou string vazia) na linha nao entra no
     `replace`, entao continua valendo o valor do codigo: e o que faz "apagar"
-    um campo no formulario restaurar o padrao em vez de gravar vazio.
+    um campo no formulario restaurar o padrao em vez de gravar vazio. Campo
+    com tipo/faixa invalidos (`_valor_valido`) tambem fica de fora, pelo
+    mesmo motivo: melhor o padrao do codigo do que um dado que so vai
+    explodir mais tarde, longe de onde foi gravado.
     """
     mudancas: dict[str, object] = {}
     for campo in CAMPOS_SIMPLES:
         valor = getattr(linha, campo, None)
-        if valor is not None and valor != "":
-            mudancas[campo] = valor
+        if valor is None or valor == "":
+            continue
+        if not _valor_valido(perfil.key, campo, valor):
+            continue
+        mudancas[campo] = valor
     if linha.prompt_blocks is not None:
         mudancas["prompt_blocks"] = compilar_blocos(perfil.key, linha.prompt_blocks)
     if not mudancas:
@@ -157,7 +199,18 @@ def aplicar(db: Session) -> None:
     efetivos: dict[str, ProductProfile] = {}
     for perfil in perfis_de_codigo():
         linha = linhas.get(perfil.key)
-        efetivos[perfil.key] = _sobrepor(perfil, linha) if linha is not None else perfil
+        if linha is None:
+            efetivos[perfil.key] = perfil
+            continue
+        try:
+            efetivos[perfil.key] = _sobrepor(perfil, linha)
+        except Exception as e:  # noqa: BLE001 - mesmo padrao do loop dos criados,
+            # logo abaixo: um override ruim nao pode derrubar o perfil de
+            # CODIGO (que existe independente de banco nenhum) nem os outros
+            # cinco perfis do laco.
+            logger.exception("override do perfil %s nao pode ser aplicado", perfil.key)
+            _erros.setdefault(perfil.key, []).append(f"override nao pode ser aplicado: {e}")
+            efetivos[perfil.key] = perfil
 
     # Os criados entram DEPOIS, mas nunca por cima: a chave de um perfil de
     # codigo e reservada na hora do cadastro (`declarativo.key_invalida`), e

@@ -1002,6 +1002,14 @@ def _blocos_json_para_texto(bruto_json: str | None) -> str:
 def _parse_blocos(texto: str) -> list[dict]:
     """Um bloco por linha, 'gatilho | texto'. Linha sem '|' e ignorada.
 
+    O separador e o ULTIMO '|' da linha (`rpartition`, nao `partition`): um
+    gatilho de alternacao regex tem pipe DENTRO dele ("iphone 13|iphone 14"),
+    e cortar no PRIMEIRO truncaria o gatilho ali e arrastaria o resto da
+    alternacao para dentro do texto do bloco, em silencio (o gatilho truncado
+    ainda compila como regex valida, entao nada acusaria o erro). O texto do
+    bloco em si nao costuma ter '|' (e prosa curta para o prompt), entao o
+    ultimo separador e o corte certo na esmagadora maioria dos casos.
+
     A validacao de verdade (o gatilho compila como regex?) acontece na
     LEITURA (`app.products.overrides.compilar_blocos`), nunca aqui: um
     gatilho que nao compila vira erro visivel no painel sem derrubar o
@@ -1012,7 +1020,7 @@ def _parse_blocos(texto: str) -> list[dict]:
     for linha in (texto or "").splitlines():
         if "|" not in linha:
             continue
-        gatilho, _, corpo = linha.partition("|")
+        gatilho, _, corpo = linha.rpartition("|")
         gatilho, corpo = gatilho.strip(), corpo.strip()
         if gatilho and corpo:
             blocos.append({"gatilho": gatilho, "texto": corpo})

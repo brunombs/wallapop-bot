@@ -8,6 +8,7 @@ linha) e a saude por perfil (o alarme do perfil mudo).
 import json
 
 import pytest
+from sqlalchemy import text
 
 from app.models import Analysis, CustomProfile, ProfileOverride
 from app.products import get_profile
@@ -144,6 +145,84 @@ def test_perfil_criado_que_nao_monta_nao_derruba_os_outros(sf, monkeypatch):
     # o perfil de codigo continua respondendo normalmente
     assert get_profile("iphone").key == "iphone"
     assert "nao pode ser montado" in erros()["quebrado"][0]
+
+
+# ---------------------------------------------------- linha corrompida -----
+#
+# Fix report da revisao (Critical 1): uma coluna corrompida (gravada por fora
+# da rota) atravessava o merge sem checagem de tipo/faixa, e so explodia bem
+# mais tarde, dentro do laco do worker (`price >= floor` com `floor` sendo uma
+# string). `_valor_valido` + o try/except no laco dos perfis de codigo
+# fecham as duas pontas: o campo ruim nunca entra no perfil vivo, e mesmo que
+# `_sobrepor` explodisse por outro motivo, o perfil de codigo sobrevive.
+
+def test_ref_price_floor_com_texto_corrompido_nao_entra_no_perfil(sf):
+    codigo = get_profile("iphone")
+    with sf() as s:
+        s.add(ProfileOverride(profile_key="iphone", display_name="iPhone loja"))
+        s.commit()
+        # simula uma escrita por fora do ORM/da rota (SQLite nao aplica o
+        # tipo da coluna, entao isto e uma linha real e possivel no banco)
+        s.execute(text(
+            "UPDATE profile_overrides SET ref_price_floor_eur = 'garbage' "
+            "WHERE profile_key = 'iphone'"))
+        s.commit()
+        aplicar(s)
+
+    efetivo = get_profile("iphone")
+    assert efetivo.key == "iphone"
+    # o campo valido continua aplicado...
+    assert efetivo.display_name == "iPhone loja"
+    # ...mas o campo corrompido cai no padrao do codigo, nunca na string crua
+    assert efetivo.ref_price_floor_eur == codigo.ref_price_floor_eur
+    assert isinstance(efetivo.ref_price_floor_eur, int)
+    assert any("ref_price_floor_eur" in msg for msg in erros().get("iphone", []))
+
+
+def test_ref_price_floor_negativo_nao_entra_no_perfil(sf):
+    codigo = get_profile("macbook")
+    with sf() as s:
+        s.add(ProfileOverride(profile_key="macbook", ref_price_floor_eur=-999))
+        s.commit()
+        aplicar(s)
+
+    efetivo = get_profile("macbook")
+    assert efetivo.ref_price_floor_eur == codigo.ref_price_floor_eur
+    assert any("ref_price_floor_eur" in msg for msg in erros().get("macbook", []))
+
+
+def test_linha_corrompida_nao_derruba_os_outros_perfis_de_codigo(sf):
+    """Mesmo com uma linha ruim gravada, os OUTROS cinco perfis de codigo
+    continuam saindo intactos do `aplicar`, e o app sobe normal."""
+    with sf() as s:
+        s.execute(text(
+            "INSERT INTO profile_overrides (profile_key, ref_price_floor_eur, "
+            "updated_at) VALUES ('iphone', 'garbage', '2026-01-01 00:00:00')"))
+        s.commit()
+        aplicar(s)  # nao pode levantar
+
+    assert get_profile("macbook").key == "macbook"
+    assert get_profile("watch").key == "watch"
+    assert get_profile("generico").key == "generico"
+
+
+def test_excecao_inesperada_no_merge_preserva_o_perfil_de_codigo(sf, monkeypatch):
+    """`_sobrepor` explodindo por qualquer outro motivo (nao so tipo/faixa)
+    tambem nao pode derrubar o perfil de codigo nem os demais."""
+    import app.products.overrides as mod
+
+    def _quebra(_perfil, _linha):
+        raise RuntimeError("merge explodiu")
+
+    monkeypatch.setattr(mod, "_sobrepor", _quebra)
+    with sf() as s:
+        s.add(ProfileOverride(profile_key="iphone", display_name="x"))
+        s.commit()
+        aplicar(s)  # nao pode levantar
+
+    assert get_profile("iphone").key == "iphone"
+    assert get_profile("macbook").key == "macbook"
+    assert "merge explodiu" in " ".join(erros().get("iphone", []))
 
 
 # ---------------------------------------------------------- prompt_blocks

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
+import app.products.base as base
 from app.products.base import (
-    _EFETIVO,
     _REGISTRY,
     ProductProfile,
     all_profiles,
@@ -43,14 +43,23 @@ def perfil(key: str, **kwargs) -> ProductProfile:
 
 @pytest.fixture(autouse=True)
 def registro_limpo():
-    """Cada teste mexe em dicionarios de modulo, entao restaura o estado depois."""
+    """Cada teste mexe em dicionarios de modulo, entao restaura o estado depois.
+
+    `_REGISTRY` nunca troca de OBJETO (so e mutado, `register` grava chave a
+    chave), entao ler/escrever pelo nome importado direto continua seguro.
+    `_EFETIVO` troca de objeto a cada `aplicar_efetivos` (reatribuicao de
+    ponteiro, T1.21, para a troca ser atomica sob threads concorrentes):
+    por isso e lido por `base._EFETIVO` (atributo do MODULO, sempre o
+    objeto atual) e restaurado pela API publica (`aplicar_efetivos`), nunca
+    por um `_EFETIVO.clear()/.update()` que so mexeria no dict congelado de
+    quando este arquivo foi importado.
+    """
     reg = dict(_REGISTRY)
-    efe = dict(_EFETIVO)
+    efe = dict(base._EFETIVO)
     yield
     _REGISTRY.clear()
     _REGISTRY.update(reg)
-    _EFETIVO.clear()
-    _EFETIVO.update(efe)
+    aplicar_efetivos(efe)
 
 
 class TestRegistro:
@@ -113,6 +122,60 @@ class TestSobreposicao:
         # o mapa anterior foi descartado, nao mesclado
         aplicar_efetivos({})
         assert get_profile("generico").display_name == "Generico"
+
+    def test_aplicar_efetivos_reatribui_o_ponteiro_em_vez_de_mutar_o_dict(self):
+        """Fix report da revisao (T1.21, Important 3): a troca tem que ser
+        por REATRIBUICAO (`global _EFETIVO; _EFETIVO = dict(mapa)`), nao por
+        `clear()+update()` no MESMO objeto. Prova: quem capturou uma
+        referencia ao dict ANTES da troca continua vendo o conteudo ANTIGO
+        depois (um `clear()` in-place apagaria essa referencia tambem, por
+        ser o mesmo objeto)."""
+        register(perfil("generico"))
+        aplicar_efetivos({"generico": perfil("generico", display_name="Um")})
+        referencia_antiga = base._EFETIVO
+
+        aplicar_efetivos({"generico": perfil("generico", display_name="Dois")})
+
+        assert base._EFETIVO is not referencia_antiga
+        assert referencia_antiga["generico"].display_name == "Um"
+        assert base._EFETIVO["generico"].display_name == "Dois"
+
+    def test_aplicar_efetivos_e_seguro_sob_leitura_concorrente(self):
+        """Nao prova ausencia de race (impossivel garantir num teste), mas
+        reproduz o padrao real (o worker escrevendo o registro efetivo numa
+        thread enquanto requisicoes da API leem em outras) e falha se
+        `get_profile` levantar ou devolver algo que nao seja um perfil
+        valido durante a escrita concorrente."""
+        import threading
+
+        register(perfil("generico"))
+        register(perfil("iphone"))
+        parar = threading.Event()
+        erros: list[Exception] = []
+
+        def escreve():
+            i = 0
+            while not parar.is_set():
+                aplicar_efetivos({"generico": perfil("generico", display_name=f"v{i}")})
+                i += 1
+
+        def le():
+            for _ in range(2000):
+                try:
+                    p = get_profile("generico")
+                    assert isinstance(p, ProductProfile)
+                    assert p.key == "generico"
+                except Exception as e:  # noqa: BLE001 - queremos capturar QUALQUER falha
+                    erros.append(e)
+
+        escritor = threading.Thread(target=escreve)
+        escritor.start()
+        try:
+            le()
+        finally:
+            parar.set()
+            escritor.join()
+        assert erros == []
 
 
 class TestPadroesDoContrato:

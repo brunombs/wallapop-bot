@@ -342,3 +342,36 @@ def test_pagina_perfis_mostra_perfis_de_codigo_com_override(web):
     page = client.get("/profiles")
     assert "MacBook (loja)" in page.text
     assert "sobrescrito" in page.text
+
+
+# ---------------------------------------- gatilho com alternacao (T1.21) ---
+#
+# Fix report da revisao (Important 2): `_parse_blocos` cortava no PRIMEIRO
+# '|' da linha (`str.partition`). Um gatilho de alternacao regex tem pipe
+# DENTRO dele ("iphone 13|iphone 14"), entao o corte no primeiro truncava o
+# gatilho ali (compilava normal, sem erro nenhum visivel) e arrastava o resto
+# da alternacao para dentro do texto do bloco.
+
+def test_parse_blocos_usa_o_ultimo_pipe_para_gatilho_com_alternacao():
+    from app.api.routes import _parse_blocos
+
+    blocos = _parse_blocos("iphone 13|iphone 14 | Regra para os dois modelos.")
+    assert blocos == [{"gatilho": "iphone 13|iphone 14",
+                       "texto": "Regra para os dois modelos."}]
+
+
+def test_salvar_override_com_gatilho_de_alternacao_compila_por_inteiro(web):
+    from app.products import get_profile
+
+    client, _app = web
+    client.post("/profiles/iphone/override", data={
+        "prompt_blocks": "iphone 13|iphone 14 | Regra para os dois modelos."})
+
+    efetivo = get_profile("iphone")
+    assert len(efetivo.prompt_blocks) == 1
+    gatilho, texto = efetivo.prompt_blocks[0]
+    # o gatilho INTEIRO (com o pipe da alternancia) sobreviveu, e casa com os
+    # dois titulos que ele deveria casar
+    assert gatilho.search("iPhone 13 Pro")
+    assert gatilho.search("iPhone 14")
+    assert texto == "Regra para os dois modelos."

@@ -82,9 +82,11 @@ valor do codigo. "voltar ao padrao" apaga a sobreposicao inteira de uma vez.</p>
         <p>piso de preco (EUR)
            <input name="ref_price_floor_eur" value="{{ item.ref_price_floor_eur }}"
                  placeholder="{{ item.codigo.ref_price_floor_eur }}" size="8"></p>
-        <p>blocos condicionais (um por linha, "regex do gatilho | texto do bloco")<br>
+        <p>blocos condicionais (um por linha, "regex do gatilho | texto do bloco";
+           o ULTIMO | da linha separa o texto, entao o gatilho pode ter | dentro
+           dele, como numa alternancia regex)<br>
            <textarea name="prompt_blocks" rows="4" style="width:100%"
-                    placeholder="pro | Regra so para anuncios com 'pro' no titulo.">{{ item.blocos_texto }}</textarea></p>
+                    placeholder="iphone 13|iphone 14 | Regra para os dois modelos.">{{ item.blocos_texto }}</textarea></p>
         <p><button type="submit">salvar</button></p>
       </form>
       <form method="post" action="/profiles/{{ item.key }}/override/apagar"

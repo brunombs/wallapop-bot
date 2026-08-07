@@ -319,9 +319,25 @@ def aplicar_efetivos(mapa: dict[str, ProductProfile]) -> None:
     De uma vez, e não perfil a perfil, porque o worker analisa enquanto isto
     roda: substituir o conteúdo num `clear()`+`update()` deixa a janela em que
     o registro está pela metade menor que a de reconstruí-lo item a item.
+
+    A partir da T1.21 (aba de perfis) existem chamadores de VERDADE em
+    threads diferentes ao mesmo tempo (o worker, no ciclo dele, e as
+    requisições da API, cada uma na sua thread do threadpool do FastAPI): um
+    `clear()` seguido de `update()` NÃO é atômico, e a janela entre os dois
+    é onde `get_profile` de um perfil sobrescrito ou criado cairia
+    transitoriamente no genérico (o registro está momentaneamente vazio ali).
+    A troca é por REATRIBUIÇÃO DE PONTEIRO (`global` + `_EFETIVO = dict(...)`)
+    porque isso É atômico sob o GIL: qualquer leitor em qualquer momento vê
+    OU o dict antigo inteiro, OU o novo inteiro, nunca uma mistura.
+
+    Quem precisar do dict inteiro para inspeção (teste, `all_profiles`) tem
+    que ler `_EFETIVO` pelo MÓDULO (`app.products.base._EFETIVO` ou
+    `import ... as base; base._EFETIVO`) e não por um `from ... import
+    _EFETIVO` de nome solto: esse import congela a referência no objeto de
+    quando foi importado e nunca mais enxergaria a troca.
     """
-    _EFETIVO.clear()
-    _EFETIVO.update(mapa)
+    global _EFETIVO
+    _EFETIVO = dict(mapa)
 
 
 def default_profile_key() -> str:
