@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.ai.analyze import notificar_vinculo_novo
+from app.ai.analyze import handle_price_drop, notificar_vinculo_novo
 from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, PricePoint, Search
@@ -341,11 +341,21 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config) -> SweepResult:
                 if vinculo_novo:
                     result.new += 1
                     notificar_vinculo_novo(s, listing, search)
-                if prev_price:
-                    drop_pct = 100 * (prev_price - listing.price) / prev_price
-                    if (drop_pct >= drop_threshold
-                            and enfileirar_analise(s, listing, "price_drop")):
-                        result.drops += 1
+                if prev_price and listing.price < prev_price:
+                    # Anuncio que JA tem retrato: a queda repontua de graca e
+                    # realerta reutilizando a linha existente (T1.16), sem
+                    # gastar IA de novo. `None` e o anuncio que ainda nao foi
+                    # extraido nenhuma vez (ex: veio de um baseline silencioso):
+                    # esse cai no caminho velho, caro, de baixo.
+                    handled = handle_price_drop(s, cfg, listing, prev_price)
+                    if handled is not None:
+                        result.drops += handled
+                    else:
+                        drop_pct = (100 * (prev_price - listing.price)
+                                   / prev_price)
+                        if (drop_pct >= drop_threshold
+                                and enfileirar_analise(s, listing, "price_drop")):
+                            result.drops += 1
             s.commit()
         fetched: dict[str, dict] = {}
         for listing_id in to_fetch:

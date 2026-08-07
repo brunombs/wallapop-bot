@@ -210,6 +210,15 @@ class Notification(Base):
 
 
 Index("ix_notifications_status", Notification.status)
+# Anti-spam ESTRUTURAL (T1.16, porte de reaberturas.py da OLX): uma linha por
+# par (anuncio, busca), nunca duas. E este indice que obriga
+# app.telegram.enqueue_alert a reutilizar a linha existente (upsert) em vez de
+# inserir de novo a cada notificacao, o que e o que torna o realerta de queda
+# de preco possivel sem duplicar mensagem. NULL e distinto em toda comparacao
+# no SQLite, entao as linhas antigas (sem search_id) e os avisos de ops (sem
+# anuncio) nunca colidem entre si.
+Index("ix_notifications_listing_search", Notification.listing_id,
+     Notification.search_id, unique=True)
 
 
 class ProviderState(Base):

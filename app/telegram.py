@@ -85,10 +85,17 @@ def _linha_de_preco(listing: Listing, analysis: Analysis) -> str:
 
 
 def render_alert(listing: Listing, analysis: Analysis, reason: str,
-                 prev_price: float | None = None, min_score: int = 70) -> str:
+                 prev_price: float | None = None, min_score: int = 70,
+                 realert: bool = False) -> str:
     title = html.escape(listing.title)
-    lines = [f"{_emoji(analysis.score)} <b>{analysis.score}/100</b> "
-             f"<a href=\"{html.escape(listing.web_url, quote=True)}\">{title}</a>"]
+    lines = []
+    if realert:
+        # So quem JA recebeu o anuncio ve este cabecalho (T1.16): reabrir uma
+        # linha falhada (`reason="price_drop"` sem `realert`) e um envio
+        # normal que so por acaso menciona a queda, nao uma REpeticao.
+        lines.append("🔻 PRECO CAIU")
+    lines.append(f"{_emoji(analysis.score)} <b>{analysis.score}/100</b> "
+                 f"<a href=\"{html.escape(listing.web_url, quote=True)}\">{title}</a>")
     lines.append(_linha_de_preco(listing, analysis))
     if reason == "price_drop":
         if prev_price:
@@ -133,16 +140,37 @@ def _previous_price(session, listing_id: str) -> float | None:
 
 
 def enqueue_alert(session, listing: Listing, analysis: Analysis,
-                  reason: str, search: Search) -> None:
+                  reason: str, search: Search, realert: bool = False) -> None:
+    """Enfileira o alerta, reutilizando a linha do par (anuncio, busca) se ela
+    ja existir (T1.16): o indice unico da migracao 007 exige que toda escrita
+    aqui seja um upsert, nunca um insert cego, ou a segunda notificacao do
+    mesmo par (reabertura, realerta) quebraria a trava de unicidade.
+    """
     prev = _previous_price(session, listing.id) if reason == "price_drop" else None
     text = render_alert(listing, analysis, reason, prev_price=prev,
-                        min_score=search.min_score)
-    session.add(Notification(listing_id=listing.id, search_id=search.id,
-                             chat_id=search.chat_id,
-                             reason=reason, text=text,
-                             photo_url=listing.image_url,
-                             score=analysis.score, price_at=listing.price,
-                             juiz_no_envio=juiz_no_envio(analysis)))
+                        min_score=search.min_score, realert=realert)
+    existing = session.execute(select(Notification).where(
+        Notification.listing_id == listing.id,
+        Notification.search_id == search.id)).scalars().first()
+    if existing is None:
+        session.add(Notification(listing_id=listing.id, search_id=search.id,
+                                 chat_id=search.chat_id,
+                                 reason=reason, text=text,
+                                 photo_url=listing.image_url,
+                                 score=analysis.score, price_at=listing.price,
+                                 juiz_no_envio=juiz_no_envio(analysis)))
+        return
+    existing.chat_id = search.chat_id
+    existing.reason = reason
+    existing.text = text
+    existing.photo_url = listing.image_url
+    existing.score = analysis.score
+    existing.price_at = listing.price
+    existing.juiz_no_envio = juiz_no_envio(analysis)
+    existing.status = "pending"
+    existing.attempts = 0
+    existing.error = None
+    existing.sent_at = None
 
 
 def notify_ops(session, text: str) -> None:

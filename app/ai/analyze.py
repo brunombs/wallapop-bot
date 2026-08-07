@@ -167,6 +167,100 @@ def should_notify(session, listing: Listing, search: Search, score: int) -> bool
     return True
 
 
+def _price_drop_action(status: str | None, drop_pct: float, realert_pct: float,
+                       discarded_manual: bool) -> str:
+    """O que fazer com a linha de Notification do par (anuncio, busca) quando
+    o preco cai. Porte de reaberturas.py:_price_drop_action da OLX (T1.16).
+
+    - descarte manual -> "skip", SEMPRE: e veredito humano e final (o dono
+      clicou em descartar), e nenhuma queda de preco o revoga, nem quando o
+      par nunca tinha sido notificado.
+    - status None (o par nunca teve linha) -> "enqueue": segue o caminho
+      normal de notificacao, sem exigir limiar nenhum de queda (quem nunca
+      viu o anuncio nao precisa de uma queda GRANDE para ve-lo agora, so de
+      nota suficiente).
+    - "failed" -> "reopen": a falha foi de ENVIO, nao decisao sobre o
+      anuncio, e por isso reabre mesmo com queda pequena.
+    - "sent" com queda >= `realert_pct` (o `Search.price_drop_pct` daquela
+      busca) -> "realert": quem ja recebeu o anuncio ve o preco novo, com o
+      cabecalho de queda.
+    - qualquer outro caso (linha pendente, ou queda pequena em cima de um
+      envio ja feito) -> "skip": a repontuacao de graca ja aconteceu antes
+      desta funcao ser chamada, so a mensagem fica de fora.
+    """
+    if discarded_manual:
+        return "skip"
+    if status is None:
+        return "enqueue"
+    if status == "failed":
+        return "reopen"
+    if status == "sent" and drop_pct >= realert_pct:
+        return "realert"
+    return "skip"
+
+
+def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
+                      enqueue=None, pontuar=None) -> int | None:
+    """Queda de preco e o sinal mais forte de oportunidade. Porte de
+    reaberturas.py:handle_price_drops da OLX (T1.16).
+
+    So atua quando o anuncio JA TEM RETRATO (uma `Analysis` concluida):
+    devolve `None` quando nao ha nenhuma, e quem chama sabe que este anuncio
+    continua no caminho caro da extracao normal (a T1.16 nao muda isso, so o
+    que acontece DEPOIS que ele ja foi extraido uma vez).
+
+    Com retrato pronto, tudo aqui e de graca: repontua na hora
+    (`score_analysis`, sem gastar IA) e reabre o alerta em cada busca
+    vinculada, reutilizando a MESMA linha de `Notification` por par (indice
+    unico da migracao 007), nunca duplicando.
+    """
+    if enqueue is None:
+        from app.telegram import enqueue_alert as enqueue
+    if pontuar is None:
+        pontuar = score_analysis
+
+    analysis = session.execute(
+        select(Analysis).where(Analysis.listing_id == listing.id,
+                               Analysis.status == "done")
+        .order_by(Analysis.id.desc()).limit(1)).scalars().first()
+    if analysis is None:
+        return None
+
+    drop_pct = 100 * (prev_price - listing.price) / prev_price
+    # Preco novo, negocio novo: selo e veto velhos nao valem mais. Zerado de
+    # forma INCONDICIONAL (porte literal do handle_price_drops da OLX), ao
+    # contrario do `rescore`/`invalida_confirmacao_se_o_retrato_mudou`, que
+    # so invalida quando o retrato de fato mudou: aqui o que mudou e o
+    # PRECO, nao a identificacao, e mesmo assim o selo (que e sobre o preco
+    # ja ter sido julgado bom) deixa de valer.
+    analysis.deal_confirmed = None
+    analysis.confirm_reason = None
+    analysis.confirm_model = None
+    analysis.confirmed_at = None
+    pontuar(session, cfg, listing, analysis)  # gratis: so estatistica
+    if analysis.score is None:
+        return 0
+
+    count = 0
+    for search in buscas_vinculadas(session, listing.id):
+        if not search.notify_enabled:  # sensor nunca realerta (T1.15)
+            continue
+        notif = session.execute(select(Notification).where(
+            Notification.listing_id == listing.id,
+            Notification.search_id == search.id)).scalars().first()
+        action = _price_drop_action(notif.status if notif else None, drop_pct,
+                                    search.price_drop_pct, listing.discarded)
+        if action == "skip":
+            continue
+        if not should_notify(session, listing, search, analysis.score):
+            continue
+        enqueue(session, listing, analysis,
+               reason=("new" if action == "enqueue" else "price_drop"),
+               search=search, realert=(action == "realert"))
+        count += 1
+    return count
+
+
 def notificar_vinculo_novo(session, listing: Listing, search: Search,
                            enqueue=None) -> bool:
     """Busca que acabou de vincular um anuncio ja analisado alerta sem gastar IA.
