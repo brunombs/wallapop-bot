@@ -328,9 +328,24 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
         # "iphone_13_pro" -> precisa de "13 pro" (ou "13pro") no texto;
         # "iphone_air" -> "air".
         sig = model.removeprefix("iphone_").replace("_", r"[\s\-]*")
-        if re.search(rf"\b{sig}\b", strong):
+        parsed = _parse_model(model)
+        if parsed is not None and not parsed[1]:
+            # Modelo SEM sufixo (iphone_13, iphone_14, ...): o sinal e so o
+            # numero, e numero solto casa com QUALQUER numero avulso do
+            # anuncio (garantia, meses, fotos), corroborando modelo errado
+            # (fix pos-decisao do dono, T1.7). Exige "iphone" colado ao
+            # numero, e nega o eco quando o numero e seguido de um sufixo
+            # conhecido (`_SUFIXOS`): "13 pro max" e evidencia de OUTRO
+            # modelo, nao do 13 base.
+            sufixos_txt = "|".join(s.replace("_", r"[\s\-]*") for s in _SUFIXOS)
+            eco_rx = re.compile(
+                rf"\biphone[\s\-]*{sig}\b(?![\s\-]*(?:{sufixos_txt})\b)"
+            )
+        else:
+            eco_rx = re.compile(rf"\b{sig}\b")
+        if eco_rx.search(strong):
             ev["model"] = "text"
-        elif re.search(rf"\b{sig}\b", weak):
+        elif eco_rx.search(weak):
             ev["model"] = "props"
             ev["confidence_cap"] = 0.4
         else:

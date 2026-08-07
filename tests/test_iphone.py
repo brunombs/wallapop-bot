@@ -352,6 +352,70 @@ class TestCorroboracao:
         assert IPHONE.build_keys(eff)[0] == "iphone_15_pro_max_512"
 
 
+class TestEcoDeModeloSemSufixoExigeIphoneColado:
+    """Fix pos-decisao do dono (T1.7): modelo sem sufixo (iphone_13, iphone_14,
+    ...) degenerava para regex de numero solto (`\\b13\\b`), e qualquer numero
+    avulso do anuncio (garantia, fotos, meses) corroborava o modelo. Provado
+    pelos tres probes da revisao; a correcao exige "iphone" colado ao numero e
+    nega o eco quando o numero e seguido de um sufixo conhecido (evidencia de
+    OUTRO modelo, nao do base)."""
+
+    def test_numero_solto_em_outro_contexto_nao_corrobora(self):
+        eff, ev = IPHONE.corroborate(
+            {"model": "iphone_13"},
+            "iphone 15 pro con 13 meses de garantia",
+            "",
+        )
+        assert eff.get("model") is None
+        assert ev.get("model") == "none"
+
+    def test_numero_solto_apos_outro_modelo_nao_corrobora(self):
+        eff, ev = IPHONE.corroborate(
+            {"model": "iphone_14"},
+            "iphone 16 pro, 14 fotos reales",
+            "",
+        )
+        assert eff.get("model") is None
+        assert ev.get("model") == "none"
+
+    def test_numero_seguido_de_sufixo_nao_corrobora_o_base(self):
+        eff, ev = IPHONE.corroborate(
+            {"model": "iphone_13"},
+            "iphone 13 pro max impecable",
+            "",
+        )
+        assert eff.get("model") is None
+        assert ev.get("model") == "none"
+
+    def test_iphone_colado_ao_numero_com_espaco_corrobora(self):
+        eff, ev = IPHONE.corroborate(
+            {"model": "iphone_13"}, "iphone 13 con caja", ""
+        )
+        assert eff.get("model") == "iphone_13"
+        assert ev.get("model") == "text"
+
+    def test_iphone_colado_ao_numero_sem_espaco_corrobora(self):
+        eff, ev = IPHONE.corroborate(
+            {"model": "iphone_13"}, "iphone13 128gb", ""
+        )
+        assert eff.get("model") == "iphone_13"
+        assert ev.get("model") == "text"
+
+    def test_modelo_com_sufixo_continua_ecoando_normal(self):
+        eff, ev = IPHONE.corroborate(
+            {"model": "iphone_13_pro"}, "vendo iphone 13 pro impecable", ""
+        )
+        assert eff.get("model") == "iphone_13_pro"
+        assert ev.get("model") == "text"
+
+    def test_modelo_com_sufixo_sem_eco_continua_caindo(self):
+        eff, ev = IPHONE.corroborate(
+            {"model": "iphone_13_pro"}, "movil apple impecable", ""
+        )
+        assert eff.get("model") is None
+        assert ev.get("model") == "none"
+
+
 class TestForaDeEscopoPeloTitulo:
     @pytest.mark.parametrize(
         "titulo",
