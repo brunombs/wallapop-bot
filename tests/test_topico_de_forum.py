@@ -614,3 +614,43 @@ class TestCriacaoDoTopico:
             s.commit()
             busca_id = busca.id
         assert rotas._abrir_topico_da_busca(sf, busca_id) is None
+
+    def test_topico_zero_nao_ganha_topico_automatico(self, sf, monkeypatch):
+        """A guarda de ENTRADA. `0` e "raiz do grupo", dito de proposito:
+        criar um topico aqui desfaria em silencio a escolha do dono. Por
+        truthiness o 0 cairia junto com o NULL, e e assim que o defeito
+        nasceu no projeto irmao."""
+        import app.api.routes as rotas
+        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 99)
+        with sf() as s:
+            set_setting(s, "telegram_token", "T")
+            busca = make_search(s, chat_id="-100999", telegram_topic_id=0)
+            s.commit()
+            busca_id = busca.id
+        assert rotas._abrir_topico_da_busca(sf, busca_id) is None
+        with sf() as s:
+            assert s.get(Search, busca_id).telegram_topic_id == 0
+
+    def test_raiz_escolhida_durante_a_criacao_nao_e_sobrescrita(self, sf, monkeypatch):
+        """A guarda da GRAVACAO de volta. Entre a leitura e a escrita corre uma
+        chamada de rede, e nela cabe o dono escolhendo a raiz pelo painel —
+        truthiness sobrescreveria a escolha com o topico recem-criado."""
+        import app.api.routes as rotas
+        with sf() as s:
+            set_setting(s, "telegram_token", "T")
+            busca = make_search(s, chat_id="-100999")
+            s.commit()
+            busca_id = busca.id
+
+        def o_dono_escolhe_a_raiz_no_meio(*a, **k):
+            with sf() as s:
+                s.get(Search, busca_id).telegram_topic_id = 0
+                s.commit()
+            return 99
+
+        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas, "criar_topico", o_dono_escolhe_a_raiz_no_meio)
+        rotas._abrir_topico_da_busca(sf, busca_id)
+        with sf() as s:
+            assert s.get(Search, busca_id).telegram_topic_id == 0
