@@ -4,10 +4,18 @@ Uma classe por armadilha, porque cada uma delas custou um defeito em
 produção no projeto irmão (scrapper-olx-ai, migração 041) e nenhuma é óbvia
 lendo só o código.
 """
-from app.models import Notification, Search
+import json
+
+from app.models import Analysis, Notification, Search
 from app.settings_store import set_setting
-from app.telegram import resolve_route, _com_topico
+from app.telegram import resolve_route, _com_topico, enqueue_alert, notify_ops
 from tests.factories import make_listing, make_search
+
+
+def _analise(anuncio):
+    return Analysis(listing_id=anuncio.id, trigger="new", score=85,
+                    deal_confirmed=True, verdict="otimo preco",
+                    extracted=json.dumps({}), risk_flags="[]")
 
 
 class TestColunas:
@@ -150,3 +158,94 @@ class TestPayload:
         base = {"chat_id": "-1"}
         _com_topico(base, 7)
         assert base == {"chat_id": "-1"}
+
+
+class TestEnfileiramento:
+    def test_o_enfileiramento_congela_o_topico_junto_com_o_chat(self, sf):
+        """Snapshot, igual ao `search_id` ao lado: mudar o cadastro depois não
+        pode reescrever o destino do que já está na fila."""
+        with sf() as s:
+            set_setting(s, "telegram_chat_id", "-100999")
+            busca = make_search(s, chat_id="", telegram_topic_id=12)
+            anuncio = make_listing(s, busca)
+            enqueue_alert(s, anuncio, _analise(anuncio), "new", busca)
+            s.commit()
+            n = s.query(Notification).one()
+            assert (n.chat_id, n.topic_id) == ("-100999", 12)
+
+            busca.telegram_topic_id = 99
+            s.commit()
+            assert s.query(Notification).one().topic_id == 12
+
+    def test_sem_chat_de_destino_nada_entra_na_fila(self, sf):
+        """Linha sem chat não tem como ser entregue: ela só entupiria a fila
+        e queimaria 5 tentativas por anúncio."""
+        with sf() as s:
+            busca = make_search(s, chat_id="")
+            anuncio = make_listing(s, busca)
+            enqueue_alert(s, anuncio, _analise(anuncio), "new", busca)
+            s.commit()
+            assert s.query(Notification).count() == 0
+
+
+class TestDedup:
+    """A memória de "já avisei este anúncio" é por (anúncio, busca), NUNCA
+    por tópico. Pôr o tópico na chave faria qualquer reorganização do fórum
+    devolver o acervo inteiro para a fila."""
+
+    def test_a_chave_unica_nao_conhece_o_topico(self, sf):
+        from sqlalchemy import inspect
+        with sf() as s:
+            indices = inspect(s.get_bind()).get_indexes("notifications")
+        unico = next(i for i in indices
+                     if i["name"] == "ix_notifications_listing_search")
+        assert unico["column_names"] == ["listing_id", "search_id"]
+        # `is True` falharia aqui: o dialeto SQLite do SQLAlchemy reflete
+        # `unique` como inteiro (0/1), não como bool — checagem por
+        # veracidade, não por identidade.
+        assert bool(unico["unique"]) is True
+
+    def test_mudar_o_topico_nao_devolve_o_anuncio_para_a_fila(self, sf):
+        """O mesmo par (anúncio, busca) reaproveita a linha existente, com o
+        tópico novo — e não cria uma segunda notificação."""
+        with sf() as s:
+            set_setting(s, "telegram_chat_id", "-100999")
+            busca = make_search(s, chat_id="", telegram_topic_id=12)
+            anuncio = make_listing(s, busca)
+            enqueue_alert(s, anuncio, _analise(anuncio), "new", busca)
+            s.commit()
+
+            busca.telegram_topic_id = 77
+            enqueue_alert(s, anuncio, _analise(anuncio), "price_drop", busca)
+            s.commit()
+
+            n = s.query(Notification).one()   # UMA linha, não duas
+            assert n.topic_id == 77
+
+
+class TestOps:
+    def test_alarme_vai_para_o_topico_de_alarmes(self, sf):
+        with sf() as s:
+            set_setting(s, "error_chat_id", "-100999")
+            set_setting(s, "error_topic_id", "2")
+            set_setting(s, "rotina_topic_id", "3")
+            notify_ops(s, "bloqueado")
+            s.commit()
+            assert s.query(Notification).one().topic_id == 2
+
+    def test_rotina_vai_para_o_topico_de_rotina(self, sf):
+        """Rotina diária num canal de alarme é como o alarme deixa de ser lido."""
+        with sf() as s:
+            set_setting(s, "error_chat_id", "-100999")
+            set_setting(s, "error_topic_id", "2")
+            set_setting(s, "rotina_topic_id", "3")
+            notify_ops(s, "faxina feita", rotina=True)
+            s.commit()
+            assert s.query(Notification).one().topic_id == 3
+
+    def test_sem_topico_configurado_ops_fala_na_raiz(self, sf):
+        with sf() as s:
+            set_setting(s, "error_chat_id", "-100999")
+            notify_ops(s, "bloqueado")
+            s.commit()
+            assert s.query(Notification).one().topic_id is None

@@ -224,6 +224,14 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     aqui seja um upsert, nunca um insert cego, ou a segunda notificacao do
     mesmo par (reabertura, realerta) quebraria a trava de unicidade.
     """
+    chat_id, topic_id = resolve_route(session, search)
+    if not chat_id:
+        # Linha sem destino não tem como ser entregue: ela só entupiria a fila
+        # e queimaria as 5 tentativas por anúncio. Quando o chat for
+        # configurado no painel, o próximo gatilho deste par enfileira normal.
+        log.info("Sem chat de destino p/ busca %s — alerta nao enfileirado",
+                 search.id)
+        return
     prev = _previous_price(session, listing.id) if reason == "price_drop" else None
     text = render_alert(listing, analysis, reason, prev_price=prev,
                         min_score=search.min_score, realert=realert)
@@ -232,13 +240,14 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
         Notification.search_id == search.id)).scalars().first()
     if existing is None:
         session.add(Notification(listing_id=listing.id, search_id=search.id,
-                                 chat_id=search.chat_id,
+                                 chat_id=chat_id, topic_id=topic_id,
                                  reason=reason, text=text,
                                  photo_url=listing.image_url,
                                  score=analysis.score, price_at=listing.price,
                                  juiz_no_envio=juiz_no_envio(analysis)))
         return
-    existing.chat_id = search.chat_id
+    existing.chat_id = chat_id
+    existing.topic_id = topic_id
     existing.reason = reason
     existing.text = text
     existing.photo_url = listing.image_url
@@ -251,13 +260,24 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     existing.sent_at = None
 
 
-def notify_ops(session, text: str) -> None:
-    """Enfileira notificacao para o grupo de ops. O texto armazenado eh html-escapado aqui,
-    e a pagina Sistema depende disso (renderiza com | safe)."""
+def notify_ops(session, text: str, rotina: bool = False) -> None:
+    """Enfileira notificacao para o grupo de ops. O texto armazenado eh
+    html-escapado aqui, e a pagina Sistema depende disso (renderiza com | safe).
+
+    `rotina=True` manda para o tópico de ROTINA, e não para o de alarmes.
+    O critério: alarme é o que está quebrado AGORA — e a mensagem que declara
+    o fim disso, porque o par que abre e o que fecha tem de ficar junto, ou o
+    leitor vê o problema e nunca a solução. Rotina é o bot trabalhando com
+    nada quebrado. Rotina diária num canal de alarme é exatamente como o
+    alarme deixa de ser lido.
+    """
     chat = get_setting(session, "error_chat_id")
     if not chat:
         return
-    session.add(Notification(chat_id=chat, reason="ops", text=html.escape(text)[:3900]))
+    topico = _topico_de_setting(
+        session, "rotina_topic_id" if rotina else "error_topic_id")
+    session.add(Notification(chat_id=chat, topic_id=topico, reason="ops",
+                             text=html.escape(text)[:3900]))
 
 
 def build_status_text(session, quotas: list[dict]) -> str:
