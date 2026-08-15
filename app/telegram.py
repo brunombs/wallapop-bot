@@ -81,6 +81,33 @@ def resolve_route(session, search: Search) -> tuple[str | None, int | None]:
     return chat, topico or None
 
 
+def _com_topico(payload: dict, topico) -> dict:
+    """Acrescenta `message_thread_id` ao payload — e só quando há tópico.
+
+    A chave TEM que ficar AUSENTE na raiz do grupo: `message_thread_id: null`
+    não é o mesmo que não mandar nada, e num grupo comum (sem fórum) o Telegram
+    recusa a mensagem inteira.
+
+    A conversão para inteiro mora aqui, na única borda que fala com a API. O
+    valor chega de três origens com formatos diferentes — coluna Integer do
+    banco, texto de `settings` e texto de formulário — e centralizar impede que
+    o "42 " com espaço de um campo colado no painel vire destino inválido.
+    Lixo irrecuperável vira raiz do grupo, que é visível e inofensivo, em vez de
+    exceção no meio do laço de envio.
+
+    Devolve um dicionário NOVO: `_send` monta o payload do `sendPhoto` e o do
+    `sendMessage` a partir da mesma base, e mutar contaminaria o segundo.
+    """
+    if topico in (None, ""):
+        return payload
+    try:
+        thread = int(str(topico).strip())
+    except ValueError:
+        log.warning("Topico do Telegram invalido (%r) — enviando na raiz", topico)
+        return payload
+    return {**payload, "message_thread_id": thread} if thread else payload
+
+
 def send_test(token: str, chat_id: str, http=None) -> tuple[bool, str]:
     http = http or httpx.Client(timeout=30)
     data = _api(http, token, "sendMessage", {

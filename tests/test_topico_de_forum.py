@@ -6,7 +6,7 @@ lendo só o código.
 """
 from app.models import Notification, Search
 from app.settings_store import set_setting
-from app.telegram import resolve_route
+from app.telegram import resolve_route, _com_topico
 from tests.factories import make_listing, make_search
 
 
@@ -117,3 +117,36 @@ class TestHeranca:
             self._global(s, topico="-1")
             busca = make_search(s, chat_id="")
             assert resolve_route(s, busca) == ("-100999", None)
+
+
+class TestPayload:
+    """`message_thread_id` entra quando há tópico, e some quando não há."""
+
+    def test_sem_topico_a_chave_nem_aparece(self):
+        """Em grupo comum, mandar a chave (mesmo nula) recusa a mensagem."""
+        assert _com_topico({"chat_id": "-1"}, None) == {"chat_id": "-1"}
+        assert "message_thread_id" not in _com_topico({"chat_id": "-1"}, None)
+
+    def test_com_topico_a_chave_entra_como_inteiro(self):
+        assert _com_topico({"chat_id": "-1"}, 7) == {
+            "chat_id": "-1", "message_thread_id": 7}
+
+    def test_texto_com_espaco_ainda_vale(self):
+        """O valor vem de três origens (coluna do banco, `settings` e campo
+        colado à mão no painel), e uma delas chega com espaço."""
+        assert _com_topico({}, " 42 ") == {"message_thread_id": 42}
+
+    def test_lixo_cai_para_a_raiz_sem_derrubar_o_envio(self):
+        assert _com_topico({"chat_id": "-1"}, "abc") == {"chat_id": "-1"}
+
+    def test_zero_e_vazio_contam_como_raiz(self):
+        assert _com_topico({}, 0) == {}
+        assert _com_topico({}, "") == {}
+        assert _com_topico({}, "0") == {}
+
+    def test_o_payload_original_nao_e_mutado(self):
+        """`_send` monta o payload da foto e o do texto a partir da mesma
+        base; mutar em vez de copiar contaminaria a segunda tentativa."""
+        base = {"chat_id": "-1"}
+        _com_topico(base, 7)
+        assert base == {"chat_id": "-1"}
