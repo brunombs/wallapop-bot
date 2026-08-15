@@ -96,3 +96,24 @@ class TestHeranca:
         with sf() as s:
             busca = make_search(s, chat_id="")
             assert resolve_route(s, busca) == (None, None)
+
+    def test_topico_zero_na_propria_busca_conta_como_raiz(self, sf):
+        """`0` na coluna é o pedido explícito de falar na raiz — e não pode
+        ser confundido com "não configurado", que é o que herdaria o global."""
+        with sf() as s:
+            self._global(s)
+            busca = make_search(s, chat_id="", telegram_topic_id=0)
+            assert resolve_route(s, busca) == ("-100999", None)
+
+    def test_topico_zero_com_chat_proprio_tambem_e_raiz(self, sf):
+        with sf() as s:
+            self._global(s)
+            busca = make_search(s, chat_id="-100777", telegram_topic_id=0)
+            assert resolve_route(s, busca) == ("-100777", None)
+
+    def test_topico_global_negativo_vira_raiz(self, sf):
+        """Um `message_thread_id` é sempre positivo; negativo é lixo digitado."""
+        with sf() as s:
+            self._global(s, topico="-1")
+            busca = make_search(s, chat_id="")
+            assert resolve_route(s, busca) == ("-100999", None)

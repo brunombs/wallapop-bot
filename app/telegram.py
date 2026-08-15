@@ -41,9 +41,12 @@ def _topico_de_setting(session, chave: str) -> int | None:
     """
     bruto = (get_setting(session, chave) or "").strip()
     try:
-        return int(bruto) or None
+        valor = int(bruto)
     except ValueError:
         return None
+    # `> 0` e não `or None`: 0 é o pedido de raiz e negativo é lixo — os dois
+    # viram None, que é a raiz do grupo, visível e inofensiva.
+    return valor if valor > 0 else None
 
 
 def _topico_global(session) -> int | None:
@@ -64,9 +67,18 @@ def resolve_route(session, search: Search) -> tuple[str | None, int | None]:
     andam juntos ou nenhum anda.
     """
     if search.chat_id:
-        return search.chat_id, search.telegram_topic_id
+        return search.chat_id, search.telegram_topic_id or None
     chat = get_setting(session, "telegram_chat_id") or None
-    return chat, search.telegram_topic_id or _topico_global(session)
+    # `is None`, e não `or`: a coluna com 0 é o pedido EXPLÍCITO de falar na
+    # raiz, e `or` o trataria como ausente, herdando o tópico global — o
+    # oposto do que o dono pediu. `0` significa raiz em todo o resto do
+    # código (`_topico_de_setting`, `_com_topico`), e tem de significar aqui
+    # também. O `or None` no fim normaliza o 0 para o None que os
+    # chamadores esperam.
+    topico = search.telegram_topic_id
+    if topico is None:
+        topico = _topico_global(session)
+    return chat, topico or None
 
 
 def send_test(token: str, chat_id: str, http=None) -> tuple[bool, str]:
