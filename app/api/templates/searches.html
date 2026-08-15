@@ -33,7 +33,9 @@
   <td>{{ s.min_score }}</td>
   <td>{{ s.chat_id }}</td>
   <td>{% if s.telegram_topic_id is none %}herda o global
+        {% if s.notify_enabled %}
         <form class="inline" method="post" action="/searches/{{ s.id }}/topico"><button>criar</button></form>
+        {% endif %}
       {% elif s.telegram_topic_id == 0 %}raiz do grupo
       {% else %}{{ s.telegram_topic_id }}
       {% endif %}</td>

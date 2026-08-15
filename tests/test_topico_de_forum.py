@@ -864,3 +864,65 @@ class TestCampoDoTopicoNaRota:
             chat, topico = resolve_route(s, s.get(Search, sid))
         assert chat == "-100999"
         assert "message_thread_id" not in _com_topico({"chat_id": chat}, topico)
+
+
+class TestBotaoCriarSomeParaSensor:
+    """Sensor (`notify_enabled=False`) nunca notifica, entao um topico dele
+    seria um topico eternamente vazio no forum. O botao "criar" so pode
+    aparecer para quem de fato pode ganhar um."""
+
+    def test_lista_nao_mostra_criar_para_busca_sensor(self, web):
+        client, app = web
+        with app.state.sf() as s:
+            make_search(s, name="Busca Sensor X", notify_enabled=False)
+            s.commit()
+        pagina = client.get("/searches").text
+        linha = pagina.split("Busca Sensor X")[1].split("</tr>")[0]
+        assert "criar" not in linha
+
+    def test_lista_mostra_criar_para_busca_normal_sem_topico(self, web):
+        client, app = web
+        with app.state.sf() as s:
+            make_search(s, name="Busca Normal Y")
+            s.commit()
+        pagina = client.get("/searches").text
+        linha = pagina.split("Busca Normal Y")[1].split("</tr>")[0]
+        assert "criar" in linha
+
+
+class TestRotaTopicoRecusaSensorComMensagemHonesta:
+    """A guarda de verdade mora em `_abrir_topico_da_busca` (nao mexida
+    aqui). O que a rota ganha e uma mensagem que diz o motivo real, em vez
+    da generica de "confira o chat/token/permissao" quando o motivo nem
+    tem a ver com nada disso."""
+
+    def test_post_topico_em_busca_sensor_menciona_sensor(self, web):
+        client, app = web
+        with app.state.sf() as s:
+            busca = make_search(s, notify_enabled=False)
+            s.commit()
+            busca_id = busca.id
+        resp = client.post(f"/searches/{busca_id}/topico",
+                           follow_redirects=True)
+        # A busca sensor tambem aparece com "sensor" na coluna Papel da
+        # tabela, entao procurar o texto solto na pagina inteira passaria
+        # mesmo sem a mensagem certa. O que importa e o flash de aviso.
+        flash = resp.text.split('class="flash">')[1].split("</div>")[0]
+        assert "sensor" in flash.lower()
+
+
+class TestRotulosDoTelegramSaoVisiveis:
+    """Placeholder some quando o campo tem valor - com dois campos de
+    topico preenchidos lado a lado, ninguem sabe qual e qual. O rotulo tem
+    que ser um <label for="..."> de verdade, e nao so texto solto (que
+    passaria mesmo se o "rotulo" estivesse escondido dentro de um
+    placeholder)."""
+
+    def test_cada_campo_do_telegram_tem_label_associado(self, web):
+        client, _app = web
+        pagina = client.get("/system").text
+        campos = ["telegram_token", "telegram_chat_id", "telegram_topic_id",
+                  "error_chat_id", "error_topic_id", "rotina_topic_id"]
+        for campo in campos:
+            assert f'id="{campo}"' in pagina, f"input sem id: {campo}"
+            assert f'<label for="{campo}">' in pagina, f"sem label: {campo}"

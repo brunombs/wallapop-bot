@@ -44,16 +44,22 @@
 </form>
 <h2>Telegram</h2>
 <form method="post" action="/system/telegram">
-  <p><input name="telegram_token" placeholder="{{ 'token configurado (deixe vazio para manter)' if token_set else 'token do bot (crie no BotFather)' }}" size="42"></p>
-  <p><input name="telegram_chat_id" value="{{ telegram_chat_id }}" placeholder="chat id do forum principal" size="24">
-     <input name="telegram_topic_id" value="{{ telegram_topic_id }}" placeholder="topico global" size="10">
+  <p><label for="telegram_token">Token do bot</label><br>
+     <input id="telegram_token" name="telegram_token" placeholder="{{ 'token configurado (deixe vazio para manter)' if token_set else 'token do bot (crie no BotFather)' }}" size="42"></p>
+  <p><label for="telegram_chat_id">Chat do forum principal</label><br>
+     <input id="telegram_chat_id" name="telegram_chat_id" value="{{ telegram_chat_id }}" placeholder="chat id do forum principal" size="24"></p>
+  <p><label for="telegram_topic_id">Topico global</label><br>
+     <input id="telegram_topic_id" name="telegram_topic_id" value="{{ telegram_topic_id }}" placeholder="topico global" size="10"><br>
      <span class="badge">vazio = raiz do grupo · destino de quem nao escolheu tópico proprio</span></p>
-  <p><input name="error_chat_id" value="{{ error_chat }}" placeholder="chat id do grupo de ERROS" size="24"></p>
-  <p><input name="error_topic_id" value="{{ error_topic_id }}" placeholder="topico de alarmes" size="10">
+  <p><label for="error_chat_id">Chat de ops (erros)</label><br>
+     <input id="error_chat_id" name="error_chat_id" value="{{ error_chat }}" placeholder="chat id do grupo de ERROS" size="24"></p>
+  <p><label for="error_topic_id">Topico de alarmes</label><br>
+     <input id="error_topic_id" name="error_topic_id" value="{{ error_topic_id }}" placeholder="topico de alarmes" size="10"><br>
      <span class="badge">onde caem os avisos de erro/bloqueio</span></p>
-  <p><input name="rotina_topic_id" value="{{ rotina_topic_id }}" placeholder="topico de rotina" size="10">
-     <span class="badge">onde caem faxina de espaco e backlog de IA</span>
-     <button>Salvar</button></p>
+  <p><label for="rotina_topic_id">Topico de rotina</label><br>
+     <input id="rotina_topic_id" name="rotina_topic_id" value="{{ rotina_topic_id }}" placeholder="topico de rotina" size="10"><br>
+     <span class="badge">onde caem faxina de espaco e backlog de IA</span></p>
+  <p><button>Salvar</button></p>
 </form>
 <form method="post" action="/system/telegram/topico">
   <p><button name="qual" value="error_topic_id">Criar topico de alarmes</button>

@@ -226,7 +226,18 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
 
 @router.post("/searches/{search_id}/topico")
 def criar_topico_da_busca(request: Request, search_id: int):
-    topico = _abrir_topico_da_busca(_sf(request), search_id)
+    sf = _sf(request)
+    # Le a busca ANTES de chamar `_abrir_topico_da_busca`, so para poder dar
+    # uma mensagem honesta quando ela e sensor: a guarda real (que barra a
+    # criacao) fica intacta dentro daquela funcao, essa leitura aqui e so
+    # para escolher o texto certo de resposta.
+    with sf() as s:
+        search = s.get(Search, search_id)
+        if search is not None and not search.notify_enabled:
+            return _redirect(
+                "/searches",
+                "Busca sensor nunca notifica, entao nao ganha topico.")
+    topico = _abrir_topico_da_busca(sf, search_id)
     if topico:
         return _redirect("/searches", f"Topico {topico} criado no forum.")
     return _redirect("/searches",
