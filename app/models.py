@@ -21,6 +21,13 @@ class Search(Base):
     url: Mapped[str]
     api_params: Mapped[str]  # JSON dict dos parametros da API
     chat_id: Mapped[str] = mapped_column(default="")
+    # O tópico do fórum em que esta busca fala, dentro de `chat_id` (ou do
+    # chat global, quando `chat_id` é vazio). NULL = fala na raiz do grupo.
+    # Integer, e não String como o `chat_id` vizinho: o `message_thread_id` é
+    # o id da mensagem que abriu o tópico, sempre numérico e pequeno. O
+    # `chat_id` é texto por causa do `-100...` de supergrupo; aqui o banco
+    # pode recusar lixo, e é melhor que recuse.
+    telegram_topic_id: Mapped[int | None] = mapped_column(default=None)
     interval_minutes: Mapped[int] = mapped_column(default=5)
     min_score: Mapped[int] = mapped_column(default=70)
     price_drop_pct: Mapped[int] = mapped_column(default=10)
@@ -215,6 +222,11 @@ class Notification(Base):
     search_id: Mapped[int | None] = mapped_column(ForeignKey("searches.id"),
                                                   default=None)
     chat_id: Mapped[str]
+    # SNAPSHOT do tópico no instante do enfileiramento, pela mesma razão do
+    # `chat_id` ao lado: mudar o tópico no painel não pode reescrever o
+    # destino do que já está na fila — nem do que já foi enviado, que é a
+    # memória de dedup.
+    topic_id: Mapped[int | None] = mapped_column(default=None)
     reason: Mapped[str]  # new | price_drop | ops
     text: Mapped[str]
     photo_url: Mapped[str | None] = mapped_column(default=None)
