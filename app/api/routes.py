@@ -276,6 +276,11 @@ def _topico_a_fechar(session, search: Search) -> tuple[str, int] | None:
     sequencial por grupo, então o tópico 12 de um fórum não tem relação nenhuma
     com o tópico 12 de outro.
     """
+    # Caminho rapido, e nao a protecao: quem de fato barra o topico ausente e
+    # a normalizacao de `resolve_route` + o `not (chat and topico)` abaixo
+    # (NULL e 0 chegam aqui os dois como None). Sai cedo para nao pagar a
+    # consulta de compartilhamento a toa. Removida, o resultado e o mesmo —
+    # e foi assim que a revisao provou que ela nao carrega peso.
     if not search.telegram_topic_id:
         return None
     chat, topico = resolve_route(session, search)

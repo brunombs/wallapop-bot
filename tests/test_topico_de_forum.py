@@ -692,6 +692,17 @@ class TestEncerrarNoArquivamento:
             s.commit()
             assert rotas._topico_a_fechar(s, busca) is None
 
+    def test_o_topico_de_rotina_nunca_e_fechado(self, sf):
+        """Gemeo do de alarmes. Os dois topicos de ops vivem no mesmo chat e
+        sao de todo mundo: fechar qualquer um deles calaria o painel."""
+        import app.api.routes as rotas
+        with sf() as s:
+            set_setting(s, "error_chat_id", "-100999")
+            set_setting(s, "rotina_topic_id", "3")
+            busca = make_search(s, chat_id="-100999", telegram_topic_id=3)
+            s.commit()
+            assert rotas._topico_a_fechar(s, busca) is None
+
     def test_topico_compartilhado_com_outra_busca_viva_nao_fecha(self, sf):
         """Duas buscas no mesmo tópico é configuração legítima (ex.: "iPhone
         13" e "iPhone 14" no tópico "iPhone")."""
@@ -737,3 +748,24 @@ class TestEncerrarNoArquivamento:
                 Notification.reason == "new").one()
             assert n.status == "failed"
             assert "arquivada" in (n.error or "")
+
+    def test_apagar_nao_fura_a_guarda_pela_rota(self, web, monkeypatch):
+        """`apagar` decide COMO encerrar, nunca SE encerrar. Pela rota real,
+        e nao chamando `_topico_a_fechar` direto: e na rota que a bandeira
+        existe, entao e la que ela poderia furar a guarda."""
+        import app.api.routes as rotas
+        chamadas = []
+        monkeypatch.setattr(rotas, "fechar_topico",
+                            lambda *a, **k: chamadas.append(k) or True)
+        client, app = web
+        with app.state.sf() as s:
+            set_setting(s, "telegram_token", "T")
+            set_setting(s, "telegram_chat_id", "-100999")
+            set_setting(s, "telegram_topic_id", "5")
+            busca = make_search(s, chat_id="", telegram_topic_id=5)
+            s.commit()
+            busca_id = busca.id
+        client.post(f"/searches/{busca_id}/archive", data={"topico": "apagar"})
+        assert chamadas == []          # o topico global nao foi tocado
+        with app.state.sf() as s:
+            assert s.get(Search, busca_id).archived is True   # mas arquivou
