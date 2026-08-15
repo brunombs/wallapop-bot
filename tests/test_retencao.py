@@ -601,6 +601,34 @@ def test_faxina_avisa_quando_o_piso_impede_a_limpeza(sf, cfg, monkeypatch):
         assert len(s.execute(select(Listing)).scalars().all()) == 1
 
 
+def test_faxina_avisa_como_rotina(sf, cfg, monkeypatch):
+    """🧹 e o guardiao fazendo o trabalho dele, com nada quebrado — nao e
+    alarme. Rotina diaria num canal de alarme e como o alarme deixa de ser
+    lido. Mesmo cenario de `test_guardiao_acima_do_teto_apaga_e_carimba`
+    (banco acima do teto, com acervo antigo apagavel), mas passando pela
+    faxina inteira para chegar na mensagem 🧹 de verdade. Os dias ficam entre
+    o piso (90) e o prazo normal de retencao (120): velhos o bastante para o
+    guardiao poder apagar, recentes o bastante para `aplicar_retencao` (que
+    roda antes, dentro da faxina) nao os apagar primeiro e esvaziar o
+    cenario."""
+    avisos = []
+    monkeypatch.setattr(retencao, "notify_ops",
+                        lambda s, t, rotina=False: avisos.append((t, rotina)))
+    pequeno = replace(cfg, teto_banco_mb=1)
+    _tamanho_fixo(monkeypatch, 2 * espaco.MB)
+    with sf() as s:
+        busca = make_search(s)
+        for dias in (100, 101, 102, 103):
+            make_listing(s, busca, status="gone", first_seen_at=_velho(dias),
+                         last_seen_at=_velho(dias))
+        s.commit()
+
+        retencao.faxina_de_espaco(s, pequeno)
+
+        faxina = [rotina for texto, rotina in avisos if "🧹" in texto]
+        assert faxina == [True]
+
+
 def test_faxina_nao_quebra_sem_chat_de_ops(sf, cfg, monkeypatch):
     _tamanho_fixo(monkeypatch, 4500 * espaco.MB)
     with sf() as s:
