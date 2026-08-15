@@ -20,6 +20,12 @@ from app.telegram import (
     notify_ops,
     resolve_route,
 )
+from app.telegram_topicos import (
+    chat_e_forum,
+    criar_topico,
+    fechar_topico,
+    limpar_nome,
+)
 from tests.factories import make_listing, make_search
 from tests.test_telegram import FakeHttp, _R
 
@@ -418,3 +424,87 @@ class TestComando:
         CommandPoller(sf, http=http).step()
         with sf() as s:
             assert s.query(Notification).one().topic_id is None
+
+
+class TestNomeDoTopico:
+    def test_emoji_sai_do_nome(self):
+        """O Telegram desenha um ícone PRÓPRIO ao lado do nome; emoji no
+        texto fica duplicado."""
+        assert limpar_nome("📱 iPhone 13 Pro") == "iPhone 13 Pro"
+        assert limpar_nome("MacBook 💻 Air") == "MacBook Air"
+
+    def test_nome_normal_passa_intacto(self):
+        assert limpar_nome("iPhone 13 Pro") == "iPhone 13 Pro"
+
+    def test_corta_em_128_que_e_o_limite_da_api(self):
+        """Cortar é melhor do que ver o cadastro falhar por um apelido longo."""
+        assert len(limpar_nome("a" * 300)) == 128
+
+    def test_nome_so_de_emoji_vira_vazio(self):
+        assert limpar_nome("📱") == ""
+
+
+class TestApiDoForum:
+    def test_chat_e_forum_le_o_is_forum(self):
+        http = FakeHttp([_R({"ok": True, "result": {"is_forum": True}})])
+        assert chat_e_forum("T", "-100999", http=http) is True
+
+    def test_grupo_comum_nao_e_forum(self):
+        http = FakeHttp([_R({"ok": True, "result": {"id": -100999}})])
+        assert chat_e_forum("T", "-100999", http=http) is False
+
+    def test_getchat_que_falha_nao_levanta(self):
+        http = FakeHttp([_R({"ok": False, "description": "chat not found"})])
+        assert chat_e_forum("T", "-100999", http=http) is False
+
+    def test_criar_topico_devolve_o_thread_id(self):
+        http = FakeHttp([_R({"ok": True,
+                             "result": {"message_thread_id": 42}})])
+        assert criar_topico("T", "-100999", "iPhone 13 Pro", http=http) == 42
+        assert http.calls[0]["json"]["name"] == "iPhone 13 Pro"
+        assert "icon_custom_emoji_id" not in http.calls[0]["json"]
+
+    def test_criar_topico_limpa_o_emoji_do_nome(self):
+        http = FakeHttp([_R({"ok": True,
+                             "result": {"message_thread_id": 42}})])
+        criar_topico("T", "-100999", "📱 iPhone", http=http)
+        assert http.calls[0]["json"]["name"] == "iPhone"
+
+    def test_bot_sem_direito_devolve_none_em_vez_de_levantar(self):
+        """Sem `can_manage_topics` o Telegram responde 400; o cadastro da
+        busca não pode cair por isso."""
+        http = FakeHttp([_R({"ok": False,
+                             "description": "Bad Request: not enough rights"})])
+        assert criar_topico("T", "-100999", "iPhone", http=http) is None
+
+    def test_nome_vazio_nao_chega_a_chamar_a_api(self):
+        http = FakeHttp([])
+        assert criar_topico("T", "-100999", "📱", http=http) is None
+        assert http.calls == []
+
+
+class TestEncerrarTopico:
+    """Encerrar o tópico tem dois modos, e o padrão preserva o histórico."""
+
+    def test_o_padrao_arquiva(self):
+        http = FakeHttp([_R({"ok": True, "result": True})])
+        assert fechar_topico("T", "-100999", 12, http=http) is True
+        assert http.calls[0]["url"].endswith("/closeForumTopic")
+
+    def test_apagar_e_escolha_declarada(self):
+        """`deleteForumTopic` leva o histórico de alertas junto, que é a prova
+        de "o bot me avisou deste anúncio, nesta hora, por este preço"."""
+        http = FakeHttp([_R({"ok": True, "result": True})])
+        assert fechar_topico("T", "-100999", 12, apagar=True, http=http) is True
+        assert http.calls[0]["url"].endswith("/deleteForumTopic")
+
+    def test_o_topico_vai_no_payload_como_inteiro(self):
+        http = FakeHttp([_R({"ok": True, "result": True})])
+        fechar_topico("T", "-100999", 12, http=http)
+        assert http.calls[0]["json"] == {"chat_id": "-100999",
+                                         "message_thread_id": 12}
+
+    def test_falha_devolve_false_sem_levantar(self):
+        http = FakeHttp([_R({"ok": False,
+                             "description": "TOPIC_DELETED"})])
+        assert fechar_topico("T", "-100999", 12, http=http) is False
