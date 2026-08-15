@@ -31,6 +31,44 @@ def _api(http, token: str, method: str, payload: dict) -> dict:
         return {"ok": False, "description": f"HTTP {resp.status_code}"}
 
 
+def _topico_de_setting(session, chave: str) -> int | None:
+    """O tópico gravado nesta chave do painel, ou None se não houver/for lixo.
+
+    Guardado como texto (`settings.value` é texto e quem escreve é o painel) e
+    convertido aqui, uma vez só. Valor impossível vira None em vez de exceção:
+    o efeito é o alerta sair na raiz do grupo — visível e inofensivo — enquanto
+    levantar aqui derrubaria o enfileiramento da varredura inteira.
+    """
+    bruto = (get_setting(session, chave) or "").strip()
+    try:
+        return int(bruto) or None
+    except ValueError:
+        return None
+
+
+def _topico_global(session) -> int | None:
+    return _topico_de_setting(session, "telegram_topic_id")
+
+
+def resolve_route(session, search: Search) -> tuple[str | None, int | None]:
+    """Destino desta busca: (chat_id, topic_id).
+
+    O tópico é o único dos dois que NÃO herda o global de forma independente, e
+    a exceção é o ponto mais fácil de errar deste arquivo: um
+    `message_thread_id` só existe dentro do chat em que nasceu. Busca com chat
+    PRÓPRIO que herdasse o tópico global mandaria o id de um grupo para dentro
+    de outro, e o Telegram responde "message thread not found" — falha de
+    destino PERMANENTE, que cala aquela busca para sempre.
+
+    Por isso o tópico só cai para o global quando o CHAT também cai: os dois
+    andam juntos ou nenhum anda.
+    """
+    if search.chat_id:
+        return search.chat_id, search.telegram_topic_id
+    chat = get_setting(session, "telegram_chat_id") or None
+    return chat, search.telegram_topic_id or _topico_global(session)
+
+
 def send_test(token: str, chat_id: str, http=None) -> tuple[bool, str]:
     http = http or httpx.Client(timeout=30)
     data = _api(http, token, "sendMessage", {

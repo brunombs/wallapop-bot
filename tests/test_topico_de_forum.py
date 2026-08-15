@@ -5,6 +5,8 @@ produção no projeto irmão (scrapper-olx-ai, migração 041) e nenhuma é óbv
 lendo só o código.
 """
 from app.models import Notification, Search
+from app.settings_store import set_setting
+from app.telegram import resolve_route
 from tests.factories import make_listing, make_search
 
 
@@ -32,3 +34,65 @@ class TestColunas:
             busca = make_search(s)
             s.commit()
             assert busca.telegram_topic_id is None
+
+
+class TestHeranca:
+    """O tópico só cai para o global quando o CHAT também cai."""
+
+    def _global(self, s, chat="-100999", topico="5"):
+        set_setting(s, "telegram_chat_id", chat)
+        set_setting(s, "telegram_topic_id", topico)
+
+    def test_busca_sem_chat_proprio_herda_chat_e_topico_globais(self, sf):
+        with sf() as s:
+            self._global(s)
+            busca = make_search(s, chat_id="")
+            assert resolve_route(s, busca) == ("-100999", 5)
+
+    def test_topico_da_busca_vence_o_global_no_mesmo_chat(self, sf):
+        """O caso de uso central: um fórum só, um tópico por busca."""
+        with sf() as s:
+            self._global(s)
+            busca = make_search(s, chat_id="", telegram_topic_id=12)
+            assert resolve_route(s, busca) == ("-100999", 12)
+
+    def test_chat_proprio_nao_herda_o_topico_global(self, sf):
+        """A borda que mais importa: o id de um tópico não vale noutro grupo.
+
+        Herdar mandaria o `message_thread_id` de um grupo para dentro de
+        outro. O Telegram responde "message thread not found", que é falha
+        PERMANENTE de destino — a busca ficaria muda para sempre.
+        """
+        with sf() as s:
+            self._global(s)
+            busca = make_search(s, chat_id="-100777")
+            assert resolve_route(s, busca) == ("-100777", None)
+
+    def test_chat_proprio_com_topico_proprio_usa_os_dois(self, sf):
+        with sf() as s:
+            self._global(s)
+            busca = make_search(s, chat_id="-100777", telegram_topic_id=3)
+            assert resolve_route(s, busca) == ("-100777", 3)
+
+    def test_topico_global_ilegivel_vira_raiz_e_nao_excecao(self, sf):
+        """`settings` guarda texto e o campo é digitado à mão no painel.
+
+        Levantar aqui derrubaria o enfileiramento da varredura inteira; cair
+        para a raiz é visível e inofensivo.
+        """
+        with sf() as s:
+            self._global(s, topico="tópico do iphone")
+            busca = make_search(s, chat_id="")
+            assert resolve_route(s, busca) == ("-100999", None)
+
+    def test_zero_conta_como_raiz(self, sf):
+        """`0` não é um tópico: é o pedido explícito de falar na raiz."""
+        with sf() as s:
+            self._global(s, topico="0")
+            busca = make_search(s, chat_id="")
+            assert resolve_route(s, busca) == ("-100999", None)
+
+    def test_sem_chat_global_configurado_o_destino_e_nulo(self, sf):
+        with sf() as s:
+            busca = make_search(s, chat_id="")
+            assert resolve_route(s, busca) == (None, None)
