@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 
 from app import limites
 from app.ai.confirm import AVISO_SEM_JUIZ, juiz_no_envio, saiu_sem_juiz
-from app.db import utcnow
+from app.db import today_madrid, utcnow
 from app.models import Analysis, Listing, Notification, PricePoint, Search
 from app.settings_store import get_setting, set_setting
 
@@ -21,6 +21,20 @@ log = logging.getLogger(__name__)
 API_BASE = "https://api.telegram.org/bot{token}/{method}"
 SEND_SPACING_S = 3.0
 MAX_SEND_ATTEMPTS = 5
+
+# Erros que são do TÓPICO, e não do chat. A distinção existe porque o RAIO da
+# consequência é outro: um fórum concentra num chat só o que antes eram N
+# grupos, então tratar tópico fechado como chat morto calaria TODAS as buscas
+# do grupo. Estes três são permanentes — o tópico não reabre sozinho.
+FALHAS_DE_TOPICO = (
+    "message thread not found",
+    "topic_closed",
+    "topic_deleted",
+)
+
+
+def _falha_e_do_topico(erro: str | None) -> bool:
+    return bool(erro) and any(t in erro.lower() for t in FALHAS_DE_TOPICO)
 
 
 def _api(http, token: str, method: str, payload: dict) -> dict:
@@ -354,8 +368,16 @@ class TelegramSender(threading.Thread):
                         self._sleep(float(retry_after))
                         return sent
                     notification.attempts += 1
-                    notification.error = str(data.get("description") or "falha")
-                    if notification.attempts >= MAX_SEND_ATTEMPTS:
+                    erro = str(data.get("description") or "falha")
+                    notification.error = erro
+                    # `and topic_id is not None` porque erro de tópico numa
+                    # linha SEM tópico é outro problema, e o diagnóstico
+                    # erraria. Falha de tópico é permanente: insistir 5 vezes
+                    # só atrasa o resto da fila.
+                    if _falha_e_do_topico(erro) and notification.topic_id is not None:
+                        notification.status = "failed"
+                        self._alarme_de_topico(s, notification)
+                    elif notification.attempts >= MAX_SEND_ATTEMPTS:
                         notification.status = "failed"
                     s.commit()
             self._sleep(SEND_SPACING_S)
@@ -363,17 +385,48 @@ class TelegramSender(threading.Thread):
 
     def _send(self, token: str, notification: Notification) -> dict:
         if notification.photo_url:
-            data = _api(self._http, token, "sendPhoto", {
+            data = _api(self._http, token, "sendPhoto", _com_topico({
                 "chat_id": notification.chat_id,
                 "photo": notification.photo_url,
                 "caption": notification.text,
-                "parse_mode": "HTML"})
+                "parse_mode": "HTML"}, notification.topic_id))
             if data.get("ok") or (data.get("parameters") or {}).get("retry_after"):
                 return data
-        return _api(self._http, token, "sendMessage", {
+        return _api(self._http, token, "sendMessage", _com_topico({
             "chat_id": notification.chat_id,
             "text": notification.text,
-            "parse_mode": "HTML"})
+            "parse_mode": "HTML"}, notification.topic_id))
+
+    def _alarme_de_topico(self, session, notification: Notification) -> None:
+        """Avisa ops que um tópico ficou mudo — uma vez por dia, por destino.
+
+        A chave inclui o TÓPICO, e não só o chat: com fórum, dois tópicos do
+        mesmo chat são destinos diferentes, e uma chave por chat calaria o
+        aviso do segundo. Mesmo padrão do `_alert_once` do worker.
+
+        O chat NÃO é adiado nem marcado: as outras buscas do mesmo fórum
+        seguem enviando. É a diferença entre um tópico fechado e um bot
+        expulso do grupo.
+        """
+        chat_ops = get_setting(session, "error_chat_id")
+        topico_ops = _topico_de_setting(session, "error_topic_id")
+        if (str(notification.chat_id) == str(chat_ops)
+                and notification.topic_id == topico_ops):
+            # O alarme não cabe dentro do que quebrou: enfileirá-lo aqui só
+            # produziria outra linha falhada. Log é o que sobra.
+            log.error("O proprio topico de alarmes (%s/%s) nao aceita mensagem",
+                      chat_ops, topico_ops)
+            return
+        chave = f"alarme_topico:{notification.chat_id}:{notification.topic_id}"
+        if get_setting(session, chave) == today_madrid():
+            return
+        set_setting(session, chave, today_madrid())
+        notify_ops(session, (
+            f"O topico {notification.topic_id} do chat {notification.chat_id} "
+            f"nao aceita mensagem (fechado ou apagado): os alertas que iam "
+            f"para la estao sendo descartados. As outras buscas do mesmo grupo "
+            f"seguem normais. Reabra o topico no Telegram, ou aponte a busca "
+            f"para outro no painel."))
 
 
 class CommandPoller(threading.Thread):

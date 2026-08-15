@@ -6,10 +6,21 @@ lendo só o código.
 """
 import json
 
+import pytest
+
+from app.db import today_madrid
 from app.models import Analysis, Notification, Search
-from app.settings_store import set_setting
-from app.telegram import resolve_route, _com_topico, enqueue_alert, notify_ops
+from app.settings_store import get_setting, set_setting
+from app.telegram import (
+    TelegramSender,
+    _com_topico,
+    _falha_e_do_topico,
+    enqueue_alert,
+    notify_ops,
+    resolve_route,
+)
 from tests.factories import make_listing, make_search
+from tests.test_telegram import FakeHttp, _R
 
 
 def _analise(anuncio):
@@ -249,3 +260,131 @@ class TestOps:
             notify_ops(s, "bloqueado")
             s.commit()
             assert s.query(Notification).one().topic_id is None
+
+
+class TestEscopoDaFalha:
+    """Tópico fechado não pode calar as outras buscas do mesmo grupo.
+
+    Um fórum concentra num chat só o que antes eram N grupos: tratar tópico
+    fechado como chat morto calaria TODAS as buscas do grupo.
+    """
+
+    @pytest.mark.parametrize("erro", [
+        "Bad Request: message thread not found",
+        "Bad Request: TOPIC_CLOSED",
+        "Bad Request: TOPIC_DELETED",
+    ])
+    def test_os_tres_erros_sao_reconhecidos_como_do_topico(self, erro):
+        assert _falha_e_do_topico(erro) is True
+
+    @pytest.mark.parametrize("erro", [
+        "Forbidden: bot was kicked from the supergroup chat",
+        "Bad Request: chat not found",
+        "Forbidden: bot is not a member of the supergroup chat",
+    ])
+    def test_falha_do_chat_nao_se_confunde_com_a_do_topico(self, erro):
+        assert _falha_e_do_topico(erro) is False
+
+    def test_queda_de_rede_continua_sendo_transitoria(self):
+        assert _falha_e_do_topico("HTTP 502") is False
+        assert _falha_e_do_topico(None) is False
+
+    def _fila(self, s, topico=12):
+        set_setting(s, "telegram_token", "T")
+        set_setting(s, "error_chat_id", "-100999")
+        set_setting(s, "error_topic_id", "2")
+        busca = make_search(s, chat_id="-100999", telegram_topic_id=topico)
+        anuncio = make_listing(s, busca)
+        enqueue_alert(s, anuncio, _analise(anuncio), "new", busca)
+        s.commit()
+        return busca
+
+    def test_topico_quebrado_falha_na_hora_sem_queimar_5_tentativas(self, sf):
+        with sf() as s:
+            self._fila(s)
+        recusa = _R({"ok": False, "description": "Bad Request: TOPIC_CLOSED"})
+        http = FakeHttp([recusa, recusa])   # sendPhoto e sendMessage
+        TelegramSender(sf, http=http, sleep=lambda _s: None).step()
+        with sf() as s:
+            n = s.query(Notification).filter(
+                Notification.reason == "new").one()
+            assert n.status == "failed"
+            assert n.attempts == 1          # e não 5
+
+    def test_topico_quebrado_avisa_ops_uma_vez_por_dia(self, sf):
+        with sf() as s:
+            self._fila(s)
+        recusa = _R({"ok": False, "description": "Bad Request: TOPIC_CLOSED"})
+        TelegramSender(sf, http=FakeHttp([recusa, recusa]),
+                       sleep=lambda _s: None).step()
+        with sf() as s:
+            alarmes = s.query(Notification).filter(
+                Notification.reason == "ops").all()
+            assert len(alarmes) == 1
+            assert "12" in alarmes[0].text
+            assert get_setting(s, "alarme_topico:-100999:12") == today_madrid()
+
+    def test_a_chave_do_alarme_inclui_o_topico(self, sf):
+        """Com fórum, dois tópicos do mesmo chat são destinos diferentes: uma
+        chave só por chat calaria o aviso do segundo."""
+        with sf() as s:
+            set_setting(s, "alarme_topico:-100999:12", today_madrid())
+            self._fila(s, topico=13)
+        recusa = _R({"ok": False, "description": "Bad Request: TOPIC_CLOSED"})
+        TelegramSender(sf, http=FakeHttp([recusa, recusa]),
+                       sleep=lambda _s: None).step()
+        with sf() as s:
+            assert s.query(Notification).filter(
+                Notification.reason == "ops").count() == 1
+
+    def test_falha_do_chat_continua_com_as_5_tentativas(self, sf):
+        """Chat quebrado não é tópico quebrado: o caminho antigo continua."""
+        with sf() as s:
+            self._fila(s)
+        recusa = _R({"ok": False, "description": "Bad Request: chat not found"})
+        TelegramSender(sf, http=FakeHttp([recusa, recusa]),
+                       sleep=lambda _s: None).step()
+        with sf() as s:
+            n = s.query(Notification).filter(
+                Notification.reason == "new").one()
+            assert n.status == "pending" and n.attempts == 1
+
+    def test_erro_de_topico_em_linha_sem_topico_nao_e_falha_de_topico(self, sf):
+        """Sem `topic_id`, o problema é outro e o diagnóstico erraria."""
+        with sf() as s:
+            self._fila(s, topico=None)
+        recusa = _R({"ok": False, "description": "Bad Request: TOPIC_CLOSED"})
+        TelegramSender(sf, http=FakeHttp([recusa, recusa]),
+                       sleep=lambda _s: None).step()
+        with sf() as s:
+            n = s.query(Notification).filter(
+                Notification.reason == "new").one()
+            assert n.status == "pending"
+
+
+class TestEnvio:
+    def test_o_topico_entra_nos_dois_payloads(self, sf):
+        """sendPhoto e sendMessage: o fallback de texto não pode perder o
+        tópico e cair na raiz."""
+        with sf() as s:
+            set_setting(s, "telegram_token", "T")
+            busca = make_search(s, chat_id="-100999", telegram_topic_id=12)
+            anuncio = make_listing(s, busca, image_url="http://x/y.jpg")
+            enqueue_alert(s, anuncio, _analise(anuncio), "new", busca)
+            s.commit()
+        http = FakeHttp([_R({"ok": False, "description": "photo invalid"}),
+                         _R({"ok": True})])
+        TelegramSender(sf, http=http, sleep=lambda _s: None).step()
+        assert http.calls[0]["json"]["message_thread_id"] == 12
+        assert http.calls[1]["json"]["message_thread_id"] == 12
+
+    def test_sem_topico_a_chave_nao_vai_em_nenhum_dos_dois(self, sf):
+        with sf() as s:
+            set_setting(s, "telegram_token", "T")
+            busca = make_search(s, chat_id="-100999")
+            anuncio = make_listing(s, busca, image_url="http://x/y.jpg")
+            enqueue_alert(s, anuncio, _analise(anuncio), "new", busca)
+            s.commit()
+        http = FakeHttp([_R({"ok": True})])
+        TelegramSender(sf, http=http, sleep=lambda _s: None).step()
+        assert "message_thread_id" not in http.calls[0]["json"]
