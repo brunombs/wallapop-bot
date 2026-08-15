@@ -6,7 +6,7 @@
 <form method="post" action="/searches">
   <p><input name="name" placeholder="nome (ex: iPhone 13 Pro)" required size="30">
      <input name="url" placeholder="cole a URL da busca do es.wallapop.com" required size="60"></p>
-  <p><input name="chat_id" placeholder="chat id do grupo do Telegram" required size="24">
+  <p><input name="chat_id" placeholder="chat id proprio (vazio = forum global)" size="30">
      score minimo <input name="min_score" type="number" value="70" min="0" max="100" style="width:70px">
      intervalo (min) <input name="interval_minutes" type="number" value="5" min="1" style="width:70px">
      queda (%) <input name="price_drop_pct" type="number" value="10" min="1" style="width:70px"></p>
@@ -23,7 +23,7 @@
 </form>
 </fieldset>
 <table>
-<tr><th>Nome</th><th>Estado</th><th>Baseline</th><th>Ultima varredura</th><th>Score min</th><th>Grupo</th><th>Papel</th><th>Acoes</th></tr>
+<tr><th>Nome</th><th>Estado</th><th>Baseline</th><th>Ultima varredura</th><th>Score min</th><th>Grupo</th><th>Topico</th><th>Papel</th><th>Acoes</th></tr>
 {% for s in searches %}
 <tr>
   <td><a href="/listings?search_id={{ s.id }}">{{ s.name }}</a></td>
@@ -32,16 +32,32 @@
   <td>{{ s.last_incremental_at.strftime("%d/%m %H:%M") if s.last_incremental_at else "nunca" }}</td>
   <td>{{ s.min_score }}</td>
   <td>{{ s.chat_id }}</td>
+  <td>{% if s.telegram_topic_id is none %}herda o global
+        <form class="inline" method="post" action="/searches/{{ s.id }}/topico"><button>criar</button></form>
+      {% elif s.telegram_topic_id == 0 %}raiz do grupo
+      {% else %}{{ s.telegram_topic_id }}
+      {% endif %}</td>
   <td>{{ "sensor 🛰️" if not s.notify_enabled else ("acervo" if s.notify_backlog else "alerta") }}</td>
   <td>
     <form class="inline" method="post" action="/searches/{{ s.id }}/toggle"><button>{{ "pausar" if s.active else "retomar" }}</button></form>
     <form class="inline" method="post" action="/searches/{{ s.id }}/rebaseline"><button>refazer baseline</button></form>
-    <form class="inline" method="post" action="/searches/{{ s.id }}/archive" onsubmit="return confirm('Arquivar esta busca?')"><button>arquivar</button></form>
+    <form class="inline" method="post" action="/searches/{{ s.id }}/archive"
+          onsubmit="return confirm('Arquivar esta busca?')">
+      <select name="topico">
+        <option value="arquivar">arquivar o topico</option>
+        <option value="manter">manter o topico aberto</option>
+        <option value="apagar">apagar o topico (perde o historico)</option>
+      </select>
+      <button>arquivar busca</button>
+    </form>
     <details>
       <summary>editar</summary>
       <form method="post" action="/searches/{{ s.id }}/update">
         <p><input name="name" value="{{ s.name }}" size="24">
            <input name="chat_id" value="{{ s.chat_id }}" size="18"></p>
+        <p>topico <input name="telegram_topic_id" size="8"
+                         value="{{ '' if s.telegram_topic_id is none else s.telegram_topic_id }}">
+           <span class="badge">vazio = herda o topico global · 0 = fala na raiz do grupo · N = topico numero N</span></p>
         <p>score <input name="min_score" type="number" value="{{ s.min_score }}" style="width:70px">
            intervalo <input name="interval_minutes" type="number" value="{{ s.interval_minutes }}" style="width:70px">
            queda % <input name="price_drop_pct" type="number" value="{{ s.price_drop_pct }}" style="width:70px"></p>

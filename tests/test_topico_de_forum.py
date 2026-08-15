@@ -769,3 +769,98 @@ class TestEncerrarNoArquivamento:
         assert chamadas == []          # o topico global nao foi tocado
         with app.state.sf() as s:
             assert s.get(Search, busca_id).archived is True   # mas arquivou
+
+
+class TestPainel:
+    def test_salvar_o_forum_grava_as_quatro_chaves(self, web):
+        client, app = web
+        client.post("/system/telegram", data={
+            "telegram_token": "T", "error_chat_id": "-100999",
+            "telegram_chat_id": "-1001234567890", "telegram_topic_id": "5",
+            "error_topic_id": "2", "rotina_topic_id": "3"})
+        with app.state.sf() as s:
+            assert get_setting(s, "telegram_chat_id") == "-1001234567890"
+            assert get_setting(s, "telegram_topic_id") == "5"
+            assert get_setting(s, "error_topic_id") == "2"
+            assert get_setting(s, "rotina_topic_id") == "3"
+
+    def test_chat_id_da_busca_deixa_de_ser_obrigatorio(self, web):
+        """Vazio = fala no forum global. O formulario nao pode mais exigi-lo."""
+        client, _app = web
+        pagina = client.get("/searches").text
+        campo = pagina.split('name="chat_id"')[1].split(">")[0]
+        assert "required" not in campo
+
+    def test_a_lista_mostra_o_topico_de_cada_busca(self, web):
+        client, app = web
+        with app.state.sf() as s:
+            make_search(s, name="iPhone 13 Pro", telegram_topic_id=42)
+            s.commit()
+        assert "42" in client.get("/searches").text
+
+
+class TestCampoDoTopicoNaRota:
+    """Passa pelo POST e confere o que foi GRAVADO no banco.
+
+    No projeto irmao o defeito atravessou 27 testes de unidade verdes: eles
+    testavam o roteamento com valores que a rota nunca chegava a gravar. O
+    teste que morde e o que percorre a rota inteira.
+    """
+
+    def _busca(self, app):
+        with app.state.sf() as s:
+            busca = make_search(s, chat_id="", name="iPhone")
+            s.commit()
+            return busca.id
+
+    def _editar(self, client, sid, topico):
+        return client.post(f"/searches/{sid}/update", data={
+            "name": "iPhone", "chat_id": "", "min_score": "70",
+            "interval_minutes": "5", "price_drop_pct": "10",
+            "profile_key": "generico", "telegram_topic_id": topico})
+
+    def test_zero_digitado_e_gravado_como_zero(self, web):
+        """A tela promete "0 = fala na raiz do grupo". Se a rota gravar NULL,
+        a promessa vira mentira e o alerta sai no topico global."""
+        client, app = web
+        sid = self._busca(app)
+        self._editar(client, sid, "0")
+        with app.state.sf() as s:
+            assert s.get(Search, sid).telegram_topic_id == 0
+
+    def test_vazio_e_gravado_como_null(self, web):
+        client, app = web
+        sid = self._busca(app)
+        self._editar(client, sid, "")
+        with app.state.sf() as s:
+            assert s.get(Search, sid).telegram_topic_id is None
+
+    def test_numero_e_gravado_como_numero(self, web):
+        client, app = web
+        sid = self._busca(app)
+        self._editar(client, sid, "42")
+        with app.state.sf() as s:
+            assert s.get(Search, sid).telegram_topic_id == 42
+
+    def test_lixo_nao_derruba_o_formulario(self, web):
+        client, app = web
+        sid = self._busca(app)
+        resp = self._editar(client, sid, "abc")
+        assert resp.status_code in (200, 303)
+        with app.state.sf() as s:
+            assert s.get(Search, sid).telegram_topic_id is None
+
+    def test_zero_gravado_chega_na_raiz_e_nao_no_global(self, web):
+        """A ponta a ponta: o 0 atravessa rota, roteamento e payload."""
+        from app.telegram import _com_topico, resolve_route
+        client, app = web
+        sid = self._busca(app)
+        with app.state.sf() as s:
+            set_setting(s, "telegram_chat_id", "-100999")
+            set_setting(s, "telegram_topic_id", "5")
+            s.commit()
+        self._editar(client, sid, "0")
+        with app.state.sf() as s:
+            chat, topico = resolve_route(s, s.get(Search, sid))
+        assert chat == "-100999"
+        assert "message_thread_id" not in _com_topico({"chat_id": chat}, topico)

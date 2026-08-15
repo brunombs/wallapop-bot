@@ -356,13 +356,42 @@ def archive_search(request: Request, search_id: int,
     return _redirect("/searches", recado)
 
 
+def _topico_do_formulario(bruto: str) -> int | None:
+    """Traduz o campo Topico do painel para os tres estados da coluna.
+
+    ""     -> None: "nao escolhi". Herda o topico global, e e o UNICO estado
+              que autoriza a criacao automatica de topico.
+    "0"    -> 0: raiz do grupo, dito de proposito.
+    "N"    -> N.
+    lixo   -> None, a mesma leitura do vazio (campo digitado a mao no painel;
+              derrubar o formulario inteiro por um dedo errado seria pior).
+
+    NAO escrever `int(bruto) or None` aqui, nem `bruto or None` em quem chama:
+    e esse `or` que transforma o 0 escolhido pelo dono em NULL antes de
+    qualquer roteamento ver, e foi assim que o defeito nasceu no projeto
+    irmao. O zero tem de ATRAVESSAR ate a borda do payload, onde "raiz" se
+    escreve OMITINDO a chave `message_thread_id`.
+    """
+    bruto = (bruto or "").strip()
+    if not bruto:
+        return None
+    try:
+        valor = int(bruto)
+    except ValueError:
+        return None
+    # Negativo nao e topico: um `message_thread_id` e o id da mensagem que
+    # abriu o topico, sempre positivo. Vira "nao escolhi".
+    return valor if valor >= 0 else None
+
+
 @router.post("/searches/{search_id}/update")
 def update_search(request: Request, search_id: int, name: str = Form(...),
                   chat_id: str = Form(...), min_score: int = Form(...),
                   interval_minutes: int = Form(...),
                   price_drop_pct: int = Form(...),
                   profile_key: str = Form("generico"),
-                  sensor: bool = Form(False), notify_backlog: bool = Form(False)):
+                  sensor: bool = Form(False), notify_backlog: bool = Form(False),
+                  telegram_topic_id: str = Form("")):
     if not _profile_key_valida(profile_key):
         return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
     with _sf(request)() as s:
@@ -380,6 +409,7 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         search.profile_key = profile_key
         search.notify_enabled = not sensor
         search.notify_backlog = notify_backlog
+        search.telegram_topic_id = _topico_do_formulario(telegram_topic_id)
         s.commit()
     return _redirect("/searches", "Busca atualizada.")
 
@@ -496,6 +526,10 @@ def system_page(request: Request, msg: str = ""):
                         .limit(20)).scalars().all()
         token_set = bool(get_setting(s, "telegram_token"))
         error_chat = get_setting(s, "error_chat_id")
+        telegram_chat_id = get_setting(s, "telegram_chat_id")
+        telegram_topic_id = get_setting(s, "telegram_topic_id")
+        error_topic_id = get_setting(s, "error_topic_id")
+        rotina_topic_id = get_setting(s, "rotina_topic_id")
         gemini_key_set = bool(get_setting(s, "gemini_api_key"))
         groq_key_set = bool(get_setting(s, "groq_api_key"))
     quotas = _pool_atual(request, cfg).quotas_today()
@@ -504,7 +538,10 @@ def system_page(request: Request, msg: str = ""):
         request=request, name="system.html",
         context={"msg": msg, "backlog": backlog, "failed": failed, "ops": ops,
                  "quotas": quotas, "token_set": token_set,
-                 "error_chat": error_chat, "backups": backups,
+                 "error_chat": error_chat, "telegram_chat_id": telegram_chat_id,
+                 "telegram_topic_id": telegram_topic_id,
+                 "error_topic_id": error_topic_id,
+                 "rotina_topic_id": rotina_topic_id, "backups": backups,
                  "cfg": cfg, "origem_ia": origem_ia,
                  "gemini_key_set": gemini_key_set, "groq_key_set": groq_key_set})
 
@@ -687,13 +724,51 @@ def status_page(request: Request, msg: str = ""):
 
 @router.post("/system/telegram")
 def save_telegram(request: Request, telegram_token: str = Form(""),
-                  error_chat_id: str = Form("")):
+                  error_chat_id: str = Form(""),
+                  telegram_chat_id: str = Form(""),
+                  telegram_topic_id: str = Form(""),
+                  error_topic_id: str = Form(""),
+                  rotina_topic_id: str = Form("")):
     with _sf(request)() as s:
         if telegram_token.strip():
             set_setting(s, "telegram_token", telegram_token.strip())
-        set_setting(s, "error_chat_id", error_chat_id.strip())
+        for chave, valor in (("error_chat_id", error_chat_id),
+                             ("telegram_chat_id", telegram_chat_id),
+                             ("telegram_topic_id", telegram_topic_id),
+                             ("error_topic_id", error_topic_id),
+                             ("rotina_topic_id", rotina_topic_id)):
+            set_setting(s, chave, valor.strip())
         s.commit()
     return _redirect("/system", "Configuracao do Telegram salva.")
+
+
+@router.post("/system/telegram/topico")
+def criar_topico_de_ops(request: Request, qual: str = Form(...)):
+    """Cria o tópico de alarmes ou o de rotina no chat de ops.
+
+    `qual`: "error_topic_id" | "rotina_topic_id".
+    """
+    nomes = {"error_topic_id": "Alarmes", "rotina_topic_id": "Rotina"}
+    if qual not in nomes:
+        return _redirect("/system", "Topico desconhecido.")
+    with _sf(request)() as s:
+        token = get_setting(s, "telegram_token")
+        chat = get_setting(s, "error_chat_id")
+    if not (token and chat):
+        return _redirect("/system", "Configure token e chat de ops antes.")
+    try:
+        if not chat_e_forum(token, chat):
+            return _redirect("/system", "O chat de ops nao esta em modo forum.")
+        topico = criar_topico(token, chat, nomes[qual])
+    except Exception:
+        log.exception("Falha ao criar o topico de ops %s", qual)
+        topico = None
+    if not topico:
+        return _redirect("/system", "Nao deu para criar o topico (veja o log).")
+    with _sf(request)() as s:
+        set_setting(s, qual, str(topico))
+        s.commit()
+    return _redirect("/system", f"Topico '{nomes[qual]}' criado ({topico}).")
 
 
 @router.post("/system/telegram/test")
