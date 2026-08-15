@@ -12,6 +12,7 @@ from app.db import today_madrid
 from app.models import Analysis, Notification, Search
 from app.settings_store import get_setting, set_setting
 from app.telegram import (
+    CommandPoller,
     TelegramSender,
     _com_topico,
     _falha_e_do_topico,
@@ -388,3 +389,32 @@ class TestEnvio:
         http = FakeHttp([_R({"ok": True})])
         TelegramSender(sf, http=http, sleep=lambda _s: None).step()
         assert "message_thread_id" not in http.calls[0]["json"]
+
+
+class TestComando:
+    def _update(self, thread=None, update_id=1):
+        msg = {"text": "/status", "chat": {"id": -100999}}
+        if thread is not None:
+            msg["message_thread_id"] = thread
+            msg["is_topic_message"] = True
+        return {"update_id": update_id, "message": msg}
+
+    def test_status_no_topico_responde_no_mesmo_topico(self, sf):
+        with sf() as s:
+            set_setting(s, "telegram_token", "T")
+            s.commit()
+        http = FakeHttp([_R({"ok": True, "result": [self._update(thread=8)]})])
+        CommandPoller(sf, http=http).step()
+        with sf() as s:
+            assert s.query(Notification).one().topic_id == 8
+
+    def test_status_na_raiz_responde_na_raiz(self, sf):
+        """No fórum, a mensagem do tópico General chega SEM
+        `message_thread_id`."""
+        with sf() as s:
+            set_setting(s, "telegram_token", "T")
+            s.commit()
+        http = FakeHttp([_R({"ok": True, "result": [self._update()]})])
+        CommandPoller(sf, http=http).step()
+        with sf() as s:
+            assert s.query(Notification).one().topic_id is None

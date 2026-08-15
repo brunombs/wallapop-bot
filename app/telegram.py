@@ -463,8 +463,14 @@ class CommandPoller(threading.Thread):
                 message = update.get("message") or {}
                 text = (message.get("text") or "").strip()
                 chat_id = str((message.get("chat") or {}).get("id") or "")
+                # Responde DENTRO do tópico em que o comando foi digitado: no
+                # fórum, mandar a resposta para a raiz do grupo é entregá-la
+                # noutro lugar do que o de quem perguntou. Comando no tópico
+                # General chega sem `message_thread_id`, e aí a raiz é o certo.
+                topic_id = message.get("message_thread_id")
                 if text.startswith("/status") and chat_id:
-                    s.add(Notification(chat_id=chat_id, reason="ops",
+                    s.add(Notification(chat_id=chat_id, topic_id=topic_id,
+                                       reason="ops",
                                        text=build_status_text(s, self._quotas_fn())))
             set_setting(s, "tg_offset", str(updates[-1]["update_id"]))
             s.commit()
