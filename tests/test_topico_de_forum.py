@@ -545,3 +545,72 @@ class TestNuncaLevanta:
 
     def test_topico_nao_numerico_nao_levanta(self):
         assert fechar_topico("T", "-1", "abc", http=FakeHttp([])) is False
+
+
+class TestCriacaoDoTopico:
+    def test_a_busca_nasce_com_topico_quando_o_chat_e_forum(self, sf, monkeypatch):
+        import app.api.routes as rotas
+        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 42)
+        with sf() as s:
+            set_setting(s, "telegram_token", "T")
+            set_setting(s, "telegram_chat_id", "-100999")
+            busca = make_search(s, chat_id="", name="iPhone 13 Pro")
+            s.commit()
+            busca_id = busca.id
+        assert rotas._abrir_topico_da_busca(sf, busca_id) == 42
+        with sf() as s:
+            assert s.get(Search, busca_id).telegram_topic_id == 42
+
+    def test_grupo_comum_nao_ganha_topico(self, sf, monkeypatch):
+        import app.api.routes as rotas
+        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: False)
+        with sf() as s:
+            set_setting(s, "telegram_token", "T")
+            busca = make_search(s, chat_id="-100999")
+            s.commit()
+            busca_id = busca.id
+        assert rotas._abrir_topico_da_busca(sf, busca_id) is None
+
+    def test_falha_de_rede_nao_derruba_o_cadastro(self, sf, monkeypatch):
+        """A busca nasce SEM tópico e fala na raiz do grupo — nunca some."""
+        import app.api.routes as rotas
+
+        def explode(*a, **k):
+            raise httpx.ConnectError("sem rede")
+
+        monkeypatch.setattr(rotas, "chat_e_forum", explode)
+        with sf() as s:
+            set_setting(s, "telegram_token", "T")
+            busca = make_search(s, chat_id="-100999")
+            s.commit()
+            busca_id = busca.id
+        assert rotas._abrir_topico_da_busca(sf, busca_id) is None
+        with sf() as s:
+            assert s.get(Search, busca_id) is not None       # a busca ficou
+            assert s.get(Search, busca_id).telegram_topic_id is None
+
+    def test_busca_que_ja_tem_topico_nao_ganha_outro(self, sf, monkeypatch):
+        import app.api.routes as rotas
+        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 99)
+        with sf() as s:
+            set_setting(s, "telegram_token", "T")
+            busca = make_search(s, chat_id="-100999", telegram_topic_id=42)
+            s.commit()
+            busca_id = busca.id
+        assert rotas._abrir_topico_da_busca(sf, busca_id) is None
+        with sf() as s:
+            assert s.get(Search, busca_id).telegram_topic_id == 42
+
+    def test_busca_sensor_nao_ganha_topico(self, sf, monkeypatch):
+        """Sensor nunca notifica: um tópico dele seria um tópico eternamente
+        vazio no fórum."""
+        import app.api.routes as rotas
+        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 42)
+        with sf() as s:
+            set_setting(s, "telegram_token", "T")
+            busca = make_search(s, chat_id="-100999", notify_enabled=False)
+            s.commit()
+            busca_id = busca.id
+        assert rotas._abrir_topico_da_busca(sf, busca_id) is None

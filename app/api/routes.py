@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections import Counter
 from datetime import datetime
@@ -32,13 +33,16 @@ from app.products import all_profiles, get_profile, perfis_de_codigo
 from app.products import overrides
 from app.products.declarativo import key_invalida, mapa_de_sinonimos, tokens
 from app.settings_store import get_setting, set_setting, set_settings
-from app.telegram import defeitos_extraidos, send_test
+from app.telegram import defeitos_extraidos, resolve_route, send_test
+from app.telegram_topicos import chat_e_forum, criar_topico, fechar_topico
 from app.wallapop.client import WallapopClient, WallapopError
 from app.wallapop.urlmap import params_for_sweep, search_url_to_params
 from app.worker import run_backup
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+log = logging.getLogger(__name__)
 
 # rotulo em pt-BR para cada procedencia que `app.config_dinamica.origens` devolve
 ROTULOS_ORIGEM = {
@@ -124,6 +128,62 @@ def searches_page(request: Request, msg: str = ""):
         context={"msg": msg, "searches": searches, "perfis": all_profiles()})
 
 
+def _abrir_topico_da_busca(sf, search_id: int) -> int | None:
+    """Cria o tópico do fórum para esta busca, se der. Nunca levanta.
+
+    A ORDEM aqui é obrigatória: lê o que precisa numa sessão, FECHA a sessão,
+    chama o Telegram, e só então abre outra sessão para gravar. Chamada de rede
+    dentro de transação aberta segura lock do banco enquanto o Telegram demora,
+    e um cadastro passa a poder travar o resto do bot.
+
+    Falhar é rotina, não erro: bot sem o direito de gerenciar tópicos, rede
+    fora, grupo comum. Em todos, a busca nasce sem tópico e fala na raiz do
+    grupo — visível, inofensivo e consertável com um clique no botão "criar
+    topico" da lista.
+    """
+    with sf() as s:
+        search = s.get(Search, search_id)
+        # `is not None`, e NÃO `if search.telegram_topic_id:`. Os três estados
+        # da coluna são distintos e só um deles autoriza criar tópico:
+        #   NULL → "não escolhi": herda o global, e é a ÚNICA condição que
+        #          autoriza a criação automática;
+        #   0    → "raiz do grupo", dito de propósito — criar um tópico aqui
+        #          desfaria em silêncio a escolha explícita do dono;
+        #   N    → já tem tópico, nada a fazer.
+        # Por truthiness, o 0 cairia junto com o NULL e ganharia um tópico que
+        # ninguém pediu. Foi exatamente esse `or` que produziu o defeito no
+        # projeto irmão (scrapper-olx-ai, correção 9314caa).
+        if search is None or search.telegram_topic_id is not None:
+            return None
+        # Sensor nunca notifica (ADR 0006): um tópico dele seria um tópico
+        # eternamente vazio no fórum.
+        if not search.notify_enabled:
+            return None
+        token = get_setting(s, "telegram_token")
+        chat, _topico = resolve_route(s, search)
+        nome = search.name
+    if not (token and chat):
+        return None
+    try:
+        if not chat_e_forum(token, chat):
+            return None
+        topico = criar_topico(token, chat, nome)
+    except Exception:
+        log.exception("Falha ao abrir o topico da busca %s", search_id)
+        return None
+    if not topico:
+        return None
+    with sf() as s:
+        search = s.get(Search, search_id)
+        # `is None` pelo mesmo motivo da guarda de entrada: entre a leitura e
+        # esta gravação o dono pode ter escolhido a raiz (0) pelo painel, e
+        # truthiness sobrescreveria essa escolha com o tópico recém-criado.
+        if search is not None and search.telegram_topic_id is None:
+            search.telegram_topic_id = topico
+            s.commit()
+    return topico
+
+
 @router.post("/searches")
 def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                   chat_id: str = Form(...), min_score: int = Form(70),
@@ -143,16 +203,31 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
     except (ValueError, WallapopError) as exc:
         return _redirect("/searches", f"Erro: {exc}")
     with _sf(request)() as s:
-        s.add(Search(name=name.strip(), url=url.strip(),
-                     api_params=json.dumps(params, ensure_ascii=False),
-                     chat_id=chat_id.strip(), min_score=min_score,
-                     interval_minutes=interval_minutes,
-                     price_drop_pct=price_drop_pct, profile_key=profile_key,
-                     notify_enabled=not sensor, notify_backlog=notify_backlog))
+        busca = Search(name=name.strip(), url=url.strip(),
+                       api_params=json.dumps(params, ensure_ascii=False),
+                       chat_id=chat_id.strip(), min_score=min_score,
+                       interval_minutes=interval_minutes,
+                       price_drop_pct=price_drop_pct, profile_key=profile_key,
+                       notify_enabled=not sensor, notify_backlog=notify_backlog)
+        s.add(busca)
         s.commit()
+        search_id = busca.id
+    # Fora da sessao: rede nunca dentro de transacao aberta.
+    _abrir_topico_da_busca(_sf(request), search_id)
     return _redirect("/searches",
                      f"Busca criada, {len(items)} anuncios na primeira pagina. "
                      f"Baseline comeca no proximo ciclo.")
+
+
+@router.post("/searches/{search_id}/topico")
+def criar_topico_da_busca(request: Request, search_id: int):
+    topico = _abrir_topico_da_busca(_sf(request), search_id)
+    if topico:
+        return _redirect("/searches", f"Topico {topico} criado no forum.")
+    return _redirect("/searches",
+                     "Nao deu para criar o topico: confira se o chat e um "
+                     "forum, se o token esta salvo e se o bot e administrador "
+                     "com o direito de gerenciar topicos.")
 
 
 @router.post("/searches/{search_id}/toggle")
