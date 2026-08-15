@@ -6,6 +6,7 @@ lendo só o código.
 """
 import json
 
+import httpx
 import pytest
 
 from app.db import today_madrid
@@ -508,3 +509,39 @@ class TestEncerrarTopico:
         http = FakeHttp([_R({"ok": False,
                              "description": "TOPIC_DELETED"})])
         assert fechar_topico("T", "-100999", 12, http=http) is False
+
+
+class FakeHttpQueCai:
+    """Um `http` cujo POST estoura, como rede fora de verdade.
+
+    O `FakeHttp` dos outros testes sempre devolve resposta, entao nenhum deles
+    exercita a promessa de "nunca levanta" — a suite passava com ela quebrada.
+    """
+
+    def __init__(self):
+        self.calls = []
+
+    def post(self, url, json=None):
+        self.calls.append({"url": url, "json": json})
+        raise httpx.ConnectTimeout("sem rede")
+
+
+class TestNuncaLevanta:
+    """Falha vira valor de retorno, nunca excecao: estas funcoes rodam no
+    caminho do cadastro de uma busca."""
+
+    def test_chat_e_forum_com_rede_fora(self):
+        assert chat_e_forum("T", "-100999", http=FakeHttpQueCai()) is False
+
+    def test_criar_topico_com_rede_fora(self):
+        assert criar_topico("T", "-100999", "iPhone", http=FakeHttpQueCai()) is None
+
+    def test_fechar_topico_com_rede_fora(self):
+        assert fechar_topico("T", "-100999", 12, http=FakeHttpQueCai()) is False
+
+    def test_result_nao_dict_nao_levanta(self):
+        assert chat_e_forum("T", "-1", http=FakeHttp([_R({"ok": True, "result": True})])) is False
+        assert criar_topico("T", "-1", "x", http=FakeHttp([_R({"ok": True, "result": [1, 2]})])) is None
+
+    def test_topico_nao_numerico_nao_levanta(self):
+        assert fechar_topico("T", "-1", "abc", http=FakeHttp([])) is False

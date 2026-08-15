@@ -32,6 +32,22 @@ _EMOJI = re.compile(
 )
 
 
+def _chamar(token: str, metodo: str, payload: dict, http) -> dict:
+    """Uma chamada ao Telegram que NUNCA levanta.
+
+    `_api` protege so a decodificacao do JSON: um `http.post` que estoura por
+    rede fora, DNS ou timeout sobe a excecao inteira. Aqui a promessa e do
+    MODULO, e nao dos chamadores \u2014 estas funcoes rodam no caminho do cadastro
+    de uma busca, e um cadastro nao pode cair porque a rede oscilou. Deixar a
+    protecao com quem chama e apostar que os tres call sites vao lembrar.
+    """
+    try:
+        return _api(http, token, metodo, payload)
+    except Exception:
+        log.warning("Telegram %s falhou (rede?)", metodo, exc_info=True)
+        return {"ok": False, "description": "falha de rede"}
+
+
 def limpar_nome(nome: str) -> str:
     """O nome da busca virando nome de topico: sem emoji e dentro do limite.
 
@@ -53,12 +69,15 @@ def chat_e_forum(token: str, chat_id: str, http=None) -> bool:
     if not (token and chat_id):
         return False
     http = http or httpx.Client(timeout=30)
-    data = _api(http, token, "getChat", {"chat_id": chat_id})
+    data = _chamar(token, "getChat", {"chat_id": chat_id}, http)
     if not data.get("ok"):
         log.warning("getChat recusado para %s: %s", chat_id,
                     data.get("description"))
         return False
-    return bool((data.get("result") or {}).get("is_forum"))
+    resultado = data.get("result")
+    if not isinstance(resultado, dict):
+        return False
+    return bool(resultado.get("is_forum"))
 
 
 def criar_topico(token: str, chat_id: str, nome: str, http=None) -> int | None:
@@ -75,13 +94,16 @@ def criar_topico(token: str, chat_id: str, nome: str, http=None) -> int | None:
     if not (token and chat_id and limpo):
         return None
     http = http or httpx.Client(timeout=30)
-    data = _api(http, token, "createForumTopic",
-                {"chat_id": chat_id, "name": limpo})
+    data = _chamar(token, "createForumTopic",
+                   {"chat_id": chat_id, "name": limpo}, http)
     if not data.get("ok"):
         log.warning("createForumTopic recusado em %s (%r): %s", chat_id, limpo,
                     data.get("description"))
         return None
-    topico = (data.get("result") or {}).get("message_thread_id")
+    resultado = data.get("result")
+    if not isinstance(resultado, dict):
+        return None
+    topico = resultado.get("message_thread_id")
     if topico:
         log.info("Topico %s criado no chat %s: %r", topico, chat_id, limpo)
     return topico
@@ -98,10 +120,15 @@ def fechar_topico(token: str, chat_id: str, topic_id: int,
     """
     if not (token and chat_id and topic_id):
         return False
+    try:
+        thread = int(topic_id)
+    except (TypeError, ValueError):
+        log.warning("Topico invalido para encerrar: %r", topic_id)
+        return False
     http = http or httpx.Client(timeout=30)
     metodo = "deleteForumTopic" if apagar else "closeForumTopic"
-    data = _api(http, token, metodo,
-                {"chat_id": chat_id, "message_thread_id": int(topic_id)})
+    data = _chamar(token, metodo,
+                   {"chat_id": chat_id, "message_thread_id": thread}, http)
     if not data.get("ok"):
         log.warning("%s recusado em %s/%s: %s", metodo, chat_id, topic_id,
                     data.get("description"))
