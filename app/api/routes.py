@@ -13,7 +13,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app import espaco, limites
 from app.ai.extract import SEM_MOTIVO_DECLARADO, sanitize_for_prompt
@@ -33,7 +33,12 @@ from app.products import all_profiles, get_profile, perfis_de_codigo
 from app.products import overrides
 from app.products.declarativo import key_invalida, mapa_de_sinonimos, tokens
 from app.settings_store import get_setting, set_setting, set_settings
-from app.telegram import defeitos_extraidos, resolve_route, send_test
+from app.telegram import (
+    _topico_de_setting,
+    defeitos_extraidos,
+    resolve_route,
+    send_test,
+)
 from app.telegram_topicos import chat_e_forum, criar_topico, fechar_topico
 from app.wallapop.client import WallapopClient, WallapopError
 from app.wallapop.urlmap import params_for_sweep, search_url_to_params
@@ -253,16 +258,97 @@ def rebaseline_search(request: Request, search_id: int):
     return _redirect("/searches", "Baseline sera refeita no proximo ciclo.")
 
 
+def _topico_a_fechar(session, search: Search) -> tuple[str, int] | None:
+    """O (chat, tópico) que arquivar esta busca pode encerrar — ou None.
+
+    Resolvido ANTES de arquivar, enquanto a busca ainda conta como viva na
+    consulta de compartilhamento.
+
+    Quatro guardas, cada uma por um motivo próprio:
+
+    1. sem tópico próprio não há o que fechar;
+    2. o tópico GLOBAL é de todo mundo — fechá-lo calaria o painel inteiro;
+    3. o mesmo vale para os tópicos de ops (alarmes e rotina);
+    4. outra busca VIVA no mesmo tópico é configuração legítima (duas buscas
+       de iPhone no tópico "iPhone"), e fechar calaria a outra.
+
+    A comparação é sempre pelo PAR (chat, tópico): o `message_thread_id` é
+    sequencial por grupo, então o tópico 12 de um fórum não tem relação nenhuma
+    com o tópico 12 de outro.
+    """
+    if not search.telegram_topic_id:
+        return None
+    chat, topico = resolve_route(session, search)
+    if not (chat and topico):
+        return None
+    reservados = [
+        (get_setting(session, "telegram_chat_id"),
+         _topico_de_setting(session, "telegram_topic_id")),
+        (get_setting(session, "error_chat_id"),
+         _topico_de_setting(session, "error_topic_id")),
+        (get_setting(session, "error_chat_id"),
+         _topico_de_setting(session, "rotina_topic_id")),
+    ]
+    if any(str(chat) == str(c) and topico == t for c, t in reservados if t):
+        return None
+    outras = session.execute(
+        select(Search).where(Search.id != search.id,
+                             Search.archived.is_(False),
+                             Search.telegram_topic_id == topico)
+    ).scalars().all()
+    for outra in outras:
+        chat_da_outra, _ = resolve_route(session, outra)
+        if str(chat_da_outra) == str(chat):
+            return None
+    return str(chat), int(topico)
+
+
+BUSCA_ARQUIVADA_ERRO = "busca arquivada"
+
+
 @router.post("/searches/{search_id}/archive")
-def archive_search(request: Request, search_id: int):
+def archive_search(request: Request, search_id: int,
+                   topico: str = Form("arquivar")):
+    """Arquiva a busca e decide o destino do tópico dela.
+
+    `topico`: "manter" | "arquivar" (padrão) | "apagar". A escolha é feita na
+    hora do arquivamento porque é ali que se sabe se aquele histórico ainda
+    interessa. "apagar" decide COMO encerrar, nunca SE encerrar: ele não fura
+    nenhuma guarda de `_topico_a_fechar`.
+    """
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
             return _redirect("/searches", "Busca nao encontrada.")
+        alvo = _topico_a_fechar(s, search) if topico != "manter" else None
+        token = get_setting(s, "telegram_token")
         search.archived = True
         search.active = False
+        # A fila pendente desta busca morre com ela. Sem isto, o que já estava
+        # enfileirado continuaria saindo depois do arquivamento — e, com o
+        # tópico fechado logo abaixo, cada linha viraria uma falha e um alarme.
+        canceladas = s.execute(
+            update(Notification)
+            .where(Notification.search_id == search_id,
+                   Notification.status == "pending")
+            .values(status="failed", error=BUSCA_ARQUIVADA_ERRO)
+        ).rowcount
         s.commit()
-    return _redirect("/searches", "Busca arquivada.")
+    # Depois do commit e fora da sessao: rede nunca dentro de transacao aberta.
+    encerrado = False
+    if alvo and token:
+        try:
+            encerrado = fechar_topico(token, alvo[0], alvo[1],
+                                      apagar=(topico == "apagar"))
+        except Exception:
+            log.exception("Falha ao encerrar o topico %s", alvo)
+    recado = f"Busca arquivada ({canceladas} alertas pendentes cancelados)."
+    if encerrado:
+        recado += " Topico " + ("apagado." if topico == "apagar"
+                                else "arquivado no forum.")
+    elif alvo:
+        recado += " O topico nao pode ser encerrado (veja o log)."
+    return _redirect("/searches", recado)
 
 
 @router.post("/searches/{search_id}/update")

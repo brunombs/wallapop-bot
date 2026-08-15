@@ -654,3 +654,86 @@ class TestCriacaoDoTopico:
         rotas._abrir_topico_da_busca(sf, busca_id)
         with sf() as s:
             assert s.get(Search, busca_id).telegram_topic_id == 0
+
+
+class TestEncerrarNoArquivamento:
+    """Arquivar a busca encerra o tópico que ela abriu — e só esse."""
+
+    def test_topico_exclusivo_e_devolvido_para_fechar(self, sf):
+        import app.api.routes as rotas
+        with sf() as s:
+            busca = make_search(s, chat_id="-100999", telegram_topic_id=12)
+            s.commit()
+            assert rotas._topico_a_fechar(s, busca) == ("-100999", 12)
+
+    def test_busca_sem_topico_proprio_nao_fecha_nada(self, sf):
+        import app.api.routes as rotas
+        with sf() as s:
+            busca = make_search(s, chat_id="-100999")
+            s.commit()
+            assert rotas._topico_a_fechar(s, busca) is None
+
+    def test_o_topico_global_nunca_e_fechado(self, sf):
+        """Ele é de todo mundo: fechá-lo calaria o painel inteiro."""
+        import app.api.routes as rotas
+        with sf() as s:
+            set_setting(s, "telegram_chat_id", "-100999")
+            set_setting(s, "telegram_topic_id", "5")
+            busca = make_search(s, chat_id="", telegram_topic_id=5)
+            s.commit()
+            assert rotas._topico_a_fechar(s, busca) is None
+
+    def test_o_topico_de_alarmes_nunca_e_fechado(self, sf):
+        import app.api.routes as rotas
+        with sf() as s:
+            set_setting(s, "error_chat_id", "-100999")
+            set_setting(s, "error_topic_id", "2")
+            busca = make_search(s, chat_id="-100999", telegram_topic_id=2)
+            s.commit()
+            assert rotas._topico_a_fechar(s, busca) is None
+
+    def test_topico_compartilhado_com_outra_busca_viva_nao_fecha(self, sf):
+        """Duas buscas no mesmo tópico é configuração legítima (ex.: "iPhone
+        13" e "iPhone 14" no tópico "iPhone")."""
+        import app.api.routes as rotas
+        with sf() as s:
+            uma = make_search(s, chat_id="-100999", telegram_topic_id=12)
+            make_search(s, chat_id="-100999", telegram_topic_id=12)
+            s.commit()
+            assert rotas._topico_a_fechar(s, uma) is None
+
+    def test_busca_ja_arquivada_nao_conta_como_compartilhamento(self, sf):
+        import app.api.routes as rotas
+        with sf() as s:
+            uma = make_search(s, chat_id="-100999", telegram_topic_id=12)
+            make_search(s, chat_id="-100999", telegram_topic_id=12,
+                        archived=True)
+            s.commit()
+            assert rotas._topico_a_fechar(s, uma) == ("-100999", 12)
+
+    def test_mesmo_numero_de_topico_noutro_chat_nao_conta(self, sf):
+        """O `message_thread_id` é sequencial POR GRUPO: o tópico 12 de um
+        fórum não tem relação nenhuma com o tópico 12 de outro."""
+        import app.api.routes as rotas
+        with sf() as s:
+            uma = make_search(s, chat_id="-100999", telegram_topic_id=12)
+            make_search(s, chat_id="-100888", telegram_topic_id=12)
+            s.commit()
+            assert rotas._topico_a_fechar(s, uma) == ("-100999", 12)
+
+    def test_arquivar_cancela_a_fila_pendente_daquela_busca(self, web):
+        """Sem isto, a fila da busca arquivada continuaria sendo enviada — e,
+        com o tópico agora fechado, cada linha viraria falha."""
+        client, app = web
+        with app.state.sf() as s:
+            busca = make_search(s, chat_id="-100999", telegram_topic_id=12)
+            anuncio = make_listing(s, busca)
+            enqueue_alert(s, anuncio, _analise(anuncio), "new", busca)
+            s.commit()
+            busca_id = busca.id
+        client.post(f"/searches/{busca_id}/archive", data={"topico": "manter"})
+        with app.state.sf() as s:
+            n = s.query(Notification).filter(
+                Notification.reason == "new").one()
+            assert n.status == "failed"
+            assert "arquivada" in (n.error or "")
