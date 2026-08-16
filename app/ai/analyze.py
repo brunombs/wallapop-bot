@@ -155,7 +155,22 @@ def should_notify(session, listing: Listing, search: Search, score: int) -> bool
         return False
     if score < search.min_score or listing.reserved or listing.discarded:
         return False
-    if not search.chat_id:
+    # "Tem destino?" e pergunta do ROTEAMENTO, nao da coluna crua: desde que o
+    # forum existe, `chat_id` vazio e a configuracao NORMAL (a busca fala no
+    # chat global, no topico dela) e ate a recomendada pelo painel. Testar
+    # `search.chat_id` aqui barrava justamente essa configuracao, em silencio
+    # — sem erro, sem log, sem alarme, so um topico eternamente vazio.
+    # `resolve_route` e a fonte unica da regra de destino (chat proprio, ou
+    # chat global; e o topico que so cai para o global junto com o chat), e
+    # por isso e ela quem responde.
+    #
+    # Import local, e nao no topo: `app.telegram` ja importa de
+    # `app.ai.confirm`, e um import de `app.telegram` no topo deste modulo
+    # arrisca ciclo. Mesmo padrao dos `from app.telegram import enqueue_alert`
+    # locais logo abaixo.
+    from app.telegram import resolve_route
+
+    if not resolve_route(session, search)[0]:
         return False
     pending = session.execute(select(Notification.id).where(
         Notification.listing_id == listing.id,

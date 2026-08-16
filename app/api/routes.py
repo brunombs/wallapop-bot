@@ -134,7 +134,16 @@ def searches_page(request: Request, msg: str = ""):
 
 
 def _abrir_topico_da_busca(sf, search_id: int) -> int | None:
-    """Cria o tópico do fórum para esta busca, se der. Nunca levanta.
+    """Cria o tópico do fórum para esta busca, se der.
+
+    O que ela garante é ESTREITO, e a promessa larga de "nunca levanta" era
+    mentira: só as chamadas de REDE estão dentro do `try` (o `chat_e_forum` e
+    o `criar_topico`), porque são elas as que falham por rotina — bot sem o
+    direito de gerenciar tópicos, rede fora, grupo comum. Um erro de BANCO na
+    segunda sessão (a que grava o tópico de volta) sobe daqui para quem
+    chamou, e `create_search` não tem try/except: o dono veria um 500 numa
+    busca que FOI criada. É pouco provável e não foi consertado aqui; o que
+    esta linha faz é parar de prometer o que a função não cumpre.
 
     A ORDEM aqui é obrigatória: lê o que precisa numa sessão, FECHA a sessão,
     chama o Telegram, e só então abre outra sessão para gravar. Chamada de rede
@@ -409,8 +418,12 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         search = s.get(Search, search_id)
         if search is None:
             return _redirect("/searches", "Busca nao encontrada.")
+        # O chat ANTIGO, lido antes de qualquer sobrescrita: e ele que decide
+        # se o topico digitado ainda vale (ver o `trocou_de_chat` abaixo).
+        chat_antigo = search.chat_id or ""
         search.name = name.strip()
         search.chat_id = chat_id.strip()
+        trocou_de_chat = search.chat_id != chat_antigo
         search.min_score = min_score
         search.interval_minutes = interval_minutes
         search.price_drop_pct = price_drop_pct
@@ -420,9 +433,28 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         search.profile_key = profile_key
         search.notify_enabled = not sensor
         search.notify_backlog = notify_backlog
-        search.telegram_topic_id = _topico_do_formulario(telegram_topic_id)
+        # Chat novo, topico velho nao vale: um `message_thread_id` so existe
+        # dentro do grupo em que nasceu, e o formulario PRE-PREENCHE o campo
+        # com o topico do chat antigo. O caminho e curto e realista: busca no
+        # forum global com topico 12 auto-criado; o dono da a ela um grupo
+        # proprio digitando `-100888` em chat_id; o campo topico ja vem com
+        # 12; salva. O destino viraria ("-100888", 12) — o id de um topico de
+        # um grupo mandado para dentro de outro, exatamente a falha
+        # PERMANENTE que `resolve_route` se recusa a produzir por heranca.
+        #
+        # Zerar para None (e nao recusar a edicao inteira) e o util: a busca
+        # volta a "nao escolhi", herda o topico global do chat novo quando ha
+        # um, e continua elegivel para ganhar topico automatico.
+        if trocou_de_chat:
+            search.telegram_topic_id = None
+        else:
+            search.telegram_topic_id = _topico_do_formulario(telegram_topic_id)
         s.commit()
-    return _redirect("/searches", "Busca atualizada.")
+    recado = "Busca atualizada."
+    if trocou_de_chat:
+        recado += (" Chat trocado: o topico anterior nao vale no chat novo "
+                   "e foi limpo.")
+    return _redirect("/searches", recado)
 
 
 def price_svg(points: list[tuple[datetime, float]],

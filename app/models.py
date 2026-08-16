@@ -22,7 +22,20 @@ class Search(Base):
     api_params: Mapped[str]  # JSON dict dos parametros da API
     chat_id: Mapped[str] = mapped_column(default="")
     # O tópico do fórum em que esta busca fala, dentro de `chat_id` (ou do
-    # chat global, quando `chat_id` é vazio). NULL = fala na raiz do grupo.
+    # chat global, quando `chat_id` é vazio). TRÊS estados, e eles não se
+    # confundem:
+    #   NULL → "não escolhi": HERDA o tópico global — e só quando o `chat_id`
+    #          também é vazio, porque um `message_thread_id` só existe dentro
+    #          do grupo em que nasceu (ver `app.telegram.resolve_route`). É
+    #          também a única condição que autoriza a criação automática de
+    #          tópico. NULL NÃO é raiz.
+    #   0    → "raiz do grupo", dito de propósito pelo dono: fala fora de
+    #          qualquer tópico, e nada pode reinterpretar isso como ausência.
+    #   N    → o tópico N.
+    # Em Python e em Jinja, `0` e `None` são AMBOS falsos: todo `or`, `if not
+    # x` e `{% if not %}` sobre esta coluna é suspeito, e foi um `or` desses
+    # que produziu o defeito em produção no projeto irmão (scrapper-olx-ai,
+    # correção 9314caa). Escreva `is None` / `is not None`.
     # Integer, e não String como o `chat_id` vizinho: o `message_thread_id` é
     # o id da mensagem que abriu o tópico, sempre numérico e pequeno. O
     # `chat_id` é texto por causa do `-100...` de supergrupo; aqui o banco
