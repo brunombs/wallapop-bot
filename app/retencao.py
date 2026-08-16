@@ -456,7 +456,7 @@ def faxina_de_espaco(session: Session, cfg: Config) -> None:
             f"banco voltar ao teto ({_tamanho_legivel(passagem.banco_bytes)} "
             f"contra {_tamanho_legivel(passagem.teto_bytes)}). So acervo "
             f"inativo com mais de {espaco.piso_de_seguranca(cfg)} dias, do mais "
-            f"velho para o mais novo. A varredura nao parou."))
+            f"velho para o mais novo. A varredura nao parou."), rotina=True)
     if passagem.piso_bloqueou and not espaco.em_repouso(
             session, espaco.CHAVE_AVISO_DO_PISO, REPOUSO_HORAS):
         espaco.carimbar(session, espaco.CHAVE_AVISO_DO_PISO)

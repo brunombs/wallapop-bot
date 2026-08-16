@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections import Counter
 from datetime import datetime
@@ -12,7 +13,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app import espaco, limites
 from app.ai.extract import SEM_MOTIVO_DECLARADO, sanitize_for_prompt
@@ -32,13 +33,21 @@ from app.products import all_profiles, get_profile, perfis_de_codigo
 from app.products import overrides
 from app.products.declarativo import key_invalida, mapa_de_sinonimos, tokens
 from app.settings_store import get_setting, set_setting, set_settings
-from app.telegram import defeitos_extraidos, send_test
+from app.telegram import (
+    _topico_de_setting,
+    defeitos_extraidos,
+    resolve_route,
+    send_test,
+)
+from app.telegram_topicos import chat_e_forum, criar_topico, fechar_topico
 from app.wallapop.client import WallapopClient, WallapopError
 from app.wallapop.urlmap import params_for_sweep, search_url_to_params
 from app.worker import run_backup
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+log = logging.getLogger(__name__)
 
 # rotulo em pt-BR para cada procedencia que `app.config_dinamica.origens` devolve
 ROTULOS_ORIGEM = {
@@ -124,6 +133,71 @@ def searches_page(request: Request, msg: str = ""):
         context={"msg": msg, "searches": searches, "perfis": all_profiles()})
 
 
+def _abrir_topico_da_busca(sf, search_id: int) -> int | None:
+    """Cria o tópico do fórum para esta busca, se der.
+
+    O que ela garante é ESTREITO, e a promessa larga de "nunca levanta" era
+    mentira: só as chamadas de REDE estão dentro do `try` (o `chat_e_forum` e
+    o `criar_topico`), porque são elas as que falham por rotina — bot sem o
+    direito de gerenciar tópicos, rede fora, grupo comum. Um erro de BANCO na
+    segunda sessão (a que grava o tópico de volta) sobe daqui para quem
+    chamou, e `create_search` não tem try/except: o dono veria um 500 numa
+    busca que FOI criada. É pouco provável e não foi consertado aqui; o que
+    esta linha faz é parar de prometer o que a função não cumpre.
+
+    A ORDEM aqui é obrigatória: lê o que precisa numa sessão, FECHA a sessão,
+    chama o Telegram, e só então abre outra sessão para gravar. Chamada de rede
+    dentro de transação aberta segura lock do banco enquanto o Telegram demora,
+    e um cadastro passa a poder travar o resto do bot.
+
+    Falhar é rotina, não erro: bot sem o direito de gerenciar tópicos, rede
+    fora, grupo comum. Em todos, a busca nasce sem tópico e fala na raiz do
+    grupo — visível, inofensivo e consertável com um clique no botão "criar
+    topico" da lista.
+    """
+    with sf() as s:
+        search = s.get(Search, search_id)
+        # `is not None`, e NÃO `if search.telegram_topic_id:`. Os três estados
+        # da coluna são distintos e só um deles autoriza criar tópico:
+        #   NULL → "não escolhi": herda o global, e é a ÚNICA condição que
+        #          autoriza a criação automática;
+        #   0    → "raiz do grupo", dito de propósito — criar um tópico aqui
+        #          desfaria em silêncio a escolha explícita do dono;
+        #   N    → já tem tópico, nada a fazer.
+        # Por truthiness, o 0 cairia junto com o NULL e ganharia um tópico que
+        # ninguém pediu. Foi exatamente esse `or` que produziu o defeito no
+        # projeto irmão (scrapper-olx-ai, correção 9314caa).
+        if search is None or search.telegram_topic_id is not None:
+            return None
+        # Sensor nunca notifica (ADR 0006): um tópico dele seria um tópico
+        # eternamente vazio no fórum.
+        if not search.notify_enabled:
+            return None
+        token = get_setting(s, "telegram_token")
+        chat, _topico = resolve_route(s, search)
+        nome = search.name
+    if not (token and chat):
+        return None
+    try:
+        if not chat_e_forum(token, chat):
+            return None
+        topico = criar_topico(token, chat, nome)
+    except Exception:
+        log.exception("Falha ao abrir o topico da busca %s", search_id)
+        return None
+    if not topico:
+        return None
+    with sf() as s:
+        search = s.get(Search, search_id)
+        # `is None` pelo mesmo motivo da guarda de entrada: entre a leitura e
+        # esta gravação o dono pode ter escolhido a raiz (0) pelo painel, e
+        # truthiness sobrescreveria essa escolha com o tópico recém-criado.
+        if search is not None and search.telegram_topic_id is None:
+            search.telegram_topic_id = topico
+            s.commit()
+    return topico
+
+
 @router.post("/searches")
 def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                   chat_id: str = Form(...), min_score: int = Form(70),
@@ -143,16 +217,42 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
     except (ValueError, WallapopError) as exc:
         return _redirect("/searches", f"Erro: {exc}")
     with _sf(request)() as s:
-        s.add(Search(name=name.strip(), url=url.strip(),
-                     api_params=json.dumps(params, ensure_ascii=False),
-                     chat_id=chat_id.strip(), min_score=min_score,
-                     interval_minutes=interval_minutes,
-                     price_drop_pct=price_drop_pct, profile_key=profile_key,
-                     notify_enabled=not sensor, notify_backlog=notify_backlog))
+        busca = Search(name=name.strip(), url=url.strip(),
+                       api_params=json.dumps(params, ensure_ascii=False),
+                       chat_id=chat_id.strip(), min_score=min_score,
+                       interval_minutes=interval_minutes,
+                       price_drop_pct=price_drop_pct, profile_key=profile_key,
+                       notify_enabled=not sensor, notify_backlog=notify_backlog)
+        s.add(busca)
         s.commit()
+        search_id = busca.id
+    # Fora da sessao: rede nunca dentro de transacao aberta.
+    _abrir_topico_da_busca(_sf(request), search_id)
     return _redirect("/searches",
                      f"Busca criada, {len(items)} anuncios na primeira pagina. "
                      f"Baseline comeca no proximo ciclo.")
+
+
+@router.post("/searches/{search_id}/topico")
+def criar_topico_da_busca(request: Request, search_id: int):
+    sf = _sf(request)
+    # Le a busca ANTES de chamar `_abrir_topico_da_busca`, so para poder dar
+    # uma mensagem honesta quando ela e sensor: a guarda real (que barra a
+    # criacao) fica intacta dentro daquela funcao, essa leitura aqui e so
+    # para escolher o texto certo de resposta.
+    with sf() as s:
+        search = s.get(Search, search_id)
+        if search is not None and not search.notify_enabled:
+            return _redirect(
+                "/searches",
+                "Busca sensor nunca notifica, entao nao ganha topico.")
+    topico = _abrir_topico_da_busca(sf, search_id)
+    if topico:
+        return _redirect("/searches", f"Topico {topico} criado no forum.")
+    return _redirect("/searches",
+                     "Nao deu para criar o topico: confira se o chat e um "
+                     "forum, se o token esta salvo e se o bot e administrador "
+                     "com o direito de gerenciar topicos.")
 
 
 @router.post("/searches/{search_id}/toggle")
@@ -178,16 +278,130 @@ def rebaseline_search(request: Request, search_id: int):
     return _redirect("/searches", "Baseline sera refeita no proximo ciclo.")
 
 
+def _topico_a_fechar(session, search: Search) -> tuple[str, int] | None:
+    """O (chat, tópico) que arquivar esta busca pode encerrar — ou None.
+
+    Resolvido ANTES de arquivar, enquanto a busca ainda conta como viva na
+    consulta de compartilhamento.
+
+    Quatro guardas, cada uma por um motivo próprio:
+
+    1. sem tópico próprio não há o que fechar;
+    2. o tópico GLOBAL é de todo mundo — fechá-lo calaria o painel inteiro;
+    3. o mesmo vale para os tópicos de ops (alarmes e rotina);
+    4. outra busca VIVA no mesmo tópico é configuração legítima (duas buscas
+       de iPhone no tópico "iPhone"), e fechar calaria a outra.
+
+    A comparação é sempre pelo PAR (chat, tópico): o `message_thread_id` é
+    sequencial por grupo, então o tópico 12 de um fórum não tem relação nenhuma
+    com o tópico 12 de outro.
+    """
+    # Caminho rapido, e nao a protecao: quem de fato barra o topico ausente e
+    # a normalizacao de `resolve_route` + o `not (chat and topico)` abaixo
+    # (NULL e 0 chegam aqui os dois como None). Sai cedo para nao pagar a
+    # consulta de compartilhamento a toa. Removida, o resultado e o mesmo —
+    # e foi assim que a revisao provou que ela nao carrega peso.
+    if not search.telegram_topic_id:
+        return None
+    chat, topico = resolve_route(session, search)
+    if not (chat and topico):
+        return None
+    reservados = [
+        (get_setting(session, "telegram_chat_id"),
+         _topico_de_setting(session, "telegram_topic_id")),
+        (get_setting(session, "error_chat_id"),
+         _topico_de_setting(session, "error_topic_id")),
+        (get_setting(session, "error_chat_id"),
+         _topico_de_setting(session, "rotina_topic_id")),
+    ]
+    if any(str(chat) == str(c) and topico == t for c, t in reservados if t):
+        return None
+    outras = session.execute(
+        select(Search).where(Search.id != search.id,
+                             Search.archived.is_(False),
+                             Search.telegram_topic_id == topico)
+    ).scalars().all()
+    for outra in outras:
+        chat_da_outra, _ = resolve_route(session, outra)
+        if str(chat_da_outra) == str(chat):
+            return None
+    return str(chat), int(topico)
+
+
+BUSCA_ARQUIVADA_ERRO = "busca arquivada"
+
+
 @router.post("/searches/{search_id}/archive")
-def archive_search(request: Request, search_id: int):
+def archive_search(request: Request, search_id: int,
+                   topico: str = Form("arquivar")):
+    """Arquiva a busca e decide o destino do tópico dela.
+
+    `topico`: "manter" | "arquivar" (padrão) | "apagar". A escolha é feita na
+    hora do arquivamento porque é ali que se sabe se aquele histórico ainda
+    interessa. "apagar" decide COMO encerrar, nunca SE encerrar: ele não fura
+    nenhuma guarda de `_topico_a_fechar`.
+    """
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
             return _redirect("/searches", "Busca nao encontrada.")
+        alvo = _topico_a_fechar(s, search) if topico != "manter" else None
+        token = get_setting(s, "telegram_token")
         search.archived = True
         search.active = False
+        # A fila pendente desta busca morre com ela. Sem isto, o que já estava
+        # enfileirado continuaria saindo depois do arquivamento — e, com o
+        # tópico fechado logo abaixo, cada linha viraria uma falha e um alarme.
+        canceladas = s.execute(
+            update(Notification)
+            .where(Notification.search_id == search_id,
+                   Notification.status == "pending")
+            .values(status="failed", error=BUSCA_ARQUIVADA_ERRO)
+        ).rowcount
         s.commit()
-    return _redirect("/searches", "Busca arquivada.")
+    # Depois do commit e fora da sessao: rede nunca dentro de transacao aberta.
+    encerrado = False
+    if alvo and token:
+        try:
+            encerrado = fechar_topico(token, alvo[0], alvo[1],
+                                      apagar=(topico == "apagar"))
+        except Exception:
+            log.exception("Falha ao encerrar o topico %s", alvo)
+    recado = f"Busca arquivada ({canceladas} alertas pendentes cancelados)."
+    if encerrado:
+        recado += " Topico " + ("apagado." if topico == "apagar"
+                                else "arquivado no forum.")
+    elif alvo:
+        recado += " O topico nao pode ser encerrado (veja o log)."
+    return _redirect("/searches", recado)
+
+
+def _topico_do_formulario(bruto: str) -> int | None:
+    """Traduz o campo Topico do painel para os tres estados da coluna.
+
+    ""     -> None: "nao escolhi". Herda o topico global, e e o UNICO estado
+              que autoriza a criacao automatica de topico.
+    "0"    -> 0: raiz do grupo, dito de proposito.
+    "N"    -> N.
+    lixo   -> None, a mesma leitura do vazio (campo digitado a mao no painel;
+              derrubar o formulario inteiro por um dedo errado seria pior).
+
+    NAO escrever `int(bruto) or None` aqui, nem `bruto or None` em quem chama:
+    e esse `or` que transforma o 0 escolhido pelo dono em NULL antes de
+    qualquer roteamento ver, e foi assim que o defeito nasceu no projeto
+    irmao. O zero tem de ATRAVESSAR ate a borda do payload, onde "raiz" se
+    escreve OMITINDO a chave `message_thread_id`.
+    """
+    bruto = (bruto or "").strip()
+    if not bruto:
+        return None
+    try:
+        valor = int(bruto)
+    except ValueError:
+        return None
+    # Negativo nao e topico: um `message_thread_id` e o id da mensagem que
+    # abriu o topico, sempre positivo. Vira "nao escolhi".
+    return valor if valor >= 0 else None
 
 
 @router.post("/searches/{search_id}/update")
@@ -196,15 +410,20 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
                   interval_minutes: int = Form(...),
                   price_drop_pct: int = Form(...),
                   profile_key: str = Form("generico"),
-                  sensor: bool = Form(False), notify_backlog: bool = Form(False)):
+                  sensor: bool = Form(False), notify_backlog: bool = Form(False),
+                  telegram_topic_id: str = Form("")):
     if not _profile_key_valida(profile_key):
         return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
             return _redirect("/searches", "Busca nao encontrada.")
+        # O chat ANTIGO, lido antes de qualquer sobrescrita: e ele que decide
+        # se o topico digitado ainda vale (ver o `trocou_de_chat` abaixo).
+        chat_antigo = search.chat_id or ""
         search.name = name.strip()
         search.chat_id = chat_id.strip()
+        trocou_de_chat = search.chat_id != chat_antigo
         search.min_score = min_score
         search.interval_minutes = interval_minutes
         search.price_drop_pct = price_drop_pct
@@ -214,8 +433,28 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         search.profile_key = profile_key
         search.notify_enabled = not sensor
         search.notify_backlog = notify_backlog
+        # Chat novo, topico velho nao vale: um `message_thread_id` so existe
+        # dentro do grupo em que nasceu, e o formulario PRE-PREENCHE o campo
+        # com o topico do chat antigo. O caminho e curto e realista: busca no
+        # forum global com topico 12 auto-criado; o dono da a ela um grupo
+        # proprio digitando `-100888` em chat_id; o campo topico ja vem com
+        # 12; salva. O destino viraria ("-100888", 12) — o id de um topico de
+        # um grupo mandado para dentro de outro, exatamente a falha
+        # PERMANENTE que `resolve_route` se recusa a produzir por heranca.
+        #
+        # Zerar para None (e nao recusar a edicao inteira) e o util: a busca
+        # volta a "nao escolhi", herda o topico global do chat novo quando ha
+        # um, e continua elegivel para ganhar topico automatico.
+        if trocou_de_chat:
+            search.telegram_topic_id = None
+        else:
+            search.telegram_topic_id = _topico_do_formulario(telegram_topic_id)
         s.commit()
-    return _redirect("/searches", "Busca atualizada.")
+    recado = "Busca atualizada."
+    if trocou_de_chat:
+        recado += (" Chat trocado: o topico anterior nao vale no chat novo "
+                   "e foi limpo.")
+    return _redirect("/searches", recado)
 
 
 def price_svg(points: list[tuple[datetime, float]],
@@ -330,6 +569,10 @@ def system_page(request: Request, msg: str = ""):
                         .limit(20)).scalars().all()
         token_set = bool(get_setting(s, "telegram_token"))
         error_chat = get_setting(s, "error_chat_id")
+        telegram_chat_id = get_setting(s, "telegram_chat_id")
+        telegram_topic_id = get_setting(s, "telegram_topic_id")
+        error_topic_id = get_setting(s, "error_topic_id")
+        rotina_topic_id = get_setting(s, "rotina_topic_id")
         gemini_key_set = bool(get_setting(s, "gemini_api_key"))
         groq_key_set = bool(get_setting(s, "groq_api_key"))
     quotas = _pool_atual(request, cfg).quotas_today()
@@ -338,7 +581,10 @@ def system_page(request: Request, msg: str = ""):
         request=request, name="system.html",
         context={"msg": msg, "backlog": backlog, "failed": failed, "ops": ops,
                  "quotas": quotas, "token_set": token_set,
-                 "error_chat": error_chat, "backups": backups,
+                 "error_chat": error_chat, "telegram_chat_id": telegram_chat_id,
+                 "telegram_topic_id": telegram_topic_id,
+                 "error_topic_id": error_topic_id,
+                 "rotina_topic_id": rotina_topic_id, "backups": backups,
                  "cfg": cfg, "origem_ia": origem_ia,
                  "gemini_key_set": gemini_key_set, "groq_key_set": groq_key_set})
 
@@ -521,13 +767,51 @@ def status_page(request: Request, msg: str = ""):
 
 @router.post("/system/telegram")
 def save_telegram(request: Request, telegram_token: str = Form(""),
-                  error_chat_id: str = Form("")):
+                  error_chat_id: str = Form(""),
+                  telegram_chat_id: str = Form(""),
+                  telegram_topic_id: str = Form(""),
+                  error_topic_id: str = Form(""),
+                  rotina_topic_id: str = Form("")):
     with _sf(request)() as s:
         if telegram_token.strip():
             set_setting(s, "telegram_token", telegram_token.strip())
-        set_setting(s, "error_chat_id", error_chat_id.strip())
+        for chave, valor in (("error_chat_id", error_chat_id),
+                             ("telegram_chat_id", telegram_chat_id),
+                             ("telegram_topic_id", telegram_topic_id),
+                             ("error_topic_id", error_topic_id),
+                             ("rotina_topic_id", rotina_topic_id)):
+            set_setting(s, chave, valor.strip())
         s.commit()
     return _redirect("/system", "Configuracao do Telegram salva.")
+
+
+@router.post("/system/telegram/topico")
+def criar_topico_de_ops(request: Request, qual: str = Form(...)):
+    """Cria o tópico de alarmes ou o de rotina no chat de ops.
+
+    `qual`: "error_topic_id" | "rotina_topic_id".
+    """
+    nomes = {"error_topic_id": "Alarmes", "rotina_topic_id": "Rotina"}
+    if qual not in nomes:
+        return _redirect("/system", "Topico desconhecido.")
+    with _sf(request)() as s:
+        token = get_setting(s, "telegram_token")
+        chat = get_setting(s, "error_chat_id")
+    if not (token and chat):
+        return _redirect("/system", "Configure token e chat de ops antes.")
+    try:
+        if not chat_e_forum(token, chat):
+            return _redirect("/system", "O chat de ops nao esta em modo forum.")
+        topico = criar_topico(token, chat, nomes[qual])
+    except Exception:
+        log.exception("Falha ao criar o topico de ops %s", qual)
+        topico = None
+    if not topico:
+        return _redirect("/system", "Nao deu para criar o topico (veja o log).")
+    with _sf(request)() as s:
+        set_setting(s, qual, str(topico))
+        s.commit()
+    return _redirect("/system", f"Topico '{nomes[qual]}' criado ({topico}).")
 
 
 @router.post("/system/telegram/test")

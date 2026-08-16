@@ -471,11 +471,11 @@ class Worker(threading.Thread):
         elif not mudas:
             self._feed_mudo_notificado = False
 
-    def _alert_once(self, key: str, text: str) -> None:
+    def _alert_once(self, key: str, text: str, rotina: bool = False) -> None:
         with self._sf() as s:
             if get_setting(s, key) == today_madrid():
                 return
-            notify_ops(s, text)
+            notify_ops(s, text, rotina=rotina)
             set_setting(s, key, today_madrid())
             s.commit()
 
@@ -506,7 +506,8 @@ class Worker(threading.Thread):
             self._alert_once(
                 "backlog_alert_date",
                 f"Fila de IA com {backlog} anuncios pendentes (cotas esgotadas?). "
-                f"Nada se perde, processo quando renovar.")
+                f"Nada se perde, processo quando renovar.",
+                rotina=True)
 
     def _maybe_backup(self) -> None:
         with self._sf() as s:

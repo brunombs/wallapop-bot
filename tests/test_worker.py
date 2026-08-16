@@ -361,6 +361,28 @@ def test_backlog_alerta_uma_vez_por_dia(sf, cfg):
         assert s.query(Notification).filter_by(reason="ops").count() == 1
 
 
+def test_backlog_de_ia_avisa_como_rotina(sf, cfg, monkeypatch):
+    """Cota esgotada e o dia a dia do free tier, e a propria mensagem diz
+    "nada se perde, processo quando renovar": e relatorio, nao alarme."""
+    import app.worker as worker_mod
+    avisos = []
+    monkeypatch.setattr(worker_mod, "notify_ops",
+                        lambda s, t, rotina=False: avisos.append(rotina))
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        search = make_search(s)
+        search.full_sweep_done_at = utcnow()
+        for i in range(3):
+            listing = make_listing(s, search)
+            s.add(Analysis(listing_id=listing.id, trigger="new"))
+        s.commit()
+    worker, _t = _worker(sf, cfg, ai_backlog_alert=3)
+
+    worker._check_backlog()
+
+    assert avisos == [True]
+
+
 def test_backup_diario_uma_vez(sf, cfg):
     with sf() as s:
         s.commit()

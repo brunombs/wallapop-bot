@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 
 from app import limites
 from app.ai.confirm import AVISO_SEM_JUIZ, juiz_no_envio, saiu_sem_juiz
-from app.db import utcnow
+from app.db import today_madrid, utcnow
 from app.models import Analysis, Listing, Notification, PricePoint, Search
 from app.settings_store import get_setting, set_setting
 
@@ -22,6 +22,20 @@ API_BASE = "https://api.telegram.org/bot{token}/{method}"
 SEND_SPACING_S = 3.0
 MAX_SEND_ATTEMPTS = 5
 
+# Erros que são do TÓPICO, e não do chat. A distinção existe porque o RAIO da
+# consequência é outro: um fórum concentra num chat só o que antes eram N
+# grupos, então tratar tópico fechado como chat morto calaria TODAS as buscas
+# do grupo. Estes três são permanentes — o tópico não reabre sozinho.
+FALHAS_DE_TOPICO = (
+    "message thread not found",
+    "topic_closed",
+    "topic_deleted",
+)
+
+
+def _falha_e_do_topico(erro: str | None) -> bool:
+    return bool(erro) and any(t in erro.lower() for t in FALHAS_DE_TOPICO)
+
 
 def _api(http, token: str, method: str, payload: dict) -> dict:
     resp = http.post(API_BASE.format(token=token, method=method), json=payload)
@@ -29,6 +43,83 @@ def _api(http, token: str, method: str, payload: dict) -> dict:
         return resp.json()
     except Exception:
         return {"ok": False, "description": f"HTTP {resp.status_code}"}
+
+
+def _topico_de_setting(session, chave: str) -> int | None:
+    """O tópico gravado nesta chave do painel, ou None se não houver/for lixo.
+
+    Guardado como texto (`settings.value` é texto e quem escreve é o painel) e
+    convertido aqui, uma vez só. Valor impossível vira None em vez de exceção:
+    o efeito é o alerta sair na raiz do grupo — visível e inofensivo — enquanto
+    levantar aqui derrubaria o enfileiramento da varredura inteira.
+    """
+    bruto = (get_setting(session, chave) or "").strip()
+    try:
+        valor = int(bruto)
+    except ValueError:
+        return None
+    # `> 0` e não `or None`: 0 é o pedido de raiz e negativo é lixo — os dois
+    # viram None, que é a raiz do grupo, visível e inofensiva.
+    return valor if valor > 0 else None
+
+
+def _topico_global(session) -> int | None:
+    return _topico_de_setting(session, "telegram_topic_id")
+
+
+def resolve_route(session, search: Search) -> tuple[str | None, int | None]:
+    """Destino desta busca: (chat_id, topic_id).
+
+    O tópico é o único dos dois que NÃO herda o global de forma independente, e
+    a exceção é o ponto mais fácil de errar deste arquivo: um
+    `message_thread_id` só existe dentro do chat em que nasceu. Busca com chat
+    PRÓPRIO que herdasse o tópico global mandaria o id de um grupo para dentro
+    de outro, e o Telegram responde "message thread not found" — falha de
+    destino PERMANENTE, que cala aquela busca para sempre.
+
+    Por isso o tópico só cai para o global quando o CHAT também cai: os dois
+    andam juntos ou nenhum anda.
+    """
+    if search.chat_id:
+        return search.chat_id, search.telegram_topic_id or None
+    chat = get_setting(session, "telegram_chat_id") or None
+    # `is None`, e não `or`: a coluna com 0 é o pedido EXPLÍCITO de falar na
+    # raiz, e `or` o trataria como ausente, herdando o tópico global — o
+    # oposto do que o dono pediu. `0` significa raiz em todo o resto do
+    # código (`_topico_de_setting`, `_com_topico`), e tem de significar aqui
+    # também. O `or None` no fim normaliza o 0 para o None que os
+    # chamadores esperam.
+    topico = search.telegram_topic_id
+    if topico is None:
+        topico = _topico_global(session)
+    return chat, topico or None
+
+
+def _com_topico(payload: dict, topico) -> dict:
+    """Acrescenta `message_thread_id` ao payload — e só quando há tópico.
+
+    A chave TEM que ficar AUSENTE na raiz do grupo: `message_thread_id: null`
+    não é o mesmo que não mandar nada, e num grupo comum (sem fórum) o Telegram
+    recusa a mensagem inteira.
+
+    A conversão para inteiro mora aqui, na única borda que fala com a API. O
+    valor chega de três origens com formatos diferentes — coluna Integer do
+    banco, texto de `settings` e texto de formulário — e centralizar impede que
+    o "42 " com espaço de um campo colado no painel vire destino inválido.
+    Lixo irrecuperável vira raiz do grupo, que é visível e inofensivo, em vez de
+    exceção no meio do laço de envio.
+
+    Devolve um dicionário NOVO: `_send` monta o payload do `sendPhoto` e o do
+    `sendMessage` a partir da mesma base, e mutar contaminaria o segundo.
+    """
+    if topico in (None, ""):
+        return payload
+    try:
+        thread = int(str(topico).strip())
+    except ValueError:
+        log.warning("Topico do Telegram invalido (%r) — enviando na raiz", topico)
+        return payload
+    return {**payload, "message_thread_id": thread} if thread else payload
 
 
 def send_test(token: str, chat_id: str, http=None) -> tuple[bool, str]:
@@ -147,6 +238,14 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     aqui seja um upsert, nunca um insert cego, ou a segunda notificacao do
     mesmo par (reabertura, realerta) quebraria a trava de unicidade.
     """
+    chat_id, topic_id = resolve_route(session, search)
+    if not chat_id:
+        # Linha sem destino não tem como ser entregue: ela só entupiria a fila
+        # e queimaria as 5 tentativas por anúncio. Quando o chat for
+        # configurado no painel, o próximo gatilho deste par enfileira normal.
+        log.info("Sem chat de destino p/ busca %s — alerta nao enfileirado",
+                 search.id)
+        return
     prev = _previous_price(session, listing.id) if reason == "price_drop" else None
     text = render_alert(listing, analysis, reason, prev_price=prev,
                         min_score=search.min_score, realert=realert)
@@ -155,13 +254,14 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
         Notification.search_id == search.id)).scalars().first()
     if existing is None:
         session.add(Notification(listing_id=listing.id, search_id=search.id,
-                                 chat_id=search.chat_id,
+                                 chat_id=chat_id, topic_id=topic_id,
                                  reason=reason, text=text,
                                  photo_url=listing.image_url,
                                  score=analysis.score, price_at=listing.price,
                                  juiz_no_envio=juiz_no_envio(analysis)))
         return
-    existing.chat_id = search.chat_id
+    existing.chat_id = chat_id
+    existing.topic_id = topic_id
     existing.reason = reason
     existing.text = text
     existing.photo_url = listing.image_url
@@ -174,13 +274,24 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     existing.sent_at = None
 
 
-def notify_ops(session, text: str) -> None:
-    """Enfileira notificacao para o grupo de ops. O texto armazenado eh html-escapado aqui,
-    e a pagina Sistema depende disso (renderiza com | safe)."""
+def notify_ops(session, text: str, rotina: bool = False) -> None:
+    """Enfileira notificacao para o grupo de ops. O texto armazenado eh
+    html-escapado aqui, e a pagina Sistema depende disso (renderiza com | safe).
+
+    `rotina=True` manda para o tópico de ROTINA, e não para o de alarmes.
+    O critério: alarme é o que está quebrado AGORA — e a mensagem que declara
+    o fim disso, porque o par que abre e o que fecha tem de ficar junto, ou o
+    leitor vê o problema e nunca a solução. Rotina é o bot trabalhando com
+    nada quebrado. Rotina diária num canal de alarme é exatamente como o
+    alarme deixa de ser lido.
+    """
     chat = get_setting(session, "error_chat_id")
     if not chat:
         return
-    session.add(Notification(chat_id=chat, reason="ops", text=html.escape(text)[:3900]))
+    topico = _topico_de_setting(
+        session, "rotina_topic_id" if rotina else "error_topic_id")
+    session.add(Notification(chat_id=chat, topic_id=topico, reason="ops",
+                             text=html.escape(text)[:3900]))
 
 
 def build_status_text(session, quotas: list[dict]) -> str:
@@ -257,8 +368,16 @@ class TelegramSender(threading.Thread):
                         self._sleep(float(retry_after))
                         return sent
                     notification.attempts += 1
-                    notification.error = str(data.get("description") or "falha")
-                    if notification.attempts >= MAX_SEND_ATTEMPTS:
+                    erro = str(data.get("description") or "falha")
+                    notification.error = erro
+                    # `and topic_id is not None` porque erro de tópico numa
+                    # linha SEM tópico é outro problema, e o diagnóstico
+                    # erraria. Falha de tópico é permanente: insistir 5 vezes
+                    # só atrasa o resto da fila.
+                    if _falha_e_do_topico(erro) and notification.topic_id is not None:
+                        notification.status = "failed"
+                        self._alarme_de_topico(s, notification)
+                    elif notification.attempts >= MAX_SEND_ATTEMPTS:
                         notification.status = "failed"
                     s.commit()
             self._sleep(SEND_SPACING_S)
@@ -266,17 +385,48 @@ class TelegramSender(threading.Thread):
 
     def _send(self, token: str, notification: Notification) -> dict:
         if notification.photo_url:
-            data = _api(self._http, token, "sendPhoto", {
+            data = _api(self._http, token, "sendPhoto", _com_topico({
                 "chat_id": notification.chat_id,
                 "photo": notification.photo_url,
                 "caption": notification.text,
-                "parse_mode": "HTML"})
+                "parse_mode": "HTML"}, notification.topic_id))
             if data.get("ok") or (data.get("parameters") or {}).get("retry_after"):
                 return data
-        return _api(self._http, token, "sendMessage", {
+        return _api(self._http, token, "sendMessage", _com_topico({
             "chat_id": notification.chat_id,
             "text": notification.text,
-            "parse_mode": "HTML"})
+            "parse_mode": "HTML"}, notification.topic_id))
+
+    def _alarme_de_topico(self, session, notification: Notification) -> None:
+        """Avisa ops que um tópico ficou mudo — uma vez por dia, por destino.
+
+        A chave inclui o TÓPICO, e não só o chat: com fórum, dois tópicos do
+        mesmo chat são destinos diferentes, e uma chave por chat calaria o
+        aviso do segundo. Mesmo padrão do `_alert_once` do worker.
+
+        O chat NÃO é adiado nem marcado: as outras buscas do mesmo fórum
+        seguem enviando. É a diferença entre um tópico fechado e um bot
+        expulso do grupo.
+        """
+        chat_ops = get_setting(session, "error_chat_id")
+        topico_ops = _topico_de_setting(session, "error_topic_id")
+        if (str(notification.chat_id) == str(chat_ops)
+                and notification.topic_id == topico_ops):
+            # O alarme não cabe dentro do que quebrou: enfileirá-lo aqui só
+            # produziria outra linha falhada. Log é o que sobra.
+            log.error("O proprio topico de alarmes (%s/%s) nao aceita mensagem",
+                      chat_ops, topico_ops)
+            return
+        chave = f"alarme_topico:{notification.chat_id}:{notification.topic_id}"
+        if get_setting(session, chave) == today_madrid():
+            return
+        set_setting(session, chave, today_madrid())
+        notify_ops(session, (
+            f"O topico {notification.topic_id} do chat {notification.chat_id} "
+            f"nao aceita mensagem (fechado ou apagado): os alertas que iam "
+            f"para la estao sendo descartados. As outras buscas do mesmo grupo "
+            f"seguem normais. Reabra o topico no Telegram, ou aponte a busca "
+            f"para outro no painel."))
 
 
 class CommandPoller(threading.Thread):
@@ -313,8 +463,14 @@ class CommandPoller(threading.Thread):
                 message = update.get("message") or {}
                 text = (message.get("text") or "").strip()
                 chat_id = str((message.get("chat") or {}).get("id") or "")
+                # Responde DENTRO do tópico em que o comando foi digitado: no
+                # fórum, mandar a resposta para a raiz do grupo é entregá-la
+                # noutro lugar do que o de quem perguntou. Comando no tópico
+                # General chega sem `message_thread_id`, e aí a raiz é o certo.
+                topic_id = message.get("message_thread_id")
                 if text.startswith("/status") and chat_id:
-                    s.add(Notification(chat_id=chat_id, reason="ops",
+                    s.add(Notification(chat_id=chat_id, topic_id=topic_id,
+                                       reason="ops",
                                        text=build_status_text(s, self._quotas_fn())))
             set_setting(s, "tg_offset", str(updates[-1]["update_id"]))
             s.commit()
