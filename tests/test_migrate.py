@@ -284,6 +284,9 @@ def test_banco_pre_alembic_populado_migra_sem_quebrar_chave_estrangeira(tmp_path
         "select listing_id, search_id, first_seen_at, last_seen_at "
         "from listing_searches").fetchall() == [
             ("velho1", 7, "2026-07-01 10:00:00", "2026-07-02 11:00:00")]
+    assert con.execute(
+        "select discovered_in_baseline from listing_searches"
+    ).fetchall() == [(1,)]
     colunas = {c[1] for c in con.execute("pragma table_info(listings)")}
     assert "search_id" not in colunas
     indices = {r[0] for r in con.execute(

@@ -86,6 +86,9 @@ class Search(Base):
     # preservar) e quantas paginas ja leu. Nulo quando nao ha varredura pela
     # metade.
     full_sweep_cursor: Mapped[str | None] = mapped_column(Text, default=None)
+    # Horizonte pendente da incremental. Separado da completa porque a
+    # incremental continua consultando o topo enquanto drena paginas antigas.
+    incremental_sweep_cursor: Mapped[str | None] = mapped_column(Text, default=None)
     # `remaining_documents` do cursor da ultima varredura completa: quantos
     # anuncios o Wallapop diz ter para esta busca. None e "nao sei", nunca zero.
     total_remoto: Mapped[int | None] = mapped_column(default=None)
@@ -148,6 +151,9 @@ class ListingSearch(Base):
                                            primary_key=True)
     first_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # True quando o par nasceu enquanto a busca lia o acervo inicial. Esse
+    # vínculo nunca deve transformar uma análise de sensor em alerta de backlog.
+    discovered_in_baseline: Mapped[bool] = mapped_column(default=False)
 
 
 Index("ix_listing_searches_search", ListingSearch.search_id)
@@ -176,7 +182,7 @@ class Analysis(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     listing_id: Mapped[str] = mapped_column(ForeignKey("listings.id"))
-    trigger: Mapped[str]  # new | price_drop
+    trigger: Mapped[str]  # new | price_drop | sensor_baseline
     # pending | done | failed | skipped ("skipped" e o anuncio que nasceu fora
     # do escopo do perfil ou que a IA recusou: ele nao volta para a fila)
     status: Mapped[str] = mapped_column(default="pending")

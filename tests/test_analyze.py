@@ -216,6 +216,23 @@ def test_fila_justa_divide_o_ciclo_entre_os_perfis_com_trabalho(sf, cfg):
     assert perfis.count("rayban") == 2
 
 
+def test_fila_pendente_so_entrega_anuncio_com_envio_true(sf):
+    from app.ai.analyze import _fila_pendente
+
+    with sf() as s:
+        search = make_search(s, profile_key="iphone")
+        for shipping in (True, False, None):
+            listing = make_listing(
+                s, search, shipping=shipping, detail_fetched=True)
+            s.add(Analysis(listing_id=listing.id, trigger="new",
+                           profile_key="iphone", price_at=listing.price))
+        s.commit()
+    with sf() as s:
+        escolhidas = s.execute(_fila_pendente()).scalars().all()
+        envios = [s.get(Listing, a.listing_id).shipping for a in escolhidas]
+        assert envios == [True]
+
+
 def test_should_notify_dedup_por_preco(sf):
     with sf() as s:
         search = make_search(s)
@@ -229,6 +246,16 @@ def test_should_notify_dedup_por_preco(sf):
         assert should_notify(s, listing, search, 90) is True
         search.chat_id = ""
         assert should_notify(s, listing, search, 90) is False
+
+
+def test_should_notify_exige_envio_true(sf):
+    with sf() as s:
+        search = make_search(s)
+        for shipping in (False, None):
+            listing = make_listing(s, search, shipping=shipping)
+            assert should_notify(s, listing, search, 90) is False
+        elegivel = make_listing(s, search, shipping=True)
+        assert should_notify(s, elegivel, search, 90) is True
 
 
 def test_vinculo_novo_alerta_sem_gastar_ia(sf):

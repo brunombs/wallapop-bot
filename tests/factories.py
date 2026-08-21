@@ -31,6 +31,7 @@ def make_listing(session, search=None, **kw) -> Listing:
         id=f"item{n}",
         title="iPhone 13 Pro 128GB",
         price=250.0,
+        shipping=True,
         web_url=f"https://es.wallapop.com/item/item-{n}",
     )
     defaults.update(kw)

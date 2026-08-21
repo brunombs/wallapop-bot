@@ -1,7 +1,9 @@
+from app.ai.analyze import process_pending, repontuar_pendentes
+from app.ai.providers import AllProvidersExhausted
 from app.models import Analysis, Listing, Notification, PricePoint, Search
-from app.sweeps import run_baseline, upsert_listing
+from app.sweeps import run_baseline, run_incremental, upsert_listing
 from tests.factories import make_search
-from tests.fakes import FakeWallapopClient, item
+from tests.fakes import FakePool, FakeWallapopClient, extraido, item, nota_fixa
 
 
 def test_baseline_salva_tudo_sem_notificar(sf, cfg):
@@ -22,6 +24,184 @@ def test_baseline_salva_tudo_sem_notificar(sf, cfg):
         assert lst.web_url == "https://es.wallapop.com/item/slug-a1"
 
 
+def test_baseline_sensor_enfileira_so_elegiveis_sem_notificar(sf, cfg):
+    with sf() as s:
+        search_id = make_search(
+            s, baseline_done=False, notify_enabled=False,
+        ).id
+        s.commit()
+
+    run_baseline(
+        sf,
+        FakeWallapopClient(pages=[[
+            item("com-envio", shipping=True),
+            item("sem-envio", shipping=False),
+            item("desconhecido", shipping=None),
+        ]]),
+        search_id,
+        cfg,
+    )
+
+    with sf() as s:
+        assert {row.id for row in s.query(Listing).all()} == {
+            "com-envio", "sem-envio", "desconhecido"}
+        assert [a.listing_id for a in s.query(Analysis).all()] == ["com-envio"]
+        assert s.query(Notification).count() == 0
+
+
+def test_baseline_sensor_enfileira_elegivel_ja_persistido_por_alerta(sf, cfg):
+    with sf() as s:
+        alerta_id = make_search(
+            s, name="alerta", baseline_done=False, notify_enabled=True,
+        ).id
+        sensor_id = make_search(
+            s, name="sensor", baseline_done=False, notify_enabled=False,
+        ).id
+        s.commit()
+    pagina = [[item("compartilhado", shipping=True)]]
+
+    run_baseline(sf, FakeWallapopClient(pages=pagina), alerta_id, cfg)
+    run_baseline(sf, FakeWallapopClient(pages=pagina), sensor_id, cfg)
+
+    with sf() as s:
+        analises = s.query(Analysis).filter_by(listing_id="compartilhado").all()
+        assert [(a.trigger, a.status) for a in analises] == [
+            ("sensor_baseline", "pending")]
+        assert s.query(Notification).count() == 0
+
+
+def test_baseline_sensor_marca_transicao_de_envio_como_sensor(sf, cfg):
+    with sf() as s:
+        alerta_id = make_search(
+            s, name="alerta", baseline_done=False, notify_enabled=True,
+        ).id
+        sensor_id = make_search(
+            s, name="sensor", baseline_done=False, notify_enabled=False,
+        ).id
+        s.commit()
+    run_baseline(
+        sf, FakeWallapopClient(pages=[[item("alvo", shipping=False)]]),
+        alerta_id, cfg)
+    run_baseline(
+        sf, FakeWallapopClient(pages=[[item("alvo", shipping=True)]]),
+        sensor_id, cfg)
+    with sf() as s:
+        assert s.query(Analysis).one().trigger == "sensor_baseline"
+
+
+def test_baseline_sensor_marca_ressurreicao_como_sensor(sf, cfg):
+    with sf() as s:
+        alerta_id = make_search(
+            s, name="alerta", baseline_done=False, notify_enabled=True,
+        ).id
+        sensor_id = make_search(
+            s, name="sensor", baseline_done=False, notify_enabled=False,
+        ).id
+        s.commit()
+    pagina = [[item("alvo", shipping=True)]]
+    run_baseline(sf, FakeWallapopClient(pages=pagina), alerta_id, cfg)
+    with sf() as s:
+        s.get(Listing, "alvo").status = "gone"
+        s.commit()
+    run_baseline(sf, FakeWallapopClient(pages=pagina), sensor_id, cfg)
+    with sf() as s:
+        assert s.query(Analysis).one().trigger == "sensor_baseline"
+
+
+def test_analise_da_baseline_sensor_nao_alerta_busca_ja_vinculada(sf, cfg):
+    with sf() as s:
+        alerta_id = make_search(
+            s, name="alerta", profile_key="iphone", baseline_done=False,
+            notify_enabled=True,
+        ).id
+        sensor_id = make_search(
+            s, name="sensor", profile_key="iphone", baseline_done=False,
+            notify_enabled=False,
+        ).id
+        s.commit()
+    pagina = [[item("compartilhado", shipping=True)]]
+    run_baseline(sf, FakeWallapopClient(pages=pagina), alerta_id, cfg)
+    run_baseline(sf, FakeWallapopClient(pages=pagina), sensor_id, cfg)
+    with sf() as s:
+        s.get(Listing, "compartilhado").detail_fetched = True
+        s.commit()
+
+    process_pending(
+        sf, FakePool([[extraido("compartilhado")]]), cfg,
+        pontuar=nota_fixa(95),
+    )
+
+    with sf() as s:
+        analysis = s.query(Analysis).filter_by(listing_id="compartilhado").one()
+        assert (analysis.status, analysis.score) == ("done", 95)
+        assert s.query(Notification).count() == 0
+
+
+def test_sensor_processado_antes_nao_alerta_baseline_de_alerta_posterior(sf, cfg):
+    with sf() as s:
+        sensor_id = make_search(
+            s, name="sensor", profile_key="iphone", baseline_done=False,
+            notify_enabled=False,
+        ).id
+        alerta_id = make_search(
+            s, name="alerta", profile_key="iphone", baseline_done=False,
+            notify_enabled=True,
+        ).id
+        s.commit()
+    pagina = [[item("compartilhado", shipping=True)]]
+    run_baseline(sf, FakeWallapopClient(pages=pagina), sensor_id, cfg)
+    run_baseline(sf, FakeWallapopClient(pages=pagina), alerta_id, cfg)
+    with sf() as s:
+        s.get(Listing, "compartilhado").detail_fetched = True
+        s.commit()
+
+    process_pending(
+        sf, FakePool([[extraido("compartilhado")]]), cfg,
+        pontuar=nota_fixa(95),
+    )
+
+    with sf() as s:
+        assert s.query(Analysis).one().status == "done"
+        assert s.query(Notification).count() == 0
+
+
+def test_vinculo_de_alerta_posterior_usa_analise_do_sensor_ao_repontuar(sf, cfg):
+    with sf() as s:
+        sensor_id = make_search(
+            s, name="sensor", profile_key="iphone", baseline_done=False,
+            notify_enabled=False,
+        ).id
+        s.commit()
+    pagina = [[item("compartilhado", shipping=True)]]
+    run_baseline(sf, FakeWallapopClient(pages=pagina), sensor_id, cfg)
+    with sf() as s:
+        s.get(Listing, "compartilhado").detail_fetched = True
+        s.commit()
+    process_pending(
+        sf, FakePool([[extraido("compartilhado")]]), cfg,
+        pontuar=nota_fixa(None),
+    )
+    with sf() as s:
+        analysis = s.query(Analysis).filter_by(listing_id="compartilhado").one()
+        analysis.ref_kind = "none"
+        alerta_id = make_search(
+            s, name="alerta posterior", profile_key="iphone",
+            baseline_done=True, notify_enabled=True,
+        ).id
+        s.commit()
+
+    run_incremental(sf, FakeWallapopClient(pages=pagina), alerta_id, cfg)
+    repontuar_pendentes(
+        sf, FakePool([AllProvidersExhausted("cota")]), cfg,
+        pontuar=nota_fixa(95),
+    )
+
+    with sf() as s:
+        notification = s.query(Notification).one()
+        assert notification.search_id == alerta_id
+        assert notification.reason == "new"
+
+
 def test_baseline_e_idempotente(sf, cfg):
     with sf() as s:
         search_id = make_search(s, baseline_done=False).id
@@ -34,6 +214,26 @@ def test_baseline_e_idempotente(sf, cfg):
     with sf() as s:
         assert s.query(Listing).count() == 2
         assert s.query(PricePoint).count() == 2  # preco igual nao duplica ponto
+
+
+def test_baseline_de_alerta_nao_enfileira_quando_envio_vira_true(sf, cfg):
+    with sf() as s:
+        search_id = make_search(s, baseline_done=False, notify_enabled=True).id
+        s.commit()
+
+    run_baseline(
+        sf, FakeWallapopClient(pages=[[item("alvo", shipping=False)]]),
+        search_id, cfg)
+    with sf() as s:
+        s.get(Listing, "alvo").status = "gone"
+        s.commit()
+    run_baseline(
+        sf, FakeWallapopClient(pages=[[item("alvo", shipping=True)]]),
+        search_id, cfg)
+
+    with sf() as s:
+        assert s.get(Listing, "alvo").shipping is True
+        assert s.query(Analysis).filter_by(listing_id="alvo").count() == 0
 
 
 def test_baseline_respeita_max_pages(sf, cfg):

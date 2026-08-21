@@ -126,6 +126,7 @@ def _fila_pendente():
     return (select(Analysis)
             .join(Listing, Listing.id == Analysis.listing_id)
             .where(Analysis.status == "pending",
+                   Listing.shipping.is_(True),
                    Listing.discarded.is_(False), Listing.status != "gone",
                    or_(Listing.detail_fetched.is_(True),
                        Analysis.created_at <= limite_de_espera)))
@@ -140,6 +141,15 @@ def buscas_vinculadas(session, listing_id: str) -> list[Search]:
         .order_by(Search.created_at, Search.id)).scalars().all())
 
 
+def _analise_pode_notificar_busca(session, analysis: Analysis,
+                                  search: Search) -> bool:
+    """Baseline sensor nunca converte outro acervo de baseline em alerta."""
+    if analysis.trigger != "sensor_baseline":
+        return True
+    vinculo = session.get(ListingSearch, (analysis.listing_id, search.id))
+    return vinculo is not None and not vinculo.discovered_in_baseline
+
+
 def should_notify(session, listing: Listing, search: Search, score: int) -> bool:
     """Decisao por par (anuncio, busca): cada busca tem seu corte e seu chat.
 
@@ -147,6 +157,8 @@ def should_notify(session, listing: Listing, search: Search, score: int) -> bool
     aqui: a varredura, a persistencia e a pontuacao seguem identicas para uma
     busca sensor, so o enfileiramento da Notification e cortado.
     """
+    if listing.shipping is not True:
+        return False
     if not search.notify_enabled:  # sensor: alimenta a mediana em silencio
         return False
     if not search.baseline_done and not search.notify_backlog:
@@ -380,6 +392,8 @@ def _candidatos_a_confirmar(session, analises: list[Analysis]) -> list[tuple[Lis
         if listing is None:
             continue
         for search in buscas_vinculadas(session, listing.id):
+            if not _analise_pode_notificar_busca(session, analysis, search):
+                continue
             if should_notify(session, listing, search, analysis.score):
                 candidatos.append((listing, analysis))
                 break
@@ -429,8 +443,12 @@ def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar) -> None:
                 continue
             listing = s.get(Listing, analysis.listing_id)
             for search in buscas_vinculadas(s, listing.id):
+                if not _analise_pode_notificar_busca(s, analysis, search):
+                    continue
                 if should_notify(s, listing, search, analysis.score):
-                    enqueue(s, listing, analysis, reason=analysis.trigger,
+                    reason = ("new" if analysis.trigger == "sensor_baseline"
+                              else analysis.trigger)
+                    enqueue(s, listing, analysis, reason=reason,
                             search=search)
         s.commit()
 

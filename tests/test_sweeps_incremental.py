@@ -159,6 +159,61 @@ def test_anuncio_novo_sem_envio_no_payload_nasce_desconhecido(sf, cfg):
     assert run_incremental(sf, client, search_id, cfg) == ["novoD"]
     with sf() as s:
         assert s.get(Listing, "novoD").shipping is None
+        assert s.query(Analysis).filter_by(listing_id="novoD").count() == 0
+
+
+def test_so_enfileira_quando_envio_muda_para_true_e_nao_duplica(sf, cfg):
+    search_id = _setup(sf, cfg, [item("k0")])
+    sem_envio = [item("alvo", shipping=False), item("k0")]
+
+    run_incremental(sf, FakeWallapopClient(pages=[sem_envio]), search_id, cfg)
+    with sf() as s:
+        assert s.get(Listing, "alvo").shipping is False
+        assert s.query(Analysis).filter_by(listing_id="alvo").count() == 0
+
+    com_envio = [item("alvo", shipping=True), item("k0")]
+    run_incremental(sf, FakeWallapopClient(pages=[com_envio]), search_id, cfg)
+    run_incremental(sf, FakeWallapopClient(pages=[com_envio]), search_id, cfg)
+
+    with sf() as s:
+        analises = s.query(Analysis).filter_by(listing_id="alvo").all()
+        assert [(a.trigger, a.status) for a in analises] == [("new", "pending")]
+
+
+def test_cursor_incremental_alterna_topo_e_continuacao_com_uma_pagina(sf, cfg):
+    uma_pagina = type(cfg)(**{**cfg.__dict__, "max_pages": 1})
+    conhecidos = [item(f"k{i}") for i in range(5)]
+    search_id = _setup(sf, cfg, conhecidos)
+
+    primeira = FakeWallapopClient(
+        pages=[[item("novo-topo")], [item("antigo-1")], [item("antigo-2")]])
+    run_incremental(sf, primeira, search_id, uma_pagina)
+    assert [c["next_page"] for c in primeira.search_calls] == [None]
+
+    segunda = FakeWallapopClient(
+        pages=[[item("novo-topo")], [item("antigo-1")], [item("antigo-2")]])
+    run_incremental(sf, segunda, search_id, uma_pagina)
+    assert [c["next_page"] for c in segunda.search_calls] == ["1"]
+
+    # Cinco conhecidos encerram a leitura do topo, mas o horizonte salvo ("2")
+    # continua intacto para a rodada seguinte.
+    terceira = FakeWallapopClient(
+        pages=[conhecidos, [item("antigo-1")], [item("antigo-2")]])
+    run_incremental(sf, terceira, search_id, uma_pagina)
+    assert [c["next_page"] for c in terceira.search_calls] == [None]
+    with sf() as s:
+        busca = s.get(Search, search_id)
+        assert busca.incremental_sweep_cursor is not None
+        assert busca.full_sweep_cursor is None
+
+    quarta = FakeWallapopClient(
+        pages=[conhecidos, [item("antigo-1")], [item("antigo-2")]])
+    run_incremental(sf, quarta, search_id, uma_pagina)
+    assert [c["next_page"] for c in quarta.search_calls] == ["2"]
+    with sf() as s:
+        assert s.get(Search, search_id).incremental_sweep_cursor is None
+        assert {row.id for row in s.query(Listing).all()} >= {
+            "novo-topo", "antigo-1", "antigo-2"}
 
 
 def test_detalhe_preenche_envio_que_a_busca_desconhecia(sf, cfg):
@@ -169,6 +224,7 @@ def test_detalhe_preenche_envio_que_a_busca_desconhecia(sf, cfg):
     assert run_incremental(sf, client, search_id, cfg) == ["novoE"]
     with sf() as s:
         assert s.get(Listing, "novoE").shipping is True
+        assert s.query(Analysis).filter_by(listing_id="novoE").count() == 1
 
 
 def test_detalhe_sem_envio_nao_apaga_o_da_busca(sf, cfg):
@@ -246,7 +302,7 @@ def test_reexecutar_nao_duplica_analise(sf, cfg):
         assert s.query(Analysis).filter_by(listing_id="novo9").count() == 1
 
 
-def test_fora_do_escopo_nasce_skipped_sem_gastar_detalhe_nem_ia(sf, cfg):
+def test_fora_do_escopo_sem_envio_nao_gasta_detalhe_nem_ia(sf, cfg):
     """O filtro do perfil roda na PERSISTENCIA, antes do recurso escasso.
 
     O escasso nao e a cota de IA, e a requisicao do detalhe: filtrar so na
@@ -256,7 +312,7 @@ def test_fora_do_escopo_nasce_skipped_sem_gastar_detalhe_nem_ia(sf, cfg):
         search_id = make_search(s, profile_key="rayban",
                                baseline_done=True).id
         s.commit()
-    fora = item("stories1", title="Ray-Ban Stories originales")
+    fora = item("stories1", title="Ray-Ban Stories originales", shipping=None)
     dentro = item("meta1", title="Ray-Ban Meta gen 2")
     client = FakeWallapopClient(pages=[[fora, dentro]],
                                details={"meta1": detail("meta1"),
@@ -265,8 +321,7 @@ def test_fora_do_escopo_nasce_skipped_sem_gastar_detalhe_nem_ia(sf, cfg):
 
     assert client.detail_calls == ["meta1"]  # o irmao nem custou requisicao
     with sf() as s:
-        assert s.query(Analysis).filter_by(listing_id="stories1").one().status \
-            == "skipped"
+        assert s.query(Analysis).filter_by(listing_id="stories1").count() == 0
         assert s.query(Analysis).filter_by(listing_id="meta1").one().status \
             == "pending"
     # e a IA tambem nao o ve: a fila so entrega o que esta pendente
