@@ -53,7 +53,7 @@ def create_pre_migration_backup(db_path: str, backup_dir: str) -> Path:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     token = uuid4().hex
     temporary = directory / f".pre-migration-{token}.tmp"
-    final = directory / f"wallapop-pre-migration-{stamp}-{token}.db"
+    final = directory / f"pre-migration-wallapop-{stamp}-{token}.db"
     try:
         with sqlite3.connect(db_path) as source, sqlite3.connect(temporary) as target:
             source.backup(target)

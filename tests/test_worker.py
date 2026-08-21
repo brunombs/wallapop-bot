@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy import text
 
 from app import limites as limites_mod
 from app.db import MADRID, now_madrid, utcnow
+from app.migrate import create_pre_migration_backup
 from app.models import Analysis, Notification, Search
 from app.settings_store import set_setting
 from app.wallapop.client import WallapopBlocked
@@ -55,7 +57,6 @@ def test_completa_que_atravessou_a_meia_noite_nao_dispara_de_novo(sf, cfg):
 
 
 def test_run_backup_cria_e_poda(cfg, sf):
-    from pathlib import Path
     for i in range(9):
         Path(cfg.backup_dir).mkdir(parents=True, exist_ok=True)
         (Path(cfg.backup_dir) / f"wallapop-2026-01-0{i}.db").write_text("x")
@@ -63,6 +64,24 @@ def test_run_backup_cria_e_poda(cfg, sf):
     assert dest.exists()
     backups = sorted(Path(cfg.backup_dir).glob("wallapop-*.db"))
     assert len(backups) == 7
+
+
+def test_backup_pre_migracao_nao_entra_na_retencao_diaria(cfg, sf):
+    backup_dir = Path(cfg.backup_dir)
+    pre_migracao = create_pre_migration_backup(cfg.db_path, cfg.backup_dir)
+    diarios_antigos = [
+        backup_dir / "wallapop-2026-01-01.db",
+        backup_dir / "wallapop-2026-01-02.db",
+    ]
+    for diario in diarios_antigos:
+        diario.write_text("backup diario")
+
+    atual = run_backup(cfg.db_path, cfg.backup_dir, keep=2)
+
+    assert pre_migracao.exists()
+    assert set(backup_dir.glob("wallapop-*.db")) == {
+        diarios_antigos[-1], atual,
+    }
 
 
 def _worker(sf, cfg, client=None, pool=None, **cfg_over):
