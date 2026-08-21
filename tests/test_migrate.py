@@ -1,8 +1,10 @@
 """Alembic e create_all precisam produzir o mesmo schema, sempre."""
 import sqlite3
 
+import pytest
 from alembic import command
 
+import app.migrate as migrate_module
 from app.db import init_db, make_engine, make_session_factory
 from app.migrate import _cfg, run_migrations  # _cfg: montar o Alembic do projeto
 from app.models import PricePoint
@@ -32,6 +34,156 @@ def _indices(db_path: str) -> set[str]:
         "and name not like 'sqlite_%'")}
     con.close()
     return nomes
+
+
+def _revision(db_path: str) -> str:
+    with sqlite3.connect(db_path) as con:
+        return con.execute(
+            "select version_num from alembic_version"
+        ).fetchone()[0]
+
+
+def test_banco_novo_migra_sem_backup(tmp_path):
+    db = str(tmp_path / "novo.db")
+    backup = run_migrations(make_engine(db), str(tmp_path / "backups"))
+    assert backup is None
+    assert not (tmp_path / "backups").exists()
+
+
+def test_upgrade_pendente_cria_backup_verificado_antes_de_migrar(tmp_path):
+    db = str(tmp_path / "antigo.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "003")
+    backup = run_migrations(engine, str(tmp_path / "backups"))
+    assert backup is not None and backup.exists()
+    with sqlite3.connect(backup) as con:
+        assert con.execute("pragma quick_check").fetchone() == ("ok",)
+        assert con.execute(
+            "select version_num from alembic_version"
+        ).fetchone() == ("003",)
+
+
+def test_backup_falhando_impede_stamp_e_upgrade(tmp_path, monkeypatch):
+    db = str(tmp_path / "pre-alembic.db")
+    engine = make_engine(db)
+    init_db(engine)
+
+    def falhar_backup(_db_path: str, _backup_dir: str):
+        raise OSError("disco indisponivel")
+
+    monkeypatch.setattr(
+        migrate_module, "create_pre_migration_backup", falhar_backup,
+        raising=False,
+    )
+
+    with pytest.raises(OSError, match="disco indisponivel"):
+        run_migrations(engine, str(tmp_path / "backups"))
+
+    with sqlite3.connect(db) as con:
+        assert con.execute(
+            "select count(*) from sqlite_master "
+            "where type = 'table' and name = 'alembic_version'"
+        ).fetchone() == (0,)
+
+
+def test_quick_check_falhando_nao_publica_backup(tmp_path, monkeypatch):
+    db = str(tmp_path / "origem.db")
+    with sqlite3.connect(db) as con:
+        con.execute("create table exemplo (id integer primary key)")
+
+    def falhar_verificacao(_path):
+        raise RuntimeError("backup invalido")
+
+    monkeypatch.setattr(
+        migrate_module, "_verify_backup", falhar_verificacao, raising=False,
+    )
+    backup_dir = tmp_path / "backups"
+
+    with pytest.raises(RuntimeError, match="backup invalido"):
+        migrate_module.create_pre_migration_backup(db, str(backup_dir))
+
+    assert backup_dir.exists()
+    assert list(backup_dir.iterdir()) == []
+
+
+def test_backups_pre_migracao_nao_se_sobrescrevem(tmp_path):
+    db = str(tmp_path / "origem.db")
+    with sqlite3.connect(db) as con:
+        con.execute("create table exemplo (id integer primary key)")
+
+    backup_dir = str(tmp_path / "backups")
+    primeiro = migrate_module.create_pre_migration_backup(db, backup_dir)
+    segundo = migrate_module.create_pre_migration_backup(db, backup_dir)
+
+    assert primeiro != segundo
+    assert primeiro.exists()
+    assert segundo.exists()
+
+
+def _seed_analise_v1(db: str) -> None:
+    with sqlite3.connect(db) as con:
+        con.execute(
+            "insert into searches (id, name, url, api_params, chat_id, "
+            "interval_minutes, min_score, price_drop_pct, active, archived, "
+            "baseline_done, created_at) values "
+            "(1, 'busca', 'https://example.invalid/search', '{}', '-100', "
+            "5, 70, 10, 1, 0, 1, '2026-08-01 09:00:00')"
+        )
+        con.execute(
+            "insert into listings (id, title, description, price, currency, "
+            "attrs, shipping, refurbished, reserved, views, favorites, "
+            "web_url, status, discarded, detail_fetched, first_seen_at, "
+            "last_seen_at) values "
+            "('a', 'Produto', '', 100.0, 'EUR', '{}', 1, 0, 0, 0, 0, "
+            "'https://example.invalid/item/a', 'active', 0, 0, "
+            "'2026-08-01 09:00:00', '2026-08-01 09:00:00')"
+        )
+        con.execute(
+            "insert into listing_searches "
+            "(listing_id, search_id, first_seen_at, last_seen_at) values "
+            "('a', 1, '2026-08-01 09:00:00', '2026-08-01 09:00:00')"
+        )
+        con.execute(
+            "insert into analyses (id, listing_id, profile_key, trigger, "
+            "status, attempts, defects, red_flags, confirmed, summary, "
+            "created_at) values "
+            "(1, 'a', 'generico', 'new', 'pending', 0, '[]', '[]', 0, "
+            "'analise antiga', '2026-08-01 09:05:00')"
+        )
+
+
+def test_backup_da_003_pode_ser_restaurado_e_descarta_analyses_v1(tmp_path):
+    db = str(tmp_path / "original.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "003")
+    _seed_analise_v1(db)
+
+    backup = run_migrations(engine, str(tmp_path / "backups"))
+    assert backup is not None
+    schema_migrado = _schema(db)
+    head = _revision(db)
+    with sqlite3.connect(db) as con:
+        assert con.execute("select count(*) from analyses").fetchone() == (0,)
+
+    restaurado = str(tmp_path / "restaurado.db")
+    with sqlite3.connect(backup) as source, sqlite3.connect(restaurado) as target:
+        source.backup(target)
+    assert _revision(restaurado) == "003"
+    with sqlite3.connect(restaurado) as con:
+        assert con.execute(
+            "select status, summary from analyses"
+        ).fetchall() == [("pending", "analise antiga")]
+
+    run_migrations(
+        make_engine(restaurado), str(tmp_path / "backups-restaurado")
+    )
+    with sqlite3.connect(restaurado) as con:
+        assert con.execute("pragma quick_check").fetchone() == ("ok",)
+        assert con.execute(
+            "select version_num from alembic_version"
+        ).fetchone() == (head,)
+        assert con.execute("select count(*) from analyses").fetchone() == (0,)
+    assert _schema(restaurado) == schema_migrado
 
 
 def test_upgrade_cria_o_mesmo_schema_que_create_all(tmp_path):

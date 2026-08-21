@@ -22,7 +22,7 @@ def create_app(cfg: Config | None = None,
     cfg = cfg or load_config()
     logging.basicConfig(level=cfg.log_level)
     engine = make_engine(cfg.db_path)
-    run_migrations(engine)
+    run_migrations(engine, cfg.backup_dir)
     sf = make_session_factory(engine)
     # LIGACAO COM O REGISTRO EFETIVO (T1.21): perfis criados e overrides
     # gravados pelo painel so valem depois de `aplicar_efetivos`

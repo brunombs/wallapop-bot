@@ -1,9 +1,16 @@
 """Migracoes. Banco pre-Alembic (create_all puro) e carimbado, nunca recriado."""
+from datetime import datetime, timezone
+import os
 from pathlib import Path
+import sqlite3
+from uuid import uuid4
 
 from alembic import command
 from alembic.config import Config as AlembicConfig
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect
+from sqlalchemy.engine import Engine
 
 BASELINE = "001"
 HEAD = "head"
@@ -33,9 +40,55 @@ def _carimbo_do_banco_sem_versao(insp) -> str:
     return BASELINE if "search_id" in colunas else HEAD
 
 
-def run_migrations(engine) -> None:
+def _verify_backup(path: Path) -> None:
+    with sqlite3.connect(path) as con:
+        result = con.execute("PRAGMA quick_check").fetchone()
+    if result != ("ok",):
+        raise RuntimeError(f"Backup SQLite invalido: {path}")
+
+
+def create_pre_migration_backup(db_path: str, backup_dir: str) -> Path:
+    directory = Path(backup_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    token = uuid4().hex
+    temporary = directory / f".pre-migration-{token}.tmp"
+    final = directory / f"wallapop-pre-migration-{stamp}-{token}.db"
+    try:
+        with sqlite3.connect(db_path) as source, sqlite3.connect(temporary) as target:
+            source.backup(target)
+        _verify_backup(temporary)
+        os.replace(temporary, final)
+        return final
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def run_migrations(engine: Engine,
+                   backup_dir: str | None = None) -> Path | None:
     cfg = _cfg(engine)
+    with engine.connect() as connection:
+        current = MigrationContext.configure(connection).get_current_revision()
+    head = ScriptDirectory.from_config(cfg).get_current_head()
     insp = inspect(engine)
-    if not insp.has_table("alembic_version") and insp.has_table("searches"):
-        command.stamp(cfg, _carimbo_do_banco_sem_versao(insp))
-    command.upgrade(cfg, HEAD)
+    has_schema = insp.has_table("searches")
+    backup = None
+    if has_schema and current != head:
+        db_path = engine.url.database
+        if not db_path:
+            raise RuntimeError("Caminho do banco SQLite indisponivel")
+        destination = backup_dir or str(Path(db_path).parent / "backups")
+        backup = create_pre_migration_backup(db_path, destination)
+
+    try:
+        if not insp.has_table("alembic_version") and has_schema:
+            command.stamp(cfg, _carimbo_do_banco_sem_versao(insp))
+        command.upgrade(cfg, HEAD)
+    except Exception as exc:
+        if backup is not None:
+            raise RuntimeError(
+                f"Migracao interrompida; backup preservado em {backup}"
+            ) from exc
+        raise
+    return backup

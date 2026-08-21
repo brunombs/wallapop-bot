@@ -1,17 +1,9 @@
 """analyses v2: extracao em lote, derivacao deterministica e corroboracao
 
-A tabela `analyses` e DERRUBADA e recriada, e o motivo esta escrito aqui porque
-uma migracao destrutiva nao pode depender de memoria de conversa: o banco de
-producao ainda esta vazio de analises (o bot nao rodou em servidor), e o
-conteudo antigo (`score`, `summary` e `fair_price` inventados por um LLM sem
-estatistica) nao tem como ser convertido em nada do desenho novo. Migrar coluna
-a coluna produziria linhas com `is_product` nulo, `extracted` vazio e chave de
-variante nenhuma, ou seja, exatamente o que a extracao nova produz do zero, so
-que ocupando lugar na fila.
-
-Se algum dia esta revisao alcancar um banco COM analises que importem, o
-caminho certo nao e esta migracao: e apagar so as `pending` e deixar as `done`
-serem re-extraidas pelo backlog.
+A tabela `analyses` e DERRUBADA e recriada. Por decisao explicita do piloto,
+todas as analises v1 sao descartaveis: nao ha conversao de linhas antigas para
+o desenho novo. Se uma recuperacao for necessaria, a fonte e o backup
+pre-migracao obrigatorio, preservado antes desta revisao.
 
 `listings` ganha os payloads crus (`raw`, `detail_raw`, `detail_fetched_at`) e
 `searches` ganha `profile_key`, a fonte do perfil de cada anuncio.
@@ -110,6 +102,8 @@ def _cria_analyses_v1() -> None:
 
 
 def upgrade() -> None:
+    # O descarte integral das analises v1 foi autorizado pelo piloto; a
+    # recuperacao, se necessaria, ocorre pelo backup pre-migracao.
     op.drop_index("ix_analyses_status", table_name="analyses")
     op.drop_table("analyses")
     _cria_analyses()
