@@ -31,6 +31,17 @@ Sem Docker (desenvolvimento):
     .venv/bin/pip install -r requirements-dev.txt
     .venv/bin/uvicorn app.api.main:app --port 8000
 
+### Testes isolados
+
+Execute toda a suíte local não-live em Python 3.12, sem credenciais e sem rede:
+
+```bash
+./scripts/test-docker.sh
+```
+
+Para um arquivo específico, acrescente o caminho, por exemplo
+`./scripts/test-docker.sh tests/test_migrate.py -q`.
+
 ## Telegram (uma vez só)
 
 1. No @BotFather: /newbot, guarde o token.
