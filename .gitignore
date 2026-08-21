@@ -17,3 +17,4 @@ data/
 .vscode/
 
 # Artefatos locais do brainstorming visual
+.worktrees/
