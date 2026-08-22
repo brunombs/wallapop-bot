@@ -21,6 +21,11 @@ def create_app(cfg: Config | None = None,
                start_threads: bool | None = None) -> FastAPI:
     cfg = cfg or load_config()
     logging.basicConfig(level=cfg.log_level)
+    # O httpx registra a URL completa em INFO. Isso inclui o token do Telegram
+    # no caminho e, no Gemini, a chave na query string. Mantemos warnings e
+    # erros, mas nunca o registro rotineiro de requisicao/resposta.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     engine = make_engine(cfg.db_path)
     run_migrations(engine, cfg.backup_dir)
     sf = make_session_factory(engine)

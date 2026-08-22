@@ -107,6 +107,31 @@ def test_loop_roda_baseline_e_incremental(sf, cfg):
     assert worker.last_loop_at is not None
 
 
+def test_fila_de_ia_roda_antes_da_coleta(sf, cfg, monkeypatch):
+    """Uma varredura lenta nao pode segurar o backlog que ja estava pronto."""
+    import app.worker as worker_mod
+
+    eventos = []
+
+    class _ClienteComEventos(FakeWallapopClient):
+        def search_page(self, params, next_page=None):
+            eventos.append("coleta")
+            return super().search_page(params, next_page)
+
+    monkeypatch.setattr(
+        worker_mod, "process_pending",
+        lambda *_args, **_kwargs: eventos.append("ia") or 0)
+    with sf() as s:
+        make_search(s, baseline_done=False)
+        s.commit()
+    worker, _t = _worker(
+        sf, cfg, client=_ClienteComEventos(pages=[[item("a")]]))
+
+    worker.loop_once()
+
+    assert eventos[:2] == ["ia", "coleta"]
+
+
 # --------------------- override corrompido nao aborta o ciclo (T1.21) -----
 #
 # Fix report da revisao (Critical 1): antes do fix, uma linha corrompida em
@@ -619,6 +644,71 @@ def test_completa_cede_a_vez_quando_o_teto_esta_no_fim(sf, cfg):
         assert all(b.last_full_sweep_at is None for b in buscas)
 
 
+def test_baselines_dividem_as_paginas_disponiveis(sf, cfg):
+    """Uma baseline funda nao pode gastar as paginas da busca seguinte."""
+    with sf() as s:
+        make_search(s, name="larga", baseline_done=False,
+                    api_params='{"keywords": "larga"}')
+        make_search(s, name="estreita", baseline_done=False,
+                    api_params='{"keywords": "estreita"}')
+        teto = limites_mod.teto(s, limites_mod.CHAVE_PAGINAS_HORA)
+        limites_mod.registrar_consumo(s, paginas=teto - 2)
+        s.commit()
+    client = FakeWallapopClient(
+        pages=[[item("a")], [item("b")], [item("c")]])
+    worker, _t = _worker(sf, cfg, client=client, max_pages=100)
+
+    worker._run_sweeps()
+
+    palavras = [call["params"]["keywords"] for call in client.search_calls]
+    assert palavras == ["larga", "estreita"]
+
+
+def test_primeira_busca_gira_entre_ciclos_com_uma_pagina_livre(sf, cfg):
+    """Saldo minimo nao pode favorecer para sempre o menor id."""
+    with sf() as s:
+        for nome in ("a", "b", "c"):
+            make_search(s, name=nome, baseline_done=False,
+                        api_params=f'{{"keywords": "{nome}"}}')
+        teto = limites_mod.teto(s, limites_mod.CHAVE_PAGINAS_HORA)
+        limites_mod.registrar_consumo(s, paginas=teto - 1)
+        s.commit()
+    client = FakeWallapopClient(
+        pages=[[item("p0")], [item("p1")], [item("p2")]])
+    worker, _t = _worker(sf, cfg, client=client, max_pages=100)
+
+    worker._run_sweeps()
+    _zera_o_gasto(sf)  # representa a abertura da proxima janela horaria
+    with sf() as s:
+        teto = limites_mod.teto(s, limites_mod.CHAVE_PAGINAS_HORA)
+        limites_mod.registrar_consumo(s, paginas=teto - 1)
+        s.commit()
+    worker._run_sweeps()
+
+    primeiras = [call["params"]["keywords"] for call in client.search_calls]
+    assert primeiras == ["a", "b"]
+
+
+def test_buscas_identicas_compartilham_a_pagina_no_mesmo_ciclo(sf, cfg):
+    """Dois consumidores da mesma coleta nao duplicam a chamada externa."""
+    mesmos_params = '{"keywords": "macbook m1"}'
+    with sf() as s:
+        primeiro = make_search(s, name="sensor", baseline_done=False,
+                               notify_enabled=False, api_params=mesmos_params)
+        segundo = make_search(s, name="alerta", baseline_done=False,
+                              notify_enabled=True, api_params=mesmos_params)
+        ids = (primeiro.id, segundo.id)
+        s.commit()
+    client = FakeWallapopClient(pages=[[item("mac")]])
+    worker, _t = _worker(sf, cfg, client=client)
+
+    worker._run_sweeps()
+
+    assert len(client.search_calls) == 1
+    with sf() as s:
+        assert all(s.get(Search, search_id).baseline_done for search_id in ids)
+
+
 def test_gasto_e_debitado_pagina_a_pagina(sf, cfg):
     """Debito no fim do ciclo some no os._exit(1) do watchdog, e um kill loop
     faria o bot regastar o teto inteiro a cada restart, que e o oposto do que
@@ -636,10 +726,11 @@ def test_gasto_e_debitado_pagina_a_pagina(sf, cfg):
 
     with sf() as s:
         make_search(s, baseline_done=False)
+        teto = limites_mod.teto(s, limites_mod.CHAVE_PAGINAS_HORA)
         s.commit()
     client = _EspiaSobra(sf, pages=[[item("a")], [item("b")], [item("c")]])
     worker, _t = _worker(sf, cfg, client=client)
-    worker.loop_once()
-    assert len(client.sobras) >= 3
-    # a sobra ja encolheu ANTES do ciclo terminar
-    assert client.sobras[0] > client.sobras[1] > client.sobras[2]
+    for _ in range(3):
+        worker.loop_once()
+    # Um turno por ciclo, sempre debitado ANTES de a chamada sair.
+    assert client.sobras == [teto - 1, teto - 2, teto - 3]

@@ -26,6 +26,11 @@ from app.wallapop.client import WallapopBlocked, WallapopError, WallapopSchemaEr
 
 log = logging.getLogger(__name__)
 
+# Uma busca recebe uma pagina por vez. O cursor persistido guarda o restante
+# para o proximo ciclo, permitindo que todas as buscas tenham a sua vez antes
+# de uma consulta larga continuar descendo no catalogo.
+PAGINAS_POR_TURNO = 1
+
 
 def incremental_due(search: Search, now: datetime) -> bool:
     """A busca esta vencida? Com ruido de +-20% por busca e por ciclo.
@@ -100,6 +105,7 @@ class _ClienteContado:
         self.paginas = 0
         self.detalhes = 0
         self.itens = 0
+        self._paginas_do_ciclo: dict[tuple, tuple[list, str | None]] = {}
 
     def _debita(self, paginas: int = 0, detalhes: int = 0) -> None:
         with self._sf() as s:
@@ -107,11 +113,19 @@ class _ClienteContado:
             s.commit()
 
     def search_page(self, params, next_page=None):
+        chave = (tuple(sorted(params.items())), next_page)
+        if chave in self._paginas_do_ciclo:
+            items, token = self._paginas_do_ciclo[chave]
+            # `itens` mede o que cada busca enxergou, inclusive quando a leitura
+            # veio da coleta compartilhada. `paginas` mede chamadas externas.
+            self.itens += len(items)
+            return items, token
         # Conta ANTES de chamar: a requisicao que levantou excecao bateu no
         # Wallapop do mesmo jeito e gasta o teto igual.
         self.paginas += 1
         self._debita(paginas=1)
         items, token = self._alvo.search_page(params, next_page)
+        self._paginas_do_ciclo[chave] = (items, token)
         self.itens += len(items)
         return items, token
 
@@ -161,6 +175,7 @@ class Worker(threading.Thread):
         self._incrementais_vazias: dict[int, int] = {}
         self._feed_mudo_notificado = False
         self._teto_notificado = False
+        self._sweep_offset = 0
         self.last_loop_at: datetime | None = None
 
     @property
@@ -227,9 +242,10 @@ class Worker(threading.Thread):
         with self._sf() as s:
             limites.relaxar_freio(s)
             s.commit()
-        self._run_sweeps()
         process_pending(self._sf, self._pool, self.cfg_efetiva,
                         limit=self.cfg_efetiva.ai_budget_per_cycle)
+        self._heartbeat()
+        self._run_sweeps()
         self._heartbeat()
         self._repontuar()
         self._heartbeat()
@@ -260,11 +276,14 @@ class Worker(threading.Thread):
         with self._sf() as s:
             searches = s.execute(select(Search).where(
                 Search.active.is_(True),
-                Search.archived.is_(False))).scalars().all()
+                Search.archived.is_(False)).order_by(Search.id)).scalars().all()
             paginas_livres = limites.resta_paginas(s)
             detalhes_livres = limites.resta_detalhes(s)
         if not searches:
             return
+        desloc = self._sweep_offset % len(searches)
+        searches = searches[desloc:] + searches[:desloc]
+        self._sweep_offset = (desloc + 1) % len(searches)
         now = utcnow()
         madrid = now_madrid()
         # O conjunto de bloqueadas sai daqui, antes de qualquer saida
@@ -395,7 +414,8 @@ class Worker(threading.Thread):
         detalhes = max(0, detalhes_livres - contado.detalhes)
         return replace(
             self.cfg_efetiva,
-            max_pages=min(self.cfg_efetiva.max_pages, paginas),
+            max_pages=min(self.cfg_efetiva.max_pages, paginas,
+                          PAGINAS_POR_TURNO),
             detail_budget_per_cycle=min(self.cfg_efetiva.detail_budget_per_cycle,
                                         detalhes))
 
