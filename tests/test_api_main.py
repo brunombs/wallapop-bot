@@ -1,8 +1,12 @@
 import logging
+from datetime import timedelta
+from types import SimpleNamespace
 
 import httpx
 
 from app.api.main import create_app
+from app.db import utcnow
+from app.worker import WATCHDOG_STALE_S
 
 
 def test_health(web):
@@ -10,9 +14,36 @@ def test_health(web):
     resp = client.get("/health")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["ok"] is True
+    assert data["ok"] is False
     assert data["worker_alive"] is False
     assert data["seconds_since_last_loop"] is None
+
+
+def test_health_fica_nao_saudavel_com_worker_morto(web):
+    client, app = web
+    app.state.worker = SimpleNamespace(last_loop_at=None,
+                                       is_alive=lambda: False)
+
+    resp = client.get("/health")
+
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is False
+    assert resp.json()["worker_alive"] is False
+
+
+def test_health_fica_nao_saudavel_com_heartbeat_velho(web):
+    client, app = web
+    app.state.worker = SimpleNamespace(
+        last_loop_at=utcnow() - timedelta(seconds=WATCHDOG_STALE_S),
+        is_alive=lambda: True,
+    )
+
+    resp = client.get("/health")
+
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is False
+    assert resp.json()["worker_alive"] is True
+    assert resp.json()["seconds_since_last_loop"] >= WATCHDOG_STALE_S
 
 
 def test_raiz_redireciona_para_buscas(web):

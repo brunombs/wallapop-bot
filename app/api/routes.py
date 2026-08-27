@@ -42,7 +42,7 @@ from app.telegram import (
 from app.telegram_topicos import chat_e_forum, criar_topico, fechar_topico
 from app.wallapop.client import WallapopClient, WallapopError
 from app.wallapop.urlmap import params_for_sweep, search_url_to_params
-from app.worker import run_backup
+from app.worker import run_backup, watchdog_stale
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -72,11 +72,15 @@ def _redirect(url: str, msg: str) -> RedirectResponse:
 @router.get("/health")
 def health(request: Request):
     worker = request.app.state.worker
+    now = utcnow()
     stale = None
     if worker is not None and worker.last_loop_at is not None:
-        stale = int((utcnow() - worker.last_loop_at).total_seconds())
-    return {"ok": True,
-            "worker_alive": bool(worker is not None and worker.is_alive()),
+        stale = int((now - worker.last_loop_at).total_seconds())
+    worker_alive = bool(worker is not None and worker.is_alive())
+    worker_stale = bool(worker is not None and
+                        watchdog_stale(worker.last_loop_at, now))
+    return {"ok": worker_alive and not worker_stale,
+            "worker_alive": worker_alive,
             "seconds_since_last_loop": stale}
 
 
