@@ -1,8 +1,24 @@
 from datetime import datetime
 
 from app.api.routes import price_svg
-from app.models import Analysis, Listing, ListingSearch, PricePoint
+from app.models import Analysis, Listing, ListingSearch, Notification, PricePoint
+from app.settings_store import set_setting
+from app.telegram import TelegramSender
 from tests.factories import make_listing, make_search
+
+
+class _TelegramResponse:
+    def json(self):
+        return {"ok": True}
+
+
+class _TelegramHttpFake:
+    def __init__(self):
+        self.calls = []
+
+    def post(self, url, json=None):
+        self.calls.append({"url": url, "json": json})
+        return _TelegramResponse()
 
 
 def _seed(app):
@@ -69,6 +85,27 @@ def test_detalhe_e_descartar(web):
     assert resp.status_code == 303
     with app.state.sf() as s:
         assert s.get(Listing, "bom1").discarded is True
+
+
+def test_descartar_cancela_notificacao_pendente_antes_do_envio(web):
+    client, app = web
+    _seed(app)
+    with app.state.sf() as s:
+        set_setting(s, "telegram_token", "token-de-teste")
+        s.add(Notification(listing_id="bom1", chat_id="chat-de-teste",
+                           reason="new", text="alerta pendente"))
+        s.commit()
+
+    resp = client.post("/listings/bom1/discard", follow_redirects=False)
+
+    http = _TelegramHttpFake()
+    sender = TelegramSender(app.state.sf, http=http, sleep=lambda _s: None)
+    assert resp.status_code == 303
+    assert sender.step() == 0
+    assert http.calls == []
+    with app.state.sf() as s:
+        assert s.query(Notification).filter_by(
+            listing_id="bom1", status="pending").count() == 0
 
 
 def test_price_svg():

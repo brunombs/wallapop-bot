@@ -13,7 +13,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
 from app import espaco, limites
 from app.ai.extract import SEM_MOTIVO_DECLARADO, sanitize_for_prompt
@@ -552,6 +552,9 @@ def discard_listing(request: Request, listing_id: str):
         if listing is None:
             return _redirect("/listings", "Anuncio nao encontrado.")
         listing.discarded = True
+        s.execute(delete(Notification).where(
+            Notification.listing_id == listing_id,
+            Notification.status == "pending"))
         s.commit()
     return _redirect(f"/listings/{listing_id}",
                      "Anuncio descartado, nao sera mais notificado.")
