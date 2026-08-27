@@ -58,6 +58,21 @@ class SweepResult:
     completed: bool = False
 
 
+class SearchConfigError(ValueError):
+    """A configuracao persistida de uma busca nao forma parametros da API."""
+
+
+def _params_da_busca(search: Search, *, incremental: bool) -> dict[str, str]:
+    """Decodifica `api_params` sem deixar formato corrompido chegar ao cliente."""
+    try:
+        params = json.loads(search.api_params)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise SearchConfigError("api_params nao e JSON valido") from exc
+    if not isinstance(params, dict):
+        raise SearchConfigError("api_params precisa ser um objeto JSON")
+    return params_for_sweep(params, incremental=incremental)
+
+
 def _posted_at(ms: int | None) -> datetime | None:
     if not ms:
         return None
@@ -381,7 +396,7 @@ def run_baseline(sf, client, search_id: int, cfg: Config,
     agora = utcnow()
     with sf() as s:
         search = s.get(Search, search_id)
-        params = params_for_sweep(json.loads(search.api_params), incremental=False)
+        params = _params_da_busca(search, incremental=False)
         next_page, inicio, lidas_antes = _cursor_gravado(s, search, agora)
         s.commit()
     result = SweepResult()
@@ -393,15 +408,25 @@ def run_baseline(sf, client, search_id: int, cfg: Config,
             search = s.get(Search, search_id)
             if result.pages == 1 and not retomada:
                 _registra_total_remoto(search, next_page)
+            processa_acervo = not search.notify_enabled or search.notify_backlog
+            trigger = ("sensor_baseline" if not search.notify_enabled else "new")
             for it in items:
-                listing, criado, _prev, _vinculo = upsert_listing(
+                listing, criado, _prev, vinculo_novo = upsert_listing(
                     s, search, it,
-                    enqueue_analysis=not search.notify_enabled,
-                    analysis_trigger="sensor_baseline",
+                    enqueue_analysis=processa_acervo,
+                    analysis_trigger=trigger,
                     baseline_origin=True)
                 result.new += int(criado)
-                if not search.notify_enabled and not has_analysis(s, listing.id):
-                    enfileirar_analise(s, listing, "sensor_baseline")
+                if processa_acervo:
+                    if has_analysis(s, listing.id):
+                        if vinculo_novo:
+                            # Acervo ja retratado por OUTRA busca: aplica o
+                            # proprio corte ao veredito existente em vez de
+                            # deixar o vinculo novo silencioso (mesmo padrao
+                            # de `run_incremental`/`run_full_sweep`).
+                            notificar_vinculo_novo(s, listing, search)
+                    else:
+                        enfileirar_analise(s, listing, trigger)
             if not items or not next_page:
                 result.completed = True
                 search.baseline_done = True
@@ -420,7 +445,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
                     heartbeat=None) -> list[str]:
     with sf() as s:
         search = s.get(Search, search_id)
-        params = params_for_sweep(json.loads(search.api_params), incremental=True)
+        params = _params_da_busca(search, incremental=True)
         drop_threshold = search.price_drop_pct
         continuation, proxima_origem = _cursor_incremental(search)
     new_ids: list[str] = []
@@ -608,7 +633,7 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
     agora = utcnow()
     with sf() as s:
         search = s.get(Search, search_id)
-        params = params_for_sweep(json.loads(search.api_params), incremental=False)
+        params = _params_da_busca(search, incremental=False)
         drop_threshold = search.price_drop_pct
         # O carimbo da varredura e a hora em que ela comecou: o vinculo visto
         # durante a varredura fica com last_seen_at posterior a ele, e e essa

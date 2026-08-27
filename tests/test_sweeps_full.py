@@ -1,5 +1,5 @@
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
@@ -52,8 +52,17 @@ def test_varredura_truncada_nao_marca_gone(sf, cfg):
         assert s.get(Listing, "b").status == "active"
 
 
-def test_gone_espera_todas_as_buscas_que_vinculam_o_anuncio(sf, cfg):
+def test_gone_espera_todas_as_buscas_que_vinculam_o_anuncio(
+        sf, cfg, monkeypatch):
     """Anuncio coberto por duas buscas so morre quando some das duas."""
+    class _Relogio:
+        agora = datetime(2099, 1, 1)
+
+        def __call__(self):
+            self.agora += timedelta(seconds=1)
+            return self.agora
+
+    monkeypatch.setattr("app.sweeps.utcnow", _Relogio())
     with sf() as s:
         id_a = make_search(s, name="busca A", baseline_done=False).id
         id_b = make_search(s, name="busca B", baseline_done=False).id

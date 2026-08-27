@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
 from sqlalchemy import text
 
 from app import limites as limites_mod
@@ -170,6 +171,33 @@ def test_ciclo_roda_normal_com_override_corrompido_no_banco(sf, cfg):
     assert worker.last_loop_at is not None
 
 
+@pytest.mark.parametrize("api_params_invalido", ["{", "[]"])
+def test_api_params_invalido_isola_so_a_busca_defeituosa(
+        sf, cfg, api_params_invalido):
+    """JSON quebrado ou JSON que nao e objeto nao pode abortar outra busca."""
+    with sf() as s:
+        make_search(
+            s, name="defeituosa", api_params=api_params_invalido,
+            interval_minutes=0, full_sweep_done_at=utcnow(),
+        )
+        valida = make_search(
+            s, name="valida", api_params='{"keywords": "valida"}',
+            interval_minutes=0, full_sweep_done_at=utcnow(),
+        )
+        s.commit()
+        valida_id = valida.id
+
+    client = FakeWallapopClient(pages=[[]])
+    worker, _t = _worker(sf, cfg, client=client)
+
+    worker.loop_once()
+
+    assert [call["params"]["keywords"] for call in client.search_calls] == [
+        "valida"]
+    with sf() as s:
+        assert s.get(Search, valida_id).last_incremental_at is not None
+
+
 def test_bloqueio_pausa_a_busca_e_alerta_com_todas_paradas(sf, cfg):
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
@@ -330,11 +358,13 @@ def test_consumo_do_ciclo_e_contabilizado(sf, cfg):
         assert limites.resta_paginas(s) < limites.teto(s, limites.CHAVE_PAGINAS_HORA)
 
 
-def test_feed_mudo_avisa_uma_vez_por_episodio(sf, cfg):
+def test_feed_mudo_avisa_uma_vez_por_episodio(sf, cfg, monkeypatch):
+    agora = datetime(2099, 1, 1)
+    monkeypatch.setattr("app.worker.utcnow", lambda: agora)
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
-        make_search(s, interval_minutes=0)
-        make_search(s, interval_minutes=0)
+        make_search(s, interval_minutes=0, full_sweep_done_at=agora)
+        make_search(s, interval_minutes=0, full_sweep_done_at=agora)
         s.commit()
     client = FakeWallapopClient(pages=[[]])
     worker, _t = _worker(sf, cfg, client=client)
@@ -350,6 +380,33 @@ def test_feed_mudo_avisa_uma_vez_por_episodio(sf, cfg):
     worker.loop_once()
     with sf() as s:
         assert s.query(Notification).filter_by(reason="ops").count() == 1
+
+
+def test_busca_com_config_invalida_nao_desarma_o_detector_de_feed_mudo(
+        sf, cfg, monkeypatch):
+    """Uma busca com `api_params` quebrado (isolada pelo COL-004) nao pode, de
+    quebra, silenciar o detector de feed mudo das buscas VALIDAS: ela nunca
+    passa por `_registra_incremental`, entao ficaria presa em zero para
+    sempre e `len(mudas) == len(vivas)` nunca se realizaria enquanto ela
+    existisse.
+    """
+    agora = datetime(2099, 1, 1)
+    monkeypatch.setattr("app.worker.utcnow", lambda: agora)
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        make_search(s, interval_minutes=0, full_sweep_done_at=agora)
+        make_search(s, interval_minutes=0, full_sweep_done_at=agora)
+        make_search(s, interval_minutes=0, full_sweep_done_at=agora,
+                    api_params="{")
+        s.commit()
+    client = FakeWallapopClient(pages=[[]])
+    worker, _t = _worker(sf, cfg, client=client)
+    for _ in range(3):
+        worker.loop_once()
+    with sf() as s:
+        ops = s.query(Notification).filter_by(reason="ops").all()
+        assert len(ops) == 1
+        assert "emudeceu" in ops[0].text
 
 
 def test_uma_busca_com_itens_desarma_o_detector_de_feed_mudo(sf, cfg):

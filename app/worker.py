@@ -20,7 +20,12 @@ from app.db import now_madrid, today_madrid, utcnow
 from app.models import Analysis, Search
 from app.products import overrides
 from app.settings_store import get_setting, set_setting
-from app.sweeps import run_baseline, run_full_sweep, run_incremental
+from app.sweeps import (
+    SearchConfigError,
+    run_baseline,
+    run_full_sweep,
+    run_incremental,
+)
 from app.telegram import notify_ops
 from app.wallapop.client import WallapopBlocked, WallapopError, WallapopSchemaError
 
@@ -307,6 +312,7 @@ class Worker(threading.Thread):
         # o teto valer N vezes o numero de buscas.
         contado = _ClienteContado(self._client, self._sf)
         cortou = False
+        config_invalida: set[int] = set()
         try:
             for search in searches:
                 if self.stop_event.is_set():
@@ -344,6 +350,10 @@ class Worker(threading.Thread):
                 except WallapopError as exc:
                     log.warning("wallapop indisponivel na busca %s, tentando no "
                                 "proximo ciclo: %s", search.id, exc)
+                except SearchConfigError as exc:
+                    config_invalida.add(search.id)
+                    log.warning("configuracao invalida na busca %s; as demais "
+                                "seguem normalmente: %s", search.id, exc)
                 self._heartbeat()
             for search in searches:
                 if self.stop_event.is_set():
@@ -370,11 +380,16 @@ class Worker(threading.Thread):
                 except WallapopError as exc:
                     log.warning("wallapop indisponivel na varredura completa da "
                                 "busca %s: %s", search.id, exc)
+                except SearchConfigError as exc:
+                    config_invalida.add(search.id)
+                    log.warning("configuracao invalida na varredura completa da "
+                                "busca %s; as demais seguem normalmente: %s",
+                                search.id, exc)
                 self._heartbeat()
         finally:
             self._heartbeat()
         self._avaliar_bloqueio_geral(searches, bloqueadas)
-        self._avaliar_feed_mudo(searches, bloqueadas)
+        self._avaliar_feed_mudo(searches, bloqueadas | config_invalida)
 
     def _avisar_teto_esgotado(self) -> None:
         """Um aviso por episodio, no padrao do bloqueio: fala uma vez e cala.
@@ -476,7 +491,10 @@ class Worker(threading.Thread):
         Uma busca vazia e rotina (consulta estreita, madrugada). TODAS as buscas
         ativas devolvendo zero itens tres vezes seguidas, sem erro nenhum, e
         outra coisa: o contrato da API mudou e o normalizador esta lendo um
-        campo que nao existe mais. Busca bloqueada nao conta, ela nem perguntou.
+        campo que nao existe mais. Busca bloqueada ou com config invalida nao
+        conta (`bloqueadas` carrega as duas): nenhuma das duas chegou a
+        perguntar, e sem exclui-las `_incrementais_vazias` travaria em zero
+        para sempre e nenhuma busca valida provaria o feed mudo.
         """
         vivas = [s for s in searches if s.id not in bloqueadas]
         mudas = [s for s in vivas
