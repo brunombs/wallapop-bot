@@ -12,7 +12,7 @@ from app.settings_store import set_setting
 from app.wallapop.client import WallapopBlocked
 from app.worker import Worker, full_sweep_due, incremental_due, run_backup
 from tests.factories import make_listing, make_search
-from tests.fakes import FakePool, FakeWallapopClient, item
+from tests.fakes import FakePool, FakeWallapopClient, detail, item
 
 
 def _search(**kw):
@@ -601,6 +601,42 @@ def test_heartbeat_durante_varreduras(sf, cfg):
     # inicio + 1 por busca no minimo (2 buscas) + apos IA: >= 4 no shape atual,
     # >= 3 mantem o teste robusto a pequenos ajustes de onde o heartbeat bate.
     assert len(calls) >= 3
+
+
+def test_watchdog_nao_mata_busca_que_progride_entre_detalhes(
+        sf, cfg, monkeypatch):
+    """Dois detalhes lentos somam mais de 600 s, mas cada um progride antes
+    do limiar e precisa renovar o heartbeat para o watchdog nao matar o ciclo.
+    """
+    import app.worker as worker_mod
+
+    relogio = [utcnow()]
+    monkeypatch.setattr(worker_mod, "utcnow", lambda: relogio[0])
+
+    with sf() as s:
+        make_search(s, interval_minutes=0, full_sweep_done_at=relogio[0])
+        s.commit()
+
+    exits = []
+    dog = None
+
+    class _DetalhesLentos(FakeWallapopClient):
+        def item_detail(self, item_id):
+            relogio[0] += timedelta(seconds=301)
+            dog.check()
+            return super().item_detail(item_id)
+
+    client = _DetalhesLentos(
+        pages=[[item("n1"), item("n2")]],
+        details={"n1": detail("n1"), "n2": detail("n2")},
+    )
+    worker, _t = _worker(sf, cfg, client=client)
+    dog = worker_mod.Watchdog(worker, exit_fn=lambda: exits.append(1))
+
+    worker.loop_once()
+
+    assert client.detail_calls == ["n1", "n2"]
+    assert exits == []
 
 
 def test_busca_que_nem_varreu_nao_ganha_o_nivel_zero_de_graca(sf, cfg):
