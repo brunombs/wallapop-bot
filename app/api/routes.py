@@ -13,7 +13,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
 from app import espaco, limites
 from app.ai.extract import SEM_MOTIVO_DECLARADO, sanitize_for_prompt
@@ -42,7 +42,7 @@ from app.telegram import (
 from app.telegram_topicos import chat_e_forum, criar_topico, fechar_topico
 from app.wallapop.client import WallapopClient, WallapopError
 from app.wallapop.urlmap import params_for_sweep, search_url_to_params
-from app.worker import run_backup
+from app.worker import run_backup, watchdog_stale
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -72,11 +72,15 @@ def _redirect(url: str, msg: str) -> RedirectResponse:
 @router.get("/health")
 def health(request: Request):
     worker = request.app.state.worker
+    now = utcnow()
     stale = None
     if worker is not None and worker.last_loop_at is not None:
-        stale = int((utcnow() - worker.last_loop_at).total_seconds())
-    return {"ok": True,
-            "worker_alive": bool(worker is not None and worker.is_alive()),
+        stale = int((now - worker.last_loop_at).total_seconds())
+    worker_alive = bool(worker is not None and worker.is_alive())
+    worker_stale = bool(worker is not None and
+                        watchdog_stale(worker.last_loop_at, now))
+    return {"ok": worker_alive and not worker_stale,
+            "worker_alive": worker_alive,
             "seconds_since_last_loop": stale}
 
 
@@ -219,8 +223,9 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
     with _sf(request)() as s:
         busca = Search(name=name.strip(), url=url.strip(),
                        api_params=json.dumps(params, ensure_ascii=False),
-                       chat_id=chat_id.strip(), min_score=min_score,
-                       interval_minutes=interval_minutes,
+                       chat_id=chat_id.strip(),
+                       min_score=min(max(min_score, 0), 100),
+                       interval_minutes=min(max(interval_minutes, 1), 525_600),
                        price_drop_pct=price_drop_pct, profile_key=profile_key,
                        notify_enabled=not sensor, notify_backlog=notify_backlog)
         s.add(busca)
@@ -424,8 +429,8 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         search.name = name.strip()
         search.chat_id = chat_id.strip()
         trocou_de_chat = search.chat_id != chat_antigo
-        search.min_score = min_score
-        search.interval_minutes = interval_minutes
+        search.min_score = min(max(min_score, 0), 100)
+        search.interval_minutes = min(max(interval_minutes, 1), 525_600)
         search.price_drop_pct = price_drop_pct
         # So vale para o que a busca coletar DAQUI PRA FRENTE: o anuncio ja
         # coletado guarda o perfil da PRIMEIRA busca que o viu
@@ -548,6 +553,9 @@ def discard_listing(request: Request, listing_id: str):
         if listing is None:
             return _redirect("/listings", "Anuncio nao encontrado.")
         listing.discarded = True
+        s.execute(delete(Notification).where(
+            Notification.listing_id == listing_id,
+            Notification.status == "pending"))
         s.commit()
     return _redirect(f"/listings/{listing_id}",
                      "Anuncio descartado, nao sera mais notificado.")

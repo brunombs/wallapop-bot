@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+import os
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ from app.settings_store import set_setting
 from app.wallapop.client import WallapopBlocked
 from app.worker import Worker, full_sweep_due, incremental_due, run_backup
 from tests.factories import make_listing, make_search
-from tests.fakes import FakePool, FakeWallapopClient, item
+from tests.fakes import FakePool, FakeWallapopClient, detail, item
 
 
 def _search(**kw):
@@ -83,6 +84,97 @@ def test_backup_pre_migracao_nao_entra_na_retencao_diaria(cfg, sf):
     assert set(backup_dir.glob("wallapop-*.db")) == {
         diarios_antigos[-1], atual,
     }
+
+
+def test_run_backup_preserva_anterior_e_retencao_se_copia_falha(
+        cfg, sf, monkeypatch):
+    import app.worker as worker_mod
+
+    backup_dir = Path(cfg.backup_dir)
+    backup_dir.mkdir(parents=True)
+    anterior = backup_dir / f"wallapop-{worker_mod.today_madrid()}.db"
+    antigo = backup_dir / "wallapop-2026-01-01.db"
+    anterior.write_text("backup anterior")
+    antigo.write_text("backup antigo")
+
+    class _ConexaoQueFalha:
+        def execute(self, _sql, params):
+            Path(params[0]).write_text("copia incompleta")
+            raise OSError("disco cheio")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        worker_mod.sqlite3, "connect", lambda _path: _ConexaoQueFalha())
+
+    with pytest.raises(OSError, match="disco cheio"):
+        run_backup(cfg.db_path, cfg.backup_dir, keep=1)
+
+    assert anterior.read_text() == "backup anterior"
+    assert antigo.read_text() == "backup antigo"
+    assert not list(backup_dir.glob(".*.tmp"))
+
+
+def test_run_backup_verifica_temporario_antes_de_trocar_e_podar(
+        cfg, sf, monkeypatch):
+    import app.worker as worker_mod
+
+    backup_dir = Path(cfg.backup_dir)
+    backup_dir.mkdir(parents=True)
+    antigo = backup_dir / "wallapop-2026-01-01.db"
+    antigo.write_text("backup antigo")
+    destino = backup_dir / f"wallapop-{worker_mod.today_madrid()}.db"
+    eventos = []
+
+    class _ResultadoQuickCheck:
+        def fetchone(self):
+            return ("ok",)
+
+    class _Conexao:
+        def __init__(self, path):
+            self.path = Path(path)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def execute(self, sql, params=None):
+            if sql == "PRAGMA quick_check":
+                eventos.append(("quick_check", self.path))
+                return _ResultadoQuickCheck()
+            caminho = Path(params[0])
+            eventos.append(("vacuum", caminho))
+            caminho.write_text("backup novo")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        worker_mod.sqlite3, "connect", lambda path: _Conexao(path))
+    replace_real = os.replace
+
+    def _replace_depois_da_verificacao(origem, alvo):
+        eventos.append(("replace", Path(origem), Path(alvo), antigo.exists()))
+        replace_real(origem, alvo)
+
+    monkeypatch.setattr(worker_mod.os, "replace", _replace_depois_da_verificacao)
+
+    criado = run_backup(cfg.db_path, cfg.backup_dir, keep=1)
+
+    caminho_temporario = eventos[0][1]
+    assert eventos == [
+        ("vacuum", caminho_temporario),
+        ("quick_check", caminho_temporario),
+        ("replace", caminho_temporario, destino, True),
+    ]
+    assert caminho_temporario.parent == destino.parent
+    assert caminho_temporario != destino
+    assert criado == destino
+    assert destino.read_text() == "backup novo"
+    assert not antigo.exists()
 
 
 def _worker(sf, cfg, client=None, pool=None, **cfg_over):
@@ -601,6 +693,42 @@ def test_heartbeat_durante_varreduras(sf, cfg):
     # inicio + 1 por busca no minimo (2 buscas) + apos IA: >= 4 no shape atual,
     # >= 3 mantem o teste robusto a pequenos ajustes de onde o heartbeat bate.
     assert len(calls) >= 3
+
+
+def test_watchdog_nao_mata_busca_que_progride_entre_detalhes(
+        sf, cfg, monkeypatch):
+    """Dois detalhes lentos somam mais de 600 s, mas cada um progride antes
+    do limiar e precisa renovar o heartbeat para o watchdog nao matar o ciclo.
+    """
+    import app.worker as worker_mod
+
+    relogio = [utcnow()]
+    monkeypatch.setattr(worker_mod, "utcnow", lambda: relogio[0])
+
+    with sf() as s:
+        make_search(s, interval_minutes=0, full_sweep_done_at=relogio[0])
+        s.commit()
+
+    exits = []
+    dog = None
+
+    class _DetalhesLentos(FakeWallapopClient):
+        def item_detail(self, item_id):
+            relogio[0] += timedelta(seconds=301)
+            dog.check()
+            return super().item_detail(item_id)
+
+    client = _DetalhesLentos(
+        pages=[[item("n1"), item("n2")]],
+        details={"n1": detail("n1"), "n2": detail("n2")},
+    )
+    worker, _t = _worker(sf, cfg, client=client)
+    dog = worker_mod.Watchdog(worker, exit_fn=lambda: exits.append(1))
+
+    worker.loop_once()
+
+    assert client.detail_calls == ["n1", "n2"]
+    assert exits == []
 
 
 def test_busca_que_nem_varreu_nao_ganha_o_nivel_zero_de_graca(sf, cfg):

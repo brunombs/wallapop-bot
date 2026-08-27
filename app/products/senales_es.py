@@ -94,7 +94,7 @@ SINAIS: dict[str, tuple[tuple["re.Pattern[str]", bool], ...]] = {
             r"imei\s*(bloquead|reportad|sucio)|con\s*informe|reportad[oa]"
             r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|robad|sustra[íi]d"
             r"|solo\s*(funciona\s*)?(con\s*)?sim\s*(extranjer|de\s*fuera|american)"
-        ), False),
+        ), True),
     ),
     "no_enciende": (
         (re.compile(r"no\s*(enciende|arranca|da\s*imagen)|sin\s*imagen"), False),

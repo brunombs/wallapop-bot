@@ -36,6 +36,32 @@ def test_criar_busca_com_url_invalida_nao_cria(web):
         assert s.query(Search).count() == 0
 
 
+def test_criar_busca_trava_intervalo_fora_da_faixa_segura(web):
+    client, app = web
+    app.state.client_factory = lambda: FakeWallapopClient(pages=[[item("x1")]])
+
+    client.post("/searches", data={
+        "name": "intervalo ruim", "url": URL, "chat_id": "",
+        "min_score": "70", "interval_minutes": "0", "price_drop_pct": "10",
+    })
+
+    with app.state.sf() as s:
+        assert s.query(Search).one().interval_minutes == 1
+
+
+def test_criar_busca_trava_score_na_escala_de_zero_a_cem(web):
+    client, app = web
+    app.state.client_factory = lambda: FakeWallapopClient(pages=[[item("x1")]])
+
+    client.post("/searches", data={
+        "name": "score ruim", "url": URL, "chat_id": "",
+        "min_score": "-1", "interval_minutes": "5", "price_drop_pct": "10",
+    })
+
+    with app.state.sf() as s:
+        assert s.query(Search).one().min_score == 0
+
+
 def test_acoes_toggle_rebaseline_archive_update(web):
     client, app = web
     _create(client, app)
@@ -65,6 +91,36 @@ def test_acoes_toggle_rebaseline_archive_update(web):
     with app.state.sf() as s:
         search = s.get(Search, sid)
         assert search.archived is True and search.active is False
+
+
+def test_editar_busca_trava_intervalo_que_estouraria_o_agendador(web):
+    client, app = web
+    _create(client, app)
+    with app.state.sf() as s:
+        sid = s.query(Search).one().id
+
+    client.post(f"/searches/{sid}/update", data={
+        "name": "intervalo enorme", "chat_id": "", "min_score": "70",
+        "interval_minutes": str(2**63 - 1), "price_drop_pct": "10",
+    })
+
+    with app.state.sf() as s:
+        assert s.get(Search, sid).interval_minutes == 525_600
+
+
+def test_editar_busca_trava_score_na_escala_de_zero_a_cem(web):
+    client, app = web
+    _create(client, app)
+    with app.state.sf() as s:
+        sid = s.query(Search).one().id
+
+    client.post(f"/searches/{sid}/update", data={
+        "name": "score enorme", "chat_id": "", "min_score": "101",
+        "interval_minutes": "5", "price_drop_pct": "10",
+    })
+
+    with app.state.sf() as s:
+        assert s.get(Search, sid).min_score == 100
 
 
 def test_acao_em_busca_inexistente_redireciona(web):
