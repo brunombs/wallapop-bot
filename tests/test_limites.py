@@ -303,26 +303,46 @@ def test_espacamento_sorteado_na_faixa_configurada():
 
 def test_gate_serializa_worker_e_dashboard():
     """A fila e UNICA: duas threads nunca estao dentro do espacamento juntas."""
-    import time as _time
-
-    eventos = []
-    trava = threading.Lock()
+    inicio = threading.Barrier(5)
+    primeira_entrou = threading.Event()
+    liberar_primeira = threading.Event()
+    trava_dos_contadores = threading.Lock()
+    chamadas = 0
+    dentro = 0
+    maximo_dentro = 0
 
     def _dorme(_segundos):
-        with trava:
-            eventos.append("entra")
-        _time.sleep(0.01)
-        with trava:
-            eventos.append("sai")
+        nonlocal chamadas, dentro, maximo_dentro
+        with trava_dos_contadores:
+            chamadas += 1
+            dentro += 1
+            maximo_dentro = max(maximo_dentro, dentro)
+            primeira = chamadas == 1
+        if primeira:
+            primeira_entrou.set()
+            assert liberar_primeira.wait(timeout=5)
+        with trava_dos_contadores:
+            dentro -= 1
 
-    gate = limites.RequestGate(0.05, 0.05, sleep=_dorme)
-    gate.wait()  # zera o relogio interno para as duas seguintes esperarem
-    threads = [threading.Thread(target=gate.wait) for _ in range(4)]
+    def _espera_em_conjunto():
+        inicio.wait()
+        gate.wait()
+
+    gate = limites.RequestGate(
+        0.05, 0.05, clock=lambda: 0.0, sleep=_dorme,
+    )
+    gate.wait()  # deixa todas as chamadas concorrentes precisando esperar
+    threads = [threading.Thread(target=_espera_em_conjunto) for _ in range(4)]
     for t in threads:
         t.start()
+    inicio.wait()
+    assert primeira_entrou.wait(timeout=5)
+    liberar_primeira.set()
     for t in threads:
         t.join(timeout=5)
-    assert eventos == ["entra", "sai"] * 4
+    assert all(not t.is_alive() for t in threads)
+    assert chamadas == 4
+    assert maximo_dentro == 1
 
 
 # ------------------------------------------- reserva para as incrementais

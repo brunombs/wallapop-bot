@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -270,7 +270,7 @@ def test_anuncio_visto_pela_busca_b_ganha_vinculo_e_analise_na_b(sf, cfg):
         assert (alerta_b.search_id, alerta_b.score) == (id_b, 90)
 
 
-def test_vinculo_existente_so_atualiza_last_seen(sf, cfg):
+def test_vinculo_existente_so_atualiza_last_seen(sf, cfg, monkeypatch):
     with sf() as s:
         search = make_search(s)
         search_id = search.id
@@ -279,6 +279,11 @@ def test_vinculo_existente_so_atualiza_last_seen(sf, cfg):
         s.commit()
         vinculo = s.get(ListingSearch, ("k0", search_id))
         nascimento, primeira_vista = vinculo.first_seen_at, vinculo.last_seen_at
+    momentos = iter([
+        datetime(2099, 1, 1, 0, 0, 1),
+        datetime(2099, 1, 1, 0, 0, 2),
+    ])
+    monkeypatch.setattr("app.sweeps.utcnow", lambda: next(momentos))
     with sf() as s:
         search = s.get(Search, search_id)
         _l, criado, _prev, novo_vinculo = upsert_listing(s, search, item("k0"))
@@ -288,7 +293,8 @@ def test_vinculo_existente_so_atualiza_last_seen(sf, cfg):
         assert s.query(ListingSearch).count() == 1
         vinculo = s.get(ListingSearch, ("k0", search_id))
         assert vinculo.first_seen_at == nascimento
-        assert vinculo.last_seen_at >= primeira_vista
+        assert vinculo.last_seen_at == datetime(2099, 1, 1, 0, 0, 2)
+        assert vinculo.last_seen_at > primeira_vista
 
 
 def test_reexecutar_nao_duplica_analise(sf, cfg):

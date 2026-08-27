@@ -49,6 +49,84 @@ def test_baseline_sensor_enfileira_so_elegiveis_sem_notificar(sf, cfg):
         assert s.query(Notification).count() == 0
 
 
+def test_notify_backlog_processa_e_alerta_o_acervo_da_propria_busca(sf, cfg):
+    with sf() as s:
+        search_id = make_search(
+            s, baseline_done=False, notify_enabled=True,
+            notify_backlog=True, profile_key="iphone",
+        ).id
+        s.commit()
+
+    run_baseline(
+        sf,
+        FakeWallapopClient(pages=[[item("acervo", shipping=True)]]),
+        search_id,
+        cfg,
+    )
+    with sf() as s:
+        # O detalhe e externo ao contrato desta regressao; deixa a fila pronta
+        # para provar o fluxo baseline -> analise -> notificacao.
+        s.get(Listing, "acervo").detail_fetched = True
+        s.commit()
+
+    process_pending(
+        sf, FakePool([[extraido("acervo")]]), cfg,
+        pontuar=nota_fixa(95),
+    )
+
+    with sf() as s:
+        analysis = s.query(Analysis).filter_by(listing_id="acervo").one()
+        assert (analysis.trigger, analysis.status) == ("new", "done")
+        notification = s.query(Notification).one()
+        assert notification.search_id == search_id
+        assert notification.reason == "new"
+
+
+def test_notify_backlog_avisa_a_propria_busca_mesmo_com_analise_de_outra(
+        sf, cfg):
+    """Acervo ja retratado por OUTRA busca nao pode silenciar o backlog desta.
+
+    `has_analysis` corretamente evita reanalisar, mas sem `notificar_vinculo_novo`
+    o vinculo novo desta busca nunca aplica o proprio corte ao veredito que ja
+    existe: o anuncio elegivel do acervo simplesmente desaparece, sem alerta e
+    sem nova analise.
+    """
+    with sf() as s:
+        alerta_id = make_search(
+            s, name="alerta", baseline_done=True, notify_enabled=True,
+            profile_key="iphone",
+        ).id
+        backlog_id = make_search(
+            s, name="backlog", baseline_done=False, notify_enabled=True,
+            notify_backlog=True, profile_key="iphone",
+        ).id
+        s.commit()
+
+    run_incremental(
+        sf, FakeWallapopClient(pages=[[item("compartilhado", shipping=True)]]),
+        alerta_id, cfg,
+    )
+    with sf() as s:
+        s.get(Listing, "compartilhado").detail_fetched = True
+        s.commit()
+    process_pending(
+        sf, FakePool([[extraido("compartilhado")]]), cfg,
+        pontuar=nota_fixa(95),
+    )
+
+    run_baseline(
+        sf, FakeWallapopClient(pages=[[item("compartilhado", shipping=True)]]),
+        backlog_id, cfg,
+    )
+
+    with sf() as s:
+        assert s.query(Analysis).filter_by(
+            listing_id="compartilhado").count() == 1
+        notification = s.query(Notification).filter_by(
+            search_id=backlog_id).one()
+        assert notification.reason == "new"
+
+
 def test_baseline_sensor_enfileira_elegivel_ja_persistido_por_alerta(sf, cfg):
     with sf() as s:
         alerta_id = make_search(
