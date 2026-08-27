@@ -223,8 +223,9 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
     with _sf(request)() as s:
         busca = Search(name=name.strip(), url=url.strip(),
                        api_params=json.dumps(params, ensure_ascii=False),
-                       chat_id=chat_id.strip(), min_score=min_score,
-                       interval_minutes=interval_minutes,
+                       chat_id=chat_id.strip(),
+                       min_score=min(max(min_score, 0), 100),
+                       interval_minutes=min(max(interval_minutes, 1), 525_600),
                        price_drop_pct=price_drop_pct, profile_key=profile_key,
                        notify_enabled=not sensor, notify_backlog=notify_backlog)
         s.add(busca)
@@ -428,8 +429,8 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         search.name = name.strip()
         search.chat_id = chat_id.strip()
         trocou_de_chat = search.chat_id != chat_antigo
-        search.min_score = min_score
-        search.interval_minutes = interval_minutes
+        search.min_score = min(max(min_score, 0), 100)
+        search.interval_minutes = min(max(interval_minutes, 1), 525_600)
         search.price_drop_pct = price_drop_pct
         # So vale para o que a busca coletar DAQUI PRA FRENTE: o anuncio ja
         # coletado guarda o perfil da PRIMEIRA busca que o viu
