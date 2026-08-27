@@ -9,6 +9,7 @@ import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import uuid4
 
 from sqlalchemy import func, select
 
@@ -75,17 +76,30 @@ def run_backup(db_path: str, backup_dir: str, keep: int = 7) -> Path:
     directory = Path(backup_dir)
     directory.mkdir(parents=True, exist_ok=True)
     dest = directory / f"wallapop-{today_madrid()}.db"
-    if dest.exists():
-        dest.unlink()
-    conn = sqlite3.connect(db_path)
+    temporary = directory / f".wallapop-{uuid4().hex}.tmp"
     try:
-        conn.execute("VACUUM INTO ?", (str(dest),))
-    finally:
-        conn.close()
-    backups = sorted(directory.glob("wallapop-*.db"))
-    for old in backups[:-keep]:
-        old.unlink()
-    return dest
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute("VACUUM INTO ?", (str(temporary),))
+        finally:
+            conn.close()
+
+        with sqlite3.connect(temporary) as backup:
+            result = backup.execute("PRAGMA quick_check").fetchone()
+        if result != ("ok",):
+            raise RuntimeError(f"Backup SQLite invalido: {temporary}")
+
+        # O temporario fica no mesmo diretorio para a troca ser atomica no
+        # mesmo filesystem. Ate este ponto, o backup anterior segue intacto.
+        os.replace(temporary, dest)
+
+        backups = sorted(directory.glob("wallapop-*.db"))
+        for old in backups[:-keep]:
+            old.unlink()
+        return dest
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 class _ClienteContado:
