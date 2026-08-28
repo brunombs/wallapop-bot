@@ -729,9 +729,9 @@ def extract_batch(sf, pool, cfg: Config, listings: list[Listing]) -> int:
     chamada, para o lote nunca ser montado a partir de objetos que outra sessao
     ja expirou.
 
-    `AllProvidersExhausted` SOBE: nenhuma requisicao saiu, a cota nao foi tocada
-    e o anuncio nao teve chance nenhuma, entao contar tentativa aqui envenenaria
-    a fila a cada ciclo de um apagao longo.
+    `AllProvidersExhausted` SOBE: nenhum modelo produziu resposta utilizavel.
+    Isso e falha do pool (cota, rede ou HTTP), nao do anuncio; contar tentativa
+    aqui envenenaria a fila a cada ciclo de um apagao longo.
     """
     return _extrair(sf, pool, cfg, [lst.id for lst in listings])
 
@@ -771,7 +771,7 @@ def _extrair(sf, pool, cfg: Config, ids: list[str],
             return feitos + _extrair(sf, pool, cfg, ids[meio:],
                                      pode_fatiar=False)
         except AllProvidersExhausted:
-            # A segunda metade nao chegou a ser tentada: a cota nao foi tocada e
+            # Nenhum modelo produziu resposta utilizavel para a segunda metade;
             # ela volta intacta pela fila, SEM tentativa contada. Deixar a
             # excecao subir faria quem chama tratar o lote inteiro como perdido
             # e devolveria a primeira metade, ja paga, para `pending`.

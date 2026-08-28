@@ -2,6 +2,7 @@ from dataclasses import replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 
 from app.ai.providers import (
@@ -16,12 +17,15 @@ from app.models import ProviderState
 
 
 class _R:
-    def __init__(self, status_code, payload=None, text=""):
+    def __init__(self, status_code, payload=None, text="", json_error=None):
         self.status_code = status_code
         self._payload = payload or {}
         self.text = text
+        self._json_error = json_error
 
     def json(self):
+        if self._json_error is not None:
+            raise self._json_error
         return self._payload
 
 
@@ -97,11 +101,58 @@ def test_exclude_e_exaustao_total(cfg, sf):
         pool.complete_json(pool.chain_analyze, "s", "u", exclude={"m1", "m2"})
 
 
-def test_resposta_sem_json_levanta_malformed_com_modelo(cfg, sf):
-    pool = _pool(cfg, sf, [_gem("desculpe, nao posso ajudar")])
+def test_resposta_sem_json_tenta_o_proximo_modelo(cfg, sf):
+    pool = _pool(cfg, sf, [
+        _gem("desculpe, nao posso ajudar"),
+        _gem('{"ok": 1}'),
+    ])
+    data, model = pool.complete_json(pool.chain_analyze, "s", "u")
+    assert (data, model) == ({"ok": 1}, "m2")
+
+
+def test_so_levanta_malformed_depois_de_todos_os_modelos_invalidos(cfg, sf):
+    pool = _pool(cfg, sf, [
+        _gem("desculpe, nao posso ajudar"),
+        _gem("ainda sem json"),
+    ])
     with pytest.raises(MalformedResponse) as exc:
         pool.complete_json(pool.chain_analyze, "s", "u")
-    assert exc.value.model == "m1"
+    assert exc.value.model == "m2"
+    assert len(pool._http.calls) == 2
+
+
+@pytest.mark.parametrize("falha", [
+    _R(500, text="indisponivel"),
+    pytest.param(httpx.ReadTimeout("demorou"), id="timeout"),
+])
+def test_erro_http_ou_timeout_tenta_o_proximo_modelo(cfg, sf, falha):
+    class _HttpQuePodeFalhar(_FakeHttp):
+        def post(self, url, json=None, headers=None):
+            self.calls.append({"url": url, "json": json,
+                               "headers": headers or {}})
+            result = self.responses.pop(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+    http = _HttpQuePodeFalhar([falha, _gem('{"ok": 1}')])
+    pool = ProviderPool(
+        replace(cfg, gemini_api_key="gk",
+                gemini_analyze_models="m1:2:0,m2:2:0",
+                gemini_confirm_models="c1:2:0"),
+        sf, http=http, sleep=lambda _s: None,
+    )
+    data, model = pool.complete_json(pool.chain_analyze, "s", "u")
+    assert (data, model) == ({"ok": 1}, "m2")
+
+
+def test_json_http_invalido_tenta_o_proximo_modelo(cfg, sf):
+    pool = _pool(cfg, sf, [
+        _R(200, json_error=ValueError("corpo nao e json")),
+        _gem('{"ok": 1}'),
+    ])
+    data, model = pool.complete_json(pool.chain_analyze, "s", "u")
+    assert (data, model) == ({"ok": 1}, "m2")
 
 
 def test_json_com_cerca_de_codigo_e_aceito(cfg, sf):
@@ -133,8 +184,6 @@ def test_groq_na_cauda_quando_gemini_esgota(cfg, sf):
 
 
 def test_erro_de_rede_rotaciona_para_o_proximo(cfg, sf):
-    import httpx
-
     class _FakeHttpComErro(_FakeHttp):
         """Mesma interface do _FakeHttp, mas uma resposta pode ser uma
         Exception: nesse caso post() a levanta em vez de retorna-la (simula
@@ -256,6 +305,31 @@ def test_gemma_tambem_recebe_a_instrucao_de_embrulho(cfg, sf):
 
 def test_objeto_sem_lista_reconhecivel_nao_vira_lote_vazio(cfg, sf):
     """`[]` aqui faria o lote inteiro contar como omitido e queimar tentativa."""
-    pool = _pool(cfg, sf, [_gem('{"anuncio": {"id": "a"}}')])
+    pool = _pool(cfg, sf, [
+        _gem('{"anuncio": {"id": "a"}}'),
+        _gem('{"outro": {"id": "a"}}'),
+    ])
     with pytest.raises(MalformedResponse):
         pool.complete_json(pool.chain_analyze, "s", "u", response_schema=_LOTE)
+    assert len(pool._http.calls) == 2
+
+
+def test_item_incompleto_para_o_schema_tenta_o_proximo_modelo(cfg, sf):
+    schema = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "is_target": {"type": "boolean"},
+            },
+            "required": ["id", "is_target"],
+        },
+    }
+    pool = _pool(cfg, sf, [
+        _gem('[{"id": "a"}]'),
+        _gem('[{"id": "a", "is_target": true}]'),
+    ])
+    data, model = pool.complete_json(
+        pool.chain_analyze, "s", "u", response_schema=schema)
+    assert (data, model) == ([{"id": "a", "is_target": True}], "m2")
