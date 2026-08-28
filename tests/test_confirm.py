@@ -8,8 +8,10 @@ bloqueia o alerta (fail-open); so um veto EXPLICITO tira o anuncio da fila.
 """
 from __future__ import annotations
 
+import ast
 import json
 from datetime import timedelta
+from pathlib import Path
 
 from app.ai.confirm import (
     ESPERA_MAX_MINUTOS,
@@ -25,6 +27,48 @@ from app.db import utcnow
 from app.models import Analysis
 from tests.factories import make_listing, make_search
 from tests.fakes import FakePool
+
+
+def test_todo_call_site_de_candidatura_passa_pela_confirmacao_premium():
+    """Um caminho novo de alerta nao pode nascer fora do portao premium.
+
+    O teste descobre os call sites em vez de manter uma lista fechada deles:
+    qualquer chamada nova a ``enqueue``/``enqueue_alert`` entra na varredura e
+    precisa ter, na mesma funcao, a confirmacao em lote ou na sessao atual.
+    """
+    app_dir = Path(__file__).parents[1] / "app"
+    sem_portao: list[str] = []
+    encontrados: list[str] = []
+
+    for path in app_dir.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for function in (
+            node for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ):
+            calls = [node for node in ast.walk(function) if isinstance(node, ast.Call)]
+            cria_candidatura = any(
+                isinstance(call.func, ast.Name)
+                and call.func.id in {"enqueue", "enqueue_alert"}
+                for call in calls
+            )
+            if not cria_candidatura:
+                continue
+            nome = f"{path.relative_to(app_dir.parent)}:{function.name}"
+            encontrados.append(nome)
+            passa_pelo_portao = any(
+                isinstance(call.func, ast.Name)
+                and call.func.id in {"confirm_batch", "confirm_in_session"}
+                for call in calls
+            )
+            if not passa_pelo_portao:
+                sem_portao.append(nome)
+
+    assert encontrados, "nenhum call site de candidatura foi encontrado"
+    assert sem_portao == [], (
+        "call sites de candidatura sem confirmacao premium: "
+        + ", ".join(sem_portao)
+    )
 
 
 def _analise(session, listing, *, profile_key="iphone", score=85,

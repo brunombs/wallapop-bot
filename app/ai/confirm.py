@@ -294,6 +294,57 @@ def _por_id(resultados, esperados: set[str]) -> dict[str, dict]:
     return por_id
 
 
+def confirm_in_session(session: Session, pool, cfg: Config,
+                       items: list[tuple[Listing, Analysis]]) -> None:
+    """Confirma candidatos usando a sessao que ja contem suas alteracoes.
+
+    Este e o portao para caminhos sincronos, como queda de preco e vinculo
+    novo. Neles o novo preco ou vinculo ainda pode estar sem commit, portanto
+    abrir outra sessao faria o juiz ler um retrato antigo do anuncio.
+    """
+    if not items:
+        return
+    prompt = prompt_de_confirmacao(session, cfg, items)
+    result, model = pool.complete_json(
+        pool.chain_confirm, _SYSTEM_PROMPT, prompt,
+        response_schema=CONFIRMATION_SCHEMA)
+    if isinstance(result, dict):
+        result = [result]
+    by_id = _por_id(result, {lst.id for lst, _an in items})
+    model = (model or "?")[:50]
+    now = utcnow()
+    for listing, analysis in items:
+        data = by_id.get(listing.id)
+        if data is None:
+            logger.warning("Confirmacao omitiu o anuncio %s, fica sem decisao",
+                           listing.id)
+            continue
+        confirmado = data.get("confirmado")
+        if not isinstance(confirmado, bool):
+            continue  # resposta fora do contrato: sem decisao, fail-open decide
+        # Cresce para sempre e NUNCA e zerado pela invalidacao do retrato
+        # (ver `invalida_confirmacao_se_o_retrato_mudou` em extract.py):
+        # e a unica testemunha de que este anuncio ja custou cota antes.
+        analysis.confirm_count = (analysis.confirm_count or 0) + 1
+        analysis.confirm_model = model
+        analysis.confirmed_at = now
+        if confirmado:
+            analysis.deal_confirmed = True
+            analysis.confirm_reason = None
+            # A frase veio junto: uma chamada premium, dois papeis (ADR 0026).
+            verdict = (data.get("verdict") or "").strip()[:500]
+            if verdict:
+                analysis.verdict = verdict
+                analysis.risk_flags = json.dumps(
+                    data.get("risk_flags") or [], ensure_ascii=False)
+        else:
+            analysis.deal_confirmed = False
+            motivo = str(data.get("motivo") or "").strip()[:300]
+            analysis.confirm_reason = motivo or SEM_MOTIVO_DECLARADO
+            logger.info("%s%s (anuncio %s)", CONFIRM_VETO_PREFIX,
+                        analysis.confirm_reason, listing.id)
+
+
 def confirm_batch(sf, pool, cfg: Config, items: list[tuple[Listing, Analysis]]) -> None:
     """Confirmacao premium de quem VAI ser enviado (1 chamada, cadeia de confirmacao).
 
@@ -329,43 +380,5 @@ def confirm_batch(sf, pool, cfg: Config, items: list[tuple[Listing, Analysis]]) 
                 pares.append((listing, analysis))
         if not pares:
             return
-        prompt = prompt_de_confirmacao(s, cfg, pares)
-        result, model = pool.complete_json(
-            pool.chain_confirm, _SYSTEM_PROMPT, prompt,
-            response_schema=CONFIRMATION_SCHEMA)
-        if isinstance(result, dict):
-            result = [result]
-        by_id = _por_id(result, {lst.id for lst, _an in pares})
-        model = (model or "?")[:50]
-        now = utcnow()
-        for listing, analysis in pares:
-            data = by_id.get(listing.id)
-            if data is None:
-                logger.warning("Confirmacao omitiu o anuncio %s, fica sem decisao",
-                               listing.id)
-                continue
-            confirmado = data.get("confirmado")
-            if not isinstance(confirmado, bool):
-                continue  # resposta fora do contrato: sem decisao, fail-open decide
-            # Cresce para sempre e NUNCA e zerado pela invalidacao do retrato
-            # (ver `invalida_confirmacao_se_o_retrato_mudou` em extract.py):
-            # e a unica testemunha de que este anuncio ja custou cota antes.
-            analysis.confirm_count = (analysis.confirm_count or 0) + 1
-            analysis.confirm_model = model
-            analysis.confirmed_at = now
-            if confirmado:
-                analysis.deal_confirmed = True
-                analysis.confirm_reason = None
-                # A frase veio junto: uma chamada premium, dois papeis (ADR 0026).
-                verdict = (data.get("verdict") or "").strip()[:500]
-                if verdict:
-                    analysis.verdict = verdict
-                    analysis.risk_flags = json.dumps(
-                        data.get("risk_flags") or [], ensure_ascii=False)
-            else:
-                analysis.deal_confirmed = False
-                motivo = str(data.get("motivo") or "").strip()[:300]
-                analysis.confirm_reason = motivo or SEM_MOTIVO_DECLARADO
-                logger.info("%s%s (anuncio %s)", CONFIRM_VETO_PREFIX,
-                           analysis.confirm_reason, listing.id)
+        confirm_in_session(s, pool, cfg, pares)
         s.commit()

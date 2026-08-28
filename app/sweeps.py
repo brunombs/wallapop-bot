@@ -195,7 +195,8 @@ def _tem_retrato(session: Session, listing_id: str) -> bool:
 
 
 def queda_de_preco(session: Session, cfg: Config, listing: Listing,
-                   prev_price: float | None, drop_threshold: float) -> int:
+                   prev_price: float | None, drop_threshold: float,
+                   pool=None) -> int:
     """A queda de preco, tratada IGUAL nos tres caminhos que a observam.
 
     Os tres sao a varredura completa, a incremental e o detalhe re-buscado, e
@@ -214,7 +215,7 @@ def queda_de_preco(session: Session, cfg: Config, listing: Listing,
     """
     if not prev_price or listing.price >= prev_price:
         return 0
-    tratadas = handle_price_drop(session, cfg, listing, prev_price)
+    tratadas = handle_price_drop(session, cfg, listing, prev_price, pool=pool)
     if tratadas is not None:
         return tratadas
     drop_pct = 100 * (prev_price - listing.price) / prev_price
@@ -342,7 +343,7 @@ def apply_detail(listing: Listing, detail: dict) -> float | None:
 
 
 def _aplica_detalhes(session: Session, cfg: Config, fetched: dict[str, dict],
-                     drop_threshold: float) -> int:
+                     drop_threshold: float, pool=None) -> int:
     """Aplica os detalhes buscados e devolve quantas quedas eles revelaram.
 
     O detalhe traz o preco de dentro do anuncio, que as vezes ja caiu enquanto
@@ -362,7 +363,7 @@ def _aplica_detalhes(session: Session, cfg: Config, fetched: dict[str, dict],
         if anterior is not None:
             session.add(PricePoint(listing_id=listing.id, price=listing.price))
             quedas += queda_de_preco(session, cfg, listing, anterior,
-                                     drop_threshold)
+                                     drop_threshold, pool=pool)
     return quedas
 
 
@@ -383,7 +384,7 @@ def _fetch_detail_safe(client, listing_id: str) -> dict | None:
 
 
 def run_baseline(sf, client, search_id: int, cfg: Config,
-                 heartbeat=None) -> SweepResult:
+                 heartbeat=None, pool=None) -> SweepResult:
     """Varre o acervo em silencio e SO fecha quando chega ao fim de verdade.
 
     `baseline_done` incondicional era uma armadilha depois que o orcamento
@@ -424,7 +425,8 @@ def run_baseline(sf, client, search_id: int, cfg: Config,
                             # proprio corte ao veredito existente em vez de
                             # deixar o vinculo novo silencioso (mesmo padrao
                             # de `run_incremental`/`run_full_sweep`).
-                            notificar_vinculo_novo(s, listing, search)
+                            notificar_vinculo_novo(
+                                s, listing, search, pool=pool, cfg=cfg)
                     else:
                         enfileirar_analise(s, listing, trigger)
             if not items or not next_page:
@@ -442,7 +444,7 @@ def run_baseline(sf, client, search_id: int, cfg: Config,
 
 
 def run_incremental(sf, client, search_id: int, cfg: Config,
-                    heartbeat=None) -> list[str]:
+                    heartbeat=None, pool=None) -> list[str]:
     with sf() as s:
         search = s.get(Search, search_id)
         params = _params_da_busca(search, incremental=True)
@@ -469,7 +471,8 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
                     # e chega antes: a incremental roda a cada ~30 min, a
                     # completa uma vez ao dia, e o combo bump+rebaja (o padrao
                     # mais comum do Wallapop) passa primeiro por este laco.
-                    queda_de_preco(s, cfg, listing, prev_price, drop_threshold)
+                    queda_de_preco(s, cfg, listing, prev_price, drop_threshold,
+                                   pool=pool)
                 if vinculo_novo:
                     # Novo para esta busca, mesmo que o anuncio ja fosse
                     # conhecido por outra: o streak recomeca aqui.
@@ -487,7 +490,8 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
                     else:
                         # Anuncio ja analisado por outra busca: esta avalia o
                         # proprio min_score sobre o veredito que ja existe.
-                        notificar_vinculo_novo(s, listing, search)
+                        notificar_vinculo_novo(
+                            s, listing, search, pool=pool, cfg=cfg)
                 elif not it["bumped"]:
                     known_streak += 1
                     if (origem == "topo"
@@ -521,7 +525,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
             _bate(heartbeat)
         if fetched:
             with sf() as s:
-                _aplica_detalhes(s, cfg, fetched, drop_threshold)
+                _aplica_detalhes(s, cfg, fetched, drop_threshold, pool=pool)
                 s.commit()
         _bate(heartbeat)
         if origem == "topo":
@@ -629,7 +633,7 @@ def _grava_cursor(search: Search, token: str | None, inicio: datetime,
 
 
 def run_full_sweep(sf, client, search_id: int, cfg: Config,
-                   heartbeat=None) -> SweepResult:
+                   heartbeat=None, pool=None) -> SweepResult:
     agora = utcnow()
     with sf() as s:
         search = s.get(Search, search_id)
@@ -672,13 +676,14 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
                     rebuscar.append(listing.id)
                 if vinculo_novo:
                     result.new += 1
-                    notificar_vinculo_novo(s, listing, search)
-                # Anuncio que JA tem retrato: a queda repontua de graca e
-                # realerta reutilizando a linha existente (T1.16), sem gastar
-                # IA de novo. Sem retrato nenhum (ex: veio de um baseline
-                # silencioso), cai no caminho velho e caro da extracao.
+                    notificar_vinculo_novo(
+                        s, listing, search, pool=pool, cfg=cfg)
+                # Anuncio que JA tem retrato: a queda repontua sem nova
+                # extracao, passa pela confirmacao premium e realerta
+                # reutilizando a linha existente (T1.16). Sem retrato nenhum
+                # (ex: veio de baseline silencioso), cai no caminho de extracao.
                 result.drops += queda_de_preco(s, cfg, listing, prev_price,
-                                               drop_threshold)
+                                               drop_threshold, pool=pool)
             # O que sobrou do orcamento vai para os detalhes vencidos.
             for listing_id in rebuscar[:max(0, details_left)]:
                 details_left -= 1
@@ -695,7 +700,8 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
             _bate(heartbeat)
         with sf() as s:
             if fetched:
-                result.drops += _aplica_detalhes(s, cfg, fetched, drop_threshold)
+                result.drops += _aplica_detalhes(
+                    s, cfg, fetched, drop_threshold, pool=pool)
             if not items or not next_page:
                 result.completed = True
             # O cursor e gravado A CADA PAGINA: interrompida no meio (bloqueio,

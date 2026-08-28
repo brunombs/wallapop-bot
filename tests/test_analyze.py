@@ -308,12 +308,33 @@ def test_vinculo_novo_alerta_sem_gastar_ia(sf):
         primeira = make_search(s, profile_key="iphone")
         listing = make_listing(s, primeira)
         s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
-                       score=90, profile_key="iphone"))
+                       score=90, profile_key="iphone", deal_confirmed=True))
         segunda = make_search(s, profile_key="iphone")
         s.flush()
         assert notificar_vinculo_novo(s, listing, segunda,
                                       enqueue=recorder) is True
     assert recorder.calls[0]["score"] == 90
+
+
+def test_vinculo_novo_sem_decisao_passa_pelo_juiz_antes_de_alertar(sf, cfg):
+    recorder = EnqueueRecorder()
+    with sf() as s:
+        primeira = make_search(s, profile_key="iphone")
+        listing = make_listing(s, primeira)
+        s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
+                       score=90, profile_key="iphone", deal_confirmed=None,
+                       extracted="{}"))
+        segunda = make_search(s, profile_key="iphone")
+        s.flush()
+        pool = FakePool([[{"id": listing.id, "confirmado": False,
+                          "motivo": "retrato inconsistente"}]])
+
+        assert notificar_vinculo_novo(
+            s, listing, segunda, enqueue=recorder, pool=pool, cfg=cfg) is False
+        saved = s.query(Analysis).filter_by(listing_id=listing.id).one()
+        assert saved.deal_confirmed is False
+
+    assert recorder.calls == []
 
 
 def test_vinculo_novo_respeita_veto_do_juiz(sf):
