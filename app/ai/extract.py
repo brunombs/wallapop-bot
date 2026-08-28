@@ -721,7 +721,8 @@ def _pendentes_por_anuncio(session: Session,
     return por_anuncio
 
 
-def extract_batch(sf, pool, cfg: Config, listings: list[Listing]) -> int:
+def extract_batch(sf, pool, cfg: Config, listings: list[Listing],
+                  heartbeat=None) -> int:
     """Extrai os atributos de um lote de anuncios do MESMO perfil (1 chamada).
 
     Devolve quantos anuncios ficaram extraidos. Os anuncios chegam so como
@@ -733,19 +734,26 @@ def extract_batch(sf, pool, cfg: Config, listings: list[Listing]) -> int:
     Isso e falha do pool (cota, rede ou HTTP), nao do anuncio; contar tentativa
     aqui envenenaria a fila a cada ciclo de um apagao longo.
     """
-    return _extrair(sf, pool, cfg, [lst.id for lst in listings])
+    return _extrair(
+        sf, pool, cfg, [lst.id for lst in listings], heartbeat=heartbeat)
 
 
 def _extrair(sf, pool, cfg: Config, ids: list[str],
-             pode_fatiar: bool = True) -> int:
+             pode_fatiar: bool = True, heartbeat=None) -> int:
     if not ids:
         return 0
     try:
-        return _uma_chamada(sf, pool, cfg, ids)
+        return _uma_chamada(sf, pool, cfg, ids, heartbeat=heartbeat)
     except MalformedResponse as exc:
+        # A resposta voltou e a fila esta progredindo, mesmo quando precisa ser
+        # fatiada. Uma chamada individual ainda pode estourar o watchdog.
+        if heartbeat is not None:
+            heartbeat()
         if len(ids) < 2 or not pode_fatiar:
             with sf() as s:
                 for analysis in _pendentes_por_anuncio(s, ids).values():
+                    if heartbeat is not None:
+                        heartbeat()
                     analysis.last_provider = exc.model or analysis.last_provider
                     _conta_tentativa(analysis, str(exc))
                 s.commit()
@@ -766,10 +774,13 @@ def _extrair(sf, pool, cfg: Config, ids: list[str],
         meio = len(ids) // 2
         logger.info("Resposta malformada com %d anuncios, fatiando em %d + %d",
                     len(ids), meio, len(ids) - meio)
-        feitos = _extrair(sf, pool, cfg, ids[:meio], pode_fatiar=False)
+        feitos = _extrair(
+            sf, pool, cfg, ids[:meio], pode_fatiar=False,
+            heartbeat=heartbeat)
         try:
-            return feitos + _extrair(sf, pool, cfg, ids[meio:],
-                                     pode_fatiar=False)
+            return feitos + _extrair(
+                sf, pool, cfg, ids[meio:], pode_fatiar=False,
+                heartbeat=heartbeat)
         except AllProvidersExhausted:
             # Nenhum modelo produziu resposta utilizavel para a segunda metade;
             # ela volta intacta pela fila, SEM tentativa contada. Deixar a
@@ -780,7 +791,7 @@ def _extrair(sf, pool, cfg: Config, ids: list[str],
             return feitos
 
 
-def _uma_chamada(sf, pool, cfg: Config, ids: list[str]) -> int:
+def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
     with sf() as s:
         vivos = [lst for lst in (s.get(Listing, i) for i in ids)
                  if lst is not None]
@@ -806,6 +817,8 @@ def _uma_chamada(sf, pool, cfg: Config, ids: list[str]) -> int:
 
         feitos = 0
         for listing in vivos:
+            if heartbeat is not None:
+                heartbeat()
             analysis = analises[listing.id]
             analysis.last_provider = model
             data = by_id.get(listing.id)
