@@ -246,53 +246,55 @@ class TestFlagsDeTexto:
         ) == 1
 
 
-class TestPesos:
-    """Numeros do dono (22/07 na OLX), preservados na troca de plataforma."""
+class TestAjustesComerciais:
+    """Defeitos reduzem o preco-alvo; pontos ficam so para bonus."""
 
     @pytest.mark.parametrize(
-        "flag,peso",
+        "flag,custo",
         [
-            ("face_id_inoperante", -13),
-            ("pantalla_cambiada", -12),
-            ("pantalla_rota", -8),
-            ("camara_o_audio", -7),
-            ("trasera_rota", -4),
-            ("bateria_cambiada", -4),
-            ("precintado_o_garantia", 3),
+            ("face_id_inoperante", 120),
+            ("pantalla_cambiada", 80),
+            ("pantalla_rota", 120),
+            ("camara_o_audio", 80),
+            ("trasera_rota", 50),
+            ("bateria_cambiada", 40),
         ],
     )
-    def test_peso_de_cada_flag(self, flag, peso):
-        assert IPHONE.score_penalty({"flags": [flag]}) == peso
+    def test_custo_de_cada_flag(self, flag, custo):
+        assert IPHONE.reference_discount_eur({"flags": [flag]}) == custo
 
     def test_tabela_completa(self):
-        # Nenhum peso alem dos sete: flag grave zera pela condicao e nao pode
-        # aparecer aqui, senao descontaria duas vezes a mesma coisa.
-        assert set(_PESOS) == {
-            "face_id_inoperante", "pantalla_cambiada", "pantalla_rota",
-            "camara_o_audio", "trasera_rota", "bateria_cambiada",
-            "precintado_o_garantia",
-        }
+        assert _PESOS == {"precintado_o_garantia": 3}
 
     def test_trasera_doi_menos_que_a_frente(self):
-        frente = IPHONE.score_penalty({"flags": ["pantalla_rota"]})
-        tras = IPHONE.score_penalty({"flags": ["trasera_rota"]})
-        assert tras > frente
+        frente = IPHONE.reference_discount_eur({"flags": ["pantalla_rota"]})
+        tras = IPHONE.reference_discount_eur({"flags": ["trasera_rota"]})
+        assert tras < frente
 
-    def test_flags_somam(self):
-        assert IPHONE.score_penalty(
+    def test_componentes_diferentes_somam(self):
+        assert IPHONE.reference_discount_eur(
             {"flags": ["pantalla_cambiada", "trasera_rota"]}
-        ) == -16
+        ) == 130
 
-    def test_flag_grave_nao_tem_peso(self):
-        assert IPHONE.score_penalty({"flags": ["icloud_bloqueado"]}) == 0
-        assert IPHONE.score_penalty({"flags": ["imei_bloqueado"]}) == 0
+    def test_duas_flags_da_tela_cobram_so_o_maior_custo(self):
+        assert IPHONE.reference_discount_eur(
+            {"flags": ["pantalla_cambiada", "pantalla_rota"]}
+        ) == 120
+
+    def test_flag_grave_nao_tem_custo(self):
+        assert IPHONE.reference_discount_eur({"flags": ["icloud_bloqueado"]}) == 0
+        assert IPHONE.reference_discount_eur({"flags": ["imei_bloqueado"]}) == 0
 
     @pytest.mark.parametrize(
-        "saude,esperado",
-        [(72, -6), (79, -6), (80, 0), (88, 0), (94, 0), (95, 3), (100, 3)],
+        "saude,custo",
+        [(72, 80), (79, 80), (80, 0), (88, 0), (94, 0), (95, 0), (100, 0)],
     )
-    def test_saude_da_bateria(self, saude, esperado):
-        assert IPHONE.score_penalty({"battery_health_pct": saude}) == esperado
+    def test_saude_da_bateria_reduz_referencia(self, saude, custo):
+        assert IPHONE.reference_discount_eur({"battery_health_pct": saude}) == custo
+
+    @pytest.mark.parametrize("saude,bonus", [(79, 0), (94, 0), (95, 3), (100, 3)])
+    def test_so_bateria_muito_saudavel_da_bonus(self, saude, bonus):
+        assert IPHONE.score_penalty({"battery_health_pct": saude}) == bonus
 
     def test_saude_ausente_e_neutra(self):
         # A maioria dos anuncios nao cita, e penalizar a omissao viraria um
@@ -300,6 +302,7 @@ class TestPesos:
         assert IPHONE.score_penalty({}) == 0
         assert IPHONE.score_penalty({"battery_health_pct": None}) == 0
         assert IPHONE.score_penalty({"battery_health_pct": "no informada"}) == 0
+        assert IPHONE.reference_discount_eur({}) == 0
 
     def test_flag_desconhecida_nao_quebra(self):
         assert IPHONE.score_penalty({"flags": ["cosa_que_no_existe"]}) == 0

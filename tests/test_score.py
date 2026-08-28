@@ -107,7 +107,7 @@ class TestReferencePrices:
 
     def _chamar(self, session, excluir="nenhum", profile_key="iphone", cfg=None):
         return reference_prices(session, cfg, self._KEY, Analysis.variant_key,
-                                excluir, profile_key)
+                                excluir, profile_key, "bom")
 
     def test_fora_da_janela_de_90_dias_nao_conta(self, sf, cfg):
         with sf() as s:
@@ -232,7 +232,7 @@ class TestReferencePrices:
             assert self._chamar(s, cfg=cfg) == []
             assert reference_prices(s, cfg, "iphone_13_pro_256",
                                     Analysis.variant_key, "nenhum",
-                                    "iphone") == [500.0]
+                                    "iphone", "bom") == [500.0]
 
 
 # --- cobertura ---------------------------------------------------------------
@@ -315,7 +315,7 @@ class TestComputeReference:
         assert analysis.ref_price == 300.0
         assert analysis.ref_count == 5
 
-    def test_a_chave_fina_magra_cai_para_a_grossa(self, sf, cfg):
+    def test_a_chave_fina_magra_nao_cai_para_a_grossa(self, sf, cfg):
         with sf() as s:
             busca = make_search(s)
             listing, analysis = self._alvo(s, busca, variant=self._VARIANT,
@@ -326,9 +326,9 @@ class TestComputeReference:
                 _comparavel(s, busca, price=preco, dias=4 + i,
                             fallback_key=self._FALLBACK)
             compute_reference(s, cfg, listing, analysis)
-        assert analysis.ref_kind == "fallback"
-        assert analysis.ref_price == 170.0
-        assert analysis.ref_count == 5
+        assert analysis.ref_kind == "none"
+        assert analysis.ref_price is None
+        assert analysis.ref_count == 2
 
     def test_sem_amostra_mas_com_fluxo_espera(self, sf, cfg):
         with sf() as s:
@@ -343,8 +343,8 @@ class TestComputeReference:
             compute_reference(s, cfg, listing, analysis)
         assert analysis.ref_kind == "none"
         assert analysis.ref_price is None
-        # o parcial da chave com MAIS amostras e o que fica, para o painel
-        assert analysis.ref_count == 3
+        # Existindo chave fina, a grossa nao e comparavel: o parcial seguro e 2.
+        assert analysis.ref_count == 2
 
     def test_sem_amostra_e_sem_fluxo_e_carona(self, sf, cfg):
         with sf() as s:
@@ -386,6 +386,217 @@ class TestComputeReference:
             _comparavel(s, busca, price=300.0, dias=9, variant_key=self._VARIANT)
             compute_reference(s, cfg, listing, analysis)
         assert (analysis.ref_kind, analysis.ref_count) == ("exact", 5)
+
+    def test_variante_exata_magra_nao_mistura_capacidades_no_fallback(self,
+                                                                     sf, cfg):
+        """128 GB sem amostra nao pode herdar a mediana de 256/512 GB."""
+        with sf() as s:
+            busca = make_search(s)
+            listing, analysis = self._alvo(s, busca, variant=self._VARIANT,
+                                           fallback=self._FALLBACK)
+            for i, preco in enumerate((380.0, 390.0, 400.0, 410.0)):
+                _comparavel(s, busca, price=preco, dias=1 + i,
+                            variant_key=self._VARIANT,
+                            fallback_key=self._FALLBACK)
+            for i, preco in enumerate((700.0, 720.0, 740.0, 760.0, 780.0)):
+                _comparavel(s, busca, price=preco, dias=10 + i,
+                            variant_key="iphone_13_pro_512",
+                            fallback_key=self._FALLBACK)
+
+            compute_reference(s, cfg, listing, analysis)
+
+        assert analysis.ref_kind == "none"
+        assert analysis.ref_price is None
+        assert analysis.ref_count == 4
+
+    def test_condicao_exata_magra_nao_usa_outra_condicao(self, sf, cfg):
+        """Aparelho excelente nao herda margem da amostra classificada bom."""
+        with sf() as s:
+            busca = make_search(s)
+            listing, analysis = self._alvo(s, busca, variant=self._VARIANT)
+            analysis.condition = "excelente"
+            for i, preco in enumerate((410.0, 420.0, 430.0, 440.0)):
+                _comparavel(s, busca, price=preco, dias=1 + i,
+                            variant_key=self._VARIANT,
+                            condition="excelente")
+            for preco in (300.0, 310.0, 320.0, 330.0, 340.0):
+                _comparavel(s, busca, price=preco, variant_key=self._VARIANT,
+                            condition="bom")
+
+            compute_reference(s, cfg, listing, analysis)
+
+        assert analysis.ref_kind == "none"
+        assert analysis.ref_price is None
+        assert analysis.ref_count == 4
+
+    @pytest.mark.parametrize("condition", [None, "unknown"])
+    def test_condicao_desconhecida_usa_apenas_comparaveis_saudaveis(
+            self, sf, cfg, condition):
+        """Ausencia de condicao nao mistura defeitos na mediana saudavel."""
+        with sf() as s:
+            busca = make_search(s)
+            listing, analysis = self._alvo(s, busca, variant=self._VARIANT)
+            analysis.condition = condition
+            for i, (preco, saudavel) in enumerate([
+                (300.0, "bom"), (310.0, "excelente"), (320.0, "novo"),
+                (330.0, "bom"), (340.0, "excelente"),
+            ]):
+                _comparavel(s, busca, price=preco, dias=i,
+                            variant_key=self._VARIANT, condition=saudavel)
+            for i, ruim in enumerate(("regular", "defeito_leve"), start=10):
+                _comparavel(s, busca, price=120.0, dias=i,
+                            variant_key=self._VARIANT, condition=ruim)
+
+            compute_reference(s, cfg, listing, analysis)
+
+        assert analysis.ref_kind == "exact"
+        assert analysis.ref_price == 320.0
+        assert analysis.ref_count == 5
+
+    def test_defeito_leve_sem_custo_conhecido_nao_inventa_ajuste(self, sf, cfg):
+        with sf() as s:
+            busca = make_search(s)
+            listing, analysis = self._alvo(s, busca, variant=self._VARIANT)
+            analysis.condition = "defeito_leve"
+            analysis.extracted = json.dumps({"defects": ["defeito incomum"]})
+            for i in range(5):
+                _comparavel(s, busca, price=400.0, dias=i,
+                            variant_key=self._VARIANT, condition="bom")
+
+            compute_reference(s, cfg, listing, analysis)
+
+        assert analysis.ref_kind == "none"
+        assert analysis.ref_price is None
+        assert analysis.ref_count == 5
+
+
+class TestScore001CasosComerciais:
+    """Vereditos 1-9 do dono do bot, no limite de SCORE-001."""
+
+    _VARIANT = "iphone_13_pro_128"
+
+    def _pontuar_caso(self, session, busca, *, price, condition="bom",
+                      extracted=None, is_product=True):
+        listing = make_listing(session, busca, price=price, shipping=True)
+        analysis = _analise(
+            session, listing, variant_key=self._VARIANT,
+            fallback_key="iphone_13_pro", condition=condition,
+            confidence=1.0, is_product=is_product, extracted=extracted,
+        )
+        for i in range(5):
+            _comparavel(session, busca, price=400.0, dias=i,
+                        variant_key=self._VARIANT,
+                        fallback_key="iphone_13_pro", condition="bom")
+        score_analysis(session, cfg=self._cfg, listing=listing,
+                       analysis=analysis)
+        return analysis
+
+    @pytest.fixture(autouse=True)
+    def _recebe_cfg(self, cfg):
+        self._cfg = cfg
+
+    def test_1_saudavel_usa_mesma_variante_capacidade_e_condicao(self, sf):
+        with sf() as s:
+            busca = make_search(s)
+            listing = make_listing(s, busca, price=320.0, shipping=True)
+            analysis = _analise(s, listing, variant_key=self._VARIANT,
+                                fallback_key="iphone_13_pro", condition="bom",
+                                confidence=1.0)
+            for i in range(5):
+                _comparavel(s, busca, price=400.0, dias=i,
+                            variant_key=self._VARIANT,
+                            fallback_key="iphone_13_pro", condition="bom")
+            for i in range(5):
+                _comparavel(s, busca, price=180.0, dias=10 + i,
+                            variant_key=self._VARIANT,
+                            fallback_key="iphone_13_pro",
+                            condition="defeito_leve")
+
+            score_analysis(s, self._cfg, listing, analysis)
+
+        assert analysis.ref_kind == "exact"
+        assert analysis.ref_price == 400.0
+        assert analysis.discount_pct == 0.2
+        assert analysis.score == 84
+
+    def test_2_face_id_quebrado_sem_desconto_suficiente_nao_alerta(self, sf):
+        with sf() as s:
+            analysis = self._pontuar_caso(
+                s, make_search(s), price=280.0, condition="defeito_leve",
+                extracted={"flags": ["face_id_inoperante"]},
+            )
+        assert analysis.ref_price == 280.0  # 400 - custo estimado de 120 EUR
+        assert analysis.discount_pct == 0.0
+        assert analysis.score < 70
+
+    def test_3_face_id_quebrado_com_desconto_excepcional_alerta_com_nota(self,
+                                                                        sf):
+        with sf() as s:
+            analysis = self._pontuar_caso(
+                s, make_search(s), price=210.0, condition="defeito_leve",
+                extracted={"flags": ["face_id_inoperante"]},
+            )
+        assert analysis.ref_price == 280.0
+        assert analysis.discount_pct == 0.25
+        assert analysis.score >= 70
+        assert "face_id_inoperante" in json.loads(analysis.extracted)["flags"]
+
+    def test_4_bateria_degradada_reduz_referencia_antes_da_margem(self, sf):
+        with sf() as s:
+            analysis = self._pontuar_caso(
+                s, make_search(s), price=256.0, condition="defeito_leve",
+                extracted={"battery_health_pct": 75},
+            )
+        assert analysis.ref_price == 320.0  # 400 - troca estimada em 80 EUR
+        assert analysis.discount_pct == 0.2
+        assert analysis.score == 84
+
+    def test_5_tela_trincada_reduz_referencia_antes_da_margem(self, sf):
+        with sf() as s:
+            analysis = self._pontuar_caso(
+                s, make_search(s), price=224.0, condition="defeito_leve",
+                extracted={"flags": ["pantalla_rota"]},
+            )
+        assert analysis.ref_price == 280.0  # 400 - troca estimada em 120 EUR
+        assert analysis.discount_pct == 0.2
+        assert analysis.score == 84
+
+    def test_6_peca_nao_original_reduz_referencia_e_preserva_nota(self, sf):
+        with sf() as s:
+            analysis = self._pontuar_caso(
+                s, make_search(s), price=256.0, condition="defeito_leve",
+                extracted={"flags": ["pantalla_cambiada"]},
+            )
+        assert analysis.ref_price == 320.0  # desvalorizacao estimada em 80 EUR
+        assert analysis.discount_pct == 0.2
+        assert analysis.score == 84
+        assert "pantalla_cambiada" in json.loads(analysis.extracted)["flags"]
+
+    @pytest.mark.parametrize("flag", ["icloud_bloqueado", "imei_bloqueado"])
+    def test_7_bloqueio_icloud_ou_imei_nunca_alerta(self, sf, flag):
+        with sf() as s:
+            analysis = self._pontuar_caso(
+                s, make_search(s), price=120.0, condition="defeito_grave",
+                extracted={"flags": [flag]},
+            )
+        assert analysis.score == 0
+
+    def test_8_aparelho_que_nao_liga_nunca_alerta(self, sf):
+        with sf() as s:
+            analysis = self._pontuar_caso(
+                s, make_search(s), price=120.0, condition="defeito_grave",
+                extracted={"flags": ["no_enciende"]},
+            )
+        assert analysis.score == 0
+
+    def test_9_replica_nunca_alerta(self, sf):
+        with sf() as s:
+            analysis = self._pontuar_caso(
+                s, make_search(s), price=120.0, is_product=False,
+                extracted={"flags": ["replica"]},
+            )
+        assert analysis.status == "skipped"
+        assert analysis.score is None
 
 
 # --- curvas ------------------------------------------------------------------
@@ -522,12 +733,13 @@ class TestAjustes:
         assert _pontuar(320.0, 400.0,
                         extracted={"inconsistencies": ["x"]}).score == self._BASE - 12
 
-    def test_defeito_leve_desconta_15(self):
+    def test_defeito_leve_nao_recebe_desconto_arbitrario_de_pontos(self):
+        # O custo concreto ja reduziu ref_price em compute_reference.
         assert _pontuar(320.0, 400.0,
-                        condition="defeito_leve").score == self._BASE - 15
+                        condition="defeito_leve").score == self._BASE
 
-    def test_regular_desconta_8(self):
-        assert _pontuar(320.0, 400.0, condition="regular").score == self._BASE - 8
+    def test_regular_e_julgado_contra_a_propria_condicao(self):
+        assert _pontuar(320.0, 400.0, condition="regular").score == self._BASE
 
     def test_o_menu_de_estado_nao_compra_nota(self):
         # o bonus de novo/excelente morreu: um clique que ninguem confere nao
@@ -536,11 +748,9 @@ class TestAjustes:
         for clicado in ("novo", "excelente", "bom"):
             assert _pontuar(320.0, 400.0, condition=clicado).score == base
 
-    def test_o_perfil_traz_o_peso_do_proprio_produto(self):
-        # o score generico nao conhece campo de produto nenhum: ele PERGUNTA
-        # ao perfil (aqui, pantalla rota no iPhone = -8).
+    def test_custo_do_defeito_nao_e_cobrado_duas_vezes_no_score(self):
         assert _pontuar(320.0, 400.0,
-                        extracted={"flags": ["pantalla_rota"]}).score == self._BASE - 8
+                        extracted={"flags": ["pantalla_rota"]}).score == self._BASE
 
     def test_confianca_escala_a_nota(self):
         # 0,6 + 0,4 * 0,4 = 0,76 sobre a curva pura (83,6)

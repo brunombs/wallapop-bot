@@ -8,7 +8,7 @@ ESPANHOL (quem escreve o anuncio e um vendedor espanhol), e o formulario do
 Wallapop oferece valores exatos de capacidade, nao faixas de filtro.
 
 A chave de variante e {modelo}_{capacidade}, ex: iphone_13_128; a saude da
-bateria entra como atributo relevante do score.
+bateria entra como ajuste monetario da referencia.
 
 Os catalogos, regexes e pesos abaixo vem do brief da tarefa (T1.7) e estao
 preservados como foram escritos, porque eles sao a fonte.
@@ -442,39 +442,57 @@ _FLAGS = (
 
 _text_flags = senales_es.construir_text_flags(_FLAGS)
 
-# Pesos em pontos do score (0-100), do dono ("pega um pouco mais leve de
-# maneira geral"). As flags GRAVES nao aparecem aqui de proposito: elas zeram
-# pela condicao, e somar peso seria descontar duas vezes a mesma coisa.
-#
-# `pantalla_rota` (-8) doi MENOS que `pantalla_cambiada` (-12) porque a troca de
-# tela de iPhone e barata e o aparelho trincado e justamente o que se compra
-# para revender. Num iPad a relacao se inverte, e e por isso que o peso e do
-# perfil e nao da tabela.
+# Pontos ficam apenas para sinais positivos que nao representam reparo. Defeito
+# recuperavel usa a tabela monetaria abaixo; defeito grave zera pela condicao.
 _PESOS: dict[str, int] = {
-    "face_id_inoperante": -13,
-    "pantalla_cambiada": -12,
-    "pantalla_rota": -8,
-    "camara_o_audio": -7,
-    "trasera_rota": -4,
-    "bateria_cambiada": -4,
     "precintado_o_garantia": 3,
 }
 
+# Custos/desvalorizacoes conservadores para o piloto, em euros. Ao contrario
+# dos antigos pontos arbitrarios, estes valores reduzem o PRECO-ALVO antes da
+# margem. Agrupamos sinais da mesma peca para nao cobrar duas telas quando o
+# anuncio diz ao mesmo tempo "rota" e "no original".
+_REFERENCE_DISCOUNTS_EUR: dict[str, float] = {
+    "face_id_inoperante": 120.0,
+    "pantalla_cambiada": 80.0,
+    "pantalla_rota": 120.0,
+    "camara_o_audio": 80.0,
+    "trasera_rota": 50.0,
+    "bateria_cambiada": 40.0,
+}
+
+
+def _reference_discount_eur(ext: dict) -> float:
+    flags = set(ext.get("flags") or [])
+    total = 0.0
+    if "face_id_inoperante" in flags:
+        total += _REFERENCE_DISCOUNTS_EUR["face_id_inoperante"]
+    total += max(
+        (_REFERENCE_DISCOUNTS_EUR[f]
+         for f in ("pantalla_cambiada", "pantalla_rota") if f in flags),
+        default=0.0,
+    )
+    for flag in ("camara_o_audio", "trasera_rota", "bateria_cambiada"):
+        if flag in flags:
+            total += _REFERENCE_DISCOUNTS_EUR[flag]
+
+    saude = _to_int(ext.get("battery_health_pct"))
+    if saude is not None and saude < 80:
+        total += 80.0
+    return total
+
 
 def _score_penalty(ext: dict) -> float:
-    """Soma dos sinais mais a saude da bateria.
+    """Bonus comercial que nao representa custo de reparo.
 
-    Entre 80% e 94% nao muda nada, e AUSENTE tambem nao: a maioria dos anuncios
-    nao cita, e penalizar a omissao viraria um desconto sistematico em cima do
-    silencio comum.
+    Custos e desvalorizacoes agora saem da referencia por
+    `_reference_discount_eur`; deixa-los tambem aqui cobraria o defeito duas
+    vezes. Saude ausente ou entre 80% e 94% continua neutra.
     """
     total = float(sum(_PESOS.get(f, 0) for f in ext.get("flags") or []))
     saude = _to_int(ext.get("battery_health_pct"))
-    if saude is not None:
-        if saude < 80:
-            total -= 6
-        elif saude >= 95:
-            total += 3
+    if saude is not None and saude >= 95:
+        total += 3
     return total
 
 
@@ -537,6 +555,7 @@ PROFILE = ProductProfile(
     grave_defect_rx=_GRAVE_RX,
     text_flags=_text_flags,
     score_penalty=_score_penalty,
+    reference_discount_eur=_reference_discount_eur,
     out_of_scope=_out_of_scope,
     label=_label,
     corroborate=_corroborate,
