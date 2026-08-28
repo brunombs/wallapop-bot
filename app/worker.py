@@ -340,12 +340,12 @@ class Worker(threading.Thread):
                 try:
                     if not search.baseline_done:
                         run_baseline(self._sf, contado, search.id, cfg_da_vez,
-                                     heartbeat=self._heartbeat)
+                                     heartbeat=self._heartbeat, pool=self.pool)
                         self._varredura_limpa(search.id)
                     elif incremental_due(search, now):
                         antes = contado.itens
                         run_incremental(self._sf, contado, search.id, cfg_da_vez,
-                                        heartbeat=self._heartbeat)
+                                        heartbeat=self._heartbeat, pool=self.pool)
                         self._registra_incremental(search.id,
                                                    contado.itens - antes)
                         # So quem VARREU limpo zera o nivel: uma busca que nem
@@ -381,7 +381,7 @@ class Worker(threading.Thread):
                     break
                 try:
                     run_full_sweep(self._sf, contado, search.id, cfg_da_vez,
-                                   heartbeat=self._heartbeat)
+                                   heartbeat=self._heartbeat, pool=self.pool)
                     self._varredura_limpa(search.id)
                 except WallapopBlocked as exc:
                     cortou = self._bloquear(search.id, exc, cortou)

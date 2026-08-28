@@ -517,6 +517,54 @@ def listings_page(request: Request, msg: str = "", search_id: int = 0,
                  "status": status, "min_score": min_score, "q": q})
 
 
+@router.get("/listings/review")
+def listing_review_page(request: Request, msg: str = ""):
+    """Mostra filas simples para revisar as analises mais recentes."""
+    with _sf(request)() as s:
+        latest = (select(Analysis.listing_id,
+                         func.max(Analysis.id).label("aid"))
+                  .where(Analysis.status == "done")
+                  .group_by(Analysis.listing_id).subquery())
+        # Analysis nao guarda search_id. Assim como o PROD-003, usamos a
+        # primeira associacao como a busca de origem historica do anuncio.
+        first_search_id = (
+            select(ListingSearch.search_id)
+            .where(ListingSearch.listing_id == Listing.id)
+            .order_by(ListingSearch.first_seen_at, ListingSearch.search_id)
+            .limit(1)
+            .correlate(Listing)
+            .scalar_subquery()
+        )
+        base_query = (
+            select(Listing, Analysis, Search)
+            .join(latest, latest.c.listing_id == Listing.id)
+            .join(Analysis, Analysis.id == latest.c.aid)
+            .join(Search, Search.id == first_search_id)
+        )
+        order = (Listing.first_seen_at.desc(), Listing.id)
+        unevaluated = s.execute(
+            base_query.where(
+                Analysis.is_product.is_(True),
+                Analysis.human_verdict.is_(None),
+            ).order_by(*order).limit(200)
+        ).all()
+        below_cutoff = s.execute(
+            base_query.where(
+                Analysis.score.is_not(None),
+                Analysis.score < Search.min_score,
+            ).order_by(*order).limit(200)
+        ).all()
+    return templates.TemplateResponse(
+        request=request,
+        name="listing_review.html",
+        context={
+            "msg": msg,
+            "unevaluated": unevaluated,
+            "below_cutoff": below_cutoff,
+        },
+    )
+
+
 @router.get("/listings/{listing_id}")
 def listing_page(request: Request, listing_id: str, msg: str = ""):
     with _sf(request)() as s:
@@ -534,6 +582,7 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
             .join(ListingSearch, ListingSearch.search_id == Search.id)
             .where(ListingSearch.listing_id == listing_id)
             .order_by(Search.created_at, Search.id)).scalars().all()
+    evaluation = next((a for a in analyses if a.status == "done"), None)
     chart = price_svg([(p.observed_at, p.price) for p in points])
     attrs = json.loads(listing.attrs or "{}")
     analyses_view = [{"a": a,
@@ -543,7 +592,8 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
     return templates.TemplateResponse(
         request=request, name="listing.html",
         context={"msg": msg, "l": listing, "attrs": attrs, "searches": searches,
-                 "analyses": analyses_view, "chart": chart})
+                 "analyses": analyses_view, "evaluation": evaluation,
+                 "chart": chart})
 
 
 @router.post("/listings/{listing_id}/discard")
@@ -559,6 +609,47 @@ def discard_listing(request: Request, listing_id: str):
         s.commit()
     return _redirect(f"/listings/{listing_id}",
                      "Anuncio descartado, nao sera mais notificado.")
+
+
+@router.post("/listings/{listing_id}/evaluate")
+def evaluate_listing(request: Request, listing_id: str,
+                     veredito: str = Form(...),
+                     observacao: str = Form("")):
+    """Registra feedback diagnostico sobre a analise concluida mais recente."""
+    if veredito not in {"boa", "ruim"}:
+        return _redirect(f"/listings/{listing_id}", "Avaliacao invalida.")
+    with _sf(request)() as s:
+        listing = s.get(Listing, listing_id)
+        if listing is None:
+            return _redirect("/listings", "Anuncio nao encontrado.")
+        analysis = s.execute(
+            select(Analysis).where(
+                Analysis.listing_id == listing_id,
+                Analysis.status == "done",
+            ).order_by(Analysis.created_at.desc(), Analysis.id.desc())
+        ).scalars().first()
+        if analysis is None:
+            return _redirect(f"/listings/{listing_id}",
+                             "Anuncio ainda nao tem analise concluida.")
+        # A primeira associacao e a origem historica do anuncio. Consultamos o
+        # limiar apenas aqui e copiamos o numero; mudancas futuras na busca nao
+        # alteram a avaliacao ja registrada.
+        search = s.execute(
+            select(Search)
+            .join(ListingSearch, ListingSearch.search_id == Search.id)
+            .where(ListingSearch.listing_id == listing_id)
+            .order_by(ListingSearch.first_seen_at, Search.id)
+        ).scalars().first()
+        if search is None:
+            return _redirect(f"/listings/{listing_id}",
+                             "Anuncio sem busca vinculada.")
+        analysis.human_verdict = veredito
+        analysis.human_note = observacao.strip() or None
+        analysis.evaluated_at = utcnow()
+        analysis.evaluation_score = analysis.score
+        analysis.evaluation_min_score = search.min_score
+        s.commit()
+    return _redirect(f"/listings/{listing_id}", "Avaliacao registrada.")
 
 
 @router.get("/system")

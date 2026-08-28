@@ -20,7 +20,6 @@ log = logging.getLogger(__name__)
 
 API_BASE = "https://api.telegram.org/bot{token}/{method}"
 SEND_SPACING_S = 3.0
-MAX_SEND_ATTEMPTS = 5
 
 # Erros que são do TÓPICO, e não do chat. A distinção existe porque o RAIO da
 # consequência é outro: um fórum concentra num chat só o que antes eram N
@@ -346,7 +345,7 @@ class TelegramSender(threading.Thread):
                 return 0
             ids = s.execute(
                 select(Notification.id)
-                .where(Notification.status == "pending")
+                .where(Notification.status.in_(("pending", "delivery_unknown")))
                 .order_by(Notification.score.desc().nullslast(),
                           Notification.created_at)
                 .limit(5)).scalars().all()
@@ -354,6 +353,12 @@ class TelegramSender(threading.Thread):
         for notification_id in ids:
             with self._sf() as s:
                 notification = s.get(Notification, notification_id)
+                # A API do Telegram não oferece uma chave de idempotência. Se
+                # o processo morrer depois do HTTP, mas antes do commit final,
+                # não há como saber se o alerta chegou. Persistimos essa janela
+                # antes da chamada e, por decisão de produto, reenviamos depois.
+                notification.status = "delivery_unknown"
+                s.commit()
                 data = self._send(token, notification)
                 if data.get("ok"):
                     notification.status = "sent"
@@ -364,6 +369,7 @@ class TelegramSender(threading.Thread):
                 else:
                     retry_after = (data.get("parameters") or {}).get("retry_after")
                     if retry_after:
+                        notification.status = "pending"
                         s.commit()
                         self._sleep(float(retry_after))
                         return sent
@@ -377,8 +383,11 @@ class TelegramSender(threading.Thread):
                     if _falha_e_do_topico(erro) and notification.topic_id is not None:
                         notification.status = "failed"
                         self._alarme_de_topico(s, notification)
-                    elif notification.attempts >= MAX_SEND_ATTEMPTS:
-                        notification.status = "failed"
+                    else:
+                        # Falhas não classificadas podem ser temporárias (rede,
+                        # 5xx, rate limit sem retry_after). Tentativas servem ao
+                        # diagnóstico, não para descartar definitivamente.
+                        notification.status = "pending"
                     s.commit()
             self._sleep(SEND_SPACING_S)
         return sent

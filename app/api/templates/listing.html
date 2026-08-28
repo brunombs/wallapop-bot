@@ -24,6 +24,20 @@
 <h2>Historico de preco</h2>
 {% if chart %}{{ chart|safe }}{% else %}<p>um unico preco registrado</p>{% endif %}
 <h2>Analises da IA</h2>
+{% if evaluation %}
+<fieldset>
+<legend>Avaliacao humana</legend>
+{% if evaluation.human_verdict %}
+<p>Atual: <span class="badge">{{ evaluation.human_verdict }}</span>
+{% if evaluation.evaluated_at %} em {{ evaluation.evaluated_at.strftime("%d/%m %H:%M") }}{% endif %}</p>
+{% endif %}
+<form method="post" action="/listings/{{ l.id }}/evaluate">
+<p><input type="text" name="observacao" value="{{ evaluation.human_note or '' }}" placeholder="Observacao opcional" aria-label="Observacao da avaliacao"></p>
+<button type="submit" name="veredito" value="boa">Boa</button>
+<button type="submit" name="veredito" value="ruim">Ruim</button>
+</form>
+</fieldset>
+{% endif %}
 {% for item in analyses %}
 <fieldset>
 <legend><span class="score {{ 'hot' if item.a.score and item.a.score >= 85 else ('good' if item.a.score and item.a.score >= 70 else 'meh') }}">{{ item.a.score if item.a.score is not none else "?" }}</span>

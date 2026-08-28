@@ -12,7 +12,7 @@ from datetime import timedelta
 
 from sqlalchemy import or_, select
 
-from app.ai.confirm import confirm_batch
+from app.ai.confirm import confirm_batch, confirm_in_session
 from app.ai.extract import extract_batch
 from app.ai.providers import AllProvidersExhausted
 from app.ai.score import rescore, score_analysis
@@ -255,7 +255,7 @@ def _queda_do_par(notif: Notification | None, listing: Listing,
 
 
 def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
-                      enqueue=None, pontuar=None) -> int | None:
+                      enqueue=None, pontuar=None, pool=None) -> int | None:
     """Queda de preco e o sinal mais forte de oportunidade. Porte de
     reaberturas.py:handle_price_drops da OLX (T1.16).
 
@@ -264,9 +264,9 @@ def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
     continua no caminho caro da extracao normal (a T1.16 nao muda isso, so o
     que acontece DEPOIS que ele ja foi extraido uma vez).
 
-    Com retrato pronto, tudo aqui e de graca: repontua na hora
-    (`score_analysis`, sem gastar IA) e reabre o alerta em cada busca
-    vinculada, reutilizando a MESMA linha de `Notification` por par (indice
+    Com retrato pronto, a REPONTUACAO e de graca (`score_analysis`, sem IA).
+    Se alguma busca puder receber o novo preco, a confirmacao premium roda
+    antes de reabrir o alerta na MESMA linha de `Notification` por par (indice
     unico da migracao 007), nunca duplicando.
     """
     if enqueue is None:
@@ -297,6 +297,7 @@ def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
         return 0
 
     count = 0
+    confirmacao_tentada = False
     for search in buscas_vinculadas(session, listing.id):
         if not search.notify_enabled:  # sensor nunca realerta (T1.15)
             continue
@@ -310,6 +311,15 @@ def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
             continue
         if not should_notify(session, listing, search, analysis.score):
             continue
+        if not confirmacao_tentada:
+            try:
+                confirm_in_session(session, pool, cfg, [(listing, analysis)])
+            except Exception:  # noqa: BLE001 - fail-open por decisao de produto
+                logger.warning("Confirmacao premium indisponivel na queda de preco "
+                               "do anuncio %s", listing.id)
+            confirmacao_tentada = True
+        if analysis.deal_confirmed is False:
+            continue
         enqueue(session, listing, analysis,
                reason=("new" if action == "enqueue" else "price_drop"),
                search=search, realert=(action == "realert"))
@@ -318,11 +328,12 @@ def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
 
 
 def notificar_vinculo_novo(session, listing: Listing, search: Search,
-                           enqueue=None) -> bool:
-    """Busca que acabou de vincular um anuncio ja analisado alerta sem gastar IA.
+                           enqueue=None, pool=None, cfg: Config | None = None) -> bool:
+    """Aplica uma busca nova ao retrato existente, sem repetir a extracao.
 
-    A extracao e por anuncio e ja aconteceu na busca que o viu primeiro; aqui so
-    se aplica o corte desta busca ao veredito que ja existe.
+    A extracao e por anuncio e ja aconteceu na busca que o viu primeiro. Um
+    selo premium existente e reutilizado; sem selo, apenas a confirmacao roda
+    antes de aplicar o corte desta busca.
     """
     if enqueue is None:
         from app.telegram import enqueue_alert as enqueue
@@ -333,13 +344,18 @@ def notificar_vinculo_novo(session, listing: Listing, search: Search,
         .order_by(Analysis.id.desc()).limit(1)).scalars().first()
     if analysis is None:
         return False
-    # A confirmacao premium veta o ENVIO, e o veto vale para toda busca que
-    # vincular este anuncio depois, nao so para a primeira que o pontuou
-    # (T1.14): sem este portao, uma segunda busca ligada ao mesmo anuncio
-    # alertaria um anuncio que o juiz ja rejeitou explicitamente.
-    if analysis.deal_confirmed is False:
-        return False
     if not should_notify(session, listing, search, analysis.score):
+        return False
+    # Um selo existente vale para todas as buscas do mesmo anuncio/retrato.
+    # Sem decisao, este novo vinculo e uma candidatura nova e precisa tentar o
+    # juiz antes de entrar na fila. Falha do juiz continua fail-open.
+    if analysis.deal_confirmed is None:
+        try:
+            confirm_in_session(session, pool, cfg, [(listing, analysis)])
+        except Exception:  # noqa: BLE001 - fail-open por decisao de produto
+            logger.warning("Confirmacao premium indisponivel no novo vinculo "
+                           "do anuncio %s", listing.id)
+    if analysis.deal_confirmed is False:
         return False
     # Para esta busca o anuncio e novidade, qualquer que tenha sido o gatilho da
     # analise que a outra busca ja pagou.

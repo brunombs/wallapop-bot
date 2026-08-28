@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Avaliacao de anuncios</h1>
+
+<h2>Nao avaliados</h2>
+{% if unevaluated %}
+<table>
+<tr><th>Titulo</th><th>Score</th><th>Busca</th><th>Visto em</th></tr>
+{% for listing, analysis, search in unevaluated %}
+<tr>
+  <td><a href="/listings/{{ listing.id }}">{{ listing.title }}</a></td>
+  <td>{{ analysis.score if analysis.score is not none else "?" }}</td>
+  <td>{{ search.name }}</td>
+  <td>{{ listing.first_seen_at.strftime("%d/%m %H:%M") }}</td>
+</tr>
+{% endfor %}
+</table>
+{% else %}
+<p>Nenhuma analise aguardando avaliacao.</p>
+{% endif %}
+
+<h2>Abaixo do corte</h2>
+{% if below_cutoff %}
+<table>
+<tr><th>Titulo</th><th>Score / corte</th><th>Busca</th><th>Visto em</th></tr>
+{% for listing, analysis, search in below_cutoff %}
+<tr>
+  <td><a href="/listings/{{ listing.id }}">{{ listing.title }}</a></td>
+  <td>{{ analysis.score }} / {{ search.min_score }}</td>
+  <td>{{ search.name }}</td>
+  <td>{{ listing.first_seen_at.strftime("%d/%m %H:%M") }}</td>
+</tr>
+{% endfor %}
+</table>
+{% else %}
+<p>Nenhuma analise abaixo do corte.</p>
+{% endif %}
+{% endblock %}

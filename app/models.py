@@ -209,6 +209,13 @@ class Analysis(Base):
     discount_pct: Mapped[float | None] = mapped_column(default=None)
     score: Mapped[int | None] = mapped_column(default=None)
     score_version: Mapped[int | None] = mapped_column(default=None)
+    # Feedback do modo sombra. E puramente diagnostico: score e limiar sao
+    # COPIAS do instante da avaliacao, nunca entradas da regua de pontuacao.
+    human_verdict: Mapped[str | None] = mapped_column(String(4), default=None)
+    human_note: Mapped[str | None] = mapped_column(Text, default=None)
+    evaluated_at: Mapped[datetime | None] = mapped_column(default=None)
+    evaluation_score: Mapped[int | None] = mapped_column(default=None)
+    evaluation_min_score: Mapped[int | None] = mapped_column(default=None)
     # o portao premium (T1.14): None = nunca julgado, e nao "reprovado"
     deal_confirmed: Mapped[bool | None] = mapped_column(default=None)
     confirm_reason: Mapped[str | None] = mapped_column(Text, default=None)

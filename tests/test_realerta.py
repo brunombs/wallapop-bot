@@ -13,7 +13,7 @@ from app.db import utcnow
 from app.models import Analysis, Notification, Search
 from app.sweeps import run_baseline, run_full_sweep
 from tests.factories import make_listing, make_search
-from tests.fakes import FakeWallapopClient, item, nota_fixa
+from tests.fakes import FakePool, FakeWallapopClient, item, nota_fixa
 
 
 # --- _price_drop_action: maquina de estados pura ----------------------------
@@ -141,6 +141,31 @@ def test_realerta_reusa_a_mesma_linha_nao_duplica(sf, cfg):
         assert n.reason == "price_drop"
         assert "PRECO CAIU" in n.text
         assert "100€ para 80€" in n.text or "100" in n.text
+
+
+def test_queda_de_preco_passa_pelo_juiz_antes_de_realertar(sf, cfg):
+    with sf() as s:
+        search = make_search(s, price_drop_pct=10, min_score=70)
+        listing = make_listing(s, search, price=80.0)
+        analysis = _analise_pronta(listing)
+        s.add(analysis)
+        s.add(Notification(listing_id=listing.id, search_id=search.id,
+                           chat_id=search.chat_id, reason="new",
+                           text="texto antigo", score=80, price_at=100.0,
+                           status="sent"))
+        s.flush()
+        pool = FakePool([[{"id": listing.id, "confirmado": False,
+                          "motivo": "preco novo exige veto"}]])
+
+        assert handle_price_drop(
+            s, cfg, listing, 100.0, pontuar=nota_fixa(90), pool=pool) == 0
+        s.commit()
+
+    with sf() as s:
+        assert s.query(Analysis).one().deal_confirmed is False
+        notification = s.query(Notification).one()
+        assert (notification.status, notification.text) == (
+            "sent", "texto antigo")
 
 
 def test_enqueue_quando_par_nunca_foi_notificado(sf, cfg):
