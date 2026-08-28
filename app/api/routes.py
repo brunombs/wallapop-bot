@@ -517,6 +517,54 @@ def listings_page(request: Request, msg: str = "", search_id: int = 0,
                  "status": status, "min_score": min_score, "q": q})
 
 
+@router.get("/listings/review")
+def listing_review_page(request: Request, msg: str = ""):
+    """Mostra filas simples para revisar as analises mais recentes."""
+    with _sf(request)() as s:
+        latest = (select(Analysis.listing_id,
+                         func.max(Analysis.id).label("aid"))
+                  .where(Analysis.status == "done")
+                  .group_by(Analysis.listing_id).subquery())
+        # Analysis nao guarda search_id. Assim como o PROD-003, usamos a
+        # primeira associacao como a busca de origem historica do anuncio.
+        first_search_id = (
+            select(ListingSearch.search_id)
+            .where(ListingSearch.listing_id == Listing.id)
+            .order_by(ListingSearch.first_seen_at, ListingSearch.search_id)
+            .limit(1)
+            .correlate(Listing)
+            .scalar_subquery()
+        )
+        base_query = (
+            select(Listing, Analysis, Search)
+            .join(latest, latest.c.listing_id == Listing.id)
+            .join(Analysis, Analysis.id == latest.c.aid)
+            .join(Search, Search.id == first_search_id)
+        )
+        order = (Listing.first_seen_at.desc(), Listing.id)
+        unevaluated = s.execute(
+            base_query.where(
+                Analysis.is_product.is_(True),
+                Analysis.human_verdict.is_(None),
+            ).order_by(*order).limit(200)
+        ).all()
+        below_cutoff = s.execute(
+            base_query.where(
+                Analysis.score.is_not(None),
+                Analysis.score < Search.min_score,
+            ).order_by(*order).limit(200)
+        ).all()
+    return templates.TemplateResponse(
+        request=request,
+        name="listing_review.html",
+        context={
+            "msg": msg,
+            "unevaluated": unevaluated,
+            "below_cutoff": below_cutoff,
+        },
+    )
+
+
 @router.get("/listings/{listing_id}")
 def listing_page(request: Request, listing_id: str, msg: str = ""):
     with _sf(request)() as s:

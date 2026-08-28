@@ -168,3 +168,81 @@ def test_avaliacao_grava_veredito_observacao_data_e_snapshots_congelados(web):
         analysis = s.get(Analysis, analysis_id)
         assert analysis.evaluation_score == 88
         assert analysis.evaluation_min_score == 73
+
+
+def test_fila_de_avaliacao_inclui_nao_avaliado_e_exclui_avaliado(web):
+    client, app = web
+    with app.state.sf() as s:
+        search = make_search(s, name="fila de avaliacao")
+        pendente = make_listing(
+            s, search, id="avaliar1", title="Produto ainda nao avaliado"
+        )
+        avaliado = make_listing(
+            s, search, id="avaliado1", title="Produto ja avaliado"
+        )
+        s.add_all([
+            Analysis(
+                listing_id=pendente.id,
+                trigger="new",
+                status="done",
+                is_product=True,
+                score=82,
+            ),
+            Analysis(
+                listing_id=avaliado.id,
+                trigger="new",
+                status="done",
+                is_product=True,
+                score=84,
+                human_verdict="boa",
+            ),
+        ])
+        s.commit()
+
+    page = client.get("/listings/review")
+
+    assert page.status_code == 200
+    assert "Nao avaliados" in page.text
+    assert "Produto ainda nao avaliado" in page.text
+    assert "Produto ja avaliado" not in page.text
+    assert 'href="/listings/avaliar1"' in page.text
+
+
+def test_fila_abaixo_do_corte_usa_min_score_da_busca_da_analise(web):
+    client, app = web
+    with app.state.sf() as s:
+        search = make_search(s, name="corte 75", min_score=75)
+        abaixo = make_listing(
+            s, search, id="abaixo1", title="Produto abaixo do corte"
+        )
+        no_corte = make_listing(
+            s, search, id="nocorte1", title="Produto exatamente no corte"
+        )
+        s.add_all([
+            Analysis(
+                listing_id=abaixo.id,
+                trigger="new",
+                status="done",
+                is_product=True,
+                score=74,
+                human_verdict="ruim",
+            ),
+            Analysis(
+                listing_id=no_corte.id,
+                trigger="new",
+                status="done",
+                is_product=True,
+                score=75,
+                human_verdict="boa",
+            ),
+        ])
+        s.commit()
+
+    page = client.get("/listings/review")
+
+    assert page.status_code == 200
+    assert "Abaixo do corte" in page.text
+    assert "Produto abaixo do corte" in page.text
+    assert "Produto exatamente no corte" not in page.text
+    assert "74 / 75" in page.text
+    assert 'href="/listings/abaixo1"' in page.text
