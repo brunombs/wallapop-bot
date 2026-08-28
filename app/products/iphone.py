@@ -32,10 +32,14 @@ from app.products.base import ProductProfile, register
 # geracao >= 13, e nao ha entrada nominal para ele.
 _GEN_MIN = 13
 # A maior geracao que a Apple LANCOU e que este catalogo conhece de fato.
-# Geracao acima disto e tratada como REAL (a Apple lanca uma por ano) e herda a
-# capacidade base desta linha: e o que faz o iPhone 18 funcionar no dia em que
-# aparecer no Wallapop.
+# Uma pequena folga acima disto e tratada como REAL (a Apple lanca uma por ano)
+# e herda a capacidade base desta linha: e o que faz o iPhone 18 funcionar no
+# dia em que aparecer no Wallapop.
 _GEN_MAX_CONHECIDA = 17
+# Mantem o auto-suporte por cerca de dois ciclos anuais, sem transformar um
+# numero mal extraido ("iPhone 47") em produto real.
+_GEN_FOLGA_FUTURA = 2
+_GEN_MAX_PLAUSIVEL = _GEN_MAX_CONHECIDA + _GEN_FOLGA_FUTURA
 
 _ANO_POR_GERACAO = {13: 2021, 14: 2022, 15: 2023, 16: 2024, 17: 2025}
 
@@ -93,7 +97,7 @@ def _normalize_model(model: str | None) -> str | None:
     if parsed is None:
         return None
     gen, _sufixo = parsed
-    return m if gen >= _GEN_MIN else None
+    return m if _GEN_MIN <= gen <= _GEN_MAX_PLAUSIVEL else None
 
 
 def _base_storage(model_key: str) -> int | None:
@@ -109,10 +113,10 @@ def _base_storage(model_key: str) -> int | None:
     if parsed is None:
         return None
     gen, sufixo = parsed
-    if gen < _GEN_MIN:
+    if not _GEN_MIN <= gen <= _GEN_MAX_PLAUSIVEL:
         return None
-    # Geracao acima da conhecida cai aqui junto com a 17: herda 256. Se a Apple
-    # subir a base numa geracao futura, a correcao e UMA linha.
+    # Geracao plausivelmente futura cai aqui junto com a 17: herda 256. Se a
+    # Apple subir a base numa geracao futura, a correcao e UMA linha.
     if gen >= 17:
         return 256
     if gen in (15, 16) and sufixo == "pro_max":
@@ -135,6 +139,28 @@ def _snap_storage(gb: int | None) -> int | None:
     return min(_STORAGES, key=lambda s: abs(s - gb))
 
 
+def _storage_acima_do_catalogo(data: dict) -> int | None:
+    """Capacidade bruta acima de qualquer configuracao real conhecida."""
+    bruto = _to_int(data.get("storage_gb"))
+    return bruto if bruto is not None and bruto > max(_STORAGES) else None
+
+
+_STORAGE_GB_RX = re.compile(
+    rf"\b({'|'.join(str(gb) for gb in _STORAGES)})\s*g(?:b)?\b"
+)
+_STORAGE_TB_RX = re.compile(r"\b([12])\s*t(?:b)?\b")
+_STORAGE_CONFLICT = "_storage_conflict"
+
+
+def _storages_declarados(texto: str) -> set[int]:
+    """Capacidades reais citadas com unidade, normalizadas para GB."""
+    encontrados = {int(m.group(1)) for m in _STORAGE_GB_RX.finditer(texto)}
+    encontrados.update(
+        int(m.group(1)) * 1024 for m in _STORAGE_TB_RX.finditer(texto)
+    )
+    return encontrados & set(_STORAGES)
+
+
 # Modelo que EXISTE e que o bot conhece, mas que esta fora do escopo por
 # decisao comercial (geracao 12 ou anterior, e a linha SE inteira). Reconhecer
 # e o que permite ficar calado: sem isto, todo iPhone 12 viraria "catalogo
@@ -146,15 +172,21 @@ _MODELO_ANTIGO_RX = re.compile(
 
 
 def _unknown_spec(data: dict) -> str | None:
-    """O modelo que o catalogo nao reconheceu, e SO ele.
+    """A especificacao que o catalogo nao reconheceu.
 
-    Tres destinos para um modelo que nao vira chave, e a diferenca entre eles e
-    o que o painel mostra:
+    Os destinos de uma especificacao que nao vira chave determinam o que o
+    painel mostra:
 
     - geracao 12 ou anterior (e todo SE): fora de escopo por decisao, silencio;
-    - geracao acima da conhecida: tratada como real, vira chave, nada a avisar;
-    - qualquer outra coisa: aqui, que e o caso do ADR 0018.
+    - ate duas geracoes acima da conhecida: tratada como real, vira chave;
+    - geracao distante, capacidade absurda ou contraditoria: aviso explicito;
+    - qualquer outro modelo: aqui, que e o caso do ADR 0018.
     """
+    if data.get(_STORAGE_CONFLICT):
+        return "capacidade contraditoria"
+    storage_acima = _storage_acima_do_catalogo(data)
+    if storage_acima is not None:
+        return f"capacidade {storage_acima}GB"
     bruto = (data.get("model") or "").strip()
     if not bruto:
         return None
@@ -168,6 +200,9 @@ def _unknown_spec(data: dict) -> str | None:
 def _build_keys(data: dict):
     model = _normalize_model(data.get("model"))
     if model is None:
+        return None, None, []
+    if (data.get(_STORAGE_CONFLICT)
+            or _storage_acima_do_catalogo(data) is not None):
         return None, None, []
     assumed: list[str] = []
     storage = _snap_storage(_to_int(data.get("storage_gb")))
@@ -186,9 +221,8 @@ def _build_keys(data: dict):
     #
     # O piso e a base, e nao a lista de capacidades REAIS de cada modelo,
     # porque a base ja e o que o catalogo sabe responder para toda a linha,
-    # inclusive geracao acima da conhecida. So o lado de BAIXO e decidivel sem
-    # tabela nova: acima da base, capacidade alta demais pode ser configuracao
-    # que o catalogo ainda nao conhece, e chutar ali seria inventar.
+    # inclusive geracao plausivelmente futura. No lado de CIMA, o maior degrau
+    # global conhecido e uma fronteira objetiva: ultrapassa-lo seria inventar.
     if storage is None:
         storage = base
         assumed.append("capacidade")
@@ -351,6 +385,15 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
         else:
             eff["model"] = None
             ev["model"] = "none"
+    storages_strong = _storages_declarados(strong)
+    storages_weak = _storages_declarados(weak)
+    if len(storages_strong | storages_weak) > 1:
+        # Nao escolhe entre a palavra do vendedor e o campo estruturado quando
+        # o proprio anuncio declara duas capacidades reais diferentes.
+        eff[_STORAGE_CONFLICT] = True
+        ev["storage_gb"] = "conflict"
+        return eff, ev
+
     gb = _to_int(data.get("storage_gb"))
     # O eco em TB vale para os DOIS degraus que a Apple vende assim (1 TB e
     # 2 TB): ninguem escreve "2048 gb" num anuncio, e sem isto o aparelho mais

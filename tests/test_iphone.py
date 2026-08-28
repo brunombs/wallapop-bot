@@ -7,7 +7,8 @@ SE tem geracao >= 13), nao por uma linha propria de exclusao.
 Tres destinos para um modelo, e a diferenca entre eles e o que o painel mostra:
 
 - geracao 12 ou anterior (e todo SE): reconhecido e CALADO de proposito;
-- geracao acima da conhecida: tratada como real, vira chave, nada a avisar;
+- geracao plausivelmente acima da conhecida: vira chave, nada a avisar;
+- geracao absurdamente distante: aviso de catalogo incompleto;
 - qualquer outra coisa (galaxy, lixo): aviso de catalogo incompleto.
 
 A bateria segue a do perfil equivalente da OLX, adaptada: aqui o vocabulario e
@@ -157,8 +158,7 @@ class TestCapacidadeBase:
 
 
 class TestGeracaoFutura:
-    """O pedido do dono na OLX vale aqui: iPhone novo funciona sem ninguem
-    abrir este arquivo."""
+    """iPhone novo plausivel funciona sem deploy; numero absurdo nao."""
 
     def test_geracao_acima_da_conhecida_herda_a_base(self):
         futura = _GEN_MAX_CONHECIDA + 1
@@ -178,6 +178,13 @@ class TestGeracaoFutura:
         )
         assert vk == f"iphone_{futura}_512"
         assert assumed == []
+
+    def test_geracao_absurdamente_futura_vira_desconhecido_contavel(self):
+        data = {"model": "iPhone 47 Pro"}
+
+        assert _base_storage("iphone_47_pro") is None
+        assert IPHONE.build_keys(data) == (None, None, [])
+        assert IPHONE.unknown_spec(data) == "modelo iPhone 47 Pro"
 
 
 class TestChaves:
@@ -250,12 +257,11 @@ class TestPisoDeCapacidadePorModelo:
         assert chave == f"{modelo}_{gb}"
         assert "capacidade" not in assumidos
 
-    def test_acima_da_base_nunca_e_rebaixado(self):
-        # So o lado de BAIXO e decidivel sem tabela nova: capacidade alta pode
-        # ser configuracao que o catalogo ainda nao conhece.
-        assert IPHONE.build_keys(
-            {"model": "iphone_13", "storage_gb": 2048}
-        )[0] == "iphone_13_2048"
+    def test_capacidade_acima_do_maior_degrau_vira_desconhecido_contavel(self):
+        data = {"model": "iphone_13", "storage_gb": 4096}
+
+        assert IPHONE.build_keys(data) == (None, None, [])
+        assert IPHONE.unknown_spec(data) is not None
 
 
 class TestLabel:
@@ -313,6 +319,17 @@ class TestCorroboracao:
         )
         assert eff.get("storage_gb") == 128
         assert ev.get("storage_gb") is None
+
+    def test_storage_contraditorio_entre_texto_e_campo_vira_desconhecido(self):
+        eff, ev = IPHONE.corroborate(
+            {"model": "iphone_13", "storage_gb": 128},
+            "iphone 13 128gb precintado",
+            "256gb",
+        )
+
+        assert ev.get("storage_gb") == "conflict"
+        assert IPHONE.build_keys(eff) == (None, None, [])
+        assert IPHONE.unknown_spec(eff) is not None
 
     def test_dois_tera_no_texto_prova_a_capacidade(self):
         eff, ev = IPHONE.corroborate(
