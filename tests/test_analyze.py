@@ -2,6 +2,8 @@
 import json
 from datetime import timedelta
 
+import pytest
+
 from app.ai.analyze import (
     ESPERA_POR_DETALHE_MIN,
     fila_por_perfil,
@@ -91,6 +93,48 @@ def test_com_nota_acima_do_corte_a_busca_vinculada_e_avisada(sf, cfg):
     process_pending(sf, pool, cfg, enqueue=recorder, pontuar=nota_fixa(88))
     assert recorder.calls == [{"listing": listing_id, "score": 88,
                                "reason": "new"}]
+
+
+@pytest.mark.parametrize(
+    "declaracao",
+    [
+        "Se mojo por dentro.",
+        "Se mojó en la piscina.",
+        "Se mojaron durante la lluvia.",
+        "Está mojado y oxidado.",
+        "Se cayo al agua.",
+        "Se cayó al agua.",
+        "Se cayeron al agua.",
+        "Tiene dano por agua.",
+        "Tiene daño por agua.",
+    ],
+)
+def test_prod_001_dano_por_agua_e_defeito_grave_e_nunca_alerta(
+        sf, cfg, declaracao):
+    """Veredito PROD-001 no fluxo real: dano por agua sempre zera a nota."""
+    with sf() as s:
+        search = make_search(s, profile_key="iphone", min_score=70)
+        make_comparaveis(s, search, [380.0, 400.0, 400.0, 420.0, 400.0])
+        listing = make_listing(
+            s, search, price=200.0, detail_fetched=True,
+            description=f"iPhone funcionando. {declaracao}")
+        listing_id = listing.id
+        s.add(Analysis(listing_id=listing_id, trigger="new",
+                       price_at=listing.price, profile_key="iphone"))
+        s.commit()
+
+    # A IA omite o defeito: a protecao precisa vir do texto do vendedor.
+    extraido = _extraido(
+        listing_id, condition="excelente", defects=[], confidence=1.0)
+    recorder = EnqueueRecorder()
+    process_pending(sf, FakePool([[extraido]]), cfg, enqueue=recorder)
+
+    with sf() as s:
+        analysis = s.query(Analysis).filter_by(listing_id=listing_id).one()
+        assert analysis.condition == "defeito_grave"
+        assert analysis.score == 0
+        assert s.query(Notification).count() == 0
+    assert recorder.calls == []
 
 
 def test_reservado_nao_notifica(sf, cfg):

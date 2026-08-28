@@ -218,6 +218,11 @@ class ProductProfile:
     # o MacBook tem. Com os pesos do iPhone chegando, ele acumularia a quirk de
     # cada produto até virar o lugar onde todo produto vaza.
     score_penalty: Callable[[dict], float] = lambda _ext: 0.0
+    # Reducao, em euros, aplicada ao preco de referencia ANTES de calcular a
+    # margem. Serve para defeitos recuperaveis cujo custo/desvalorizacao e
+    # especifico do produto (bateria, tela, biometria, peca nao original).
+    # Zero significa que o perfil nao conhece um ajuste monetario para o caso.
+    reference_discount_eur: Callable[[dict], float] = lambda _ext: 0.0
     # Título -> True quando o anúncio está fora do escopo comercial deste
     # perfil. Consultado na PERSISTÊNCIA, para o anúncio já nascer `skipped` e
     # não gastar a requisição do enriquecimento, que é o recurso escasso.

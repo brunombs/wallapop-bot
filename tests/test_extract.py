@@ -1,5 +1,6 @@
 """Extracao em lote, derivacao deterministica e corroboracao."""
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -12,6 +13,7 @@ from app.ai.extract import (
     payload,
     sanitize_for_prompt,
 )
+from app.ai.providers import ProviderPool
 from app.models import Analysis, Listing
 from app.products import get_profile
 from app.products.rayban import _SEM_GERACAO
@@ -293,6 +295,85 @@ def test_malformada_com_um_anuncio_so_conta_tentativa_e_exclui_o_provedor(sf, cf
     analysis = _analise(sf, ids[0])
     assert (analysis.status, analysis.attempts, analysis.last_provider) == (
         "pending", 1, "m1")
+
+
+def test_resposta_incompleta_nao_vira_recusa_e_usa_o_proximo_modelo(sf, cfg):
+    """Sem `is_target`, `bool(None)` recusava o produto silenciosamente."""
+    ids = _pendentes(sf, "iphone")
+    alvo = ids[0]
+
+    class _Resposta:
+        status_code = 200
+        text = ""
+
+        def __init__(self, conteudo):
+            self.conteudo = conteudo
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [
+                {"text": self.conteudo},
+            ]}}]}
+
+    class _Http:
+        def __init__(self):
+            self.responses = [
+                _Resposta(json.dumps([{"id": alvo, "confidence": 0.9}])),
+                _Resposta(json.dumps([_extraido(alvo)])),
+            ]
+            self.calls = []
+
+        def post(self, url, json=None, headers=None):
+            self.calls.append(url)
+            return self.responses.pop(0)
+
+    http = _Http()
+    pool = ProviderPool(
+        replace(cfg, gemini_api_key="fake",
+                gemini_analyze_models="m1:2:0,m2:2:0"),
+        sf, http=http, sleep=lambda _s: None,
+    )
+
+    assert extract_batch(sf, pool, cfg, _anuncios(sf, ids)) == 1
+    analysis = _analise(sf, alvo)
+    assert (analysis.status, analysis.is_product, analysis.provider) == (
+        "done", True, "m2")
+    assert len(http.calls) == 2
+
+
+def test_todos_os_modelos_invalidos_mantem_anuncio_pendente(sf, cfg):
+    ids = _pendentes(sf, "iphone")
+    alvo = ids[0]
+
+    class _Resposta:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [
+                {"text": "nao produzi json"},
+            ]}}]}
+
+    class _Http:
+        def __init__(self):
+            self.calls = []
+
+        def post(self, url, json=None, headers=None):
+            self.calls.append(url)
+            return _Resposta()
+
+    http = _Http()
+    pool = ProviderPool(
+        replace(cfg, gemini_api_key="fake",
+                gemini_analyze_models="m1:2:0,m2:2:0"),
+        sf, http=http, sleep=lambda _s: None,
+    )
+
+    assert extract_batch(sf, pool, cfg, _anuncios(sf, ids)) == 0
+    analysis = _analise(sf, alvo)
+    assert (analysis.status, analysis.is_product, analysis.attempts) == (
+        "pending", None, 1)
+    assert analysis.error
+    assert len(http.calls) == 2
 
 
 def test_exaustao_de_provedores_nao_queima_tentativa(sf, cfg):

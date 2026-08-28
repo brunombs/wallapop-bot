@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 # Bumpe quando mudar a curva ou as regras: e o seletor do backlog de
 # repontuacao. Comeca do 1 porque a numeracao e LOCAL deste bot; a da OLX
 # chegou a 16 carregando a historia dela, que aqui nao existe.
-SCORE_VERSION = 1
+SCORE_VERSION = 2
 
 # Duas curvas de desconto -> score base, escolhidas pela QUALIDADE DA EVIDENCIA
 # (ADR 0008 da OLX). A historia em tres atos:
@@ -177,7 +177,8 @@ _ULTIMA_ANALISE = (
 
 
 def reference_prices(session: Session, cfg: Config, key: str, key_col,
-                     exclude_listing_id: str, profile_key: str) -> list[float]:
+                     exclude_listing_id: str, profile_key: str,
+                     conditions: str | tuple[str, ...]) -> list[float]:
     """Os precos comparaveis de uma chave, em euros.
 
     SEM filtro por busca, e essa e a decisao que a associacao N:N destravou: o
@@ -187,6 +188,8 @@ def reference_prices(session: Session, cfg: Config, key: str, key_col,
     """
     cutoff = utcnow() - timedelta(days=cfg.ref_window_days)
     piso = get_profile(profile_key).ref_price_floor_eur
+    if isinstance(conditions, str):
+        conditions = (conditions,)
     rows = session.execute(
         select(Listing.price)
         .join(Analysis, Analysis.listing_id == Listing.id)
@@ -200,6 +203,10 @@ def reference_prices(session: Session, cfg: Config, key: str, key_col,
             # silencio, sem erro e sem log. Aqui a separacao vira regra.
             Analysis.profile_key == profile_key,
             Analysis.is_product.is_(True),
+            # Condicao e parte do contrato da referencia, nao uma penalidade
+            # tardia no score. Isso impede que aparelhos baratos com defeito
+            # derrubem a mediana de um aparelho saudavel (e vice-versa).
+            Analysis.condition.in_(conditions),
             Analysis.condition.not_in(EXCLUDED_CONDITIONS),
             Listing.price.is_not(None),
             Listing.price > piso,  # ignora "1 EUR"/preco simbolico, piso do PERFIL
@@ -209,6 +216,45 @@ def reference_prices(session: Session, cfg: Config, key: str, key_col,
         )
     ).scalars().all()
     return list(rows)
+
+
+_HEALTHY_REFERENCE_CONDITIONS = ("novo", "excelente", "bom")
+
+
+def _reference_conditions(condition: str | None) -> tuple[str, ...]:
+    """Classes compativeis para formar a amostra do anuncio avaliado.
+
+    Defeito leve parte de um iPhone funcional em estado `bom`; o custo concreto
+    do defeito reduz esse preco-alvo depois. Condicao desconhecida pode usar o
+    conjunto saudavel, mas nunca `regular` ou qualquer classe de defeito. As
+    demais condicoes so se comparam com a propria classe.
+    """
+    if condition in (None, "unknown"):
+        return _HEALTHY_REFERENCE_CONDITIONS
+    if condition == "defeito_leve":
+        return ("bom",)
+    return (condition,)
+
+
+def _set_reference(analysis: Analysis, prices: list[float], kind: str) -> bool:
+    """Grava uma referencia utilizavel, ja liquida dos defeitos conhecidos."""
+    raw_reference = trimmed_median(prices)
+    if raw_reference is None:
+        return False
+
+    profile = get_profile(analysis.profile_key)
+    discount = max(0.0, float(profile.reference_discount_eur(payload(analysis))))
+    # Defeito leve sem custo conhecido nao pode herdar a referencia saudavel:
+    # isso voltaria a afirmar margem com uma desvalorizacao inventada (zero).
+    if analysis.condition == "defeito_leve" and discount == 0:
+        return False
+
+    adjusted = raw_reference - discount
+    if adjusted <= 0:
+        return False
+    analysis.ref_price = round(adjusted, 2)
+    analysis.ref_kind = kind
+    return True
 
 
 # COBERTURA (ADR 0015 da OLX). Uma variante so serve de referencia se alguma
@@ -296,43 +342,47 @@ def compute_reference(session: Session, cfg: Config, listing: Listing,
     analysis.ref_kind = "none"
     analysis.ref_price = None
     analysis.ref_count = 0
+    conditions = _reference_conditions(analysis.condition)
 
     if analysis.variant_key:
         prices = reference_prices(session, cfg, analysis.variant_key,
                                   Analysis.variant_key, analysis.listing_id,
-                                  analysis.profile_key)
+                                  analysis.profile_key, conditions)
         # Grava o parcial mesmo abaixo do minimo: e o "2 de 5" que o painel
         # mostra na espera. Quem exibe mediana ja se protege pelo `ref_price`,
         # que continua None enquanto nao houver amostra.
         analysis.ref_count = len(prices)
         if len(prices) >= cfg.ref_min_samples:
-            analysis.ref_price = trimmed_median(prices)
-            analysis.ref_kind = "exact"
-            return
+            if _set_reference(analysis, prices, "exact"):
+                return
 
-    if analysis.fallback_key:
+    # A chave grossa so e segura quando e a UNICA identificacao disponivel.
+    # Se existe variant_key, cair para fallback removeria capacidade/config e
+    # mediria, por exemplo, 128 GB contra 512 GB.
+    if analysis.fallback_key and not analysis.variant_key:
         prices = reference_prices(session, cfg, analysis.fallback_key,
                                   Analysis.fallback_key, analysis.listing_id,
-                                  analysis.profile_key)
+                                  analysis.profile_key, conditions)
         analysis.ref_count = max(analysis.ref_count or 0, len(prices))
         if len(prices) >= cfg.ref_min_samples:
-            analysis.ref_price = trimmed_median(prices)
             analysis.ref_count = len(prices)
-            analysis.ref_kind = "fallback"
-            return
+            if _set_reference(analysis, prices, "fallback"):
+                return
 
-    # Sem mediana em nenhuma das duas chaves. SO AGORA a cobertura importa, e o
-    # que ela responde e "vale a pena esperar?". Basta uma das chaves ter fluxo:
-    # a espera e por comparaveis, e eles podem chegar por qualquer uma das duas.
-    coberta = bool(
-        analysis.variant_key
-        and is_covered(session, cfg, analysis.profile_key, analysis.variant_key,
-                       Analysis.variant_key)
-    ) or bool(
-        analysis.fallback_key
-        and is_covered(session, cfg, analysis.profile_key, analysis.fallback_key,
-                       Analysis.fallback_key)
-    )
+    # Sem mediana segura. SO AGORA a cobertura importa, e o que ela responde e
+    # "vale a pena esperar?". Existindo chave fina, apenas o fluxo dela conta;
+    # a grossa nao promete comparaveis da mesma capacidade/configuracao.
+    if analysis.variant_key:
+        # A chave grossa tambem nao prova COBERTURA da fina: fluxo constante de
+        # 512 GB nao significa que os comparaveis de 128 GB vao chegar.
+        coberta = is_covered(session, cfg, analysis.profile_key,
+                             analysis.variant_key, Analysis.variant_key)
+    else:
+        coberta = bool(
+            analysis.fallback_key
+            and is_covered(session, cfg, analysis.profile_key,
+                           analysis.fallback_key, Analysis.fallback_key)
+        )
     if not coberta:
         analysis.ref_kind = "carona"
 
@@ -380,19 +430,9 @@ def compute_pre_score(analysis: Analysis, listing: Listing) -> None:
         score -= 4  # specs assumidas (config base), ja e conservador
     if ext.get("inconsistencies"):
         score -= 12
-    # So o lado RUIM da condicao vale pontos. O bonus de novo/excelente nao
-    # existe: era a compra mais barata de nota do sistema, um clique no menu de
-    # estado que ninguem confere. Os dois descontos abaixo ficam porque, com o
-    # menu fora do prompt, `defeito_leve` e `regular` sao veredito sobre o que o
-    # vendedor ESCREVEU (ou sobre o menu cruzado com o texto, na terceira porta
-    # de `derive`), nao sobre o que ele clicou.
-    if analysis.condition == "defeito_leve":
-        score -= 15
-    elif analysis.condition == "regular":
-        score -= 8
-    # Ajuste especifico do produto (saude de bateria e tela trocada no iPhone,
-    # correa e caixa no Watch). O score generico nao conhece campo de produto
-    # nenhum: ele pergunta ao perfil.
+    # Ajustes residuais do produto (bonus de garantia no iPhone, por exemplo).
+    # Custos de defeito nao entram aqui: ja reduziram a referencia antes da
+    # margem, via `reference_discount_eur`.
     score += profile.score_penalty(ext)
     # Confianca da identificacao escala o score (baixa confianca penaliza). Ex:
     # spec valiosa vinda so do campo estruturado (sem eco no titulo/descricao)

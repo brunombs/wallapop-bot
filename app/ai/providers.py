@@ -144,6 +144,48 @@ def _desembrulhar(parsed):
     raise ValueError("resposta que nao e lista nem objeto")
 
 
+def _validar_schema(valor, schema: dict, caminho: str = "$") -> None:
+    """Valida o subconjunto de JSON Schema usado pelos contratos do projeto.
+
+    O schema enviado ao Gemini ajuda a guiar o modelo, mas nao substitui a
+    validacao local: Gemma e Groq nem aceitam `responseSchema`, e qualquer
+    provedor pode devolver um payload incompleto. Sem esta conferencia, um
+    campo obrigatorio ausente chega ao dominio como `None`; em `is_target`, por
+    exemplo, isso virava `False` e recusava o anuncio silenciosamente.
+    """
+    tipo = schema.get("type")
+    tipos_python = {
+        "object": dict,
+        "array": list,
+        "string": str,
+        "boolean": bool,
+    }
+    if tipo in tipos_python and not isinstance(valor, tipos_python[tipo]):
+        raise ValueError(f"{caminho}: esperado {tipo}")
+    if tipo == "number" and (isinstance(valor, bool)
+                             or not isinstance(valor, (int, float))):
+        raise ValueError(f"{caminho}: esperado number")
+    if tipo == "integer" and (isinstance(valor, bool)
+                              or not isinstance(valor, int)):
+        raise ValueError(f"{caminho}: esperado integer")
+
+    if "enum" in schema and valor not in schema["enum"]:
+        raise ValueError(f"{caminho}: valor fora do enum")
+
+    if tipo == "object":
+        ausentes = [campo for campo in schema.get("required", [])
+                    if campo not in valor]
+        if ausentes:
+            raise ValueError(f"{caminho}: campos obrigatorios ausentes: "
+                             f"{', '.join(ausentes)}")
+        for campo, regra in schema.get("properties", {}).items():
+            if campo in valor:
+                _validar_schema(valor[campo], regra, f"{caminho}.{campo}")
+    elif tipo == "array" and isinstance(schema.get("items"), dict):
+        for indice, item in enumerate(valor):
+            _validar_schema(item, schema["items"], f"{caminho}[{indice}]")
+
+
 def _aceita_schema(spec: ModelSpec) -> bool:
     """So o Gemini nao-Gemma aceita `responseSchema`.
 
@@ -251,6 +293,7 @@ class ProviderPool:
         # por que cada modelo ficou de fora, para quem chama poder distinguir
         # "acabou a cota" de "o provedor recusou a chave"
         motivos: dict[str, tuple[str, str]] = {}
+        ultima_malformada: MalformedResponse | None = None
         espera_lista = (response_schema or {}).get("type") == "array"
         for spec in chain:
             if spec.name in exclude:
@@ -280,11 +323,29 @@ class ProviderPool:
                 self._disabled_until[spec.name] = self._clock() + 900
                 motivos[spec.name] = ("provedor", str(exc) or "erro no provedor")
                 continue
+            except MalformedResponse as exc:
+                # Corpo HTTP 200 sem o envelope esperado tambem e falha deste
+                # modelo, nao motivo para impedir os seguintes de responder.
+                ultima_malformada = exc
+                motivos[spec.name] = ("provedor", str(exc))
+                continue
             try:
                 data = _extract_json(text)
-                return (_desembrulhar(data) if espera_lista else data), spec.name
+                resultado = _desembrulhar(data) if espera_lista else data
+                if response_schema is not None:
+                    _validar_schema(resultado, response_schema)
+                return resultado, spec.name
             except ValueError as exc:
-                raise MalformedResponse(spec.name, f"{spec.name}: {exc}")
+                ultima_malformada = MalformedResponse(
+                    spec.name, f"{spec.name}: {exc}")
+                motivos[spec.name] = ("provedor", str(ultima_malformada))
+                continue
+        # Preserva o contrato de quem chama: uma resposta paga mas invalida
+        # conta como `MalformedResponse` somente depois de o pool inteiro
+        # falhar. A extracao pode entao manter o item pendente e registrar a
+        # tentativa, sem confundir o caso com simples falta de cota.
+        if ultima_malformada is not None:
+            raise ultima_malformada
         raise AllProvidersExhausted("nenhum modelo de IA disponivel agora",
                                     motivos=motivos)
 
@@ -314,7 +375,11 @@ class ProviderPool:
             # 400/401/403 entram aqui: a rotacao segue igual, mas o detalhe vai
             # junto para o painel poder dizer "confira a chave" em vez de "cota"
             raise _Transient(f"HTTP {resp.status_code}")
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise MalformedResponse(spec.name,
+                                    "resposta HTTP do Gemini nao e JSON") from exc
         try:
             return data["candidates"][0]["content"]["parts"][0]["text"]
         except (KeyError, IndexError, TypeError):
@@ -335,7 +400,11 @@ class ProviderPool:
             raise _Transient(f"rede: {type(exc).__name__}")
         if resp.status_code != 200:
             raise _Transient(f"HTTP {resp.status_code}")
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise MalformedResponse(spec.name,
+                                    "resposta HTTP do Groq nao e JSON") from exc
         try:
             return data["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError):

@@ -115,7 +115,8 @@ SINAIS: dict[str, tuple[tuple["re.Pattern[str]", bool], ...]] = {
         # o declara. Ligá-la seria recalibrar a TABELA, com efeito nos quatro
         # perfis, e não é o que esta tarefa faz.
         (re.compile(
-            r"se\s*moj(?:[óo]|aron)|mojad|oxidad|se\s*cay(?:[óo]|eron)\s*al\s*agua"
+            r"se\s*moj(?:[óo]|aron)|mojad|oxidad|da[ñn]o\s*por\s*agua"
+            r"|se\s*cay(?:[óo]|eron)\s*al\s*agua"
         ), False),
     ),
     "face_id_inoperante": (
