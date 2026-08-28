@@ -262,7 +262,8 @@ class Worker(threading.Thread):
             limites.relaxar_freio(s)
             s.commit()
         process_pending(self._sf, self._pool, self.cfg_efetiva,
-                        limit=self.cfg_efetiva.ai_budget_per_cycle)
+                        limit=self.cfg_efetiva.ai_budget_per_cycle,
+                        heartbeat=self._heartbeat)
         self._heartbeat()
         self._run_sweeps()
         self._heartbeat()

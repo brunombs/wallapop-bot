@@ -772,6 +772,50 @@ def test_watchdog_nao_mata_busca_que_progride_entre_detalhes(
     assert exits == []
 
 
+def test_watchdog_nao_mata_fila_ia_que_progride_entre_anuncios(
+        sf, cfg, monkeypatch):
+    """Dois anuncios lentos somam mais de 600 s, mas cada um progride antes
+    do limiar e precisa renovar o heartbeat dentro de `process_pending`.
+    """
+    import app.ai.extract as extract_mod
+    import app.worker as worker_mod
+
+    relogio = [utcnow()]
+    monkeypatch.setattr(worker_mod, "utcnow", lambda: relogio[0])
+
+    with sf() as s:
+        search = make_search(s)
+        ids = []
+        for _ in range(2):
+            listing = make_listing(s, search, detail_fetched=True)
+            s.add(Analysis(listing_id=listing.id, trigger="new",
+                           price_at=listing.price, profile_key="iphone"))
+            ids.append(listing.id)
+        s.commit()
+
+    pool = FakePool([[
+        {"id": listing_id, "is_target": True, "confidence": 0.9,
+         "model": "iphone 13 pro", "storage": 128}
+        for listing_id in ids
+    ]])
+    worker, _t = _worker(sf, cfg, pool=pool)
+    exits = []
+    dog = worker_mod.Watchdog(worker, exit_fn=lambda: exits.append(1))
+    aplicar_real = extract_mod._apply_extraction
+
+    def _aplicar_lento(*args, **kwargs):
+        relogio[0] += timedelta(seconds=301)
+        dog.check()
+        return aplicar_real(*args, **kwargs)
+
+    monkeypatch.setattr(extract_mod, "_apply_extraction", _aplicar_lento)
+    monkeypatch.setattr(worker, "_run_sweeps", lambda: None)
+
+    worker.loop_once()
+
+    assert exits == []
+
+
 def test_busca_que_nem_varreu_nao_ganha_o_nivel_zero_de_graca(sf, cfg):
     """Perdao so por varredura limpa, nunca por ciclo em que ela nao venceu."""
     with sf() as s:

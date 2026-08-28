@@ -363,7 +363,7 @@ def notificar_vinculo_novo(session, listing: Listing, search: Search,
     return True
 
 
-def _fechar_sem_ia(session, motivo: str) -> int:
+def _fechar_sem_ia(session, motivo: str, heartbeat=None) -> int:
     """Anuncio descartado ou fora do ar sai da fila sem gastar requisicao."""
     pendentes = session.execute(
         select(Analysis).join(Listing, Listing.id == Analysis.listing_id)
@@ -371,6 +371,8 @@ def _fechar_sem_ia(session, motivo: str) -> int:
                or_(Listing.discarded.is_(True), Listing.status == "gone"))
     ).scalars().all()
     for analysis in pendentes:
+        if heartbeat is not None:
+            heartbeat()
         analysis.status = "skipped"
         analysis.verdict = motivo
         analysis.analyzed_at = utcnow()
@@ -416,7 +418,8 @@ def _candidatos_a_confirmar(session, analises: list[Analysis]) -> list[tuple[Lis
     return candidatos
 
 
-def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar) -> None:
+def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar,
+              heartbeat=None) -> None:
     """Pontua, confirma (o portao premium da T1.14) e notifica o que o lote
     acabou de extrair.
 
@@ -431,6 +434,8 @@ def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar) -> None:
                                    Analysis.status == "done")
             .order_by(Analysis.id)).scalars().all()
         for analysis in analises:
+            if heartbeat is not None:
+                heartbeat()
             listing = s.get(Listing, analysis.listing_id)
             pontuar(s, cfg, listing, analysis)
         s.commit()
@@ -451,6 +456,8 @@ def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar) -> None:
                                    Analysis.status == "done")
             .order_by(Analysis.id)).scalars().all()
         for analysis in analises:
+            if heartbeat is not None:
+                heartbeat()
             if analysis.score is None:
                 continue
             # Veto explicito: tira da fila, com motivo (T1.14). Nunca chega
@@ -512,7 +519,7 @@ def repontuar_pendentes(sf, pool, cfg: Config,
 
 
 def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
-                    pontuar=None) -> int:
+                    pontuar=None, heartbeat=None) -> int:
     """Um ciclo da fila de IA. `limit` e o teto de ANUNCIOS, nao de requisicoes.
 
     Devolve quantas analises sairam de `pending` (extraidas, recusadas ou
@@ -523,7 +530,8 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
     if pontuar is None:
         pontuar = score_analysis
     with sf() as s:
-        feitos = _fechar_sem_ia(s, "pulado: anuncio descartado ou fora do ar")
+        feitos = _fechar_sem_ia(
+            s, "pulado: anuncio descartado ou fora do ar", heartbeat=heartbeat)
         escolhidas = fila_por_perfil(
             s, _fila_pendente(),
             [Analysis.attempts, Analysis.created_at, Analysis.id], limit)
@@ -534,10 +542,12 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
             anuncios = [lst for lst in (s.get(Listing, i) for i in ids)
                         if lst is not None]
         try:
-            feitos += extract_batch(sf, pool, cfg, anuncios)
+            feitos += extract_batch(
+                sf, pool, cfg, anuncios, heartbeat=heartbeat)
         except AllProvidersExhausted:
             # Ninguem atendeu: a fila fica intacta, sem tentativa queimada, e o
             # proximo ciclo remonta o mesmo lote quando a cota renovar.
             break
-        _resolver(sf, pool, cfg, ids, enqueue, pontuar)
+        _resolver(sf, pool, cfg, ids, enqueue, pontuar,
+                  heartbeat=heartbeat)
     return feitos
