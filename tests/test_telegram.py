@@ -1,4 +1,7 @@
 import json
+from contextlib import contextmanager
+
+import pytest
 
 from app.ai.confirm import AVISO_SEM_JUIZ
 from app.models import Analysis, Notification, PricePoint
@@ -215,6 +218,65 @@ def test_sender_respeita_retry_after_e_preserva_fila(sf):
     assert 9.0 in slept
     with sf() as s:
         assert s.query(Notification).one().status == "pending"
+
+
+def test_sender_commit_falha_apos_http_registra_unknown_e_reenvia(sf):
+    """Sem confirmação do commit, reenviar pode duplicar, mas não perde alerta."""
+    _sender_setup(sf, photo=False)
+    http = FakeHttp([_R({"ok": True}), _R({"ok": True})])
+
+    @contextmanager
+    def sf_com_falha_no_commit_final():
+        with sf() as s:
+            commit_real = s.commit
+
+            def commit():
+                # O primeiro commit após uma chamada HTTP é o que confirmaria
+                # o envio. Simula o processo falhando exatamente nessa janela.
+                if http.calls:
+                    raise RuntimeError("falha depois do HTTP")
+                commit_real()
+
+            s.commit = commit
+            yield s
+
+    sender = TelegramSender(sf_com_falha_no_commit_final, http=http,
+                            sleep=lambda _s: None)
+    with pytest.raises(RuntimeError, match="falha depois do HTTP"):
+        sender.step()
+
+    assert len(http.calls) == 1
+    with sf() as s:
+        assert s.query(Notification).one().status == "delivery_unknown"
+
+    # PROD-002: na dúvida, envia outra vez; a duplicação é deliberada.
+    assert TelegramSender(sf, http=http, sleep=lambda _s: None).step() == 1
+    with sf() as s:
+        assert s.query(Notification).one().status == "sent"
+    assert len(http.calls) == 2
+
+
+def test_sender_erro_temporario_apos_limite_continua_na_fila(sf):
+    _sender_setup(sf, photo=False)
+    with sf() as s:
+        s.query(Notification).one().attempts = 4
+        s.commit()
+
+    http = FakeHttp([
+        _R({"ok": False, "description": "HTTP 503 temporario"}),
+        _R({"ok": True}),
+    ])
+    sender = TelegramSender(sf, http=http, sleep=lambda _s: None)
+
+    sender.step()
+    with sf() as s:
+        notification = s.query(Notification).one()
+        assert notification.status == "pending"
+        assert notification.attempts == 5
+
+    assert sender.step() == 1
+    with sf() as s:
+        assert s.query(Notification).one().status == "sent"
 
 
 def test_sender_sem_token_nao_faz_nada(sf):
