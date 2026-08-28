@@ -534,6 +534,7 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
             .join(ListingSearch, ListingSearch.search_id == Search.id)
             .where(ListingSearch.listing_id == listing_id)
             .order_by(Search.created_at, Search.id)).scalars().all()
+    evaluation = next((a for a in analyses if a.status == "done"), None)
     chart = price_svg([(p.observed_at, p.price) for p in points])
     attrs = json.loads(listing.attrs or "{}")
     analyses_view = [{"a": a,
@@ -543,7 +544,8 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
     return templates.TemplateResponse(
         request=request, name="listing.html",
         context={"msg": msg, "l": listing, "attrs": attrs, "searches": searches,
-                 "analyses": analyses_view, "chart": chart})
+                 "analyses": analyses_view, "evaluation": evaluation,
+                 "chart": chart})
 
 
 @router.post("/listings/{listing_id}/discard")
@@ -559,6 +561,47 @@ def discard_listing(request: Request, listing_id: str):
         s.commit()
     return _redirect(f"/listings/{listing_id}",
                      "Anuncio descartado, nao sera mais notificado.")
+
+
+@router.post("/listings/{listing_id}/evaluate")
+def evaluate_listing(request: Request, listing_id: str,
+                     veredito: str = Form(...),
+                     observacao: str = Form("")):
+    """Registra feedback diagnostico sobre a analise concluida mais recente."""
+    if veredito not in {"boa", "ruim"}:
+        return _redirect(f"/listings/{listing_id}", "Avaliacao invalida.")
+    with _sf(request)() as s:
+        listing = s.get(Listing, listing_id)
+        if listing is None:
+            return _redirect("/listings", "Anuncio nao encontrado.")
+        analysis = s.execute(
+            select(Analysis).where(
+                Analysis.listing_id == listing_id,
+                Analysis.status == "done",
+            ).order_by(Analysis.created_at.desc(), Analysis.id.desc())
+        ).scalars().first()
+        if analysis is None:
+            return _redirect(f"/listings/{listing_id}",
+                             "Anuncio ainda nao tem analise concluida.")
+        # A primeira associacao e a origem historica do anuncio. Consultamos o
+        # limiar apenas aqui e copiamos o numero; mudancas futuras na busca nao
+        # alteram a avaliacao ja registrada.
+        search = s.execute(
+            select(Search)
+            .join(ListingSearch, ListingSearch.search_id == Search.id)
+            .where(ListingSearch.listing_id == listing_id)
+            .order_by(ListingSearch.first_seen_at, Search.id)
+        ).scalars().first()
+        if search is None:
+            return _redirect(f"/listings/{listing_id}",
+                             "Anuncio sem busca vinculada.")
+        analysis.human_verdict = veredito
+        analysis.human_note = observacao.strip() or None
+        analysis.evaluated_at = utcnow()
+        analysis.evaluation_score = analysis.score
+        analysis.evaluation_min_score = search.min_score
+        s.commit()
+    return _redirect(f"/listings/{listing_id}", "Avaliacao registrada.")
 
 
 @router.get("/system")

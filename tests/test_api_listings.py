@@ -1,7 +1,15 @@
 from datetime import datetime
 
 from app.api.routes import price_svg
-from app.models import Analysis, Listing, ListingSearch, Notification, PricePoint
+from app.db import utcnow
+from app.models import (
+    Analysis,
+    Listing,
+    ListingSearch,
+    Notification,
+    PricePoint,
+    Search,
+)
 from app.settings_store import set_setting
 from app.telegram import TelegramSender
 from tests.factories import make_listing, make_search
@@ -119,3 +127,44 @@ def test_descartar_anuncio_inexistente_redireciona(web):
     client, _app = web
     resp = client.post("/listings/nao-existe/discard", follow_redirects=False)
     assert resp.status_code == 303
+
+
+def test_avaliacao_grava_veredito_observacao_data_e_snapshots_congelados(web):
+    client, app = web
+    _seed(app)
+    with app.state.sf() as s:
+        search = s.query(Search).filter_by(name="iphones").one()
+        search.min_score = 73
+        analysis = s.query(Analysis).filter_by(listing_id="bom1").one()
+        analysis.score = 88
+        analysis_id = analysis.id
+        s.commit()
+
+    antes = utcnow()
+    response = client.post(
+        "/listings/bom1/evaluate",
+        data={"veredito": "boa", "observacao": "Boa margem e estado."},
+        follow_redirects=False,
+    )
+    depois = utcnow()
+
+    assert response.status_code == 303
+    with app.state.sf() as s:
+        analysis = s.get(Analysis, analysis_id)
+        assert analysis.human_verdict == "boa"
+        assert analysis.human_note == "Boa margem e estado."
+        assert antes <= analysis.evaluated_at <= depois
+        assert analysis.evaluation_score == 88
+        assert analysis.evaluation_min_score == 73
+        assert analysis.score == 88
+        assert s.query(Search).filter_by(name="iphones").one().min_score == 73
+
+        # Alteracoes futuras nao podem reescrever retroativamente a decisao.
+        analysis.score = 41
+        s.query(Search).filter_by(name="iphones").one().min_score = 95
+        s.commit()
+
+    with app.state.sf() as s:
+        analysis = s.get(Analysis, analysis_id)
+        assert analysis.evaluation_score == 88
+        assert analysis.evaluation_min_score == 73
