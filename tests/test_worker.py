@@ -687,6 +687,67 @@ def test_watchdog_encerra_processo_quando_travado(sf, cfg):
     assert exits == [1]  # saudavel: nao mata de novo
 
 
+def test_watchdog_nao_mata_ao_voltar_de_sleep(sf, cfg, monkeypatch):
+    import app.worker as worker_mod
+
+    relogio = [utcnow()]
+    monkeypatch.setattr(worker_mod, "utcnow", lambda: relogio[0])
+    worker, _t = _worker(sf, cfg)
+    worker.last_loop_at = relogio[0]
+    exits = []
+    dog = worker_mod.Watchdog(
+        worker, exit_fn=lambda: exits.append(1), check_every_s=60.0)
+
+    dog.check()
+    relogio[0] += timedelta(seconds=601)  # processo inteiro ficou suspenso
+    dog.check()
+
+    assert exits == []
+    relogio[0] += timedelta(seconds=60)
+    dog.check()
+    assert exits == [1]
+
+
+def test_watchdog_gap_exatamente_no_limite_nao_recebe_perdao(
+        sf, cfg, monkeypatch):
+    import app.worker as worker_mod
+
+    relogio = [utcnow()]
+    monkeypatch.setattr(worker_mod, "utcnow", lambda: relogio[0])
+    worker, _t = _worker(sf, cfg)
+    worker.last_loop_at = relogio[0]
+    exits = []
+    dog = worker_mod.Watchdog(
+        worker, exit_fn=lambda: exits.append(1), check_every_s=60.0)
+
+    dog.check()
+    relogio[0] += timedelta(seconds=180)
+    worker.last_loop_at = relogio[0] - timedelta(seconds=600)
+    dog.check()
+
+    assert exits == [1]
+
+
+def test_watchdog_ainda_mata_travamento_real_com_checks_regulares(
+        sf, cfg, monkeypatch):
+    import app.worker as worker_mod
+
+    relogio = [utcnow()]
+    monkeypatch.setattr(worker_mod, "utcnow", lambda: relogio[0])
+    worker, _t = _worker(sf, cfg)
+    worker.last_loop_at = relogio[0]
+    exits = []
+    dog = worker_mod.Watchdog(
+        worker, exit_fn=lambda: exits.append(1), check_every_s=60.0)
+
+    dog.check()
+    for _ in range(10):
+        relogio[0] += timedelta(seconds=60)
+        dog.check()
+
+    assert exits == [1]
+
+
 def test_watchdog_cobre_travamento_antes_do_primeiro_loop(sf, cfg):
     from datetime import timedelta
     from app.worker import Watchdog
@@ -755,7 +816,10 @@ def test_watchdog_nao_mata_busca_que_progride_entre_detalhes(
 
     class _DetalhesLentos(FakeWallapopClient):
         def item_detail(self, item_id):
-            relogio[0] += timedelta(seconds=301)
+            for _ in range(5):
+                relogio[0] += timedelta(seconds=60)
+                dog.check()
+            relogio[0] += timedelta(seconds=1)
             dog.check()
             return super().item_detail(item_id)
 
@@ -804,7 +868,10 @@ def test_watchdog_nao_mata_fila_ia_que_progride_entre_anuncios(
     aplicar_real = extract_mod._apply_extraction
 
     def _aplicar_lento(*args, **kwargs):
-        relogio[0] += timedelta(seconds=301)
+        for _ in range(5):
+            relogio[0] += timedelta(seconds=60)
+            dog.check()
+        relogio[0] += timedelta(seconds=1)
         dog.check()
         return aplicar_real(*args, **kwargs)
 

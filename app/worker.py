@@ -627,6 +627,7 @@ class Watchdog(threading.Thread):
         self._check_every_s = check_every_s
         self.stop_event = stop_event or threading.Event()
         self._started_at = utcnow()
+        self._last_check_at = self._started_at
 
     def run(self) -> None:
         while not self.stop_event.wait(self._check_every_s):
@@ -636,8 +637,14 @@ class Watchdog(threading.Thread):
                 log.exception("erro no watchdog")
 
     def check(self) -> None:
+        now = utcnow()
+        check_gap_s = (now - self._last_check_at).total_seconds()
+        self._last_check_at = now
+        if check_gap_s > self._check_every_s * 3:
+            return
+
         reference = self._worker.last_loop_at or self._started_at
-        if watchdog_stale(reference, utcnow()):
+        if watchdog_stale(reference, now):
             log.critical("worker travado ha mais de %.0fs, encerrando o "
                          "processo para o Docker reiniciar", WATCHDOG_STALE_S)
             self._exit_fn()
