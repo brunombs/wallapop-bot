@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Um push novo cancela o run anterior do mesmo ramo. O runner e um so
+# (self-hosted): sem isto, uma sequencia de commits enfileira runs ja
+# obsoletos na frente do que interessa. Mesmo raciocinio do ci.yml do OLX.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: Testes
+    # amd64, e nao outra arquitetura: curl_cffi (que o Wallapop tambem usa,
+    # igual ao OLX) embrulha uma libcurl compilada POR ARQUITETURA. Rodar em
+    # aarch64 e servir em x86_64 exercitaria codigo de maquina que a
+    # producao nunca executa.
+    runs-on: [self-hosted, amd64]
+    steps:
+      - uses: actions/checkout@v4
+
+      # O proprio script builda o alvo "test" do Dockerfile e roda a suite
+      # com --network=none - mais isolado que reproduzir venv+banco a mao,
+      # de graca, porque o projeto ja resolveu isso sozinho.
+      - name: Rodar a suite via Docker (scripts/test-docker.sh)
+        run: ./scripts/test-docker.sh -v
