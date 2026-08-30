@@ -1,0 +1,80 @@
+name: Publicar imagem no GHCR
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  publicar:
+    # Sem matriz de arquitetura, de proposito: o bot roda numa maquina so (a
+    # servidor-amd64). O trabalho diz O QUE PRECISA - um processador Intel -, e
+    # nao ONDE FICA: `amd64` e nao `casa`. Mesma decisao 4 da spec da Fase 7a,
+    # e a mesma escolha que a Fase 7b ja fez para o OLX.
+    runs-on: [self-hosted, amd64]
+
+    permissions:
+      contents: read
+      # Publicar no GHCR com o GITHUB_TOKEN automatico, que vale so para este
+      # repositorio e expira ao fim do trabalho. Nenhum token pessoal aqui: o
+      # token pessoal serve so para a MAQUINA baixar, e para isso
+      # read:packages basta.
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # O driver padrao do Docker nao sabe exportar cache, e a construcao
+      # falharia com "Cache export is not supported for the docker driver".
+      - name: Preparar o construtor
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login no GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Definir as marcas da imagem
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # O sufixo -amd64 fica MESMO havendo uma arquitetura so - mesmo
+          # raciocinio do OLX: uma variavel derivada custa zero, uma excecao
+          # ao "o sufixo nunca e escrito a mao" custaria toda atualizacao.
+          flavor: |
+            suffix=-amd64
+          # Sem "latest" de proposito: a regra 3 do projeto e versao fixa.
+          tags: |
+            type=sha,format=short
+            type=semver,pattern={{version}}
+
+      - name: Construir e publicar
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          # O Dockerfile e MULTI-ESTAGIO (base -> test / production). Sem
+          # este campo, o build-push-action constroi o ULTIMO estagio do
+          # arquivo por padrao - que aqui ate e "production" (e o ultimo
+          # declarado), mas deixar implicito e apostar numa ordem que pode
+          # mudar o dia em que alguem acrescentar um estagio novo depois de
+          # "production". Explicito nao custa nada e nao quebra em silencio.
+          target: production
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=amd64
+          cache-to: type=gha,mode=max,scope=amd64
+
+      - name: Mostrar o que foi publicado
+        run: |
+          echo "### Imagem publicada" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.meta.outputs.tags }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
