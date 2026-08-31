@@ -15,6 +15,7 @@ from app.ai.analyze import (
 from app.ai.confirm import AVISO_SEM_JUIZ
 from app.ai.extract import MAX_ATTEMPTS, payload
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
+from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, Notification, Search
 from tests.factories import make_comparaveis, make_listing, make_search
@@ -81,6 +82,21 @@ def test_sem_nota_ninguem_e_notificado(sf, cfg):
     assert recorder.calls == []
     with sf() as s:
         assert s.query(Analysis).one().score is None
+
+
+def test_process_pending_enfileira_abaixo_do_teto_sem_mediana(sf):
+    """Fim da linha: o segundo passo de `_resolver` também pulava score None,
+    então mesmo com tudo acima corrigido nada era enfileirado."""
+    search_id, listing_id = _pendente(sf, profile_key="iphone")
+    with sf() as s:
+        busca = s.get(Search, search_id)
+        busca.teto_eur = 300          # o anúncio da factory custa 250
+        busca.min_score = 70
+        s.commit()
+    rec = EnqueueRecorder()
+    pool = FakePool([[_extraido(listing_id)]])
+    process_pending(sf, pool, Config(), enqueue=rec, pontuar=nota_fixa(None))
+    assert [c["listing"] for c in rec.calls] == [listing_id]
 
 
 def test_com_nota_acima_do_corte_a_busca_vinculada_e_avisada(sf, cfg):
@@ -369,6 +385,21 @@ def test_vinculo_novo_alerta_sem_gastar_ia(sf):
     assert recorder.calls[0]["score"] == 90
 
 
+def test_vinculo_novo_alerta_abaixo_do_teto_sem_mediana(sf):
+    """A busca nova encontra um anúncio já extraído e sem mediana. Hoje o
+    filtro `Analysis.score.is_not(None)` não acha análise nenhuma e a função
+    devolve False antes do portão."""
+    with sf() as s:
+        search = make_search(s, teto_eur=120, min_score=70)
+        listing = make_listing(s, search, price=100.0)
+        s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
+                       score=None, variant_key="iphone_12_pro_128",
+                       deal_confirmed=True))
+        s.commit()
+        assert notificar_vinculo_novo(s, listing, search,
+                                      enqueue=EnqueueRecorder()) is True
+
+
 def test_vinculo_novo_sem_decisao_passa_pelo_juiz_antes_de_alertar(sf, cfg):
     recorder = EnqueueRecorder()
     with sf() as s:
@@ -460,6 +491,22 @@ def test_notify_backlog_silencia_o_acervo_da_baseline_e_libera_depois(sf):
 
 
 # --- confirmacao premium (T1.14): o portao antes de enfileirar --------------
+
+def test_candidato_a_confirmar_inclui_quem_alerta_pelo_teto(sf):
+    """O anúncio abaixo do teto VAI sair; então ele tem de passar pelo juiz
+    como qualquer outro candidato. Hoje `score is None` o exclui da lista, e
+    ele sairia sem nunca ter sido oferecido à segunda leitura."""
+    from app.ai.analyze import _candidatos_a_confirmar
+    with sf() as s:
+        search = make_search(s, teto_eur=120, min_score=70)
+        listing = make_listing(s, search, price=100.0)
+        analysis = Analysis(listing_id=listing.id, trigger="new",
+                            status="done", score=None,
+                            variant_key="iphone_12_pro_128")
+        s.add(analysis)
+        s.commit()
+        assert _candidatos_a_confirmar(s, [analysis]) == [(listing, analysis)]
+
 
 def test_juiz_veta_e_tira_o_anuncio_da_fila(sf, cfg):
     _sid, listing_id = _pendente(sf)
