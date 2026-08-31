@@ -246,3 +246,44 @@ def test_fila_abaixo_do_corte_usa_min_score_da_busca_da_analise(web):
     assert "Produto exatamente no corte" not in page.text
     assert "74 / 75" in page.text
     assert 'href="/listings/abaixo1"' in page.text
+
+
+def test_revisao_nao_lista_como_abaixo_do_corte_quem_o_teto_aprova(web):
+    """`/listings/review` usava `score < Search.min_score` em SQL, o que
+    contradiz o portão: um anúncio a 100€ num teto de 120€ ALERTA, mesmo com
+    score 30, e listá-lo como "abaixo do corte" faria a tela de revisão
+    discordar do bot que ela existe para revisar.
+    """
+    client, app = web
+    with app.state.sf() as s:
+        search = make_search(s, name="alvo com teto", min_score=70,
+                             teto_eur=120)
+        make_listing(s, search, id="teto1", price=100.0,
+                     title="Produto aprovado pelo teto")
+        s.add(Analysis(listing_id="teto1", trigger="new", status="done",
+                       is_product=True, score=30,
+                       variant_key="iphone_12_pro_128"))
+        s.commit()
+
+    page = client.get("/listings/review")
+
+    assert page.status_code == 200
+    assert "Nenhuma analise abaixo do corte." in page.text
+
+
+def test_revisao_ainda_lista_quem_o_portao_de_fato_cala(web):
+    """O outro lado, para o teste acima não passar por vacuidade."""
+    client, app = web
+    with app.state.sf() as s:
+        search = make_search(s, name="alvo com teto", min_score=70,
+                             teto_eur=120)
+        make_listing(s, search, id="caro1", price=900.0,
+                     title="Produto acima da banda")
+        s.add(Analysis(listing_id="caro1", trigger="new", status="done",
+                       is_product=True, score=95,
+                       variant_key="iphone_12_pro_128"))
+        s.commit()
+
+    page = client.get("/listings/review")
+
+    assert "Produto acima da banda" in page.text

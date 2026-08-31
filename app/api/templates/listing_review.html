@@ -26,7 +26,7 @@
 {% for listing, analysis, search in below_cutoff %}
 <tr>
   <td><a href="/listings/{{ listing.id }}">{{ listing.title }}</a></td>
-  <td>{{ analysis.score }} / {{ search.min_score }}</td>
+  <td>{{ analysis.score if analysis.score is not none else "?" }} / {{ search.min_score }}</td>
   <td>{{ search.name }}</td>
   <td>{{ listing.first_seen_at.strftime("%d/%m %H:%M") }}</td>
 </tr>

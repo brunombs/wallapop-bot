@@ -5,13 +5,13 @@ from tests.fakes import FakeWallapopClient, item
 URL = "https://es.wallapop.com/search?keywords=iphone+13+pro&min_sale_price=150"
 
 
-def _create(client, app, url=URL, name="iphone 13 pro"):
+def _create(client, app, url=URL, name="iphone 13 pro", **extra):
     app.state.client_factory = lambda: FakeWallapopClient(
         pages=[[item("x1"), item("x2"), item("x3")]])
-    return client.post("/searches", data={
-        "name": name, "url": url, "chat_id": "-100555",
-        "min_score": "70", "interval_minutes": "5", "price_drop_pct": "10"},
-        follow_redirects=False)
+    dados = {"name": name, "url": url, "chat_id": "-100555",
+             "min_score": "70", "interval_minutes": "5", "price_drop_pct": "10"}
+    dados.update(extra)
+    return client.post("/searches", data=dados, follow_redirects=False)
 
 
 def test_criar_busca_valida_na_hora(web):
@@ -37,6 +37,52 @@ def test_busca_nova_nasce_sem_teto_e_sem_lista_de_variantes(sf):
         assert busca.teto_eur is None
         assert busca.margem_pct == 25
         assert busca.variantes_permitidas == ""
+
+
+def test_criar_busca_grava_teto_margem_e_variantes(web):
+    client, app = web
+    _create(client, app, teto_eur="120", margem_pct="25",
+            variantes_permitidas="iphone_12_pro*, iphone_12_pro_max*")
+    with app.state.sf() as s:
+        busca = s.query(Search).one()
+        assert busca.teto_eur == 120
+        assert busca.margem_pct == 25
+        assert busca.variantes_permitidas == "iphone_12_pro*, iphone_12_pro_max*"
+
+
+def test_teto_vazio_vira_null_e_nao_zero(web):
+    """Vazio é "sem teto: só o score decide". Zero seria "nada passa pelo
+    preço" — dito de propósito, e não é o que um campo em branco quer dizer."""
+    client, app = web
+    _create(client, app, teto_eur="")
+    with app.state.sf() as s:
+        assert s.query(Search).one().teto_eur is None
+
+
+def test_teto_zero_e_gravado_como_zero(web):
+    client, app = web
+    _create(client, app, teto_eur="0")
+    with app.state.sf() as s:
+        assert s.query(Search).one().teto_eur == 0
+
+
+def test_margem_fora_de_0_100_e_recusada(web):
+    client, app = web
+    resp = _create(client, app, margem_pct="500")
+    assert resp.status_code == 303
+    assert "argem" in resp.headers["location"]
+    with app.state.sf() as s:
+        assert s.query(Search).count() == 0
+
+
+def test_teto_ilegivel_recusa_a_busca_em_vez_de_ignorar_o_campo(web):
+    """Teto que o dono digitou e o bot ignorou seria o pior desfecho deste
+    campo: a busca nasceria alertando por score puro, sem ninguém saber."""
+    client, app = web
+    resp = _create(client, app, teto_eur="cento e vinte")
+    assert resp.status_code == 303
+    with app.state.sf() as s:
+        assert s.query(Search).count() == 0
 
 
 def test_criar_busca_com_url_invalida_nao_cria(web):
@@ -102,6 +148,47 @@ def test_acoes_toggle_rebaseline_archive_update(web):
     with app.state.sf() as s:
         search = s.get(Search, sid)
         assert search.archived is True and search.active is False
+
+
+def test_update_sem_os_campos_de_alvo_nao_apaga_o_alvo(web):
+    """Um POST em /update que nao mande os campos de alvo nao pode apaga-los.
+
+    Perder `variantes_permitidas` faz a busca voltar a alertar qualquer
+    variante; perder o teto deixa o alvo novo mudo. Nos dois casos em
+    silencio, que e o pior jeito de errar aqui.
+    """
+    client, app = web
+    _create(client, app, teto_eur="120", margem_pct="30",
+            variantes_permitidas="iphone_12_pro*")
+    with app.state.sf() as s:
+        sid = s.query(Search).one().id
+
+    client.post(f"/searches/{sid}/update", data={
+        "name": "so o nome mudou", "chat_id": "-100555", "min_score": "70",
+        "interval_minutes": "5", "price_drop_pct": "10"})
+
+    with app.state.sf() as s:
+        busca = s.get(Search, sid)
+        assert busca.name == "so o nome mudou"
+        assert busca.teto_eur == 120
+        assert busca.margem_pct == 30
+        assert busca.variantes_permitidas == "iphone_12_pro*"
+
+
+def test_update_com_teto_vazio_limpa_o_teto(web):
+    """Campo presente e vazio e "sem teto", dito de proposito pelo dono."""
+    client, app = web
+    _create(client, app, teto_eur="120")
+    with app.state.sf() as s:
+        sid = s.query(Search).one().id
+
+    client.post(f"/searches/{sid}/update", data={
+        "name": "n", "chat_id": "-100555", "min_score": "70",
+        "interval_minutes": "5", "price_drop_pct": "10",
+        "teto_eur": "", "margem_pct": "25", "variantes_permitidas": ""})
+
+    with app.state.sf() as s:
+        assert s.get(Search, sid).teto_eur is None
 
 
 def test_editar_busca_trava_intervalo_que_estouraria_o_agendador(web):

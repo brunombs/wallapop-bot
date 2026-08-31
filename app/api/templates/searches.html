@@ -8,6 +8,14 @@
      <input name="url" placeholder="cole a URL da busca do es.wallapop.com" required size="60"></p>
   <p><input name="chat_id" placeholder="chat id proprio (vazio = forum global)" size="30">
      score minimo <input name="min_score" type="number" value="70" min="0" max="100" style="width:70px">
+     teto € <input name="teto_eur" type="number" min="0" placeholder="sem teto"
+                   style="width:90px">
+     margem % <input name="margem_pct" type="number" value="25" min="0" max="100"
+                     style="width:70px"></p>
+  <p>variantes permitidas
+     <input name="variantes_permitidas" size="60"
+            placeholder="ex: iphone_12_pro*, iphone_12_pro_max*  (vazio = todas; ! nega)"></p>
+  <p>
      intervalo (min) <input name="interval_minutes" type="number" value="5" min="1" style="width:70px">
      queda (%) <input name="price_drop_pct" type="number" value="10" min="1" style="width:70px"></p>
   <p>tipo de produto
@@ -23,7 +31,7 @@
 </form>
 </fieldset>
 <table>
-<tr><th>Nome</th><th>Estado</th><th>Baseline</th><th>Ultima varredura</th><th>Score min</th><th>Grupo</th><th>Topico</th><th>Papel</th><th>Acoes</th></tr>
+<tr><th>Nome</th><th>Estado</th><th>Baseline</th><th>Ultima varredura</th><th>Score min</th><th>Teto</th><th>Grupo</th><th>Topico</th><th>Papel</th><th>Acoes</th></tr>
 {% for s in searches %}
 <tr>
   <td><a href="/listings?search_id={{ s.id }}">{{ s.name }}</a></td>
@@ -31,6 +39,7 @@
   <td>{{ "feita" if s.baseline_done else "pendente" }}</td>
   <td>{{ s.last_incremental_at.strftime("%d/%m %H:%M") if s.last_incremental_at else "nunca" }}</td>
   <td>{{ s.min_score }}</td>
+  <td>{{ "—" if s.teto_eur is none else s.teto_eur ~ "€" }}</td>
   <td>{{ s.chat_id }}</td>
   <td>{% if s.telegram_topic_id is none %}herda o global
         {% if s.notify_enabled %}
@@ -63,6 +72,13 @@
         <p>score <input name="min_score" type="number" value="{{ s.min_score }}" style="width:70px">
            intervalo <input name="interval_minutes" type="number" value="{{ s.interval_minutes }}" style="width:70px">
            queda % <input name="price_drop_pct" type="number" value="{{ s.price_drop_pct }}" style="width:70px"></p>
+        <p>teto € <input name="teto_eur" type="number" min="0"
+                         value="{{ '' if s.teto_eur is none else s.teto_eur }}"
+                         style="width:90px">
+           margem % <input name="margem_pct" type="number" value="{{ s.margem_pct }}"
+                           min="0" max="100" style="width:70px"></p>
+        <p>variantes <input name="variantes_permitidas" size="60"
+                            value="{{ s.variantes_permitidas }}"></p>
         <p>tipo de produto
            <select name="profile_key">
              {% for p in perfis %}
