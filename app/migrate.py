@@ -9,11 +9,13 @@ from alembic import command
 from alembic.config import Config as AlembicConfig
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from alembic.util import CommandError
 from sqlalchemy import inspect
 from sqlalchemy.engine import Engine
 
 BASELINE = "001"
 HEAD = "head"
+PRE_MIGRATION_BACKUP_KEEP = 3
 
 
 def _cfg(engine) -> AlembicConfig:
@@ -59,6 +61,9 @@ def create_pre_migration_backup(db_path: str, backup_dir: str) -> Path:
             source.backup(target)
         _verify_backup(temporary)
         os.replace(temporary, final)
+        backups = sorted(directory.glob("pre-migration-wallapop-*.db"))
+        for old in backups[:-PRE_MIGRATION_BACKUP_KEEP]:
+            old.unlink()
         return final
     except Exception:
         temporary.unlink(missing_ok=True)
@@ -70,7 +75,19 @@ def run_migrations(engine: Engine,
     cfg = _cfg(engine)
     with engine.connect() as connection:
         current = MigrationContext.configure(connection).get_current_revision()
-    head = ScriptDirectory.from_config(cfg).get_current_head()
+    scripts = ScriptDirectory.from_config(cfg)
+    head = scripts.get_current_head()
+    if current is not None:
+        try:
+            scripts.get_revision(current)
+        except CommandError as exc:
+            # Uma imagem antiga diante de um banco mais novo nao tem migracao
+            # alguma a executar. Falhar antes do backup evita copiar o banco
+            # inteiro a cada reinicio automatico do container.
+            raise RuntimeError(
+                "Banco usa revisao Alembic desconhecida por esta versao "
+                f"do aplicativo: {current}"
+            ) from exc
     insp = inspect(engine)
     has_schema = insp.has_table("searches")
     backup = None

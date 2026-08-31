@@ -63,6 +63,21 @@ def test_upgrade_pendente_cria_backup_verificado_antes_de_migrar(tmp_path):
         ).fetchone() == ("003",)
 
 
+def test_revisao_desconhecida_falha_sem_criar_backup(tmp_path):
+    """Rollback de imagem nao pode copiar o banco inteiro a cada restart."""
+    db = str(tmp_path / "mais-novo.db")
+    engine = make_engine(db)
+    run_migrations(engine)
+    with sqlite3.connect(db) as con:
+        con.execute("update alembic_version set version_num = '999'")
+
+    backup_dir = tmp_path / "backups"
+    with pytest.raises(RuntimeError):
+        run_migrations(engine, str(backup_dir))
+
+    assert not backup_dir.exists()
+
+
 def test_backup_falhando_impede_stamp_e_upgrade(tmp_path, monkeypatch):
     db = str(tmp_path / "pre-alembic.db")
     engine = make_engine(db)
@@ -118,6 +133,22 @@ def test_backups_pre_migracao_nao_se_sobrescrevem(tmp_path):
     assert primeiro != segundo
     assert primeiro.exists()
     assert segundo.exists()
+
+
+def test_backups_pre_migracao_mantem_so_os_tres_mais_recentes(tmp_path):
+    db = str(tmp_path / "origem.db")
+    with sqlite3.connect(db) as con:
+        con.execute("create table exemplo (id integer primary key)")
+
+    backup_dir = str(tmp_path / "backups")
+    criados = [
+        migrate_module.create_pre_migration_backup(db, backup_dir)
+        for _ in range(4)
+    ]
+
+    existentes = sorted((tmp_path / "backups").glob("pre-migration-*.db"))
+    assert existentes == criados[1:]
+    assert not criados[0].exists()
 
 
 def _seed_analise_v1(db: str) -> None:
