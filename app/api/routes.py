@@ -17,6 +17,7 @@ from sqlalchemy import delete, func, select, update
 
 from app import espaco, limites
 from app.ai.extract import SEM_MOTIVO_DECLARADO, sanitize_for_prompt
+from app.ai.portao import no_alvo
 from app.config_dinamica import config_efetiva, origens
 from app.db import utcnow
 from app.models import (
@@ -59,6 +60,14 @@ ROTULOS_ORIGEM = {
 
 # intervalo minimo entre dois testes de IA de verdade (o teste gasta cota)
 IA_TEST_COOLDOWN_S = 60.0
+
+# Lote lido do banco antes do filtro do portao. O corte NAO cabe em SQL: ele
+# mistura lista de variantes (padroes com curinga), teto, margem e score, e
+# reescrever isso em SQL seria a SEGUNDA COPIA da regra — o defeito que a spec
+# dos alvos de compra existe para matar. Entao a consulta traz um lote generoso
+# e o filtro e Python, com a MESMA funcao que o worker usa.
+REVISAO_LOTE = 2000
+REVISAO_TETO = 200
 
 
 def _sf(request: Request):
@@ -125,6 +134,20 @@ def _profile_key_valida(key: str) -> bool:
     formulario chega por POST como qualquer outro texto: confere de novo do
     lado do servidor, mesmo padrao de `_perfil_ou_404` da OLX."""
     return get_profile(key).key == key
+
+
+def _teto_do_form(valor: str) -> int | None:
+    """Campo em branco -> NULL (sem teto: so o score decide, como hoje).
+
+    Vazio e NULL sao a mesma coisa aqui de proposito, e `0` NAO e vazio: teto
+    zero significa "nada passa pelo preco", e quem digita 0 quer isso. Valor
+    ilegivel LEVANTA em vez de virar None em silencio — teto que o dono digitou
+    e o bot ignorou seria o pior desfecho possivel deste campo.
+    """
+    v = (valor or "").strip().replace(",", ".")
+    if not v:
+        return None
+    return max(int(float(v)), 0)   # ValueError sobe para quem chamou
 
 
 @router.get("/searches")
@@ -207,9 +230,18 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                   chat_id: str = Form(...), min_score: int = Form(70),
                   interval_minutes: int = Form(5), price_drop_pct: int = Form(10),
                   profile_key: str = Form("generico"),
+                  teto_eur: str = Form(""), margem_pct: int = Form(25),
+                  variantes_permitidas: str = Form(""),
                   sensor: bool = Form(False), notify_backlog: bool = Form(False)):
     if not _profile_key_valida(profile_key):
         return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
+    if not 0 <= margem_pct <= 100:
+        return _redirect("/searches",
+                         f"Margem invalida: {margem_pct} (use 0 a 100)")
+    try:
+        teto = _teto_do_form(teto_eur)
+    except ValueError:
+        return _redirect("/searches", f"Teto invalido: {teto_eur}")
     with _sf(request)() as s:
         # o centro regional que vale (painel por cima do .env) entra nos
         # api_params gravados, entao toda varredura desta busca sai com ele
@@ -227,6 +259,8 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                        min_score=min(max(min_score, 0), 100),
                        interval_minutes=min(max(interval_minutes, 1), 525_600),
                        price_drop_pct=price_drop_pct, profile_key=profile_key,
+                       teto_eur=teto, margem_pct=margem_pct,
+                       variantes_permitidas=variantes_permitidas.strip(),
                        notify_enabled=not sensor, notify_backlog=notify_backlog)
         s.add(busca)
         s.commit()
@@ -415,10 +449,20 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
                   interval_minutes: int = Form(...),
                   price_drop_pct: int = Form(...),
                   profile_key: str = Form("generico"),
+                  teto_eur: str | None = Form(None),
+                  margem_pct: int | None = Form(None),
+                  variantes_permitidas: str | None = Form(None),
                   sensor: bool = Form(False), notify_backlog: bool = Form(False),
                   telegram_topic_id: str = Form("")):
     if not _profile_key_valida(profile_key):
         return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
+    if margem_pct is not None and not 0 <= margem_pct <= 100:
+        return _redirect("/searches",
+                         f"Margem invalida: {margem_pct} (use 0 a 100)")
+    try:
+        teto = _teto_do_form(teto_eur) if teto_eur is not None else None
+    except ValueError:
+        return _redirect("/searches", f"Teto invalido: {teto_eur}")
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
@@ -432,6 +476,15 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         search.min_score = min(max(min_score, 0), 100)
         search.interval_minutes = min(max(interval_minutes, 1), 525_600)
         search.price_drop_pct = price_drop_pct
+        # Campo AUSENTE do POST significa "nao mexi nisto", e nao "apague".
+        # Campo presente e VAZIO continua significando "sem teto" — e assim que
+        # o dono limpa o teto pelo formulario, que sempre manda os tres.
+        if teto_eur is not None:
+            search.teto_eur = teto
+        if margem_pct is not None:
+            search.margem_pct = margem_pct
+        if variantes_permitidas is not None:
+            search.variantes_permitidas = variantes_permitidas.strip()
         # So vale para o que a busca coletar DAQUI PRA FRENTE: o anuncio ja
         # coletado guarda o perfil da PRIMEIRA busca que o viu
         # (app.sweeps.profile_key_do_anuncio) e nunca e reclassificado.
@@ -548,12 +601,13 @@ def listing_review_page(request: Request, msg: str = ""):
                 Analysis.human_verdict.is_(None),
             ).order_by(*order).limit(200)
         ).all()
-        below_cutoff = s.execute(
-            base_query.where(
-                Analysis.score.is_not(None),
-                Analysis.score < Search.min_score,
-            ).order_by(*order).limit(200)
+        candidatos = s.execute(
+            base_query.where(Analysis.is_product.is_(True))
+            .order_by(*order).limit(REVISAO_LOTE)
         ).all()
+        below_cutoff = [linha for linha in candidatos
+                        if not no_alvo(linha[2], linha[0], linha[1])
+                        ][:REVISAO_TETO]
     return templates.TemplateResponse(
         request=request,
         name="listing_review.html",
