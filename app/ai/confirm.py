@@ -22,10 +22,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.extract import SEM_MOTIVO_DECLARADO, payload, sanitize_for_prompt
+from app.ai.portao import no_alvo
 from app.ai.score import _ULTIMA_ANALISE
 from app.config import Config
 from app.db import utcnow
-from app.models import Analysis, Listing
+from app.models import Analysis, Listing, Search
 from app.products import get_profile
 from app.products.base import EXCLUDED_CONDITIONS
 
@@ -91,25 +92,29 @@ def juiz_no_envio(analysis: Analysis | None) -> str:
     return "premium" if analysis is not None and analysis.deal_confirmed is True else "sem_juiz"
 
 
-def saiu_sem_juiz(analysis: Analysis | None, min_score: int) -> bool:
+def saiu_sem_juiz(analysis: Analysis | None, search: Search | None,
+                  listing: Listing | None) -> bool:
     """Este alerta vai sair sem a segunda leitura do juiz premium?
 
-    Fonte UNICA da regra (ADR 0029 da OLX). Ela decide duas coisas que
-    precisam concordar sempre: o aviso que o leitor ve na mensagem
-    (`app/telegram.py`) e o carimbo `Notification.juiz_no_envio` que o painel
-    conta. Em duas copias, o painel contaria uma coisa e o leitor leria outra,
-    que e o defeito original com outra roupa.
+    Fonte UNICA do AVISO (ADR 0029 da OLX). Ela decide duas coisas que precisam
+    concordar sempre: o aviso que o leitor ve na mensagem (`app/telegram.py`) e
+    o carimbo `Notification.juiz_no_envio` que o painel conta. Em duas copias,
+    o painel contaria uma coisa e o leitor leria outra, que e o defeito
+    original com outra roupa.
 
-    So dispara quando o alerta REALMENTE vai sair sem juiz: `deal_confirmed`
-    ainda None (nunca decidido; um veto ja tirou o anuncio da fila antes de
-    chegar aqui, entao `False` NAO conta como "sem juiz") e o score no limiar
-    ou acima (a mesma condicao que decide o envio em `should_notify`).
+    A condicao de ENVIO nao mora mais aqui: ela e do `app.ai.portao.no_alvo`, e
+    esta funcao apenas PERGUNTA. Enquanto ela reescrevia "score >= min_score", o
+    alerta que sai abaixo do teto com `score=None` saia SEM juiz e SEM aviso —
+    a mensagem afirmando, pelo silencio, uma segunda leitura que nunca houve.
+    Um teste estrutural em `tests/test_confirm.py` falha se a copia voltar.
+
+    `deal_confirmed is None` e "nunca decidido". `False` NAO conta como sem
+    juiz: um veto ja tirou o anuncio da fila antes de chegar aqui.
     """
     return (
         analysis is not None
         and analysis.deal_confirmed is None
-        and analysis.score is not None
-        and analysis.score >= min_score
+        and no_alvo(search, listing, analysis)
     )
 
 
