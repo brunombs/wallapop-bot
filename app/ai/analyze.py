@@ -304,8 +304,10 @@ def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
     analysis.confirm_model = None
     analysis.confirmed_at = None
     pontuar(session, cfg, listing, analysis)  # gratis: so estatistica
-    if analysis.score is None:
-        return 0
+    # NAO ha mais `if analysis.score is None: return 0` aqui. Desde a spec dos
+    # alvos de compra, `score is None` significa "nao sei o preco de mercado",
+    # e abaixo do teto ha o que dizer mesmo assim. Quem decide e o portao
+    # (`should_notify` -> `no_alvo`), uma vez por busca, mais abaixo.
 
     count = 0
     confirmacao_tentada = False

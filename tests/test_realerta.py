@@ -86,6 +86,25 @@ def test_queda_invalida_selo_e_repontua_de_graca(sf, cfg):
         assert a.score == 85  # repontuado de graca
 
 
+def test_queda_de_preco_alerta_abaixo_do_teto_sem_mediana(sf, cfg):
+    """Preço caiu para dentro do teto e não há mediana: hoje `handle_price_drop`
+    devolve 0 antes de qualquer portão, e o realerta nunca sai.
+
+    `pontuar=nota_fixa(None)` é o cenário inteiro: o alvo novo, sem os 5
+    comparáveis, tem score None por construção e mesmo assim está a 100€ num
+    teto de 120€.
+    """
+    with sf() as s:
+        search = make_search(s, price_drop_pct=10, min_score=70, teto_eur=120)
+        listing = make_listing(s, search, price=100.0)
+        s.add(_analise_pronta(listing, score=None,
+                              variant_key="iphone_12_pro_128"))
+        s.flush()
+        assert handle_price_drop(s, cfg, listing, 200.0,
+                                 pontuar=nota_fixa(None)) == 1
+        assert s.query(Notification).count() == 1
+
+
 def test_queda_abaixo_do_limiar_repontua_sem_mensagem(sf, cfg):
     """Par ja tinha sido AVISADO (status=sent): queda pequena repontua, mas
     nao reenvia (a linha existente fica intocada)."""
