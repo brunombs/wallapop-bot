@@ -16,7 +16,7 @@ from app.ai.confirm import confirm_batch, confirm_in_session
 from app.ai.extract import extract_batch
 from app.ai.portao import no_alvo
 from app.ai.providers import AllProvidersExhausted
-from app.ai.score import rescore, score_analysis
+from app.ai.score import SCORE_VERSION, rescore, score_analysis
 from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
@@ -518,6 +518,13 @@ def repontuar_pendentes(sf, pool, cfg: Config,
     5 s e nao pode virar uma varredura do acervo inteiro. Como cada passagem
     reescreve `scored_at`, o rodizio cobre todo o backlog sem nunca reler o
     mesmo pedaco.
+
+    O ramo por VERSAO existe porque `ref_kind="ambiguous"` (o anuncio que o
+    catalogo da epoca nao soube identificar) nunca era alcancado pelos dois
+    outros valores, e e justamente ele que uma abertura de escopo re-deriva —
+    foi o caso do iPhone 12 Pro. E limitado por construcao: `score_analysis`
+    grava `SCORE_VERSION` em TODOS os seus caminhos de saida, entao cada
+    aumento de versao custa UMA passagem pelo acervo afetado e depois cala.
     """
     if enqueue is None:
         from app.telegram import enqueue_alert as enqueue
@@ -527,7 +534,8 @@ def repontuar_pendentes(sf, pool, cfg: Config,
         ids = list(s.execute(
             select(Analysis.listing_id)
             .where(Analysis.status == "done", Analysis.score.is_(None),
-                   Analysis.ref_kind.in_(("none", "carona")))
+                   or_(Analysis.ref_kind.in_(("none", "carona")),
+                       Analysis.score_version < SCORE_VERSION))
             .order_by(Analysis.scored_at, Analysis.id)
             .limit(limite)).scalars().all())
     if not ids:

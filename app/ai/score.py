@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 # Bumpe quando mudar a curva ou as regras: e o seletor do backlog de
 # repontuacao. Comeca do 1 porque a numeracao e LOCAL deste bot; a da OLX
 # chegou a 16 carregando a historia dela, que aqui nao existe.
-SCORE_VERSION = 2
+SCORE_VERSION = 3   # 2 -> 3: escopo do iPhone 12 Pro/Pro Max (spec dos alvos)
 
 # Duas curvas de desconto -> score base, escolhidas pela QUALIDADE DA EVIDENCIA
 # (ADR 0008 da OLX). A historia em tres atos:

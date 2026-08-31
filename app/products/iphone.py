@@ -41,6 +41,28 @@ _GEN_MAX_CONHECIDA = 17
 _GEN_FOLGA_FUTURA = 2
 _GEN_MAX_PLAUSIVEL = _GEN_MAX_CONHECIDA + _GEN_FOLGA_FUTURA
 
+# Excecao comercial (spec dos alvos de compra, 30/08/2026): a geracao 12 entra
+# APENAS nos sufixos Pro e Pro Max, que sao os que o dono compra. iPhone 12 e
+# 12 mini continuam fora, e continuam saindo CALADOS (ver `_MODELO_ANTIGO_RX`):
+# silencio deliberado, nao catalogo incompleto.
+_GEN_EXCECAO = 12
+_SUFIXOS_DA_EXCECAO = frozenset({"pro", "pro_max"})
+
+
+def _no_escopo(gen: int, sufixo: str) -> bool:
+    """A geracao/sufixo interessa comercialmente?
+
+    Uma funcao, e nao a comparacao solta repetida em dois lugares: ela era
+    `_GEN_MIN <= gen <= _GEN_MAX_PLAUSIVEL` em `_normalize_model` E em
+    `_base_storage`, e uma excecao aplicada so num dos dois produziria chave
+    sem capacidade base — a variante fantasma que o comentario do `_snap_storage`
+    documenta.
+    """
+    if gen == _GEN_EXCECAO:
+        return sufixo in _SUFIXOS_DA_EXCECAO
+    return _GEN_MIN <= gen <= _GEN_MAX_PLAUSIVEL
+
+
 _ANO_POR_GERACAO = {13: 2021, 14: 2022, 15: 2023, 16: 2024, 17: 2025}
 
 # Modelos sem numero de geracao no nome: chave -> (base GB, ano). O Air e
@@ -96,8 +118,8 @@ def _normalize_model(model: str | None) -> str | None:
     parsed = _parse_model(m)
     if parsed is None:
         return None
-    gen, _sufixo = parsed
-    return m if _GEN_MIN <= gen <= _GEN_MAX_PLAUSIVEL else None
+    gen, sufixo = parsed
+    return m if _no_escopo(gen, sufixo) else None
 
 
 def _base_storage(model_key: str) -> int | None:
@@ -113,7 +135,7 @@ def _base_storage(model_key: str) -> int | None:
     if parsed is None:
         return None
     gen, sufixo = parsed
-    if not _GEN_MIN <= gen <= _GEN_MAX_PLAUSIVEL:
+    if not _no_escopo(gen, sufixo):
         return None
     # Geracao plausivelmente futura cai aqui junto com a 17: herda 256. Se a
     # Apple subir a base numa geracao futura, a correcao e UMA linha.
@@ -162,11 +184,18 @@ def _storages_declarados(texto: str) -> set[int]:
 
 
 # Modelo que EXISTE e que o bot conhece, mas que esta fora do escopo por
-# decisao comercial (geracao 12 ou anterior, e a linha SE inteira). Reconhecer
-# e o que permite ficar calado: sem isto, todo iPhone 12 viraria "catalogo
-# incompleto" no painel e afogaria o aviso que o ADR 0018 criou.
+# decisao comercial. Reconhecer e o que permite ficar calado: sem isto, todo
+# iPhone 12 viraria "catalogo incompleto" no painel e afogaria o aviso que o
+# ADR 0018 criou.
+#
+# A geracao 12 aparece aqui SEM os sufixos pro/pro_max de proposito: eles
+# entraram no escopo (ver `_no_escopo`) e nao passam mais por este caminho —
+# `_unknown_spec` ja devolve None antes, pelo `_normalize_model`. Deixa-los na
+# alternancia nao mudaria o comportamento hoje, mas escreveria no arquivo uma
+# afirmacao falsa sobre o escopo.
 _MODELO_ANTIGO_RX = re.compile(
-    r"^iphone_(?:(?:[1-9]|1[0-2])(?:_(?:mini|plus|pro_max|pro|e))?"
+    r"^iphone_(?:(?:[1-9]|1[01])(?:_(?:mini|plus|pro_max|pro|e))?"
+    r"|12(?:_(?:mini|plus|e))?"
     r"|x|xr|xs|xs_max|se(?:_[1-9])?)$"
 )
 
@@ -302,9 +331,10 @@ apenas nao a conhece: preencha `model` normalmente e NAO recuse o anuncio.
 - `is_target`: false para acessorios (funda, protector de pantalla, cargador, \
 auriculares), pecas avulsas, Android, replicas/clones ou qualquer coisa que nao seja \
 um iPhone da Apple.
-- ESCOPO: so interessam iPhone de geracao {_GEN_MIN} em diante, mais o iPhone Air. \
-Para geracao {_GEN_MIN - 1} ou anterior (12, 11, X, XR, XS, SE...), preencha `model` \
-com o que o anuncio diz e siga normalmente, o sistema decide o que fazer com eles.
+- ESCOPO: interessam iPhone de geracao {_GEN_MIN} em diante, o iPhone Air, e \
+tambem o iPhone 12 Pro e o iPhone 12 Pro Max. Para os demais modelos antigos \
+(iPhone 12, 12 mini, 11, X, XR, XS, SE...), preencha `model` com o que o \
+anuncio diz e siga normalmente, o sistema decide o que fazer com eles.
 - `model`: canonico com underscore, ex: iphone_13, iphone_13_pro, iphone_13_pro_max, \
 iphone_16_e, iphone_17_pro_max, iphone_air. Se o anuncio disser so "iPhone 13", use \
 iphone_13 (nao assuma Pro). Omita se nao der para saber.
@@ -431,8 +461,14 @@ _TITULO_FORA_RX = re.compile(
 )
 # Modelo DENTRO do escopo nomeado no titulo. Se aparecer, o anuncio segue o
 # caminho normal mesmo que tambem cite um antigo ("iPhone 13, cambio por 11").
+#
+# O ramo do 12 Pro vem PRIMEIRO e e o que salva o alvo: `_TITULO_FORA_RX` casa
+# "iphone 12" e, sem esta linha, todo anuncio de 12 Pro seria descartado antes
+# da requisicao de detalhe — o alvo inteiro nasceria mudo, sem erro e sem log.
+# `\biphone\s*12\s*pro\b` cobre tambem o "12 Pro Max", por prefixo.
 _TITULO_DENTRO_RX = re.compile(
-    r"\biphone\s*(?:1[3-9]|[2-9]\d)\b"
+    r"\biphone\s*12\s*pro\b"
+    r"|\biphone\s*(?:1[3-9]|[2-9]\d)\b"
     r"|\biphone\s*air\b"
 )
 
