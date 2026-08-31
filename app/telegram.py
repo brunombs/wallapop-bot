@@ -176,7 +176,7 @@ def _linha_de_preco(listing: Listing, analysis: Analysis) -> str:
 
 
 def render_alert(listing: Listing, analysis: Analysis, reason: str,
-                 prev_price: float | None = None, min_score: int = 70,
+                 search: Search, prev_price: float | None = None,
                  realert: bool = False) -> str:
     title = html.escape(listing.title)
     lines = []
@@ -216,7 +216,7 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
     # Fonte UNICA do aviso (T1.14, ADR 0029 da OLX): `saiu_sem_juiz` e o mesmo
     # calculo que decide o carimbo `Notification.juiz_no_envio` em
     # `enqueue_alert`, para os dois nunca divergirem.
-    if saiu_sem_juiz(analysis, min_score):
+    if saiu_sem_juiz(analysis, search, listing):
         lines.append(AVISO_SEM_JUIZ)
     return "\n".join(lines)
 
@@ -246,8 +246,8 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
                  search.id)
         return
     prev = _previous_price(session, listing.id) if reason == "price_drop" else None
-    text = render_alert(listing, analysis, reason, prev_price=prev,
-                        min_score=search.min_score, realert=realert)
+    text = render_alert(listing, analysis, reason, search,
+                        prev_price=prev, realert=realert)
     existing = session.execute(select(Notification).where(
         Notification.listing_id == listing.id,
         Notification.search_id == search.id)).scalars().first()

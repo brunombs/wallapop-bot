@@ -24,7 +24,7 @@ from app.ai.confirm import (
 from app.ai.extract import invalida_confirmacao_se_o_retrato_mudou, o_que_o_juiz_ve
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
 from app.db import utcnow
-from app.models import Analysis
+from app.models import Analysis, Listing, Search
 from tests.factories import make_listing, make_search
 from tests.fakes import FakePool
 
@@ -218,39 +218,108 @@ class TestConfirmBatch:
 
 # --- fonte unica: aviso na mensagem e carimbo da entrega ---------------------
 
+def test_alerta_abaixo_do_teto_sem_juiz_avisa_que_nao_teve_juiz():
+    """A mentira que a spec chama de risco n1.
+
+    Anúncio abaixo do teto, sem mediana (score None), juiz indisponível
+    (deal_confirmed None): o alerta SAI. `saiu_sem_juiz` precisa dizer que ele
+    saiu sem segunda leitura. Hoje exige `score is not None` e diz que não.
+    """
+    search = Search(name="a", url="u", api_params="{}", min_score=70,
+                    teto_eur=120, margem_pct=25, variantes_permitidas="")
+    listing = Listing(id="x1", title="t", price=100.0)
+    analysis = Analysis(listing_id="x1", trigger="new", score=None,
+                        deal_confirmed=None, variant_key="iphone_12_pro_128")
+    assert saiu_sem_juiz(analysis, search, listing) is True
+
+
+def test_saiu_sem_juiz_cala_quando_o_portao_cala():
+    """O outro lado: se o portão não deixa sair, não há aviso a dar."""
+    search = Search(name="a", url="u", api_params="{}", min_score=70,
+                    teto_eur=120, margem_pct=25, variantes_permitidas="")
+    listing = Listing(id="x1", title="t", price=900.0)   # acima da banda
+    analysis = Analysis(listing_id="x1", trigger="new", score=99,
+                        deal_confirmed=None, variant_key="iphone_12_pro_128")
+    assert saiu_sem_juiz(analysis, search, listing) is False
+
+
+def test_saiu_sem_juiz_nao_pode_reimplementar_a_regra_do_portao():
+    """Fonte única, provada na estrutura do código e não só no comportamento.
+
+    Este teste falha no instante em que alguém reintroduz a cópia da régua
+    dentro de `saiu_sem_juiz` — que é como o defeito nasceu. Mesmo espírito do
+    teste estrutural do AI-002, que varre `app/` atrás de call site novo de
+    `enqueue` que pule a confirmação.
+    """
+    import ast
+    from pathlib import Path
+
+    import app.ai.confirm
+
+    fonte = Path(app.ai.confirm.__file__).read_text(encoding="utf-8")
+    func = next(n for n in ast.walk(ast.parse(fonte))
+                if isinstance(n, ast.FunctionDef) and n.name == "saiu_sem_juiz")
+
+    chamadas = {n.func.id for n in ast.walk(func)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    assert "no_alvo" in chamadas, (
+        "saiu_sem_juiz precisa PERGUNTAR ao portao (app.ai.portao.no_alvo), "
+        "nunca reescrever a regra")
+
+    lidos = {n.attr for n in ast.walk(func) if isinstance(n, ast.Attribute)}
+    proibidos = {"min_score", "teto_eur", "margem_pct", "variantes_permitidas",
+                 "price", "score", "variant_key", "fallback_key"}
+    intruso = lidos & proibidos
+    assert not intruso, (
+        f"saiu_sem_juiz voltou a ler {sorted(intruso)} por conta propria: "
+        "isso e a regra duplicada, e ela faz a mensagem do Telegram mentir "
+        "sobre ter tido segunda leitura")
+
+
 class TestFonteUnica:
+
     def test_confirmado_e_premium_sem_aviso(self):
+        search = Search(min_score=70)
+        listing = Listing(price=100.0)
         analysis = Analysis(score=90, deal_confirmed=True)
-        assert saiu_sem_juiz(analysis, 70) is False
+        assert saiu_sem_juiz(analysis, search, listing) is False
         assert juiz_no_envio(analysis) == "premium"
 
     def test_sem_decisao_e_sem_juiz_com_aviso(self):
+        search = Search(min_score=70)
+        listing = Listing(price=100.0)
         analysis = Analysis(score=90, deal_confirmed=None)
-        assert saiu_sem_juiz(analysis, 70) is True
+        assert saiu_sem_juiz(analysis, search, listing) is True
         assert juiz_no_envio(analysis) == "sem_juiz"
 
     def test_score_abaixo_do_limiar_nao_avisa_mesmo_sem_decisao(self):
         """`saiu_sem_juiz` so vale quando o alerta REALMENTE vai sair: score
         abaixo do limiar nunca seria enviado, entao nao ha aviso de sem-juiz
         para dar."""
+        search = Search(min_score=70)
+        listing = Listing(price=100.0)
         analysis = Analysis(score=50, deal_confirmed=None)
-        assert saiu_sem_juiz(analysis, 70) is False
+        assert saiu_sem_juiz(analysis, search, listing) is False
 
     def test_veto_nao_e_rotulado_como_sem_juiz_no_aviso(self):
         """`False` e decisao (o juiz rodou e vetou), nao ausencia de juiz. O
         veto tira o anuncio da fila antes de chegar ao aviso; nao seria certo
         rotula-lo como "sem juiz" se por algum motivo chegasse aqui."""
+        search = Search(min_score=70)
+        listing = Listing(price=100.0)
         analysis = Analysis(score=90, deal_confirmed=False)
-        assert saiu_sem_juiz(analysis, 70) is False
+        assert saiu_sem_juiz(analysis, search, listing) is False
 
     def test_carimbo_e_aviso_sempre_concordam(self):
         """Fonte unica (T1.14, ADR 0029 da OLX): dado que o alerta so sai
         quando o score bateu o limiar (a mesma condicao do aviso), o aviso
         aparecer implica carimbo 'sem_juiz', e o aviso NAO aparecer implica
         carimbo 'premium'."""
+        search = Search(min_score=70)
+        listing = Listing(price=100.0)
         for confirmado in (True, None):
             analysis = Analysis(score=90, deal_confirmed=confirmado)
-            aviso = saiu_sem_juiz(analysis, 70)
+            aviso = saiu_sem_juiz(analysis, search, listing)
             carimbo = juiz_no_envio(analysis)
             assert aviso == (carimbo == "sem_juiz")
 

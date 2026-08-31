@@ -62,7 +62,7 @@ def test_render_alert_completo(sf):
         search = make_search(s)
         listing = make_listing(s, search, title="iPhone <13> Pro", price=200.0)
         text = render_alert(listing, _analysis(listing, defects=["bateria 84%"]),
-                            "new")
+                            "new", search)
     assert "85/100" in text
     assert "iPhone &lt;13&gt; Pro" in text
     assert "200€" in text and "mediana 285€" in text and "30% abaixo" in text
@@ -78,7 +78,7 @@ def test_render_alert_sem_mediana_so_mostra_o_preco(sf):
         listing = make_listing(s, search, price=200.0)
         text = render_alert(listing, _analysis(listing, ref_price=None,
                                                discount_pct=None,
-                                               ref_kind="none"), "new")
+                                               ref_kind="none"), "new", search)
     assert "200€" in text and "mediana" not in text
 
 
@@ -87,7 +87,7 @@ def test_render_alert_acima_da_mediana_nao_diz_abaixo(sf):
         search = make_search(s)
         listing = make_listing(s, search, price=320.0)
         text = render_alert(listing, _analysis(listing, ref_price=285.0,
-                                               discount_pct=-0.1228), "new")
+                                               discount_pct=-0.1228), "new", search)
     assert "12% acima" in text
 
 
@@ -97,7 +97,7 @@ def test_render_alert_usa_a_chave_grossa_quando_a_mediana_veio_dela(sf):
         listing = make_listing(s, search, price=200.0)
         text = render_alert(listing, _analysis(listing, ref_kind="fallback",
                                                fallback_key="iphone_13_pro"),
-                            "new")
+                            "new", search)
     assert "iPhone 13 Pro," in text  # o rotulo da grossa, sem a capacidade
 
 
@@ -107,7 +107,7 @@ def test_render_alert_omite_envio_quando_desconhecido(sf):
         com_envio = make_listing(s, search, shipping=True)
         desconhecido = make_listing(s, search, shipping=None)
         sem_envio = make_listing(s, search, shipping=False)
-        textos = [render_alert(lst, _analysis(lst), "new")
+        textos = [render_alert(lst, _analysis(lst), "new", search)
                   for lst in (com_envio, desconhecido, sem_envio)]
     assert "envio disponivel" in textos[0]
     assert "envio disponivel" not in textos[1]
@@ -122,7 +122,7 @@ def test_render_alert_queda_e_sem_juiz_mostra_aviso(sf):
         search = make_search(s)
         listing = make_listing(s, search, price=240.0)
         text = render_alert(listing, _analysis(listing, confirmed=None),
-                            "price_drop", prev_price=300.0)
+                            "price_drop", search, prev_price=300.0)
     assert "300€ para 240€" in text
     assert AVISO_SEM_JUIZ in text
 
@@ -133,7 +133,8 @@ def test_render_alert_vetado_nao_mostra_aviso_de_sem_juiz(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=240.0)
-        text = render_alert(listing, _analysis(listing, confirmed=False), "new")
+        text = render_alert(listing, _analysis(listing, confirmed=False), "new",
+                            search)
     assert AVISO_SEM_JUIZ not in text
 
 
@@ -335,7 +336,7 @@ def test_render_alert_escapa_url_com_ampersand(sf):
         search = make_search(s)
         listing = make_listing(s, search,
                                web_url="https://es.wallapop.com/item/x?a=1&b=2")
-        text = render_alert(listing, _analysis(listing), "new")
+        text = render_alert(listing, _analysis(listing), "new", search)
     assert 'href="https://es.wallapop.com/item/x?a=1&amp;b=2"' in text
 
 
