@@ -230,8 +230,11 @@ class TestPortaoDoDestinoNoShouldNotify:
     def _cenario(self, s, **kw):
         busca = make_search(s, **kw)
         anuncio = make_listing(s, busca, price=250.0)
+        analysis = Analysis(listing_id=anuncio.id, trigger="new", score=90,
+                            variant_key="iphone_13_pro_128")
+        s.add(analysis)
         s.flush()
-        return busca, anuncio
+        return busca, anuncio, analysis
 
     def test_busca_no_forum_global_notifica(self, sf):
         """O caso que estava quebrado: `chat_id` vazio + chat global posto."""
@@ -239,21 +242,23 @@ class TestPortaoDoDestinoNoShouldNotify:
         with sf() as s:
             set_setting(s, "telegram_chat_id", "-100999")
             set_setting(s, "telegram_topic_id", "5")
-            busca, anuncio = self._cenario(s, chat_id="", telegram_topic_id=12)
-            assert should_notify(s, anuncio, busca, 90) is True
+            busca, anuncio, analysis = self._cenario(
+                s, chat_id="", telegram_topic_id=12)
+            assert should_notify(s, anuncio, busca, analysis) is True
 
     def test_sem_chat_global_configurado_continua_barrando(self, sf):
         """Sem destino nenhum, a linha só entupiria a fila."""
         from app.ai.analyze import should_notify
         with sf() as s:
-            busca, anuncio = self._cenario(s, chat_id="", telegram_topic_id=12)
-            assert should_notify(s, anuncio, busca, 90) is False
+            busca, anuncio, analysis = self._cenario(
+                s, chat_id="", telegram_topic_id=12)
+            assert should_notify(s, anuncio, busca, analysis) is False
 
     def test_busca_com_chat_proprio_nao_regrediu(self, sf):
         from app.ai.analyze import should_notify
         with sf() as s:
-            busca, anuncio = self._cenario(s, chat_id="-100777")
-            assert should_notify(s, anuncio, busca, 90) is True
+            busca, anuncio, analysis = self._cenario(s, chat_id="-100777")
+            assert should_notify(s, anuncio, busca, analysis) is True
 
 
 class TestDedup:

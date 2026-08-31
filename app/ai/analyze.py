@@ -14,6 +14,7 @@ from sqlalchemy import or_, select
 
 from app.ai.confirm import confirm_batch, confirm_in_session
 from app.ai.extract import extract_batch
+from app.ai.portao import no_alvo
 from app.ai.providers import AllProvidersExhausted
 from app.ai.score import rescore, score_analysis
 from app.config import Config
@@ -150,12 +151,20 @@ def _analise_pode_notificar_busca(session, analysis: Analysis,
     return vinculo is not None and not vinculo.discovered_in_baseline
 
 
-def should_notify(session, listing: Listing, search: Search, score: int) -> bool:
+def should_notify(session, listing: Listing, search: Search,
+                  analysis: Analysis) -> bool:
     """Decisao por par (anuncio, busca): cada busca tem seu corte e seu chat.
 
     O gate sensor/alerta (T1.15, porte do ADR 0006 do scrapper-olx-ai) mora SO
     aqui: a varredura, a persistencia e a pontuacao seguem identicas para uma
     busca sensor, so o enfileiramento da Notification e cortado.
+
+    Recebe a ANALISE inteira, e nao so o score: desde a spec dos alvos de
+    compra (30/08/2026) a pergunta "este anuncio interessa a esta busca?" e do
+    `app.ai.portao.no_alvo`, e ela olha tambem preco, variante e teto. Um score
+    solto nao teria como responder — e `score is None` deixou de significar
+    "cala": significa "nao sei o preco de mercado", e abaixo do teto ha o que
+    dizer mesmo assim.
     """
     if listing.shipping is not True:
         return False
@@ -165,7 +174,9 @@ def should_notify(session, listing: Listing, search: Search, score: int) -> bool
         # acervo anterior ao fim da propria baseline fica calado por padrao;
         # depois da baseline (baseline_done=True) este ramo nunca mais barra.
         return False
-    if score < search.min_score or listing.reserved or listing.discarded:
+    if listing.reserved or listing.discarded:
+        return False
+    if not no_alvo(search, listing, analysis):
         return False
     # "Tem destino?" e pergunta do ROTEAMENTO, nao da coluna crua: desde que o
     # forum existe, `chat_id` vazio e a configuracao NORMAL (a busca fala no
@@ -309,7 +320,7 @@ def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
                                     search.price_drop_pct, listing.discarded)
         if action == "skip":
             continue
-        if not should_notify(session, listing, search, analysis.score):
+        if not should_notify(session, listing, search, analysis):
             continue
         if not confirmacao_tentada:
             try:
@@ -344,7 +355,7 @@ def notificar_vinculo_novo(session, listing: Listing, search: Search,
         .order_by(Analysis.id.desc()).limit(1)).scalars().first()
     if analysis is None:
         return False
-    if not should_notify(session, listing, search, analysis.score):
+    if not should_notify(session, listing, search, analysis):
         return False
     # Um selo existente vale para todas as buscas do mesmo anuncio/retrato.
     # Sem decisao, este novo vinculo e uma candidatura nova e precisa tentar o
@@ -412,7 +423,7 @@ def _candidatos_a_confirmar(session, analises: list[Analysis]) -> list[tuple[Lis
         for search in buscas_vinculadas(session, listing.id):
             if not _analise_pode_notificar_busca(session, analysis, search):
                 continue
-            if should_notify(session, listing, search, analysis.score):
+            if should_notify(session, listing, search, analysis):
                 candidatos.append((listing, analysis))
                 break
     return candidatos
@@ -468,7 +479,7 @@ def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar,
             for search in buscas_vinculadas(s, listing.id):
                 if not _analise_pode_notificar_busca(s, analysis, search):
                     continue
-                if should_notify(s, listing, search, analysis.score):
+                if should_notify(s, listing, search, analysis):
                     reason = ("new" if analysis.trigger == "sensor_baseline"
                               else analysis.trigger)
                     enqueue(s, listing, analysis, reason=reason,
