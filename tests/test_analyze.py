@@ -15,6 +15,7 @@ from app.ai.analyze import (
 from app.ai.confirm import AVISO_SEM_JUIZ
 from app.ai.extract import MAX_ATTEMPTS, payload
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
+from app.ai.score import SCORE_VERSION
 from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, Notification, Search
@@ -576,6 +577,24 @@ def test_analise_sem_comparaveis_nasce_esperando(sf, cfg):
         assert analysis.status == "done"
         assert analysis.score is None
         assert analysis.ref_kind in ("none", "carona")
+
+
+def test_repontuacao_acorda_analise_ambigua_quando_a_versao_do_score_sobe(sf):
+    """Abrir o escopo do catálogo não adianta se o acervo nunca é re-derivado.
+
+    O anúncio de iPhone 12 Pro já extraído ficou `ambiguous` porque o catálogo
+    da época não o conhecia. Ele é comparável do alvo novo — e a repontuação
+    tem de alcançá-lo pelo menos uma vez, quando a versão do score sobe.
+    """
+    with sf() as s:
+        search = make_search(s, profile_key="iphone")
+        listing = make_listing(s, search, price=150.0)
+        s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
+                       profile_key="iphone", is_product=True, score=None,
+                       ref_kind="ambiguous", score_version=SCORE_VERSION - 1,
+                       extracted=PAYLOAD_IPHONE))
+        s.commit()
+    assert repontuar_pendentes(sf, FakePool([]), Config()) == 1
 
 
 def test_repontuador_resolve_a_espera_quando_a_base_cresce(sf, cfg):

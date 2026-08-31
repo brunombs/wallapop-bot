@@ -34,6 +34,7 @@ from app.products.iphone import (
     _frase_modelos_reais,
     _normalize_model,
     _out_of_scope,
+    _unknown_spec,
 )
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -106,6 +107,38 @@ class TestNormalizacao:
         assert _normalize_model(entrada) is None
 
 
+class TestEscopoDaGeracao12:
+    """Só Pro e Pro Max entram (decisão do dono, spec de 30/08/2026)."""
+
+    def test_12_pro_e_12_pro_max_viram_chave(self):
+        assert _normalize_model("iPhone 12 Pro") == "iphone_12_pro"
+        assert _normalize_model("iphone 12 pro max") == "iphone_12_pro_max"
+        assert _normalize_model("12promax") == "iphone_12_pro_max"
+
+    def test_12_e_12_mini_continuam_fora(self):
+        assert _normalize_model("iPhone 12") is None
+        assert _normalize_model("iPhone 12 mini") is None
+
+    def test_12_e_12_mini_saem_CALADOS_e_nao_como_catalogo_incompleto(self):
+        """Silêncio deliberado: sem isto, todo iPhone 12 viraria aviso no
+        painel e afogaria o alerta que o ADR 0018 criou."""
+        assert _unknown_spec({"model": "iPhone 12"}) is None
+        assert _unknown_spec({"model": "iPhone 12 mini"}) is None
+
+    def test_a_capacidade_base_do_12_pro_e_128(self):
+        assert _base_storage("iphone_12_pro") == 128
+        assert _base_storage("iphone_12_pro_max") == 128
+
+    def test_titulo_de_12_pro_nao_e_descartado_antes_do_detalhe(self):
+        """A armadilha: `_out_of_scope` lê só o título. Enquanto ele achar que
+        "iPhone 12 Pro" é modelo antigo, o alvo inteiro nasce mudo — sem erro,
+        sem log, sem nunca ter pedido o detalhe."""
+        assert _out_of_scope("iPhone 12 Pro 128GB impecable") is False
+        assert _out_of_scope("iPhone 12 Pro Max 256GB") is False
+        assert _out_of_scope("iPhone 12 128GB") is True
+        assert _out_of_scope("iPhone 12 mini") is True
+
+
 class TestCorteNaGeracao13:
     """A fronteira do dinheiro: 13 entra, 12 fica fora, SE fica fora por
     consequencia (nenhum SE tem geracao >= 13)."""
@@ -119,7 +152,7 @@ class TestCorteNaGeracao13:
 
     @pytest.mark.parametrize(
         "antigo",
-        ["iphone_12", "iphone_12_mini", "iphone_12_pro_max", "iphone_11",
+        ["iphone_12", "iphone_12_mini", "iphone_11",
          "iphone_x", "iphone_xr", "iphone_xs_max", "iphone_8_plus", "iphone_7"],
     )
     def test_geracao_12_ou_anterior_nao_vira_modelo(self, antigo):
@@ -439,7 +472,6 @@ class TestForaDeEscopoPeloTitulo:
         [
             "iPhone 11 128GB seminuevo",
             "iphone 12 64gb",
-            "iphone 12 pro max",
             "iPhone XR 64gb",
             "IPHONE X 256",
             "iPhone 8 Plus impecable",
