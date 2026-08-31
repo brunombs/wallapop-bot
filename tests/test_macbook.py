@@ -100,7 +100,7 @@ class TestRegistro:
 
     def test_sem_ambiguidade_neste_catalogo(self):
         # A unica ambiguidade da OLX (Intel sem ano) morreu com o corte.
-        assert PROFILE.is_ambiguous("air_m1_8_256") is False
+        assert PROFILE.is_ambiguous("air_m1_13pol_8_256") is False
         assert PROFILE.is_ambiguous(None) is False
         assert is_ambiguous("qualquer_coisa_intel_na") is False
 
@@ -204,18 +204,18 @@ class TestChaves:
         vk, fb, assumed = MACBOOK.build_keys(
             {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": 256}
         )
-        assert vk == "air_m1_8_256"
+        assert vk == "air_m1_13pol_8_256"
         assert fb == "air_m1"
         assert assumed == []
 
     def test_sem_specs_assume_a_config_base(self):
         vk, _, assumed = MACBOOK.build_keys({"family": "air", "chip": "m1"})
-        assert vk == "air_m1_8_256"
+        assert vk == "air_m1_13pol_8_256"
         assert assumed == ["RAM", "armazenamento"]
 
     def test_chip_futuro_vira_chave_completa(self):
         vk, fb, _ = MACBOOK.build_keys({"family": "pro", "chip": "m6_pro"})
-        assert vk == "pro_m6_pro_24_1024"
+        assert vk == "pro_m6_pro_14pol_24_1024"
         assert fb == "pro_m6_pro"
 
     def test_intel_fica_sem_chave_de_proposito(self):
@@ -234,6 +234,42 @@ class TestChaves:
         assert build_fallback_key("pro", "intel") is None
         assert build_fallback_key("pro", None) is None
         assert build_fallback_key("nao_familia", "m1") is None
+
+
+class TestPolegadaNaChave:
+    """14" e 16" M1 Pro dividiam a mesma chave e a mesma mediana."""
+
+    def test_polegada_declarada_entra_na_chave(self):
+        chave, _ = build_variant_key("pro", "m1_pro", 16, 512, screen_inches=16)
+        assert chave == "pro_m1_pro_16pol_16_512"
+
+    def test_14_e_16_deixam_de_dividir_a_mediana(self):
+        c14, _ = build_variant_key("pro", "m1_pro", 16, 512, screen_inches=14)
+        c16, _ = build_variant_key("pro", "m1_pro", 16, 512, screen_inches=16)
+        assert c14 != c16
+
+    def test_sem_declaracao_cai_na_polegada_base_da_familia(self):
+        """14" e a config base do Pro; o Air base e 13". Mesma regua
+        conservadora de RAM/SSD: a mais barata e o pior caso."""
+        assert build_variant_key("pro", "m1_pro", 16, 512)[0] == "pro_m1_pro_14pol_16_512"
+        assert build_variant_key("air", "m1", 8, 256)[0] == "air_m1_13pol_8_256"
+
+    def test_polegada_assumida_NAO_entra_em_assumed(self):
+        """`assumed` custa -4 no score. A polegada quase nunca e declarada, e
+        soma-la ali empurraria -4 em praticamente todo MacBook, mudando o
+        significado de uma penalidade que ja existia."""
+        _, assumed = build_variant_key("pro", "m1_pro", 16, 512)
+        assert assumed == []
+
+    def test_polegada_absurda_cai_na_base_em_vez_de_virar_chave(self):
+        """Valor impossivel e dado errado, nao configuracao rara — a mesma
+        politica do `_snap_storage` do iPhone."""
+        assert build_variant_key("pro", "m1_pro", 16, 512,
+                                 screen_inches=99)[0] == "pro_m1_pro_14pol_16_512"
+
+    def test_rotulo_humano_mostra_a_polegada(self):
+        assert variant_label("pro_m1_pro_14pol_16_512") == \
+            'MacBook Pro M1 Pro (2021) 14" 16GB/512GB'
 
 
 class TestLabel:
@@ -260,7 +296,7 @@ class TestCorroboracaoDeSpecs:
             {"family": "air", "chip": "m1", "ram_gb": 64, "ssd_gb": 256},
             "macbook air m1 impecable 256gb",
         )
-        assert chave == "air_m1_8_256"
+        assert chave == "air_m1_13pol_8_256"
 
     def test_ram_impossivel_cai_para_a_base_com_registro(self):
         # 64GB tem eco, mas o M1 so teve 8 ou 16: valor impossivel e valor nao
@@ -269,7 +305,7 @@ class TestCorroboracaoDeSpecs:
             {"family": "air", "chip": "m1", "ram_gb": 64, "ssd_gb": 256},
             "macbook air m1 64gb ram 256gb",
         )
-        assert chave == "air_m1_8_256"
+        assert chave == "air_m1_13pol_8_256"
         assert ev.get("ram_gb_impossivel") == 64
 
     def test_ssd_impossivel_para_o_chip(self):
@@ -278,14 +314,14 @@ class TestCorroboracaoDeSpecs:
             {"family": "pro", "chip": "m5_max", "ram_gb": 36, "ssd_gb": 512},
             "macbook pro m5 max 36gb 512gb",
         )
-        assert chave == "pro_m5_max_36_2048"
+        assert chave == "pro_m5_max_14pol_36_2048"
 
     def test_nao_arredonda_para_o_mais_proximo(self):
         chave, _ = _chave(
             {"family": "air", "chip": "m1", "ram_gb": 12, "ssd_gb": 256},
             "macbook air m1 12gb 256gb",
         )
-        assert chave == "air_m1_8_256", "12GB nao vira 16GB, vira a base"
+        assert chave == "air_m1_13pol_8_256", "12GB nao vira 16GB, vira a base"
 
     def test_snap_de_ssd_do_llm(self):
         # A IA devolve 1000 para "1TB" e 500 para "512GB"; sem o degrau
@@ -294,21 +330,21 @@ class TestCorroboracaoDeSpecs:
             {"family": "air", "chip": "m3", "ram_gb": 16, "ssd_gb": 1000},
             "macbook air m3 16gb 1tb",
         )
-        assert chave == "air_m3_16_1024"
+        assert chave == "air_m3_13pol_16_1024"
         chave, _ = _chave(
             {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": 500},
             "macbook air m1 8gb 512gb",
         )
-        assert chave == "air_m1_8_512"
+        assert chave == "air_m1_13pol_8_512"
 
     def test_config_legitima_passa_intacta(self):
         for data, strong, esperado in [
             ({"family": "air", "chip": "m1", "ram_gb": 16, "ssd_gb": 512},
-             "macbook air m1 16gb 512gb", "air_m1_16_512"),
+             "macbook air m1 16gb 512gb", "air_m1_13pol_16_512"),
             ({"family": "pro", "chip": "m3_max", "ram_gb": 36, "ssd_gb": 1024},
-             "macbook pro m3 max 36gb 1tb", "pro_m3_max_36_1024"),
+             "macbook pro m3 max 36gb 1tb", "pro_m3_max_14pol_36_1024"),
             ({"family": "pro", "chip": "m3_pro", "ram_gb": 18, "ssd_gb": 512},
-             "macbook pro m3 pro 18gb 512gb", "pro_m3_pro_18_512"),
+             "macbook pro m3 pro 18gb 512gb", "pro_m3_pro_14pol_18_512"),
         ]:
             assert _chave(data, strong)[0] == esperado
 
@@ -319,14 +355,14 @@ class TestCorroboracaoDeSpecs:
             {"family": "pro", "chip": "m1_pro", "ram_gb": 16, "ssd_gb": 512},
             "macbook pro m1 16gb 512gb",
         )
-        assert chave == "pro_m1_16_512"
+        assert chave == "pro_m1_14pol_16_512"
 
     def test_familia_pro_sem_eco_vira_air(self):
         chave, ev = _chave(
             {"family": "pro", "chip": "m2", "ram_gb": 8, "ssd_gb": 256},
             "portatil apple m2 8gb 256gb",
         )
-        assert chave == "air_m2_8_256"
+        assert chave == "air_m2_13pol_8_256"
         assert ev.get("family") == "none"
 
     @pytest.mark.parametrize(
@@ -354,7 +390,7 @@ class TestCorroboracaoDeSpecs:
             {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": ssd}, strong, "")
         assert eff["ssd_gb"] is None
         assert ev["ssd_gb"] == "none"
-        assert _build_variant(eff)[0] == "air_m1_8_256"  # a base, nao o preco
+        assert _build_variant(eff)[0] == "air_m1_13pol_8_256"  # a base, nao o preco
 
     @pytest.mark.parametrize(
         "strong",
@@ -368,7 +404,7 @@ class TestCorroboracaoDeSpecs:
     def test_o_eco_legitimo_de_ssd_continua_valendo(self, strong):
         chave, _ev = _chave(
             {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": 512}, strong)
-        assert chave == "air_m1_8_512"
+        assert chave == "air_m1_13pol_8_512"
 
 
 class TestIntelRefutado:
@@ -409,7 +445,7 @@ class TestIntelRefutado:
             {"family": "air", "chip": "m5", "ram_gb": 16, "ssd_gb": 512},
             "macbook air m5 precintado 16gb 512gb 10-core cpu 8-core gpu",
         )
-        assert chave == "air_m5_16_512"
+        assert chave == "air_m5_13pol_16_512"
         assert ev.get("chip_refutado") is None
 
     def test_ano_antigo_sozinho_nao_refuta_chip_com_eco(self):
@@ -419,7 +455,7 @@ class TestIntelRefutado:
             {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": 256},
             "macbook air m1 2015 8gb 256gb",
         )
-        assert chave == "air_m1_8_256"
+        assert chave == "air_m1_13pol_8_256"
         assert ev.get("chip_refutado") is None
 
     def test_ano_antigo_refuta_chip_que_so_o_campo_alega(self):
@@ -461,7 +497,7 @@ class TestNeo:
             {"family": "neo", "ram_gb": None, "ssd_gb": 256},
             "macbook neo 256gb precintado",
         )
-        assert chave == "neo_a18_pro_8_256"
+        assert chave == "neo_a18_pro_13pol_8_256"
         assert ev.get("chip") == "text"
 
     def test_neo_com_m_series_e_contradicao(self):
@@ -482,7 +518,7 @@ class TestNeo:
             {"family": "neo", "chip": "a18_pro", "ram_gb": None, "ssd_gb": 256},
             "macbook neo a18 256gb precintado",
         )
-        assert chave == "neo_a18_pro_8_256"
+        assert chave == "neo_a18_pro_13pol_8_256"
         assert ev.get("chip") == "text"
 
     def test_neo_chip_a18_do_llm_com_specs(self):
@@ -490,14 +526,14 @@ class TestNeo:
             {"family": "neo", "chip": "a18", "ram_gb": 8, "ssd_gb": 512},
             "macbook neo chip a18 8gb 512gb",
         )
-        assert chave == "neo_a18_pro_8_512"
+        assert chave == "neo_a18_pro_13pol_8_512"
 
     def test_ram_impossivel_do_neo_cai_para_8(self):
         chave, _ = _chave(
             {"family": "neo", "chip": "a18_pro", "ram_gb": 16, "ssd_gb": 256},
             "macbook neo 16gb 256gb",
         )
-        assert chave == "neo_a18_pro_8_256"
+        assert chave == "neo_a18_pro_13pol_8_256"
 
 
 class TestFamiliaValida:
@@ -513,7 +549,7 @@ class TestFamiliaValida:
             {"family": "pro", "chip": "m1_max", "ram_gb": 64, "ssd_gb": 1024},
             "macbook pro m1 max 64gb 1tb",
         )
-        assert chave == "pro_m1_max_64_1024"
+        assert chave == "pro_m1_max_14pol_64_1024"
 
     @pytest.mark.parametrize("familia", sorted(FAMILIES))
     def test_ultra_recusado_em_qualquer_familia(self, familia):
