@@ -281,15 +281,18 @@ def test_should_notify_dedup_por_preco(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=250.0)
+        analysis = Analysis(listing_id=listing.id, trigger="new", score=90,
+                            variant_key="iphone_13_pro_128")
+        s.add(analysis)
         s.add(Notification(listing_id=listing.id, search_id=search.id,
                            chat_id="c", reason="new",
                            text="t", price_at=250.0, status="sent"))
         s.flush()
-        assert should_notify(s, listing, search, 90) is False
+        assert should_notify(s, listing, search, analysis) is False
         listing.price = 200.0
-        assert should_notify(s, listing, search, 90) is True
+        assert should_notify(s, listing, search, analysis) is True
         search.chat_id = ""
-        assert should_notify(s, listing, search, 90) is False
+        assert should_notify(s, listing, search, analysis) is False
 
 
 def test_should_notify_exige_envio_true(sf):
@@ -297,9 +300,59 @@ def test_should_notify_exige_envio_true(sf):
         search = make_search(s)
         for shipping in (False, None):
             listing = make_listing(s, search, shipping=shipping)
-            assert should_notify(s, listing, search, 90) is False
+            analysis = Analysis(listing_id=listing.id, trigger="new", score=90,
+                                variant_key="iphone_13_pro_128")
+            s.add(analysis)
+            assert should_notify(s, listing, search, analysis) is False
         elegivel = make_listing(s, search, shipping=True)
-        assert should_notify(s, elegivel, search, 90) is True
+        analysis = Analysis(listing_id=elegivel.id, trigger="new", score=90,
+                            variant_key="iphone_13_pro_128")
+        s.add(analysis)
+        assert should_notify(s, elegivel, search, analysis) is True
+
+
+def test_should_notify_fala_abaixo_do_teto_mesmo_sem_mediana(sf):
+    """O anúncio abaixo do teto alerta no dia 1, sem os 5 comparáveis.
+
+    Hoje `should_notify` compara `score < search.min_score` com um score que é
+    None, e um alvo novo fica estruturalmente mudo a qualquer preço.
+    """
+    with sf() as s:
+        search = make_search(s, teto_eur=120, min_score=70)
+        listing = make_listing(s, search, price=100.0)
+        analysis = Analysis(listing_id=listing.id, trigger="new",
+                            status="done", score=None,
+                            variant_key="iphone_12_pro_128")
+        s.add(analysis)
+        s.commit()
+        assert should_notify(s, listing, search, analysis) is True
+
+
+def test_should_notify_cala_variante_fora_da_lista(sf):
+    """Os 296 alertas errados da busca `iphone 15 pro` morrem aqui."""
+    with sf() as s:
+        search = make_search(s, variantes_permitidas="iphone_15_pro*")
+        listing = make_listing(s, search, price=800.0)
+        analysis = Analysis(listing_id=listing.id, trigger="new",
+                            status="done", score=95,
+                            variant_key="iphone_17_pro_max_256")
+        s.add(analysis)
+        s.commit()
+        assert should_notify(s, listing, search, analysis) is False
+
+
+def test_should_notify_sem_teto_e_sem_lista_nao_mudou_nada(sf):
+    """A garantia da migração: busca já criada se comporta como antes."""
+    with sf() as s:
+        search = make_search(s, min_score=70)
+        listing = make_listing(s, search, price=250.0)
+        alto = Analysis(listing_id=listing.id, trigger="new", status="done",
+                        score=85, variant_key="iphone_13_pro_128")
+        s.add(alto)
+        s.commit()
+        assert should_notify(s, listing, search, alto) is True
+        alto.score = 69
+        assert should_notify(s, listing, search, alto) is False
 
 
 def test_vinculo_novo_alerta_sem_gastar_ia(sf):
@@ -391,16 +444,19 @@ def test_notify_backlog_silencia_o_acervo_da_baseline_e_libera_depois(sf):
     with sf() as s:
         search = make_search(s, baseline_done=False, notify_backlog=False)
         listing = make_listing(s, search, price=250.0)
+        analysis = Analysis(listing_id=listing.id, trigger="new", score=90,
+                            variant_key="iphone_13_pro_128")
+        s.add(analysis)
         s.flush()
         # busca ainda na propria baseline, sem pedido de acervo: fica calada.
-        assert should_notify(s, listing, search, 90) is False
+        assert should_notify(s, listing, search, analysis) is False
         search.notify_backlog = True
-        assert should_notify(s, listing, search, 90) is True
+        assert should_notify(s, listing, search, analysis) is True
         search.notify_backlog = False
         search.baseline_done = True
         # baseline concluida: o que vem dai em diante alerta, mesmo sem
         # notify_backlog (ele so cobre o acervo ANTERIOR ao fim da baseline).
-        assert should_notify(s, listing, search, 90) is True
+        assert should_notify(s, listing, search, analysis) is True
 
 
 # --- confirmacao premium (T1.14): o portao antes de enfileirar --------------
