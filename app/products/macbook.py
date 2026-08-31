@@ -98,6 +98,16 @@ _BASE_CONFIG = {
     "m4_max": (36, 1024), "m5_max": (36, 2048),
     "a18_pro": (8, 256),
 }
+
+# Polegadas que a Apple realmente vendeu em notebook. Serve de degrau de
+# arredondamento e de recusa: 99 nao e uma configuracao rara, e dado errado.
+_POLEGADAS = (12, 13, 14, 15, 16)
+
+# Polegada BASE por familia, usada quando o anuncio nao declara. A mais barata
+# de cada familia, mesma regua conservadora do `_BASE_CONFIG`: se o preco e bom
+# no pior caso, e bom de verdade.
+_BASE_POLEGADA = {"air": 13, "pro": 14, "macbook": 12, "neo": 13}
+
 _SSD_SOLO = {128, 256, 512, 1024, 2048}
 
 # --- Futuro por regra (a diferenca nova, no espirito do iPhone) --------------
@@ -191,17 +201,37 @@ def _to_int(value) -> int | None:
         return None
 
 
+def _snap_polegada(valor) -> int | None:
+    """Polegada declarada -> degrau real, ou None se for absurda.
+
+    Diferente do `_snap_ssd`, que arredonda sempre: aqui um valor longe de
+    qualquer degrau real (99) e dado errado, e assumir a base e melhor do que
+    fabricar a variante `pro_m1_pro_99pol` e torna-la a referencia de si mesma.
+    """
+    n = _to_int(valor)
+    if n is None:
+        return None
+    mais_perto = min(_POLEGADAS, key=lambda p: abs(p - n))
+    return mais_perto if abs(mais_perto - n) <= 1 else None
+
+
 # --- Chaves (sem o ramo Intel da OLX) ----------------------------------------
 
 def build_variant_key(
-    family: str | None, chip: str | None, ram_gb: int | None, ssd_gb: int | None
+    family: str | None, chip: str | None, ram_gb: int | None,
+    ssd_gb: int | None, screen_inches=None,
 ) -> tuple[str | None, list[str]]:
-    """Chave canonica + lista do que foi assumido: {family}_{chip}_{ram}_{ssd}.
+    """Chave canonica + o que foi assumido: {family}_{chip}_{pol}pol_{ram}_{ssd}.
 
-    Ex: air_m1_8_256. Sem chip Apple Silicon, sem chave: "intel" e reconhecido
-    pela normalizacao mas nunca vira chave (descarte deliberado, secao 2). A
-    politica para spec faltante e conservadora: assume a config BASE do chip
-    (a mais barata); se o preco e bom mesmo no pior caso, e bom de verdade.
+    Ex: pro_m1_pro_14pol_16_512. A polegada entrou na chave porque 14" e 16"
+    M1 Pro dividiam `pro_m1_pro_16_512` e a mediana do 14" saia inflada pelo
+    16", que e mais caro. O sufixo `pol` NAO e enfeite: `16` ja significa RAM
+    nesta chave, e um numero solto a mais seria ambiguo para quem le.
+
+    A polegada assumida NAO entra em `assumed` de proposito. `assumed` custa
+    -4 no score (`compute_pre_score`), e a polegada quase nunca e declarada:
+    soma-la ali empurraria -4 em praticamente todo MacBook e mudaria o
+    significado de uma penalidade que ja existia, sem ninguem pedir.
     """
     fam = (family or "").strip().lower()
     if fam not in FAMILIES:
@@ -219,7 +249,8 @@ def build_variant_key(
     if not ssd_gb:
         ssd_gb = b_ssd
         assumed.append("armazenamento")
-    return f"{fam}_{c}_{ram_gb}_{ssd_gb}", assumed
+    pol = _snap_polegada(screen_inches) or _BASE_POLEGADA.get(fam, 13)
+    return f"{fam}_{c}_{pol}pol_{ram_gb}_{ssd_gb}", assumed
 
 
 def build_fallback_key(family: str | None, chip: str | None) -> str | None:
@@ -250,6 +281,7 @@ def variant_label(variant_key: str | None) -> str:
     }.get(parts[0], "MacBook")
     rest = parts[1:]
     label = fam
+    pol = None
     if rest:
         chip_key = rest[0]
         label += f" {rest[0].upper()}"
@@ -259,11 +291,17 @@ def variant_label(variant_key: str | None) -> str:
             chip_key = f"{chip_key}_{rest[0]}"
             label += f" {rest[0].capitalize()}"
             rest = rest[1:]
+        # A polegada vem logo depois do chip na chave (pro_m1_pro_14pol_16_512)
+        if rest and rest[0].endswith("pol"):
+            pol = rest[0].removesuffix("pol")
+            rest = rest[1:]
         # o ano do Apple Silicon e deterministico pelo chip; chip futuro nao
         # tem ano em CHIP_YEAR e sai sem parentese
         year = CHIP_YEAR.get(chip_key)
         if year:
             label += f" ({year})"
+    if pol:
+        label += f' {pol}"'
     if len(rest) >= 2:
         label += f" {rest[0]}GB/{rest[1]}GB"
     return label
@@ -359,7 +397,8 @@ def _build_keys(data: dict):
     incompleto.
     """
     variant, assumed = build_variant_key(
-        data.get("family"), data.get("chip"), data.get("ram_gb"), data.get("ssd_gb")
+        data.get("family"), data.get("chip"), data.get("ram_gb"),
+        data.get("ssd_gb"), data.get("screen_inches"),
     )
     fallback = build_fallback_key(data.get("family"), data.get("chip"))
     return variant, fallback, assumed
