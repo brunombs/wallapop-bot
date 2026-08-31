@@ -347,13 +347,17 @@ def notificar_vinculo_novo(session, listing: Listing, search: Search,
     A extracao e por anuncio e ja aconteceu na busca que o viu primeiro. Um
     selo premium existente e reutilizado; sem selo, apenas a confirmacao roda
     antes de aplicar o corte desta busca.
+
+    O filtro `Analysis.score.is_not(None)` saiu daqui: ele era um portao
+    escondido dentro de uma consulta, e desde a spec dos alvos de compra
+    "sem nota" nao e mais sinonimo de "cala". Quem decide e o `should_notify`
+    logo abaixo, que e o unico lugar onde a decisao deve morar.
     """
     if enqueue is None:
         from app.telegram import enqueue_alert as enqueue
     analysis = session.execute(
         select(Analysis)
-        .where(Analysis.listing_id == listing.id, Analysis.status == "done",
-               Analysis.score.is_not(None))
+        .where(Analysis.listing_id == listing.id, Analysis.status == "done")
         .order_by(Analysis.id.desc()).limit(1)).scalars().first()
     if analysis is None:
         return False
@@ -417,7 +421,10 @@ def _candidatos_a_confirmar(session, analises: list[Analysis]) -> list[tuple[Lis
     do juiz precisa saber quem esta de fato prestes a sair."""
     candidatos: list[tuple[Listing, Analysis]] = []
     for analysis in analises:
-        if analysis.score is None or analysis.deal_confirmed is not None:
+        # `score is None` NAO exclui mais: desde os alvos de compra ele
+        # significa "sem mediana", e o anuncio abaixo do teto vai alertar do
+        # mesmo jeito. Quem vai alertar paga o juiz — essa e a regra.
+        if analysis.deal_confirmed is not None:
             continue
         listing = session.get(Listing, analysis.listing_id)
         if listing is None:
@@ -471,8 +478,9 @@ def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar,
         for analysis in analises:
             if heartbeat is not None:
                 heartbeat()
-            if analysis.score is None:
-                continue
+            # Sem `if analysis.score is None: continue`: o portao decide, e
+            # abaixo do teto ele fala. Ver a spec dos alvos de compra.
+            #
             # Veto explicito: tira da fila, com motivo (T1.14). Nunca chega
             # aqui por fail-open (fail-open e `None`, nao `False`).
             if analysis.deal_confirmed is False:
