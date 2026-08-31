@@ -197,6 +197,52 @@ def test_upgrade_cria_o_mesmo_schema_que_create_all(tmp_path):
     assert _indices(via_alembic) == _indices(via_create_all)
 
 
+def test_017_adiciona_alvos_preservando_o_comportamento_de_hoje(tmp_path):
+    """As três colunas nascem com o padrão que É o comportamento atual.
+
+    É isso que permite migrar o banco de produção ANTES de recriar as buscas,
+    sem uma janela em que alguma busca já criada alerte diferente.
+    """
+    db = str(tmp_path / "alvos.db")
+    run_migrations(make_engine(db))
+
+    # _schema devolve {tabela: {(coluna, notnull)}}
+    nulidade = dict(_schema(db)["searches"])
+    assert nulidade["teto_eur"] == 0            # anulável: NULL = sem teto
+    assert nulidade["margem_pct"] == 1          # NOT NULL, com padrão 25
+    assert nulidade["variantes_permitidas"] == 1
+
+    con = sqlite3.connect(db)
+    padroes = {c[1]: c[4] for c in con.execute("pragma table_info(searches)")}
+    con.close()
+    assert padroes["teto_eur"] is None          # sem DEFAULT: NULL de verdade
+    assert "25" in str(padroes["margem_pct"])
+
+
+def test_017_preserva_defaults_em_busca_existente(tmp_path):
+    db = str(tmp_path / "busca-existente.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "016")
+    with sqlite3.connect(db) as con:
+        con.execute(
+            "insert into searches (id, name, url, api_params, chat_id, "
+            "interval_minutes, min_score, price_drop_pct, active, archived, "
+            "baseline_done, created_at, profile_key, notify_enabled, "
+            "notify_backlog, block_level) values "
+            "(1, 'existente', 'https://example.invalid/search', '{}', '', "
+            "5, 70, 10, 1, 0, 1, '2026-08-30 09:00:00', 'generico', 1, 0, 0)"
+        )
+
+    run_migrations(engine)
+
+    with sqlite3.connect(db) as con:
+        alvo = con.execute(
+            "select teto_eur, margem_pct, variantes_permitidas "
+            "from searches where id = 1"
+        ).fetchone()
+    assert alvo == (None, 25, "")
+
+
 def test_banco_pre_alembic_e_carimbado_sem_recriar(tmp_path):
     db = str(tmp_path / "c.db")
     engine = make_engine(db)

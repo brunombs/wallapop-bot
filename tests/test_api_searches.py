@@ -1,4 +1,5 @@
 from app.models import Search
+from tests.factories import make_search
 from tests.fakes import FakeWallapopClient, item
 
 URL = "https://es.wallapop.com/search?keywords=iphone+13+pro&min_sale_price=150"
@@ -26,6 +27,16 @@ def test_criar_busca_valida_na_hora(web):
         assert search.baseline_done is False
     page = client.get("/searches")
     assert "iphone 13 pro" in page.text
+
+
+def test_busca_nova_nasce_sem_teto_e_sem_lista_de_variantes(sf):
+    """O padrão das três colunas É o comportamento de antes da spec."""
+    with sf() as s:
+        busca = make_search(s)
+        s.commit()
+        assert busca.teto_eur is None
+        assert busca.margem_pct == 25
+        assert busca.variantes_permitidas == ""
 
 
 def test_criar_busca_com_url_invalida_nao_cria(web):
