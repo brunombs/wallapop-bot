@@ -1,0 +1,151 @@
+"""O portao de alerta: "este anuncio interessa a ESTA busca?"
+
+FONTE UNICA da pergunta. Mora num modulo proprio, e nao dentro de
+`app/ai/analyze.py` como a spec escreveu, por uma razao mecanica: `analyze.py`
+ja importa `app.ai.confirm` no topo (`confirm_batch`, `confirm_in_session`), e
+o `saiu_sem_juiz` do `confirm.py` precisa da MESMA regra. Regra dentro do
+`analyze.py` obrigaria o `confirm.py` a importar de volta — ciclo de import,
+que so se resolve escondendo o import no corpo da funcao. Um arquivo neutro que
+os dois leem elimina o ciclo em vez de esconde-lo, e deixa "fonte unica"
+literal: um arquivo, um teste.
+
+O risco que este modulo existe para matar esta registrado na spec: se
+`saiu_sem_juiz` divergir do portao, a mensagem do Telegram MENTE sobre ter tido
+segunda leitura, em silencio, sem erro e sem log.
+
+Este modulo e PURO: nao recebe `Session`, nao consulta banco e nao importa nada
+de `app`. E isso que o torna testavel sem banco e incapaz de virar ciclo.
+"""
+from __future__ import annotations
+
+from fnmatch import fnmatchcase
+
+# Motivos, como constantes e nao literais soltos: o simulador do portao de
+# confianca (`app/simulacao.py`) agrupa por eles, e literal solto vira erro de
+# digitacao que nao aparece em teste nenhum.
+MOTIVO_FORA_DA_VARIANTE = "variante fora da lista da busca"
+MOTIVO_SUCATA = "sucata: score 0"
+MOTIVO_SEM_PRECO = "anuncio sem preco utilizavel"
+MOTIVO_SEM_DADOS = "sem busca, anuncio ou analise"
+MOTIVO_SEM_TETO_ACIMA = "sem teto: score no limiar ou acima"
+MOTIVO_SEM_TETO_ABAIXO = "sem teto: score abaixo do limiar"
+MOTIVO_ABAIXO_DO_TETO = "preco abaixo do teto"
+MOTIVO_BANDA_OK = "na banda de negociacao, score confirmou"
+MOTIVO_BANDA_NAO = "na banda de negociacao, score nao confirmou"
+MOTIVO_ACIMA_DA_BANDA = "preco acima do teto mais a margem"
+
+
+def padroes_de_variante(texto: str | None) -> tuple[list[str], list[str]]:
+    """Texto do formulario -> (positivos, negativos), tudo em minusculas.
+
+    Separador e virgula OU quebra de linha, porque o dono digita dos dois
+    jeitos e nao ha razao para o formulario ser exigente. Padrao iniciado por
+    `!` e NEGATIVO.
+    """
+    positivos: list[str] = []
+    negativos: list[str] = []
+    for pedaco in (texto or "").replace("\n", ",").split(","):
+        p = pedaco.strip().lower()
+        if not p:
+            continue
+        if p.startswith("!"):
+            resto = p[1:].strip()
+            if resto:
+                negativos.append(resto)
+        else:
+            positivos.append(p)
+    return positivos, negativos
+
+
+def casa_variante(texto: str | None, variant_key, fallback_key) -> bool:
+    """A variante deste anuncio casa a lista desta busca?
+
+    Lista vazia passa tudo: e o comportamento de hoje, e e o que mantem as
+    buscas sensor e qualquer busca futura de exploracao funcionando sem
+    configuracao nenhuma.
+
+    A chave testada e `variant_key` e, quando ela e nula, `fallback_key`.
+    Exigir so a fina calaria para sempre todo produto cuja configuracao quase
+    nunca e declarada (Ray-Ban Meta, Apple Watch, PS5) — a mesma razao pela
+    qual `score_analysis` so desiste quando AS DUAS sao nulas.
+
+    Anuncio sem NENHUMA das duas chaves, com lista preenchida, CALA: a lista e
+    a pergunta "e o produto que eu quero?", e um anuncio que o catalogo nao
+    identificou nao sabe responde-la. Sem lista, ele continua passando.
+
+    `*` e curinga em QUALQUER posicao (fnmatch), e nao so no sufixo: o pedido
+    do PS5 (`!*digital*`) precisa casar no meio.
+    """
+    positivos, negativos = padroes_de_variante(texto)
+    if not positivos and not negativos:
+        return True
+    chave = variant_key if variant_key is not None else fallback_key
+    if not chave:
+        return False
+    chave = str(chave).lower()
+    # Negativo vence os positivos, SEMPRE. E o que permite dizer "toda a
+    # familia, menos estas duas configuracoes" sem enumerar a familia.
+    if any(fnmatchcase(chave, n) for n in negativos):
+        return False
+    if not positivos:
+        return True  # lista so de exclusoes: aceita todo o resto
+    return any(fnmatchcase(chave, p) for p in positivos)
+
+
+def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
+    """(vai alertar?, por que) — decisao e explicacao no MESMO lugar.
+
+    `no_alvo` delega aqui de proposito. O simulador do portao de confianca
+    precisa dizer por qual passo cada anuncio passou, e uma segunda funcao que
+    reconstruisse o motivo seria uma segunda copia da regra: exatamente o
+    defeito que este modulo existe para matar.
+    """
+    if search is None or listing is None or analysis is None:
+        return False, MOTIVO_SEM_DADOS
+
+    # 1. E o produto que eu quero?
+    if not casa_variante(search.variantes_permitidas,
+                         analysis.variant_key, analysis.fallback_key):
+        return False, MOTIVO_FORA_DA_VARIANTE
+
+    # 2. Sucata cala SEMPRE, e ela nao depende de mediana: em
+    #    `compute_pre_score`, "pecas"/"defeito grave" zera a nota ANTES de
+    #    consultar a referencia, de proposito. Entao `score == 0` e veredito
+    #    sobre o APARELHO e `score is None` e "nao sei o preco de mercado".
+    #    Sao coisas diferentes e o portao trata as duas diferente.
+    if analysis.score == 0:
+        return False, MOTIVO_SUCATA
+
+    # Preco ausente ou zero nao e pechincha, e dado ruim — e sem preco nao ha
+    # teto que decida. (`compute_pre_score` ja devolve score None nesse caso,
+    # entao antes desta spec o anuncio ja calava; aqui a decisao vira
+    # explicita, para o teto nao passar a aprova-lo por engano.)
+    if not listing.price or listing.price <= 0:
+        return False, MOTIVO_SEM_PRECO
+
+    limiar_ok = (analysis.score is not None
+                 and analysis.score >= search.min_score)
+
+    # 3. Sem teto: exatamente o portao de hoje. NULL nao e zero.
+    if search.teto_eur is None:
+        return ((True, MOTIVO_SEM_TETO_ACIMA) if limiar_ok
+                else (False, MOTIVO_SEM_TETO_ABAIXO))
+
+    # 4. Abaixo do teto o preco decide sozinho. E este passo que faz o alvo
+    #    NOVO funcionar no dia 1, sem esperar os 5 comparaveis da mediana.
+    if listing.price <= search.teto_eur:
+        return True, MOTIVO_ABAIXO_DO_TETO
+
+    # 5. Banda de negociacao: o dono negocia, entao um pouco acima do teto
+    #    ainda interessa — desde que o score confirme que esta barato.
+    margem = search.margem_pct if search.margem_pct is not None else 0
+    if listing.price <= search.teto_eur * (1 + margem / 100):
+        return (True, MOTIVO_BANDA_OK) if limiar_ok else (False, MOTIVO_BANDA_NAO)
+
+    return False, MOTIVO_ACIMA_DA_BANDA
+
+
+def no_alvo(search, listing, analysis) -> bool:
+    """O portao propriamente dito. Ver `explica_alvo` para o porque de cada
+    passo — esta funcao existe so para quem nao precisa do motivo."""
+    return explica_alvo(search, listing, analysis)[0]
