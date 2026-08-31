@@ -43,6 +43,32 @@ class Search(Base):
     telegram_topic_id: Mapped[int | None] = mapped_column(default=None)
     interval_minutes: Mapped[int] = mapped_column(default=5)
     min_score: Mapped[int] = mapped_column(default=70)
+    # --- Alvo comercial (spec dos alvos de compra, 30/08/2026) ---------------
+    # O portao de alerta (app.ai.portao.no_alvo) pergunta duas coisas que a
+    # busca sozinha nunca soube responder: "e o produto que eu quero?" e "cabe
+    # no que eu pago?". As respostas moram AQUI, na busca, e nao no perfil de
+    # produto: perfil e conhecimento sobre o produto, teto e variantes sao do
+    # dono e mudam sem deploy.
+    #
+    # Teto em euros, INTEIRO (nao ha centavo em teto de negociacao). NULL nao
+    # e zero: NULL significa "sem teto, so o score decide", que e exatamente o
+    # portao de hoje; `0` seria "nada passa pelo preco", dito de proposito.
+    # Como no `telegram_topic_id` vizinho, todo `or` e `if not x` sobre esta
+    # coluna e suspeito — escreva `is None` / `is not None`.
+    teto_eur: Mapped[int | None] = mapped_column(default=None)
+    # Margem de negociacao, em % sobre o teto. Abaixo do teto o preco decide
+    # sozinho; entre o teto e o teto+margem o score confirma. So e lido quando
+    # ha teto.
+    margem_pct: Mapped[int] = mapped_column(default=25)
+    # Padroes de chave de variante que esta busca aceita, separados por virgula
+    # ou quebra de linha. `*` e curinga; padrao iniciado por `!` e NEGATIVO e
+    # vence os positivos. Ex.:
+    #     playstation_5_slim*, !*digital*, !*sin_lector*
+    # Vazio = qualquer variante (o portao de hoje). Padrao e nao lista fechada
+    # porque a capacidade multiplica as chaves no perfil de catalogo e porque
+    # no perfil generico a chave e montada pela IA e varia de anuncio para
+    # anuncio: lista fechada nasceria velha.
+    variantes_permitidas: Mapped[str] = mapped_column(Text, default="")
     price_drop_pct: Mapped[int] = mapped_column(default=10)
     # notify_enabled=False -> busca SENSOR (porte do ADR 0006 do scrapper-olx-ai):
     # varre, persiste e repontua normalmente, mas NUNCA enfileira
