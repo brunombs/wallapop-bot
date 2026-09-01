@@ -699,6 +699,31 @@ class TestCriacaoDoTopico:
             busca_id = busca.id
         assert rotas._abrir_topico_da_busca(sf, busca_id) is None
 
+    def test_ativar_sensor_cria_o_topico_que_ele_nao_tinha(self, web,
+                                                           monkeypatch):
+        """A transicao para alerta nao pode deixar a busca muda na raiz."""
+        import app.api.routes as rotas
+
+        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 42)
+        client, app = web
+        with app.state.sf() as s:
+            set_setting(s, "telegram_token", "T")
+            busca = make_search(
+                s, name="iPhone", chat_id="-100999", notify_enabled=False)
+            s.commit()
+            busca_id = busca.id
+
+        client.post(f"/searches/{busca_id}/update", data={
+            "name": "iPhone", "chat_id": "-100999", "min_score": "70",
+            "interval_minutes": "5", "price_drop_pct": "10",
+            "profile_key": "generico", "telegram_topic_id": ""})
+
+        with app.state.sf() as s:
+            busca = s.get(Search, busca_id)
+            assert busca.notify_enabled is True
+            assert busca.telegram_topic_id == 42
+
     def test_topico_zero_nao_ganha_topico_automatico(self, sf, monkeypatch):
         """A guarda de ENTRADA. `0` e "raiz do grupo", dito de proposito:
         criar um topico aqui desfaria em silencio a escolha do dono. Por

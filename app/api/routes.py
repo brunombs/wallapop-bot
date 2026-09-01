@@ -467,6 +467,7 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         search = s.get(Search, search_id)
         if search is None:
             return _redirect("/searches", "Busca nao encontrada.")
+        era_sensor = not search.notify_enabled
         # O chat ANTIGO, lido antes de qualquer sobrescrita: e ele que decide
         # se o topico digitado ainda vale (ver o `trocou_de_chat` abaixo).
         chat_antigo = search.chat_id or ""
@@ -490,6 +491,7 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         # (app.sweeps.profile_key_do_anuncio) e nunca e reclassificado.
         search.profile_key = profile_key
         search.notify_enabled = not sensor
+        virou_alerta = era_sensor and search.notify_enabled
         search.notify_backlog = notify_backlog
         # Chat novo, topico velho nao vale: um `message_thread_id` so existe
         # dentro do grupo em que nasceu, e o formulario PRE-PREENCHE o campo
@@ -508,6 +510,10 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         else:
             search.telegram_topic_id = _topico_do_formulario(telegram_topic_id)
         s.commit()
+    # Sensor nao ganha topico ao nascer. Se ele passa a alertar, abre o topico
+    # agora, fora da transacao, pelo mesmo caminho seguro do cadastro normal.
+    if virou_alerta:
+        _abrir_topico_da_busca(_sf(request), search_id)
     recado = "Busca atualizada."
     if trocou_de_chat:
         recado += (" Chat trocado: o topico anterior nao vale no chat novo "
