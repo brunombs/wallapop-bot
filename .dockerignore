@@ -3,7 +3,6 @@
 .env
 data
 docs
-scripts
 .pytest_cache
 .ruff_cache
 __pycache__
