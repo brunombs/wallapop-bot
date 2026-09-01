@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir -r requirements-dev.txt
 COPY alembic.ini pytest.ini ./
 COPY migrations ./migrations
 COPY app ./app
+COPY scripts ./scripts
 COPY tests ./tests
 CMD ["python", "-m", "pytest"]
 
