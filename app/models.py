@@ -63,7 +63,7 @@ class Search(Base):
     # Padroes de chave de variante que esta busca aceita, separados por virgula
     # ou quebra de linha. `*` e curinga; padrao iniciado por `!` e NEGATIVO e
     # vence os positivos. Ex.:
-    #     playstation_5_slim*, !*digital*, !*sin_lector*
+    #     gen_*playstation_5_slim*, !*digital*, !*lector_sin*
     # Vazio = qualquer variante (o portao de hoje). Padrao e nao lista fechada
     # porque a capacidade multiplica as chaves no perfil de catalogo e porque
     # no perfil generico a chave e montada pela IA e varia de anuncio para

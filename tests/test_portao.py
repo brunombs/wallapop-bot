@@ -66,6 +66,35 @@ class TestCasaVariante:
         assert pos == ["a*", "c"]
         assert neg == ["*b*"]
 
+    def test_filtro_do_arranque_casa_com_as_chaves_reais_do_ps5_generico(self):
+        """A configuração operacional precisa falar o mesmo idioma das
+        chaves que o perfil genérico realmente persiste."""
+        from app.products.generico import PROFILE
+        from scripts.arranque_alvos import ALVOS
+
+        filtro = next(alvo[6] for alvo in ALVOS if alvo[0] == "PS5 Slim")
+        com_leitor = PROFILE.build_keys({
+            "marca": "Sony", "modelo": "PlayStation 5 Slim",
+            "variante": "1TB con lector",
+        })
+        sem_leitor = PROFILE.build_keys({
+            "marca": "Sony", "modelo": "PlayStation 5 Slim",
+            "variante": "1TB sin lector",
+        })
+        digital = PROFILE.build_keys({
+            "marca": "Sony", "modelo": "PlayStation 5 Slim Digital",
+            "variante": "1TB",
+        })
+        ps5_original = PROFILE.build_keys({
+            "marca": "Sony", "modelo": "PlayStation 5",
+            "variante": "1TB con lector",
+        })
+
+        assert casa_variante(filtro, com_leitor[0], com_leitor[1]) is True
+        assert casa_variante(filtro, sem_leitor[0], sem_leitor[1]) is False
+        assert casa_variante(filtro, digital[0], digital[1]) is False
+        assert casa_variante(filtro, ps5_original[0], ps5_original[1]) is False
+
 
 from app.models import Analysis, Listing, Search
 
