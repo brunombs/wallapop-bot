@@ -667,3 +667,48 @@ def test_repontuador_tem_teto_por_ciclo_e_comeca_pelos_mais_antigos(sf, cfg):
         # e continuam na espera (3 comparaveis entre si, abaixo dos 5)
         assert all(a.score is None and a.ref_kind in ("none", "carona")
                    for a in s.query(Analysis).all())
+
+
+# --- a causa real da falta do juiz (o aviso do Telegram nao a inventa) --------
+
+def test_aviso_de_fail_open_nao_afirma_causa_nenhuma():
+    """A frase que vai ao Telegram nao pode nomear "cota".
+
+    O mesmo caminho de fail-open atende cota esgotada, provedor fora do ar,
+    chave recusada, resposta malformada e omissao na resposta. Enquanto a
+    frase dizia "(cota esgotada)" para todos eles, ela mandava o dono
+    investigar cota quando o problema era outro — e foi o que aconteceu em
+    producao, com a cadeia de confirmacao caindo por 404 e por castigo de
+    provedor enquanto a mensagem falava de cota.
+    """
+    from app.ai.confirm import AVISO_SEM_JUIZ
+
+    assert "cota" not in AVISO_SEM_JUIZ.lower()
+    assert "sem confirmação premium" in AVISO_SEM_JUIZ
+
+
+def test_log_de_fail_open_nomeia_o_motivo_de_cada_modelo():
+    """O que o aviso nao diz, o log diz — com causa POR MODELO.
+
+    `AllProvidersExhausted.motivos` ja separa "cota" de "provedor" justamente
+    para o dono saber se espera amanha ou se vai mexer na configuracao agora.
+    Antes desta linha o `except` jogava a excecao fora e logava so a contagem
+    de candidatos, entao a distincao existia no codigo e nunca chegava a
+    ninguem.
+    """
+    from app.ai.analyze import _porque_faltou_o_juiz
+
+    exc = AllProvidersExhausted(motivos={
+        "gemini-3.5-flash": ("cota", "cota do dia esgotada"),
+        "gemini-2.5-flash": ("provedor", "HTTP 404"),
+    })
+    texto = _porque_faltou_o_juiz(exc)
+    assert "gemini-3.5-flash: cota (cota do dia esgotada)" in texto
+    assert "gemini-2.5-flash: provedor (HTTP 404)" in texto
+
+
+def test_causa_de_erro_que_nao_e_da_cadeia_tambem_aparece():
+    """Falha fora do pool (bug, timeout, banco) nao pode virar log mudo."""
+    from app.ai.analyze import _porque_faltou_o_juiz
+
+    assert _porque_faltou_o_juiz(ValueError("json torto")) == "ValueError: json torto"

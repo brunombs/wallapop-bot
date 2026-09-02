@@ -137,10 +137,29 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
         return True, MOTIVO_ABAIXO_DO_TETO
 
     # 5. Banda de negociacao: o dono negocia, entao um pouco acima do teto
-    #    ainda interessa — desde que o score confirme que esta barato.
+    #    ainda interessa — desde que o anuncio esteja MESMO barato.
+    #
+    #    "Barato" aqui e estar abaixo da mediana, e nao ter nota alta. A nota
+    #    vem de uma curva em SINO: ela sobe ate ~28% de desconto e DESCE depois,
+    #    porque desconto grande demais e sinal de golpe. Enquanto a banda pedia
+    #    `score >= min_score`, ela portanto rejeitava o anuncio mais barato dela
+    #    — o oposto do que a propria regra queria dizer. Medido no alvo do Apple
+    #    Watch Series 10 (teto 150, margem 25%, mediana ~300):
+    #
+    #        187 EUR (38% off) -> nota 53   |  155 EUR (48% off) -> nota 27
+    #
+    #    ou seja, quanto melhor o negocio, mais calado o bot ficava.
+    #
+    #    A condicao virou OU, e nunca E: quem passa pela nota hoje continua
+    #    passando. So somamos quem esta abaixo da mediana e a curva punia por
+    #    estar barato demais. Alertar a mais custa 5 segundos de leitura;
+    #    alertar a menos e perda invisivel e irreversivel.
     margem = search.margem_pct if search.margem_pct is not None else 0
     if listing.price <= search.teto_eur * (1 + margem / 100):
-        return (True, MOTIVO_BANDA_OK) if limiar_ok else (False, MOTIVO_BANDA_NAO)
+        abaixo_da_mediana = (analysis.discount_pct is not None
+                             and analysis.discount_pct > 0)
+        return ((True, MOTIVO_BANDA_OK) if (limiar_ok or abaixo_da_mediana)
+                else (False, MOTIVO_BANDA_NAO))
 
     return False, MOTIVO_ACIMA_DA_BANDA
 

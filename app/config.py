@@ -30,12 +30,20 @@ class Config:
     # cadeias no formato modelo:rpd:intervalo. Os intervalos respeitam o RPM de
     # cada modelo (15 RPM => 4 s, 30 RPM => 2 s, 5 RPM => 12 s), entao a cadeia
     # nunca bate mais rapido do que a cota por minuto permite.
+    # Os nomes sao conferidos contra o `models.list` da API (teste
+    # `test_cadeias_padrao_so_citam_modelos_que_existem`): dois nomes daqui
+    # nunca existiram — `gemini-3-flash` (o real e `gemini-3-flash-preview`) e
+    # `gemma-4-26b-it` (o real e `gemma-4-26b-a4b-it`). Nome morto na cadeia
+    # nao e inofensivo: `_available` deixa passar, `_count` gasta uma unidade
+    # da cota do dia e so entao o 404 chega, entao a perna morta COBRA sem
+    # nunca responder.
     gemini_analyze_models: str = (
         "gemini-3.5-flash-lite:500:4,gemini-3.1-flash-lite:500:4,"
-        "gemma-4-31b-it:14400:2,gemma-4-26b-it:14400:2")
+        "gemma-4-31b-it:14400:2,gemma-4-26b-a4b-it:14400:2")
     gemini_confirm_models: str = (
-        "gemini-3.6-flash:20:12,gemini-3.5-flash:20:12,"
-        "gemini-3-flash:20:12,gemini-2.5-flash:20:12")
+        "gemini-3.7-flash:20:12,gemini-3.6-flash:20:12,"
+        "gemini-3.5-flash:20:12,gemini-3-flash-preview:20:12,"
+        "gemini-2.5-flash:20:12")
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
     groq_daily_budget: int = 900

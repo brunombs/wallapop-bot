@@ -175,3 +175,53 @@ class TestOsSeisPassos:
                 for teto in (None, 120, 350):
                     c = _cenario(preco, score, teto=teto)
                     assert no_alvo(*c) is explica_alvo(*c)[0]
+
+
+
+# --- a banda de negociacao nao pode punir quem esta barato -------------------
+
+def _cenario_banda(preco, score, desconto, teto=150.0, margem=25, min_score=70):
+    """Como `_cenario`, mas com `discount_pct`, que e o que a banda passou a ler."""
+    search = Search(name="alvo", url="u", api_params="{}", min_score=min_score,
+                    teto_eur=teto, margem_pct=margem, variantes_permitidas="")
+    listing = Listing(id="x1", title="t", price=preco)
+    analysis = Analysis(listing_id="x1", trigger="new", score=score,
+                        discount_pct=desconto, variant_key="watch_series_10")
+    return search, listing, analysis
+
+
+class TestBandaNaoInverte:
+    """O defeito: na banda, `score >= min_score` rejeitava o anuncio MAIS BARATO.
+
+    A nota vem de uma curva em sino que DESCE depois de ~28% de desconto (o
+    braco que existe para desconfiar de golpe). Entre o teto e o teto+margem,
+    portanto, quanto melhor o negocio, mais provavel era o bot ficar calado — o
+    contrario do que a propria regra dizia querer. Medido no alvo do Apple
+    Watch Series 10 (teto 150, margem 25%, mediana ~300): 187 EUR (38% off) dava
+    nota 53, e 155 EUR (48% off) dava 27.
+    """
+
+    def test_barato_demais_para_a_curva_ainda_alerta(self):
+        """48% abaixo da mediana, nota 27: antes calava, agora fala."""
+        ok, motivo = explica_alvo(*_cenario_banda(155.0, 27, 0.48))
+        assert (ok, motivo) == (True, MOTIVO_BANDA_OK)
+
+    def test_quem_ja_passava_pela_nota_continua_passando(self):
+        """A condicao virou OU, nunca E: nada que falava hoje fica calado."""
+        ok, motivo = explica_alvo(*_cenario_banda(180.0, 82, -0.05))
+        assert (ok, motivo) == (True, MOTIVO_BANDA_OK)
+
+    def test_acima_da_mediana_e_sem_nota_continua_calado(self):
+        """A banda nao virou passe livre."""
+        ok, motivo = explica_alvo(*_cenario_banda(180.0, 40, -0.05))
+        assert (ok, motivo) == (False, MOTIVO_BANDA_NAO)
+
+    def test_sem_mediana_a_banda_ainda_depende_so_da_nota(self):
+        """`discount_pct` None nao pode virar "esta barato" por omissao."""
+        ok, motivo = explica_alvo(*_cenario_banda(180.0, 40, None))
+        assert (ok, motivo) == (False, MOTIVO_BANDA_NAO)
+
+    def test_acima_da_banda_segue_calado_por_mais_barato_que_seja(self):
+        """O teto+margem continua sendo teto: 200 EUR nao entra numa banda de 187,50."""
+        ok, motivo = explica_alvo(*_cenario_banda(200.0, 27, 0.60))
+        assert (ok, motivo) == (False, MOTIVO_ACIMA_DA_BANDA)

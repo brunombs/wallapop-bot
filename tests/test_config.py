@@ -11,7 +11,7 @@ def test_defaults():
     assert cfg.request_delay_min == 2.0
     assert cfg.confirm_margin == 10
     assert cfg.gemini_analyze_models.startswith("gemini-3.5-flash-lite:500:4")
-    assert cfg.gemini_confirm_models.startswith("gemini-3.6-flash:20:12")
+    assert cfg.gemini_confirm_models.startswith("gemini-3.7-flash:20:12")
     assert cfg.db_path == "data/wallapop.db"
     assert (cfg.center_lat, cfg.center_lon) == ("40.4168", "-3.7038")
     assert cfg.piso_retencao_dias == 90
@@ -36,3 +36,24 @@ def test_config_is_frozen():
     except Exception:
         raised = True
     assert raised
+
+
+def test_cadeias_padrao_nao_citam_modelo_que_nao_existe():
+    """Nome de modelo morto na cadeia COBRA cota sem nunca responder.
+
+    Conferido contra o `models.list` da API em 02/09/2026: `gemini-3-flash` e
+    `gemma-4-26b-it` estavam nos padroes e nao existem (os reais sao
+    `gemini-3-flash-preview` e `gemma-4-26b-a4b-it`). O estrago nao e so a
+    perna faltar: em `ProviderPool.complete_json`, `_available` deixa passar e
+    `_count` gasta uma unidade da cota do dia ANTES da chamada, e so entao o
+    404 chega. Ou seja, a perna morta consumia a cota de uma perna viva.
+
+    Esta lista e a dos nomes que ja se provaram inexistentes. Ela nao substitui
+    olhar o `models.list` ao trocar a cadeia — so impede a volta destes dois.
+    """
+    from app.config import Config
+
+    mortos = ("gemini-3-flash:", "gemma-4-26b-it:")
+    cadeias = f"{Config.gemini_analyze_models},{Config.gemini_confirm_models},"
+    for nome in mortos:
+        assert nome not in cadeias, f"{nome} nao existe na API do Gemini"

@@ -86,6 +86,34 @@ def test_queda_invalida_selo_e_repontua_de_graca(sf, cfg):
         assert a.score == 85  # repontuado de graca
 
 
+def test_queda_apaga_a_PROSA_do_juiz_junto_com_o_selo(sf, cfg):
+    """Preco novo, negocio novo: a frase e as red flags do juiz caem tambem.
+
+    Este e o caminho que produzia a mensagem contraditoria em producao: o
+    anuncio ja fora confirmado num preco anterior, o preco caiu, o juiz nao
+    estava disponivel para reler, e o alerta saia mostrando o `verdict` e os
+    `risk_flags` daquela leitura antiga LOGO ACIMA do `AVISO_SEM_JUIZ`. O
+    leitor via prosa assinada por um juiz e, embaixo, o aviso de que juiz
+    nenhum leu o anuncio.
+    """
+    with sf() as s:
+        search = make_search(s, price_drop_pct=10)
+        listing = make_listing(s, search, price=98.0)
+        analysis = _analise_pronta(
+            listing,
+            verdict="iPhone 13 mini impecavel, com caixa e fatura",
+            risk_flags='["vendedor_pide_envio_previo_acuerdo"]')
+        s.add(analysis)
+        s.flush()
+        handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(85))
+        s.commit()
+    with sf() as s:
+        a = s.query(Analysis).one()
+        assert a.deal_confirmed is None
+        assert a.verdict == ""
+        assert a.risk_flags == "[]"
+
+
 def test_queda_de_preco_alerta_abaixo_do_teto_sem_mediana(sf, cfg):
     """Preço caiu para dentro do teto e não há mediana: hoje `handle_price_drop`
     devolve 0 antes de qualquer portão, e o realerta nunca sai.

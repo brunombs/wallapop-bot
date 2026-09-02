@@ -409,8 +409,25 @@ class TestComputeReference:
         assert analysis.ref_price is None
         assert analysis.ref_count == 4
 
-    def test_condicao_exata_magra_nao_usa_outra_condicao(self, sf, cfg):
-        """Aparelho excelente nao herda margem da amostra classificada bom."""
+    def test_condicao_saudavel_usa_o_conjunto_saudavel_inteiro(self, sf, cfg):
+        """`excelente` compara com TODA a faixa saudavel, nao so consigo mesma.
+
+        Politica trocada em 02/09/2026 (SCORE_VERSION 4 -> 5). A versao anterior
+        mandava cada classe saudavel comparar so com a propria, e o efeito era o
+        oposto do pretendido: `excelente` e a condicao declarada mais comum,
+        entao o balde mais ESTREITO era justamente o de quem tinha informacao —
+        quem declarava estado recebia a regua mais fina e mais volatil, e muitas
+        vezes nem alcancava `ref_min_samples`.
+
+        Medido no acervo vivo, no PS5 Slim 1TB: 22 comparaveis viravam 5 (o
+        minimo aceito, onde `trimmed_median` nem apara), e a mediana caia de
+        350 EUR para 335 EUR. O anuncio de 335 aparecia como "0% abaixo" de um
+        mercado que na verdade pedia 350.
+
+        A separacao que importa continua de pe, e e o
+        `test_defeito_nao_entra_na_amostra_saudavel` logo abaixo que a guarda:
+        classe de DEFEITO nao se mistura com aparelho saudavel.
+        """
         with sf() as s:
             busca = make_search(s)
             listing, analysis = self._alvo(s, busca, variant=self._VARIANT)
@@ -425,9 +442,58 @@ class TestComputeReference:
 
             compute_reference(s, cfg, listing, analysis)
 
-        assert analysis.ref_kind == "none"
-        assert analysis.ref_price is None
-        assert analysis.ref_count == 4
+        # 4 excelentes + 5 bons = 9 precos; sem aparo (n < 10), a mediana e o 5o
+        assert analysis.ref_kind == "exact"
+        assert analysis.ref_count == 9
+        assert analysis.ref_price == 340.0
+
+    def test_unknown_entra_na_amostra_saudavel(self, sf, cfg):
+        """O maior grupo do acervo deixa de ser invisivel para o preco.
+
+        `unknown` quer dizer "o texto nao falou de conservacao", e nao "o
+        aparelho e ruim" — o menu de estado do Wallapop fica fora do prompt de
+        proposito, entao vendedor que nao escreve sobre estado cai aqui. No PS5
+        Slim 1TB do acervo vivo, `unknown` era o MAIOR grupo (11 de 22) e o mais
+        caro (mediana 365 EUR), e nao entrava em mediana nenhuma.
+        """
+        with sf() as s:
+            busca = make_search(s)
+            listing, analysis = self._alvo(s, busca, variant=self._VARIANT)
+            analysis.condition = "excelente"
+            for i, preco in enumerate((300.0, 310.0)):
+                _comparavel(s, busca, price=preco, dias=1 + i,
+                            variant_key=self._VARIANT, condition="excelente")
+            for i, preco in enumerate((400.0, 410.0, 420.0)):
+                _comparavel(s, busca, price=preco, dias=5 + i,
+                            variant_key=self._VARIANT, condition="unknown")
+
+            compute_reference(s, cfg, listing, analysis)
+
+        assert analysis.ref_count == 5
+        assert analysis.ref_price == 400.0
+
+    def test_defeito_nao_entra_na_amostra_saudavel(self, sf, cfg):
+        """A trava que a mudanca acima NAO pode ter afrouxado.
+
+        Alargar a faixa saudavel nao vale para classe de defeito: aparelho com
+        defeito derrubando a mediana de um saudavel e exatamente o que o
+        comentario de `reference_prices` existe para impedir.
+        """
+        with sf() as s:
+            busca = make_search(s)
+            listing, analysis = self._alvo(s, busca, variant=self._VARIANT)
+            analysis.condition = "excelente"
+            for i, preco in enumerate((410.0, 420.0, 430.0, 440.0)):
+                _comparavel(s, busca, price=preco, dias=1 + i,
+                            variant_key=self._VARIANT, condition="excelente")
+            for preco in (100.0, 110.0, 120.0, 130.0, 140.0):
+                _comparavel(s, busca, price=preco, variant_key=self._VARIANT,
+                            condition="regular")
+
+            compute_reference(s, cfg, listing, analysis)
+
+        assert analysis.ref_count == 4  # so os 4 excelentes
+        assert analysis.ref_price is None  # abaixo de ref_min_samples
 
     @pytest.mark.parametrize("condition", [None, "unknown"])
     def test_condicao_desconhecida_usa_apenas_comparaveis_saudaveis(

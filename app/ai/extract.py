@@ -64,8 +64,12 @@ de conservacao = `unknown`, e `unknown` NAO e erro. \
 - `positives`: pontos que agregam valor (factura, garantia, caja, accesorios...).
 - `confidence` (0 a 1): quao confiavel e a identificacao do modelo/configuracao \
 como um todo.
-- Sempre que titulo, descricao e campos estruturados divergirem, registre em \
-`inconsistencies` e reduza a `confidence`.
+- Registre em `inconsistencies` apenas CONTRADICAO de verdade: duas fontes que \
+nao podem estar certas ao mesmo tempo (titulo "1TB" e descricao "825GB"). Campo \
+estruturado MENOS ESPECIFICO que o titulo NAO e divergencia: "PlayStation 5" no \
+campo com "PlayStation 5 Slim" no titulo e o titulo REFINANDO o campo, e o certo e \
+ficar calado. Nunca escreva aqui que voce conseguiu decidir entre as fontes: se voce \
+decidiu, nao havia contradicao. Havendo contradicao real, reduza tambem a `confidence`.
 - NAO invente valores. Omita campos que nao conseguir determinar."""
 
 
@@ -624,6 +628,25 @@ def o_que_o_juiz_ve(analysis: Analysis) -> tuple:
     )
 
 
+def esquecer_o_juiz(analysis: Analysis) -> None:
+    """Apaga TUDO o que veio da confirmacao premium, numa funcao so.
+
+    Fonte unica do "esquecer": os dois caminhos que derrubam o selo (a
+    re-extracao/repontuacao daqui e a queda de preco em `app/ai/analyze.py`)
+    chamam esta funcao, para nunca mais um deles limpar quatro colunas e
+    esquecer as outras duas. `confirm_count` fica de fora de proposito: ele e a
+    unica testemunha de que este anuncio ja custou cota antes.
+    """
+    analysis.deal_confirmed = None
+    analysis.confirm_reason = None
+    analysis.confirm_model = None
+    analysis.confirmed_at = None
+    # Colunas NOT NULL neste esquema: o vazio delas e a string vazia e a lista
+    # JSON vazia, nunca None (mesma convencao de `score_analysis`).
+    analysis.verdict = ""
+    analysis.risk_flags = "[]"
+
+
 def invalida_confirmacao_se_o_retrato_mudou(analysis: Analysis,
                                             antes: tuple) -> None:
     """Zera o selo premium quando o que o juiz enxergou deixou de valer.
@@ -633,13 +656,16 @@ def invalida_confirmacao_se_o_retrato_mudou(analysis: Analysis,
     repontuacao, que nao gasta cota nenhuma mas re-deriva chave, condicao e
     confianca sobre o texto que ja esta no banco.
 
+    `verdict` e `risk_flags` caem JUNTO com o selo: sao prosa que o juiz
+    escreveu sobre o retrato que acabou de deixar de valer. Enquanto elas
+    sobreviviam, o alerta seguinte mostrava a frase e os riscos da leitura
+    antiga E o `AVISO_SEM_JUIZ` na mesma mensagem — texto assinado por um juiz
+    logo acima do aviso de que juiz nenhum leu o anuncio.
+
     `confirm_count` nunca e zerado: ele conta a vida inteira do anuncio.
     """
     if o_que_o_juiz_ve(analysis) != antes:
-        analysis.deal_confirmed = None
-        analysis.confirm_reason = None
-        analysis.confirm_model = None
-        analysis.confirmed_at = None
+        esquecer_o_juiz(analysis)
 
 
 def _apply_extraction(listing: Listing, analysis: Analysis,

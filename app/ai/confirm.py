@@ -57,7 +57,15 @@ CONFIRMATION_SCHEMA = {
 # Aviso de fail-open, como constante e nao como literal solto (ADR 0029 da
 # OLX): `app/telegram.py` precisa da MESMA string para reconhecer a linha (e
 # nunca corta-la num truncamento futuro).
-AVISO_SEM_JUIZ = "⚠️ sem confirmação premium (cota esgotada), confira com atenção"
+#
+# A frase NAO nomeia mais uma causa. Ela dizia "(cota esgotada)", mas quem a
+# escreve nao sabe por que o juiz faltou: o mesmo caminho de fail-open atende
+# cota esgotada, provedor fora do ar (404/503), chave recusada, resposta
+# malformada e anuncio omitido na resposta do modelo. Afirmar "cota" em todos
+# eles manda o dono investigar cota quando o problema e outro — foi exatamente
+# o que aconteceu em producao. A causa REAL de cada falta vai para o log, em
+# `app/ai/analyze.py`, onde ela e conhecida de verdade.
+AVISO_SEM_JUIZ = "⚠️ sem confirmação premium, confira com atenção"
 
 # Prefixo do motivo de veto, para quem le o log (o Wallapop nao tem coluna de
 # "motivo do filtro" na fila de notificacao como a OLX tinha: a decisao do

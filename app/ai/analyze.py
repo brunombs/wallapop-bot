@@ -13,7 +13,7 @@ from datetime import timedelta
 from sqlalchemy import or_, select
 
 from app.ai.confirm import confirm_batch, confirm_in_session
-from app.ai.extract import extract_batch
+from app.ai.extract import esquecer_o_juiz, extract_batch
 from app.ai.portao import no_alvo
 from app.ai.providers import AllProvidersExhausted
 from app.ai.score import SCORE_VERSION, rescore, score_analysis
@@ -299,10 +299,7 @@ def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
     # so invalida quando o retrato de fato mudou: aqui o que mudou e o
     # PRECO, nao a identificacao, e mesmo assim o selo (que e sobre o preco
     # ja ter sido julgado bom) deixa de valer.
-    analysis.deal_confirmed = None
-    analysis.confirm_reason = None
-    analysis.confirm_model = None
-    analysis.confirmed_at = None
+    esquecer_o_juiz(analysis)
     pontuar(session, cfg, listing, analysis)  # gratis: so estatistica
     # NAO ha mais `if analysis.score is None: return 0` aqui. Desde a spec dos
     # alvos de compra, `score is None` significa "nao sei o preco de mercado",
@@ -327,9 +324,10 @@ def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
         if not confirmacao_tentada:
             try:
                 confirm_in_session(session, pool, cfg, [(listing, analysis)])
-            except Exception:  # noqa: BLE001 - fail-open por decisao de produto
+            except Exception as exc:  # noqa: BLE001 - fail-open por decisao
                 logger.warning("Confirmacao premium indisponivel na queda de preco "
-                               "do anuncio %s", listing.id)
+                               "do anuncio %s: %s", listing.id,
+                               _porque_faltou_o_juiz(exc))
             confirmacao_tentada = True
         if analysis.deal_confirmed is False:
             continue
@@ -369,9 +367,10 @@ def notificar_vinculo_novo(session, listing: Listing, search: Search,
     if analysis.deal_confirmed is None:
         try:
             confirm_in_session(session, pool, cfg, [(listing, analysis)])
-        except Exception:  # noqa: BLE001 - fail-open por decisao de produto
+        except Exception as exc:  # noqa: BLE001 - fail-open por decisao
             logger.warning("Confirmacao premium indisponivel no novo vinculo "
-                           "do anuncio %s", listing.id)
+                           "do anuncio %s: %s", listing.id,
+                           _porque_faltou_o_juiz(exc))
     if analysis.deal_confirmed is False:
         return False
     # Para esta busca o anuncio e novidade, qualquer que tenha sido o gatilho da
@@ -412,6 +411,25 @@ def _lotes(analises: list[Analysis], tamanho: int) -> list[list[str]]:
         for inicio in range(0, len(ids), max(1, tamanho)):
             lotes.append(ids[inicio:inicio + tamanho])
     return lotes
+
+
+def _porque_faltou_o_juiz(exc: Exception) -> str:
+    """A causa REAL da falta do juiz, em uma linha, para o log.
+
+    O aviso que vai ao Telegram (`AVISO_SEM_JUIZ`) nao nomeia causa nenhuma, de
+    proposito: quem monta a mensagem nao sabe por que o juiz faltou. Aqui,
+    sabe. `AllProvidersExhausted` ja carrega o motivo de CADA modelo da cadeia
+    ("cota" x "provedor", com o detalhe), justamente para separar "acabou a
+    cota de hoje" de "a chave foi recusada" ou "o modelo respondeu 404" — e
+    essa distincao e o que decide se o dono espera amanha ou vai mexer na
+    configuracao agora.
+    """
+    if isinstance(exc, AllProvidersExhausted):
+        if not exc.motivos:
+            return "nenhum modelo disponivel (sem detalhe)"
+        return "; ".join(f"{modelo}: {causa} ({detalhe})"
+                         for modelo, (causa, detalhe) in exc.motivos.items())
+    return f"{type(exc).__name__}: {exc}"
 
 
 def _candidatos_a_confirmar(session, analises: list[Analysis]) -> list[tuple[Listing, Analysis]]:
@@ -464,11 +482,11 @@ def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar,
     if candidatos:
         try:
             confirm_batch(sf, pool, cfg, candidatos)
-        except Exception:  # noqa: BLE001 - fail-open por decisao (o juiz veta
-            # o envio, nunca o numero): erro de LLM aqui nao pode bloquear a
-            # fila, so deixar os candidatos sem decisao (None).
-            logger.warning("Confirmacao premium indisponivel para %d candidato(s)",
-                           len(candidatos))
+        except Exception as exc:  # noqa: BLE001 - fail-open por decisao (o juiz
+            # veta o envio, nunca o numero): erro de LLM aqui nao pode bloquear
+            # a fila, so deixar os candidatos sem decisao (None).
+            logger.warning("Confirmacao premium indisponivel para %d candidato(s): %s",
+                           len(candidatos), _porque_faltou_o_juiz(exc))
 
     with sf() as s:
         analises = s.execute(

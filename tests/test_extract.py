@@ -458,6 +458,40 @@ def test_re_extracao_que_muda_a_identificacao_derruba_o_selo_premium(sf):
     assert analysis.confirm_count == 1
 
 
+def test_invalidar_o_selo_apaga_a_PROSA_do_juiz_junto(sf):
+    """O veredito e as red flags caem COM o selo, nunca sobrevivem a ele.
+
+    Sao prosa que o juiz escreveu sobre um retrato que acabou de deixar de
+    valer. Enquanto elas ficavam, o alerta seguinte mostrava a frase e os
+    riscos de uma leitura antiga E o aviso `AVISO_SEM_JUIZ` na mesma mensagem:
+    o leitor via texto assinado por um juiz e, embaixo, a informacao de que
+    juiz nenhum leu o anuncio. E o mesmo defeito que o `app/ai/portao.py`
+    existe para matar (a mensagem afirmando uma segunda leitura que nao houve),
+    so que por outra coluna.
+    """
+    from app.ai.extract import (
+        invalida_confirmacao_se_o_retrato_mudou,
+        o_que_o_juiz_ve,
+    )
+
+    analysis = _deriva(sf, "rayban", _extraido("x", geracao=2),
+                       title="Ray-Ban Meta gen 2")
+    analysis.deal_confirmed = True
+    analysis.verdict = "Ray-Ban Meta gen 2 com caixa e fatura"
+    analysis.risk_flags = '["vendedor_pide_envio_previo_acuerdo"]'
+    antes = o_que_o_juiz_ve(analysis)
+
+    invalida_confirmacao_se_o_retrato_mudou(analysis, antes)
+    assert analysis.verdict == "Ray-Ban Meta gen 2 com caixa e fatura"  # nada mudou
+
+    analysis.variant_key = "rayban_meta_3"
+    invalida_confirmacao_se_o_retrato_mudou(analysis, antes)
+    assert analysis.deal_confirmed is None
+    # NOT NULL neste esquema: o vazio e a string vazia e a lista JSON vazia
+    assert analysis.verdict == ""
+    assert analysis.risk_flags == "[]"
+
+
 # --- o menu de estado, do payload CRU ate a condicao --------------------------
 
 def _detalhe_cru(condition_value: str, descricao: str) -> dict:
@@ -598,3 +632,27 @@ def test_lote_sempre_malformado_tem_teto_de_requisicoes(sf, cfg):
     assert [len(c["ids"]) for c in pool.calls] == [8, 4, 4]
     with sf() as s:
         assert {a.attempts for a in s.query(Analysis).all()} == {1}
+
+
+def test_campo_estruturado_menos_especifico_nao_e_inconsistencia():
+    """A instrucao base nao pode pedir "qualquer divergencia" em inconsistencies.
+
+    Medido em 02/09/2026 no anuncio real `qzmmkrr0pxzv` (PS5 Slim 1TB, 335 EUR)
+    contra o `openai/gpt-oss-120b`: com a instrucao antiga ("Sempre que titulo,
+    descricao e campos estruturados divergirem, registre"), o modelo reportou
+    3 de 3 vezes que o campo `model` do Wallapop dizia "PlayStation 5" enquanto
+    o titulo dizia "Slim" — uma observacao BENIGNA, porque o titulo apenas
+    refina o campo. Com a instrucao nova, 0 de 5, e a `confidence` subiu de
+    0,6-0,8 para 0,9-0,95.
+
+    O preco disso era alto: `compute_pre_score` cobra -12 por lista de
+    inconsistencias NAO VAZIA, sem olhar o conteudo — o maior desconto isolado
+    do calculo. Aquele PS5 saiu com nota 31 em vez de 43 por uma frase que
+    dizia que a identificacao tinha dado certo.
+    """
+    from app.ai.extract import _COMMON_RULES
+
+    assert "MENOS ESPECIFICO" in _COMMON_RULES
+    # a formula antiga, que pedia registro de QUALQUER divergencia, nao volta
+    assert "Sempre que titulo, descricao e campos estruturados divergirem" \
+        not in _COMMON_RULES

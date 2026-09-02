@@ -35,7 +35,8 @@ logger = logging.getLogger(__name__)
 # Bumpe quando mudar a curva ou as regras: e o seletor do backlog de
 # repontuacao. Comeca do 1 porque a numeracao e LOCAL deste bot; a da OLX
 # chegou a 16 carregando a historia dela, que aqui nao existe.
-SCORE_VERSION = 4   # 3 -> 4: polegada na chave do MacBook (mediana do 14")
+SCORE_VERSION = 5   # 4 -> 5: `unknown` e as classes saudaveis passam a
+                    # formar UMA amostra so (ver `_reference_conditions`)
 
 # Duas curvas de desconto -> score base, escolhidas pela QUALIDADE DA EVIDENCIA
 # (ADR 0008 da OLX). A historia em tres atos:
@@ -218,21 +219,41 @@ def reference_prices(session: Session, cfg: Config, key: str, key_col,
     return list(rows)
 
 
-_HEALTHY_REFERENCE_CONDITIONS = ("novo", "excelente", "bom")
+# `unknown` entra na amostra, e essa e a decisao que destrava a mediana de
+# console e de qualquer produto cujo vendedor nao escreve sobre conservacao.
+# `unknown` significa "o texto nao falou de estado" e NAO "o aparelho e ruim" —
+# o proprio prompt diz isso ("`unknown` NAO e erro"), porque o menu de estado do
+# Wallapop fica fora da extracao de proposito. Enquanto ele ficava de fora, o
+# maior grupo do acervo era coletado, analisado e ficava invisivel para o preco
+# de referencia de todo mundo.
+_HEALTHY_REFERENCE_CONDITIONS = ("novo", "excelente", "bom", "unknown")
 
 
 def _reference_conditions(condition: str | None) -> tuple[str, ...]:
     """Classes compativeis para formar a amostra do anuncio avaliado.
 
-    Defeito leve parte de um iPhone funcional em estado `bom`; o custo concreto
-    do defeito reduz esse preco-alvo depois. Condicao desconhecida pode usar o
-    conjunto saudavel, mas nunca `regular` ou qualquer classe de defeito. As
-    demais condicoes so se comparam com a propria classe.
+    Toda condicao SAUDAVEL compara com o conjunto saudavel inteiro, e nao so
+    com a propria classe. A versao anterior mandava `excelente` comparar SO com
+    `excelente`, e o efeito era o contrario do pretendido: o balde mais estreito
+    era justamente o da condicao declarada, entao quem tinha informacao recebia
+    a regua mais fina e mais volatil. Medido no PS5 Slim 1TB em 02/09/2026: a
+    amostra caia de 22 comparaveis para 5 (o minimo aceito, onde
+    `trimmed_median` nem apara), e a mediana ia de 350 EUR para 335 EUR — o
+    anuncio de 335 aparecia como "0% abaixo" de um mercado que na verdade pedia
+    350.
+
+    A separacao que IMPORTA continua de pe, e e a que o comentario de
+    `reference_prices` defende: classe de DEFEITO nao se mistura com aparelho
+    saudavel, nos dois sentidos. `regular` e as classes de defeito seguem se
+    comparando so com a propria classe.
+
+    Defeito leve parte de um aparelho funcional em estado `bom`; o custo
+    concreto do defeito reduz esse preco-alvo depois.
     """
-    if condition in (None, "unknown"):
-        return _HEALTHY_REFERENCE_CONDITIONS
     if condition == "defeito_leve":
         return ("bom",)
+    if condition in _HEALTHY_REFERENCE_CONDITIONS or condition is None:
+        return _HEALTHY_REFERENCE_CONDITIONS
     return (condition,)
 
 
