@@ -69,6 +69,14 @@ class Search(Base):
     # no perfil generico a chave e montada pela IA e varia de anuncio para
     # anuncio: lista fechada nasceria velha.
     variantes_permitidas: Mapped[str] = mapped_column(Text, default="")
+    # A trava do envio e da BUSCA, e nao global (migracao 018). Para eletronico
+    # `True` esta certo: envio e a compra protegida do Wallapop, e a trava
+    # poupa o orcamento de requisicao de DETALHE, que e o recurso escasso.
+    # Para CARRO ela e absurda — nenhum carro tem envio —, e enquanto era
+    # global a busca de BMW ligou 171 anuncios e produziu ZERO analises, ou
+    # seja, coletava para o vazio sem erro e sem log. Padrao `True` preserva o
+    # comportamento de hoje para toda busca existente.
+    exige_envio: Mapped[bool] = mapped_column(default=True)
     price_drop_pct: Mapped[int] = mapped_column(default=10)
     # notify_enabled=False -> busca SENSOR (porte do ADR 0006 do scrapper-olx-ai):
     # varre, persiste e repontua normalmente, mas NUNCA enfileira

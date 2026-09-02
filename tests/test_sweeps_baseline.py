@@ -2,7 +2,7 @@ from app.ai.analyze import process_pending, repontuar_pendentes
 from app.ai.providers import AllProvidersExhausted
 from app.models import Analysis, Listing, Notification, PricePoint, Search
 from app.sweeps import run_baseline, run_incremental, upsert_listing
-from tests.factories import make_search
+from tests.factories import make_listing, make_search
 from tests.fakes import FakePool, FakeWallapopClient, extraido, item, nota_fixa
 
 
@@ -399,3 +399,69 @@ def test_baseline_retoma_do_cursor_e_so_ai_fecha(sf, cfg):
         assert busca.baseline_done is True
         assert busca.full_sweep_cursor is None
         assert s.get(Listing, "b") is not None
+
+
+# --- a trava do envio e da BUSCA, nao global (migracao 018) ------------------
+
+class TestExigeEnvio:
+    """Busca de carro precisa analisar anuncio SEM envio.
+
+    Medido em producao em 02/09/2026: a busca sensor de BMW rodou dias, ligou
+    171 anuncios e produziu ZERO analises, porque `enfileirar_analise` exigia
+    `shipping is True` para TODO mundo e nenhum carro tem envio no Wallapop.
+    Sem analise nao ha chave nem nota, e o portao devolve "sem busca, anuncio
+    ou analise" — a busca coletava para o vazio, sem erro e sem log.
+    """
+
+    def test_sem_envio_continua_barrado_na_busca_que_exige(self, sf):
+        """O padrao nao mudou: eletronico sem envio segue fora da fila."""
+        from app.sweeps import enfileirar_analise
+
+        with sf() as s:
+            busca = make_search(s)  # exige_envio=True por padrao
+            listing = make_listing(s, busca, title="iPhone 13 mini 128GB",
+                                   shipping=False)
+            assert enfileirar_analise(s, listing, "new") is None
+
+    def test_busca_que_dispensa_envio_analisa_o_anuncio(self, sf):
+        """A busca de carro resgata o anuncio que a trava global calava."""
+        from app.sweeps import enfileirar_analise
+
+        with sf() as s:
+            busca = make_search(s, profile_key="generico")
+            busca.exige_envio = False
+            listing = make_listing(s, busca, title="BMW Serie 1 118d 2017",
+                                   shipping=False)
+            analysis = enfileirar_analise(s, listing, "new")
+            assert analysis is not None
+            assert analysis.status == "pending"
+
+    def test_basta_UMA_busca_dispensar(self, sf):
+        """Anuncio coberto por duas buscas: a permissiva vence.
+
+        A pergunta e "alguem esta esperando por ele", e nao "o que ele e" —
+        por isso vale qualquer busca ligada, e nao a primeira (ao contrario de
+        `profile_key_do_anuncio`).
+        """
+        from app.models import ListingSearch
+        from app.sweeps import enfileirar_analise
+
+        with sf() as s:
+            exigente = make_search(s, name="exigente")
+            permissiva = make_search(s, name="permissiva", profile_key="generico")
+            permissiva.exige_envio = False
+            listing = make_listing(s, exigente, title="BMW Serie 1 118d 2017",
+                                   shipping=False)
+            s.add(ListingSearch(listing_id=listing.id, search_id=permissiva.id))
+            s.flush()
+            assert enfileirar_analise(s, listing, "new") is not None
+
+    def test_com_envio_nao_depende_de_busca_nenhuma(self, sf):
+        """Quem tem envio entra pela porta de sempre, sem consultar buscas."""
+        from app.sweeps import enfileirar_analise
+
+        with sf() as s:
+            busca = make_search(s)
+            listing = make_listing(s, busca, title="iPhone 13 mini 128GB",
+                                   shipping=True)
+            assert enfileirar_analise(s, listing, "new") is not None

@@ -232,6 +232,7 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                   profile_key: str = Form("generico"),
                   teto_eur: str = Form(""), margem_pct: int = Form(25),
                   variantes_permitidas: str = Form(""),
+                  exige_envio: bool = Form(True),
                   sensor: bool = Form(False), notify_backlog: bool = Form(False)):
     if not _profile_key_valida(profile_key):
         return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
@@ -261,6 +262,7 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                        price_drop_pct=price_drop_pct, profile_key=profile_key,
                        teto_eur=teto, margem_pct=margem_pct,
                        variantes_permitidas=variantes_permitidas.strip(),
+                       exige_envio=exige_envio,
                        notify_enabled=not sensor, notify_backlog=notify_backlog)
         s.add(busca)
         s.commit()
@@ -452,6 +454,7 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
                   teto_eur: str | None = Form(None),
                   margem_pct: int | None = Form(None),
                   variantes_permitidas: str | None = Form(None),
+                  exige_envio: bool | None = Form(None),
                   sensor: bool = Form(False), notify_backlog: bool = Form(False),
                   telegram_topic_id: str = Form("")):
     if not _profile_key_valida(profile_key):
@@ -486,6 +489,10 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
             search.margem_pct = margem_pct
         if variantes_permitidas is not None:
             search.variantes_permitidas = variantes_permitidas.strip()
+        # Ausente do POST e "nao mexi nisto": um formulario parcial nao pode
+        # ligar a trava do envio numa busca de carro por omissao.
+        if exige_envio is not None:
+            search.exige_envio = exige_envio
         # So vale para o que a busca coletar DAQUI PRA FRENTE: o anuncio ja
         # coletado guarda o perfil da PRIMEIRA busca que o viu
         # (app.sweeps.profile_key_do_anuncio) e nunca e reclassificado.

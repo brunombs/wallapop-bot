@@ -123,6 +123,23 @@ def profile_key_do_anuncio(session: Session, listing_id: str) -> str | None:
     return busca.profile_key if busca is not None else None
 
 
+def alguma_busca_dispensa_envio(session: Session, listing_id: str) -> bool:
+    """Alguma busca que cobre este anuncio aceita anuncio SEM envio?
+
+    Ao contrario de `profile_key_do_anuncio`, aqui vale QUALQUER busca ligada,
+    e nao a primeira: a pergunta nao e "o que este anuncio e" (que nao pode
+    mudar no meio do caminho), e sim "alguem esta esperando por ele". Uma busca
+    de carro criada depois precisa poder resgatar anuncio que uma busca de
+    eletronico ja tinha visto e ignorado.
+    """
+    return session.execute(
+        select(Search.id).join(ListingSearch,
+                               ListingSearch.search_id == Search.id)
+        .where(ListingSearch.listing_id == listing_id,
+               Search.exige_envio.is_(False))
+        .limit(1)).scalars().first() is not None
+
+
 def enfileirar_analise(session: Session, listing: Listing,
                        trigger: str) -> Analysis | None:
     """Enfileira a extracao do anuncio, uma so por vez (a fila e por anuncio).
@@ -137,7 +154,15 @@ def enfileirar_analise(session: Session, listing: Listing,
     plataforma sao auto-preenchidos e pular por causa deles seria perder um
     negocio sem nunca saber que ele existiu.
     """
-    if listing.shipping is not True or has_pending_analysis(session, listing.id):
+    if has_pending_analysis(session, listing.id):
+        return None
+    # A trava do envio e da BUSCA (migracao 018), e nao global. Enquanto ela
+    # valia para todo mundo, busca de carro coletava para o vazio: nenhum carro
+    # tem envio no Wallapop, entao NENHUM anuncio dela chegava a ser analisado,
+    # sem erro e sem log — 171 anuncios de BMW e zero analises, medido em
+    # producao.
+    if listing.shipping is not True and not alguma_busca_dispensa_envio(
+            session, listing.id):
         return None
     profile_key = profile_key_do_anuncio(session, listing.id)
     fora = get_profile(profile_key).out_of_scope(listing.title)
