@@ -117,17 +117,40 @@ def fila_por_perfil(session, base, ordenacao, limite: int) -> list[Analysis]:
     return escolhidas[:limite]
 
 
+def envio_dispensado_em_sql():
+    """Condicao SQL: alguma busca que cobre este anuncio dispensa envio.
+
+    E a mesma pergunta de `sweeps.alguma_busca_dispensa_envio`, escrita em SQL
+    porque aqui ela entra no WHERE de uma fila, e nao numa checagem por anuncio
+    com a sessao na mao. As duas formas TEM de concordar: se uma passar a
+    aceitar o anuncio e a outra nao, o anuncio entra na fila e nunca sai, ou
+    sai da fila e nunca alerta — que e exatamente o defeito que a migracao 018
+    existiu para matar, so que um passo adiante no funil.
+    """
+    return (select(1).select_from(ListingSearch)
+            .join(Search, Search.id == ListingSearch.search_id)
+            .where(ListingSearch.listing_id == Listing.id,
+                   Search.exige_envio.is_(False))
+            .exists())
+
+
 def _fila_pendente():
     """As analises que estao prontas para entrar num lote.
 
     "Pronta" e ter o detalhe do anuncio OU ja ter esperado por ele demais (ver
     `ESPERA_POR_DETALHE_MIN`).
+
+    A trava do envio aqui e a SEGUNDA copia dela no funil (a primeira e
+    `sweeps.enfileirar_analise`), e por isso ela tambem virou por-busca na
+    migracao 018. Enquanto so a primeira tinha mudado, os 1321 anuncios de BMW
+    entravam na fila e ficavam nela para sempre, com `attempts=0`: enfileirados
+    por uma trava e barrados pela outra, sem erro e sem log.
     """
     limite_de_espera = utcnow() - timedelta(minutes=ESPERA_POR_DETALHE_MIN)
     return (select(Analysis)
             .join(Listing, Listing.id == Analysis.listing_id)
             .where(Analysis.status == "pending",
-                   Listing.shipping.is_(True),
+                   or_(Listing.shipping.is_(True), envio_dispensado_em_sql()),
                    Listing.discarded.is_(False), Listing.status != "gone",
                    or_(Listing.detail_fetched.is_(True),
                        Analysis.created_at <= limite_de_espera)))
@@ -166,7 +189,11 @@ def should_notify(session, listing: Listing, search: Search,
     "cala": significa "nao sei o preco de mercado", e abaixo do teto ha o que
     dizer mesmo assim.
     """
-    if listing.shipping is not True:
+    # TERCEIRA copia da trava do envio, e a ultima do funil. Aqui a pergunta e
+    # facil, porque a busca ESPECIFICA esta na mao: nao ha por que consultar as
+    # outras buscas do anuncio. Uma busca que exige envio nunca alerta anuncio
+    # sem ele; uma busca de carro alerta.
+    if listing.shipping is not True and search.exige_envio:
         return False
     if not search.notify_enabled:  # sensor: alimenta a mediana em silencio
         return False

@@ -712,3 +712,71 @@ def test_causa_de_erro_que_nao_e_da_cadeia_tambem_aparece():
     from app.ai.analyze import _porque_faltou_o_juiz
 
     assert _porque_faltou_o_juiz(ValueError("json torto")) == "ValueError: json torto"
+
+
+# --- a trava do envio no FUNIL INTEIRO, nao so no enfileiramento -------------
+
+class TestExigeEnvioNoFunil:
+    """A migracao 018 tinha de valer nos TRES pontos, e nao so no primeiro.
+
+    Medido em producao em 02/09/2026, depois de corrigir so
+    `sweeps.enfileirar_analise`: 1321 anuncios de BMW entraram na fila e
+    ficaram nela com `attempts=0`, sem erro e sem log — enfileirados por uma
+    trava e barrados pela outra. A fila (`_fila_pendente`) e o
+    `should_notify` tinham a mesma exigencia de `shipping is True`.
+    """
+
+    def test_fila_aceita_carro_de_busca_que_dispensa_envio(self, sf):
+        from app.ai.analyze import _fila_pendente
+
+        with sf() as s:
+            busca = make_search(s, profile_key="generico")
+            busca.exige_envio = False
+            listing = make_listing(s, busca, title="BMW Serie 1 118d 2017",
+                                   shipping=False, detail_fetched=True)
+            s.add(Analysis(listing_id=listing.id, trigger="new",
+                           status="pending", profile_key="generico"))
+            s.commit()
+            assert len(s.execute(_fila_pendente()).scalars().all()) == 1
+
+    def test_fila_continua_barrando_quem_exige_envio(self, sf):
+        from app.ai.analyze import _fila_pendente
+
+        with sf() as s:
+            busca = make_search(s)  # exige_envio=True
+            listing = make_listing(s, busca, title="iPhone 13 mini",
+                                   shipping=False, detail_fetched=True)
+            s.add(Analysis(listing_id=listing.id, trigger="new",
+                           status="pending", profile_key="iphone"))
+            s.commit()
+            assert s.execute(_fila_pendente()).scalars().all() == []
+
+    def test_should_notify_alerta_carro_sem_envio(self, sf):
+        from app.ai.analyze import should_notify
+
+        with sf() as s:
+            busca = make_search(s, profile_key="generico", min_score=70,
+                                teto_eur=11000, margem_pct=0)
+            busca.exige_envio = False
+            listing = make_listing(s, busca, title="BMW Serie 1 118d 2017",
+                                   shipping=False, price=9000.0)
+            analysis = Analysis(listing_id=listing.id, trigger="new",
+                                status="done", is_product=True, score=55,
+                                profile_key="generico", variant_key="bmw_serie_1")
+            s.add(analysis)
+            s.commit()
+            assert should_notify(s, listing, busca, analysis) is True
+
+    def test_should_notify_cala_sem_envio_quando_a_busca_exige(self, sf):
+        from app.ai.analyze import should_notify
+
+        with sf() as s:
+            busca = make_search(s, min_score=70)
+            listing = make_listing(s, busca, title="iPhone 13 mini",
+                                   shipping=False, price=100.0)
+            analysis = Analysis(listing_id=listing.id, trigger="new",
+                                status="done", is_product=True, score=90,
+                                profile_key="iphone", variant_key="iphone_13_mini_128")
+            s.add(analysis)
+            s.commit()
+            assert should_notify(s, listing, busca, analysis) is False
