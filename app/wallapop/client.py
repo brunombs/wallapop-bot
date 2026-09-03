@@ -9,6 +9,15 @@ from app.config import Config
 
 API_SEARCH = "https://api.wallapop.com/api/v3/search"
 API_ITEM = "https://api.wallapop.com/api/v3/items/{item_id}"
+# Perfil e contadores do vendedor. Sondados ao vivo em 03/09/2026: os dois
+# respondem 200 sem autenticacao, com os mesmos headers da busca. Sao a UNICA
+# fonte de `register_date` e de vendas concluidas — nem o item da busca nem o
+# detalhe trazem qualquer coisa sobre o vendedor alem do `user_id`.
+# `GET /api/v1/review.json/user/{id}/received`, citado na pesquisa de
+# 06/08/2026 (docs/pesquisa/2026-08-06-wallapop-api-antibot.md:62), esta MORTO:
+# devolve 404. Nao ressuscitar sem sondar de novo.
+API_USER = "https://api.wallapop.com/api/v3/users/{user_id}"
+API_USER_STATS = "https://api.wallapop.com/api/v3/users/{user_id}/stats"
 _RETRY_WAITS = (0, 5, 15)
 
 
@@ -40,6 +49,17 @@ class WallapopBlocked(WallapopError):
 
 class WallapopSchemaError(WallapopError):
     pass
+
+
+class WallapopNotFound(WallapopError):
+    """404: o recurso NAO EXISTE MAIS, e isso e resposta, nao falha.
+
+    Subclasse de WallapopError de proposito: `_fetch_detail_safe`
+    (app/sweeps.py) captura WallapopError e pula o anuncio, e um 404 de item
+    apagado tem de seguir sendo pulado como sempre foi. Quem quer distinguir
+    (o perfil do vendedor, para gravar "conta sumiu" em vez de "nao consegui")
+    captura a subclasse antes.
+    """
 
 
 def _shipping_tri(shipping: dict | None) -> bool | None:
@@ -175,6 +195,62 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _contador(counters: Any, tipo: str) -> int | None:
+    """Le um contador da lista `counters` do /stats.
+
+    A API entrega LISTA de {"type", "value"}, e nao objeto: `counters["sells"]`
+    levanta TypeError contra o payload real. Ausente devolve None, nunca zero —
+    "a API nao disse" e "nunca vendeu" sao coisas diferentes, e e justamente
+    sobre o zero que a regra do vendedor suspeito decide.
+    """
+    if not isinstance(counters, list):
+        return None
+    for entrada in counters:
+        if isinstance(entrada, dict) and entrada.get("type") == tipo:
+            try:
+                return int(entrada.get("value"))
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def normalize_user_profile(raw: dict[str, Any]) -> dict[str, Any]:
+    if "id" not in raw:
+        raise WallapopSchemaError("perfil de vendedor sem id")
+    registro = raw.get("register_date")
+    if not isinstance(registro, (int, float)):
+        registro = None
+    return {
+        "id": str(raw["id"]),
+        # Milissegundos de epoch, mesmo formato do `created_at` do item. Fica
+        # CRU aqui e vira datetime em quem grava: normalizar fuso no cliente
+        # espalharia a regra de tempo por dois modulos.
+        "registrado_em_ms": registro,
+        "tipo": raw.get("type"),
+        "featured": bool(raw.get("featured")),
+        "raw": raw,
+    }
+
+
+def normalize_user_stats(raw: dict[str, Any]) -> dict[str, Any]:
+    counters = raw.get("counters")
+    nota = raw.get("rating_average")
+    try:
+        nota = float(nota) if nota is not None else None
+    except (TypeError, ValueError):
+        nota = None
+    return {
+        # `sells` (vendas concluidas), e nao `publish` (anuncios publicados):
+        # golpista publica muito e vende zero, entao contar publicacao mediria
+        # exatamente o lado errado.
+        "vendas": _contador(counters, "sells"),
+        "avaliacoes": _contador(counters, "reviews"),
+        "denuncias": _contador(counters, "reports_received"),
+        "nota": nota,
+        "raw": raw,
+    }
+
+
 class WallapopClient:
     def __init__(self, cfg: Config, sleep=time.sleep, gate=None):
         from curl_cffi import requests as curl_requests
@@ -214,6 +290,10 @@ class WallapopClient:
             if resp.status_code >= 500:
                 last_error = WallapopError(f"HTTP {resp.status_code}")
                 continue
+            # 404 e definitivo: retentar so gastaria tres vezes o orcamento
+            # anti-ban para ouvir a mesma coisa.
+            if resp.status_code == 404:
+                raise WallapopNotFound(f"HTTP 404 em {url}")
             if resp.status_code != 200:
                 raise WallapopError(f"HTTP {resp.status_code} inesperado")
             try:
@@ -239,3 +319,11 @@ class WallapopClient:
     def item_detail(self, item_id: str) -> dict:
         raw = self._request(API_ITEM.format(item_id=item_id), {})
         return normalize_detail(raw)
+
+    def user_profile(self, user_id: str) -> dict:
+        raw = self._request(API_USER.format(user_id=user_id), {})
+        return normalize_user_profile(raw)
+
+    def user_stats(self, user_id: str) -> dict:
+        raw = self._request(API_USER_STATS.format(user_id=user_id), {})
+        return normalize_user_stats(raw)

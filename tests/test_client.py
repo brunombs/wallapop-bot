@@ -9,10 +9,13 @@ from app.wallapop.client import (
     WallapopBlocked,
     WallapopClient,
     WallapopError,
+    WallapopNotFound,
     WallapopSchemaError,
     build_headers,
     normalize_detail,
     normalize_search_item,
+    normalize_user_profile,
+    normalize_user_stats,
     taxonomy_ids,
 )
 
@@ -318,3 +321,98 @@ def test_cada_retentativa_tambem_pede_a_vez(cfg):
     client._gate = gate
     client.search_page({"keywords": "x"})
     assert gate.vezes == 2
+
+
+# --------------------------------------------------- perfil do vendedor
+
+
+def test_normalize_user_profile_contra_fixture_real():
+    raw = load("user_profile.json")
+    perfil = normalize_user_profile(raw)
+    assert perfil["id"] == raw["id"]
+    assert perfil["tipo"] == raw["type"]
+    # `register_date` vem em MILISSEGUNDOS de epoch, como `created_at` do item.
+    assert perfil["registrado_em_ms"] == raw["register_date"] > 1_000_000_000_000
+    assert perfil["featured"] is False
+    assert perfil["raw"] is raw
+
+
+def test_normalize_user_profile_sem_register_date_e_none_nunca_zero():
+    # "Nao veio" nao e "registrado na epoch": zero aqui viraria uma conta de
+    # 1970, ou seja, velhissima — exatamente o veredito oposto ao seguro.
+    perfil = normalize_user_profile({"id": "u1", "type": "normal"})
+    assert perfil["registrado_em_ms"] is None
+
+
+def test_normalize_user_profile_rejeita_sem_id():
+    with pytest.raises(WallapopSchemaError):
+        normalize_user_profile({"type": "normal"})
+
+
+def test_normalize_user_stats_contra_fixture_real():
+    raw = load("user_stats.json")
+    stats = normalize_user_stats(raw)
+    # A API entrega os contadores como LISTA de {"type", "value"}, e nao como
+    # objeto: ler `raw["counters"]["sells"]` levantaria TypeError em producao.
+    assert isinstance(raw["counters"], list)
+    assert stats["vendas"] == 0
+    assert stats["avaliacoes"] == 0
+    assert stats["denuncias"] == 0
+    assert stats["nota"] == 0.0
+
+
+def test_normalize_user_stats_le_contadores_de_um_vendedor_movimentado():
+    # Formato real medido em 03/09/2026 no vendedor kp6113q42g65.
+    raw = {"counters": [{"type": "publish", "value": 25},
+                        {"type": "buys", "value": 5},
+                        {"type": "sells", "value": 45},
+                        {"type": "reviews", "value": 24},
+                        {"type": "sold", "value": 42},
+                        {"type": "reports_received", "value": 1}],
+           "rating_average": 4.8}
+    stats = normalize_user_stats(raw)
+    assert stats == {"vendas": 45, "avaliacoes": 24, "denuncias": 1,
+                     "nota": 4.8, "raw": raw}
+
+
+def test_normalize_user_stats_contador_ausente_e_none_nunca_zero():
+    # `None` significa "a API nao disse"; `0` significa "nunca vendeu". Confundir
+    # os dois faz a regra do vendedor suspeito acusar quem ela nao mediu.
+    stats = normalize_user_stats({"counters": [], "rating_average": None})
+    assert stats["vendas"] is None
+    assert stats["avaliacoes"] is None
+    assert stats["nota"] is None
+
+
+def test_user_profile_monta_url_e_normaliza(cfg):
+    client = make_client(cfg, [_Resp(200, load("user_profile.json"))])
+    perfil = client.user_profile("abc123")
+    assert client._session.calls[-1]["url"].endswith("/api/v3/users/abc123")
+    assert client._session.calls[-1]["headers"] == client._headers
+    assert perfil["registrado_em_ms"]
+
+
+def test_user_stats_monta_url_e_normaliza(cfg):
+    client = make_client(cfg, [_Resp(200, load("user_stats.json"))])
+    stats = client.user_stats("abc123")
+    assert client._session.calls[-1]["url"].endswith("/api/v3/users/abc123/stats")
+    assert stats["vendas"] == 0
+
+
+def test_404_vira_excecao_propria_e_nao_e_retentado(cfg):
+    # Conta apagada ou banida devolve 404, e isso NAO e raro: o vendedor do
+    # primeiro item da fixture de busca (gravada em 06/08/2026) ja tinha sumido
+    # em 03/09/2026. Retentar um 404 gastaria tres vezes o orcamento anti-ban
+    # para receber a mesma resposta definitiva.
+    client = make_client(cfg, [_Resp(404, {})])
+    with pytest.raises(WallapopNotFound):
+        client.user_profile("sumido")
+    assert len(client._session.calls) == 1
+
+
+def test_wallapop_not_found_e_um_wallapop_error(cfg):
+    # `_fetch_detail_safe` (app/sweeps.py) captura WallapopError e devolve None.
+    # Se o 404 deixasse de ser um WallapopError, um item apagado passaria a
+    # derrubar a varredura inteira em vez de ser pulado.
+    assert issubclass(WallapopNotFound, WallapopError)
+    assert not issubclass(WallapopNotFound, WallapopBlocked)

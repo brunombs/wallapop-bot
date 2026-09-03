@@ -26,7 +26,8 @@ from app.ai.extract import (
 )
 from app.config import Config
 from app.db import utcnow
-from app.models import Analysis, Listing
+from app.ai.vendedor import SUSPEITO
+from app.models import Analysis, Listing, Seller
 from app.products import get_profile
 from app.products.base import EXCLUDED_CONDITIONS
 
@@ -214,6 +215,21 @@ def reference_prices(session: Session, cfg: Config, key: str, key_col,
             Listing.first_seen_at > cutoff,
             Listing.id != exclude_listing_id,
             Listing.discarded.is_(False),
+            # Vendedor SUSPEITO fica fora da amostra (03/09/2026). O anuncio
+            # isca — PS5 a 200 EUR num mercado de 400 — nao e um comparavel
+            # barato, e um preco que nao existe: ninguem vai entregar aquilo.
+            # Enquanto ele contava, puxava a mediana para baixo e fazia o
+            # acervo honesto parecer caro, ou seja, calava desconto de verdade.
+            #
+            # A COBERTURA E PARCIAL de proposito, e isso e aceitavel: so tem
+            # vendedor conhecido quem passou pelo detalhe (4.717 de 34.964 em
+            # 03/09/2026). O filtro e MONOTONO — remove suspeito conhecido e
+            # nunca remove bom —, entao a amostra parcialmente filtrada e
+            # estritamente melhor que a de antes, e a cobertura cresce sozinha
+            # dentro da janela de `ref_window_days`.
+            ~select(Seller.id).where(
+                Seller.id == Listing.seller_id,
+                Seller.veredito == SUSPEITO).exists(),
         )
     ).scalars().all()
     return list(rows)

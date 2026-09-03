@@ -77,6 +77,13 @@ class Search(Base):
     # seja, coletava para o vazio sem erro e sem log. Padrao `True` preserva o
     # comportamento de hoje para toda busca existente.
     exige_envio: Mapped[bool] = mapped_column(default=True)
+    # Cala o anuncio de vendedor SUSPEITO (conta nova e sem nenhuma venda; a
+    # regra mora em `app.ai.vendedor.avalia_vendedor`). Padrao False = o
+    # comportamento de hoje: o anuncio chega, so que carimbado, porque a
+    # suspeita nao e prova e ha vendedor legitimo estreante. E por busca, e nao
+    # global, pela mesma razao do `exige_envio` vizinho: o risco de conta nova
+    # e enorme num PS5 de 300 EUR e irrelevante num lote de cabos.
+    bloquear_vendedor_suspeito: Mapped[bool] = mapped_column(default=False)
     price_drop_pct: Mapped[int] = mapped_column(default=10)
     # notify_enabled=False -> busca SENSOR (porte do ADR 0006 do scrapper-olx-ai):
     # varre, persiste e repontua normalmente, mas NUNCA enfileira
@@ -166,6 +173,72 @@ class Listing(Base):
 
 Index("ix_listings_status", Listing.status)
 Index("ix_listings_model_key", Listing.model_key)
+
+
+class Seller(Base):
+    """O vendedor por tras do anuncio, em cache por VENDEDOR e nao por anuncio.
+
+    Existe por um padrao medido: em 03/09/2026 varios alertas de PS5 vinham de
+    conta criada perto da data do anuncio e sem nenhuma venda concluida. O caso
+    limite esta gravado em `tests/fixtures/user_profile.json` — aquele vendedor
+    criou a conta 12 MINUTOS antes de publicar o anuncio, com zero vendas.
+
+    Cache por vendedor porque `registrado_em` nunca muda e `vendas` muda
+    devagar, enquanto o mesmo vendedor aparece em varios anuncios: consultar
+    por anuncio pagaria varias vezes, em orcamento anti-ban, pela mesma
+    resposta. Medido no acervo: 4.717 anuncios com detalhe para 3.274
+    vendedores distintos.
+    """
+
+    __tablename__ = "sellers"
+
+    id: Mapped[str] = mapped_column(primary_key=True)  # user_id do Wallapop
+    # TRES estados, e nenhum `or` pode confundi-los (mesma disciplina do
+    # `Search.telegram_topic_id`):
+    #   NULL -> NAO PERGUNTEI (a consulta falhou, ou o atalho pulou o /stats)
+    #   0    -> a API respondeu ZERO: nunca vendeu, nunca foi avaliado
+    #   N    -> o numero.
+    # Confundir NULL com 0 faz a regra acusar de golpe justamente o vendedor
+    # que ela nao conseguiu medir. Escrever `is None`, nunca `not x`.
+    registrado_em: Mapped[datetime | None] = mapped_column(default=None)
+    vendas: Mapped[int | None] = mapped_column(default=None)
+    avaliacoes: Mapped[int | None] = mapped_column(default=None)
+    denuncias: Mapped[int | None] = mapped_column(default=None)
+    nota: Mapped[float | None] = mapped_column(default=None)
+    tipo: Mapped[str | None] = mapped_column(default=None)  # normal | professional
+    # ok | sumiu | erro. `sumiu` e o 404 do /users/{id}, e e SINAL, nao falha:
+    # conta apagada ou banida depois de anunciar. Medido: o vendedor do
+    # primeiro item da fixture de busca de 06/08/2026 ja tinha sumido em
+    # 03/09/2026.
+    situacao: Mapped[str] = mapped_column(default="ok")
+    # O veredito de `app.ai.vendedor.avalia_vendedor`, MATERIALIZADO.
+    #
+    # Existe por uma razao unica: a mediana precisa excluir o vendedor suspeito
+    # dentro de uma consulta SQL (`app.ai.score.reference_prices`), e a regra e
+    # Python. As duas saidas ruins seriam reescrever a regra em SQL (segunda
+    # copia, o defeito que o `portao` existe para matar) ou trazer milhares de
+    # ids para a memoria a cada analise.
+    #
+    # Quem tem o objeto na mao NAO le esta coluna: a mensagem do Telegram e a
+    # porta do funil chamam `avalia_vendedor` direto, e assim leem o veredito de
+    # AGORA. Esta coluna e o retrato de `visto_em`, e envelhece com ele — uma
+    # conta marcada suspeita que completa 30 dias so deixa de ser excluida da
+    # mediana na proxima releitura (ate 7 dias). E impreciso para o lado seguro:
+    # excluir demais nao inventa comparavel nenhum.
+    veredito: Mapped[str | None] = mapped_column(default=None)
+    # Payloads crus, mesma razao do `Listing.raw`: a normalizacao de hoje
+    # descarta o que uma regra de amanha vai querer (validacoes de email e
+    # telefone, KYC, nivel de atividade), e sem o cru so uma nova requisicao os
+    # traz de volta.
+    perfil_raw: Mapped[str | None] = mapped_column(Text, default=None)
+    stats_raw: Mapped[str | None] = mapped_column(Text, default=None)
+    # Quando este retrato foi tirado. E o TTL: vencido, o vendedor e
+    # reconsultado na proxima vez que um anuncio dele passar pelo detalhe.
+    visto_em: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+Index("ix_sellers_visto_em", Seller.visto_em)
+Index("ix_sellers_veredito", Seller.veredito)
 
 
 class ListingSearch(Base):

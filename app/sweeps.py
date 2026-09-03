@@ -15,6 +15,7 @@ from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, PricePoint, Search
 from app.products import get_profile
 from app.telegram import notify_ops
+from app.vendedores import atualiza_vendedores
 from app.wallapop import cursor as cursor_api
 from app.wallapop.client import WallapopBlocked, WallapopError
 from app.wallapop.urlmap import params_for_sweep
@@ -552,6 +553,12 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
             with sf() as s:
                 _aplica_detalhes(s, cfg, fetched, drop_threshold, pool=pool)
                 s.commit()
+            # Quem passou pelo detalhe ja e anuncio que interessa, e por isso o
+            # vendedor e consultado AQUI e nao em todo anuncio novo: medido em
+            # 03/09/2026, sao 345 a 540 vendedores distintos por dia contra 700
+            # a 900 se fosse na entrada, sem ganho proporcional. Melhor esforco
+            # — nada aqui pode calar um alerta.
+            atualiza_vendedores(sf, client, list(fetched), heartbeat=heartbeat)
         _bate(heartbeat)
         if origem == "topo":
             if topo_encerrado and continuation is None:
@@ -723,6 +730,11 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
             # entre duas paginas, e com a API lenta eles sozinhos passam dos
             # 600 s do watchdog, que entao mata o processo em ciclo.
             _bate(heartbeat)
+        if fetched:
+            # Fora da transacao de proposito: a consulta do vendedor passa pela
+            # fila anti-ban (2 a 4 s por requisicao) e seguraria o lock de
+            # escrita do SQLite por dezenas de segundos.
+            atualiza_vendedores(sf, client, list(fetched), heartbeat=heartbeat)
         with sf() as s:
             if fetched:
                 result.drops += _aplica_detalhes(

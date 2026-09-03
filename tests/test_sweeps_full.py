@@ -260,7 +260,13 @@ def test_heartbeat_bate_tambem_entre_os_detalhes(sf, cfg):
     batidas = []
     run_full_sweep(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
     assert client.detail_calls == ["n1", "n2"]
-    assert len(batidas) == 3  # 1 pagina + 1 por detalhe
+    # 4 = 1 pagina + 1 por detalhe + 1 pela consulta do VENDEDOR. `n1` e `n2`
+    # sao do mesmo `user_id` (ver `tests.fakes.item`), entao a coleta pergunta
+    # UMA vez para os dois: a batida extra e uma so, e e o cache aparecendo.
+    # A batida por vendedor existe pela mesma razao da batida por detalhe — sao
+    # requisicoes de rede, e um lote delas passa dos 600 s do watchdog sozinho.
+    assert client.seller_calls == ["u1"]
+    assert len(batidas) == 4
 
 
 def test_completa_carimba_a_agenda_com_o_fim_e_a_cobertura_com_o_inicio(sf, cfg):

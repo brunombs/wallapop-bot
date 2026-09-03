@@ -174,6 +174,32 @@ def _analise_pode_notificar_busca(session, analysis: Analysis,
     return vinculo is not None and not vinculo.discovered_in_baseline
 
 
+def _vendedor_liberado(session, listing: Listing, search: Search) -> bool:
+    """A trava do vendedor suspeito, que nasce DESLIGADA em toda busca.
+
+    Desligada por padrao de proposito: suspeita nao e prova, existe vendedor
+    legitimo estreante, e o dono quis ver a mao antes de decidir. Ligada, ela
+    cala o anuncio de conta nova e sem nenhuma venda.
+
+    Chama `avalia_vendedor` em vez de ler `Seller.veredito`: com o objeto na
+    mao, o veredito de AGORA custa o mesmo e nao herda o envelhecimento do
+    retrato. A coluna existe so para quem filtra dentro do SQL (a mediana).
+
+    `desconhecido` NUNCA cala. A coleta e melhor esforco e falha por motivos
+    banais (balde do dia cheio, timeout, conta que sumiu); calar o que nao se
+    mediu transformaria uma falha de rede em alerta perdido, em silencio.
+    """
+    if not search.bloquear_vendedor_suspeito:
+        return True
+    if listing.seller_id is None:
+        return True
+    from app.ai.vendedor import SUSPEITO, avalia_vendedor
+    from app.models import Seller
+
+    vendedor = session.get(Seller, listing.seller_id)
+    return avalia_vendedor(vendedor, utcnow())[0] != SUSPEITO
+
+
 def should_notify(session, listing: Listing, search: Search,
                   analysis: Analysis) -> bool:
     """Decisao por par (anuncio, busca): cada busca tem seu corte e seu chat.
@@ -204,6 +230,8 @@ def should_notify(session, listing: Listing, search: Search,
     if listing.reserved or listing.discarded:
         return False
     if not no_alvo(search, listing, analysis):
+        return False
+    if not _vendedor_liberado(session, listing, search):
         return False
     # "Tem destino?" e pergunta do ROTEAMENTO, nao da coluna crua: desde que o
     # forum existe, `chat_id` vazio e a configuracao NORMAL (a busca fala no

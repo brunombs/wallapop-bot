@@ -123,12 +123,15 @@ class _ClienteContado:
         self._sf = sf
         self.paginas = 0
         self.detalhes = 0
+        self.vendedores = 0
         self.itens = 0
         self._paginas_do_ciclo: dict[tuple, tuple[list, str | None]] = {}
 
-    def _debita(self, paginas: int = 0, detalhes: int = 0) -> None:
+    def _debita(self, paginas: int = 0, detalhes: int = 0,
+                vendedores: int = 0) -> None:
         with self._sf() as s:
-            limites.registrar_consumo(s, paginas=paginas, detalhes=detalhes)
+            limites.registrar_consumo(s, paginas=paginas, detalhes=detalhes,
+                                      vendedores=vendedores)
             s.commit()
 
     def search_page(self, params, next_page=None):
@@ -152,6 +155,18 @@ class _ClienteContado:
         self.detalhes += 1
         self._debita(detalhes=1)
         return self._alvo.item_detail(item_id)
+
+    # As duas consultas de vendedor debitam o BALDE PROPRIO (`vendedores`), e
+    # nao o do detalhe: ver a razao escrita em `limites.resta_vendedores`.
+    def user_profile(self, user_id: str):
+        self.vendedores += 1
+        self._debita(vendedores=1)
+        return self._alvo.user_profile(user_id)
+
+    def user_stats(self, user_id: str):
+        self.vendedores += 1
+        self._debita(vendedores=1)
+        return self._alvo.user_stats(user_id)
 
 
 def _pool_padrao(cfg: Config, sf):

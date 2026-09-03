@@ -3,7 +3,11 @@ import base64
 import json
 import re
 
-from app.wallapop.client import WallapopBlocked, WallapopError
+from app.wallapop.client import (
+    WallapopBlocked,
+    WallapopError,
+    WallapopNotFound,
+)
 
 
 def token_de_cursor(remaining: int | None = None) -> str:
@@ -46,15 +50,20 @@ def detail(i: str, **kw) -> dict:
 
 
 class FakeWallapopClient:
-    def __init__(self, pages=None, details=None, tokens=None):
+    def __init__(self, pages=None, details=None, tokens=None,
+                 sellers=None, seller_stats=None):
         self.pages = pages or []      # list[list[dict]]
         self.details = details or {}  # id -> dict
+        self.sellers = sellers or {}        # user_id -> perfil normalizado
+        self.seller_stats = seller_stats or {}  # user_id -> stats normalizados
         # token devolvido por cada pagina; sem isto o duble usa o proprio
         # indice como token. Quem quer exercitar o cursor de verdade (total
         # remoto, retomada) passa `token_de_cursor(...)` aqui.
         self.tokens = tokens
         self.search_calls = []
         self.detail_calls = []
+        self.seller_calls = []
+        self.seller_stats_calls = []
         self.raise_blocked = False
 
     def _indice(self, next_page) -> int:
@@ -83,6 +92,22 @@ class FakeWallapopClient:
         if item_id in self.details:
             return self.details[item_id]
         raise WallapopError("detalhe indisponivel")
+
+    # Vendedor DESCONHECIDO por padrao (WallapopNotFound), e nao um perfil
+    # inventado: assim toda varredura testada exercita o caminho em que a
+    # coleta nao respondeu, que e o caminho que nunca pode calar um alerta.
+    # Quem testa o carimbo enche `sellers`/`seller_stats`.
+    def user_profile(self, user_id):
+        self.seller_calls.append(user_id)
+        if user_id in self.sellers:
+            return self.sellers[user_id]
+        raise WallapopNotFound("404")
+
+    def user_stats(self, user_id):
+        self.seller_stats_calls.append(user_id)
+        return self.seller_stats.get(user_id, {
+            "vendas": None, "avaliacoes": None, "denuncias": None,
+            "nota": None, "raw": {}})
 
 
 def extraido(listing_id: str, **kw) -> dict:

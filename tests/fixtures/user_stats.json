@@ -1,0 +1,35 @@
+{
+ "ratings": [
+  {
+   "type": "reviews",
+   "value": 0
+  }
+ ],
+ "counters": [
+  {
+   "type": "publish",
+   "value": 0
+  },
+  {
+   "type": "buys",
+   "value": 0
+  },
+  {
+   "type": "sells",
+   "value": 0
+  },
+  {
+   "type": "reviews",
+   "value": 0
+  },
+  {
+   "type": "sold",
+   "value": 0
+  },
+  {
+   "type": "reports_received",
+   "value": 0
+  }
+ ],
+ "rating_average": 0.0
+}

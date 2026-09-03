@@ -233,6 +233,7 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                   teto_eur: str = Form(""), margem_pct: int = Form(25),
                   variantes_permitidas: str = Form(""),
                   exige_envio: bool = Form(True),
+                  bloquear_vendedor_suspeito: bool = Form(False),
                   sensor: bool = Form(False), notify_backlog: bool = Form(False)):
     if not _profile_key_valida(profile_key):
         return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
@@ -263,6 +264,7 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                        teto_eur=teto, margem_pct=margem_pct,
                        variantes_permitidas=variantes_permitidas.strip(),
                        exige_envio=exige_envio,
+                       bloquear_vendedor_suspeito=bloquear_vendedor_suspeito,
                        notify_enabled=not sensor, notify_backlog=notify_backlog)
         s.add(busca)
         s.commit()
@@ -455,6 +457,7 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
                   margem_pct: int | None = Form(None),
                   variantes_permitidas: str | None = Form(None),
                   exige_envio: bool | None = Form(None),
+                  bloquear_vendedor_suspeito: bool = Form(False),
                   sensor: bool = Form(False), notify_backlog: bool = Form(False),
                   telegram_topic_id: str = Form("")):
     if not _profile_key_valida(profile_key):
@@ -493,6 +496,11 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         # ligar a trava do envio numa busca de carro por omissao.
         if exige_envio is not None:
             search.exige_envio = exige_envio
+        # Caixa comum (`Form(False)`), e nao tri-estado como `exige_envio`: o
+        # formulario da busca sempre manda o estado inteiro desta caixa, entao
+        # ausente E "desmarcada". O tri-estado do vizinho existe porque o
+        # `exige_envio` nao tem caixa no painel e e ligado por script.
+        search.bloquear_vendedor_suspeito = bloquear_vendedor_suspeito
         # So vale para o que a busca coletar DAQUI PRA FRENTE: o anuncio ja
         # coletado guarda o perfil da PRIMEIRA busca que o viu
         # (app.sweeps.profile_key_do_anuncio) e nunca e reclassificado.

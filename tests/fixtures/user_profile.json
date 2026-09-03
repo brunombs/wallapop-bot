@@ -1,0 +1,23 @@
+{
+ "id": "vendedor0002",
+ "micro_name": "Vendedor F.",
+ "type": "normal",
+ "location": {
+  "approximated_latitude": 40.4168,
+  "approximated_longitude": -3.7038,
+  "city": "Madrid",
+  "zip": "28013",
+  "country_code": "ES",
+  "approxRadius": 1,
+  "approximated_location": false
+ },
+ "gender": "undefined",
+ "preferences": {},
+ "financing": false,
+ "web_slug": "vendedor-100000001",
+ "url_share": "https://www.wallapop.com/user/vendedor-100000001?_pid=wi",
+ "register_date": 1786029306000,
+ "featured": false,
+ "listing_protected": false,
+ "is_top_profile": false
+}

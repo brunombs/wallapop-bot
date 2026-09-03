@@ -39,6 +39,7 @@ from app.settings_store import get_setting, set_setting
 CHAVE_PAGINAS_DIA = "paginas_dia"
 CHAVE_PAGINAS_HORA = "paginas_hora"
 CHAVE_DETALHES_DIA = "detalhes_dia"
+CHAVE_VENDEDORES_DIA = "vendedores_dia"
 # O estado do freio (persistido: um restart do container nao pode devolver o
 # teto cheio a um bot que o Wallapop acabou de barrar).
 CHAVE_FATOR = "freio_fator"
@@ -47,6 +48,7 @@ CHAVE_DESDE = "freio_desde"
 CHAVE_GASTO_PAGINAS_DIA = "gasto_paginas_dia"
 CHAVE_GASTO_PAGINAS_HORA = "gasto_paginas_hora"
 CHAVE_GASTO_DETALHES_DIA = "gasto_detalhes_dia"
+CHAVE_GASTO_VENDEDORES_DIA = "gasto_vendedores_dia"
 
 PADROES = {
     # 5.000 paginas por dia com 2 a 4 s entre requisicoes usa cerca de um
@@ -54,6 +56,12 @@ PADROES = {
     CHAVE_PAGINAS_DIA: 5000,
     CHAVE_PAGINAS_HORA: 400,
     CHAVE_DETALHES_DIA: 600,
+    # Medido em 03/09/2026, no proprio acervo: 471 a 681 detalhes por dia
+    # atingem 345 a 540 vendedores DISTINTOS (o resto e cache: o mesmo vendedor
+    # em varios anuncios). Com o atalho de `app.ai.vendedor.precisa_das_vendas`
+    # cortando ~85% das chamadas ao /stats, isso da cerca de 520 requisicoes
+    # por dia. 800 e essa medida com folga, nao um chute redondo.
+    CHAVE_VENDEDORES_DIA: 800,
 }
 
 # Faixas em que um valor vindo do painel e APARADO (nunca recusado). Recusar
@@ -65,6 +73,7 @@ FAIXAS = {
     CHAVE_PAGINAS_DIA: (500, 40000),
     CHAVE_PAGINAS_HORA: (50, 2000),
     CHAVE_DETALHES_DIA: (10, 2000),
+    CHAVE_VENDEDORES_DIA: (0, 3000),  # piso 0: desligar so o vendedor tem de ser possivel
 }
 
 # ------------------------------------------------------------------ freio
@@ -301,7 +310,7 @@ def _gasto(db: Session, chave: str, janela: str) -> int:
 
 
 def registrar_consumo(db: Session, paginas: int = 0, detalhes: int = 0,
-                      agora: datetime | None = None) -> None:
+                      vendedores: int = 0, agora: datetime | None = None) -> None:
     """Debita o que o ciclo gastou. SEM commit: quem chama fecha a transacao.
 
     O teto e GLOBAL, nunca por busca: quem escrever "resta = teto - gasto"
@@ -316,6 +325,9 @@ def registrar_consumo(db: Session, paginas: int = 0, detalhes: int = 0,
     if detalhes:
         set_setting(db, CHAVE_GASTO_DETALHES_DIA,
                     f"{dia}|{_gasto(db, CHAVE_GASTO_DETALHES_DIA, dia) + detalhes}")
+    if vendedores:
+        set_setting(db, CHAVE_GASTO_VENDEDORES_DIA,
+                    f"{dia}|{_gasto(db, CHAVE_GASTO_VENDEDORES_DIA, dia) + vendedores}")
 
 
 def resta_paginas(db: Session, agora: datetime | None = None) -> int:
@@ -345,6 +357,33 @@ def resta_detalhes(db: Session, agora: datetime | None = None) -> int:
     agora = agora or now_madrid()
     return max(0, teto(db, CHAVE_DETALHES_DIA)
                - _gasto(db, CHAVE_GASTO_DETALHES_DIA, _janela_dia(agora)))
+
+
+def resta_vendedores(db: Session, agora: datetime | None = None) -> int:
+    """Consultas de perfil de vendedor que ainda cabem hoje.
+
+    Balde PROPRIO pela mesma razao escrita em `resta_detalhes`: dividido com o
+    detalhe, o detalhe chega primeiro e drena a janela do vendedor inteira, e o
+    vendedor deixaria de ser consultado exatamente nos dias movimentados, que
+    sao os dias em que ele importa.
+
+    Piso da FAIXA e 0 de proposito (o do detalhe e 10): zerar este teto no
+    painel e a forma de desligar so a consulta de vendedor, sem tocar no resto
+    do bot. Como toda a coleta e melhor esforco, zerar aqui nao cala alerta
+    nenhum — apenas para de carimba-los.
+    """
+    agora = agora or now_madrid()
+    configurado = teto_configurado(db, CHAVE_VENDEDORES_DIA)
+    # Zero DELIBERADO, escrito no painel, desliga so esta coleta. Nao passa por
+    # `teto()` de proposito: o `max(1, ...)` de `_com_freio` existe para o FREIO
+    # nunca desligar o bot sozinho, e essa invariante segue de pe — o freio
+    # continua incapaz de zerar. O que muda e que o dono pode, e so aqui, porque
+    # esta e a unica coleta inteiramente opcional: sem ela o bot alerta igual,
+    # apenas sem carimbar o vendedor. Zerar `paginas_dia` seria o bot parado.
+    if configurado <= 0:
+        return 0
+    return max(0, _com_freio(configurado, fator_do_freio(db))
+               - _gasto(db, CHAVE_GASTO_VENDEDORES_DIA, _janela_dia(agora)))
 
 
 # --------------------------------------------------------- bloqueio por busca

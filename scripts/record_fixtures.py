@@ -1,9 +1,14 @@
 """Grava fixtures reais da API do Wallapop para os testes.
 
 Uso: .venv/bin/python scripts/record_fixtures.py
-Faz 2 chamadas reais (1 busca, 1 detalhe). A busca grava a pagina inteira
-(sem cortar para 5 itens), so trunca descricao e imagens por item para nao
-inflar o arquivo. Rodar de novo so quando o contrato da API mudar.
+Faz 4 chamadas reais (1 busca, 1 detalhe, 1 perfil de vendedor, 1 stats). A
+busca grava a pagina inteira (sem cortar para 5 itens), so trunca descricao e
+imagens por item para nao inflar o arquivo. Rodar de novo so quando o contrato
+da API mudar.
+
+O perfil do vendedor sai do `user_id` do primeiro item da busca, e a foto dele
+e DESCARTADA antes de gravar: nenhum teste le a imagem, e ela e o unico campo
+do payload que carrega o rosto de uma pessoa real para dentro do repositorio.
 """
 from __future__ import annotations
 
@@ -81,6 +86,31 @@ def main() -> None:
     (OUT / "item_detail.json").write_text(
         json.dumps(detail, ensure_ascii=False, indent=1))
     print(f"detalhe gravado: {item_id}")
+
+    # Percorre os itens ate achar um vendedor que ainda existe. Conta apagada
+    # ou banida devolve 404, e isso NAO e raro: o vendedor do primeiro item da
+    # fixture gravada em 06/08/2026 ja tinha sumido em 03/09/2026.
+    user_id = None
+    for candidato in [i["user_id"] for i in items if i.get("user_id")]:
+        time.sleep(3)
+        resp = session.get(f"https://api.wallapop.com/api/v3/users/{candidato}",
+                           headers=HEADERS, timeout=30)
+        if resp.status_code == 200:
+            user_id, perfil = candidato, resp.json()
+            break
+        print(f"vendedor {candidato}: HTTP {resp.status_code}, tentando o proximo")
+    if user_id is None:
+        raise SystemExit("nenhum vendedor da pagina respondeu 200")
+    time.sleep(3)
+    resp = session.get(f"https://api.wallapop.com/api/v3/users/{user_id}/stats",
+                       headers=HEADERS, timeout=30)
+    resp.raise_for_status()
+    for payload, arquivo in ((perfil, "user_profile.json"),
+                             (resp.json(), "user_stats.json")):
+        payload.pop("image", None)
+        (OUT / arquivo).write_text(
+            json.dumps(payload, ensure_ascii=False, indent=1))
+    print(f"vendedor gravado: {user_id}")
 
 
 if __name__ == "__main__":

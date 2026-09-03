@@ -16,6 +16,13 @@ gerenciar tudo, sem login (feito para rodar atrás de Tailscale).
    score de 0 a 100 confirmado por um segundo modelo quando promete.
 4. Score acima do limiar da busca: alerta no grupo do Telegram daquela
    busca, com foto, preço vs mediana e defeitos encontrados.
+   O alerta carrega uma linha sobre o **vendedor**: há quanto tempo a conta
+   existe e quantas vendas ela concluiu. Conta com menos de 30 dias e nenhuma
+   venda leva ⚠️ — o padrão de golpe mais comum no Wallapop. Por padrão o
+   anúncio chega mesmo assim (suspeita não é prova); a caixa "calar vendedor
+   suspeito", por busca, silencia esses anúncios quando você quiser. Vendedor
+   suspeito também fica de fora da amostra da mediana, para o anúncio-isca não
+   puxar a régua de preço para baixo.
 5. Uma vez por dia ele revisita tudo: registra quedas de preço (pode
    virar alerta), marca vendidos e faz backup do banco.
 

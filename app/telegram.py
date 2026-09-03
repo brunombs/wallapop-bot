@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 import time
+from datetime import datetime
 
 import httpx
 from sqlalchemy import func, select
@@ -13,7 +14,8 @@ from sqlalchemy import func, select
 from app import limites
 from app.ai.confirm import AVISO_SEM_JUIZ, juiz_no_envio, saiu_sem_juiz
 from app.db import today_madrid, utcnow
-from app.models import Analysis, Listing, Notification, PricePoint, Search
+from app.ai.vendedor import DESCONHECIDO, SUSPEITO, avalia_vendedor, idade_em_dias
+from app.models import Analysis, Listing, Notification, PricePoint, Search, Seller
 from app.settings_store import get_setting, set_setting
 
 log = logging.getLogger(__name__)
@@ -175,9 +177,39 @@ def _linha_de_preco(listing: Listing, analysis: Analysis) -> str:
             f"amostra {analysis.ref_count or 0})")
 
 
+def linha_do_vendedor(seller: Seller | None,
+                      agora: datetime | None = None) -> str | None:
+    """A linha do vendedor, ou None quando nao ha o que dizer.
+
+    Vendedor `desconhecido` NAO GERA LINHA. A coleta e melhor esforco e falha
+    por motivos banais (balde do dia cheio, timeout, conta que sumiu); uma
+    linha dizendo "nao sei" apareceria na maioria dos alertas dos primeiros
+    dias e treinaria o olho a pular justamente o lugar onde o aviso mora.
+    """
+    agora = agora or utcnow()
+    veredito, _motivo = avalia_vendedor(seller, agora)
+    if veredito == DESCONHECIDO:
+        return None
+    partes = []
+    if veredito == SUSPEITO:
+        idade = idade_em_dias(seller.registrado_em, agora)
+        dias = max(0, int(idade))
+        quando = "hoje" if dias == 0 else f"ha {dias} dia{'s' if dias > 1 else ''}"
+        partes.append(f"conta criada {quando} "
+                      f"({seller.registrado_em:%d/%m/%Y}), nenhuma venda")
+    else:
+        partes.append(f"desde {seller.registrado_em:%m/%Y}")
+        if seller.vendas is not None:
+            partes.append(f"{seller.vendas} vendas")
+        if seller.nota:
+            partes.append(f"nota {seller.nota:.1f}")
+    prefixo = "⚠️ Vendedor" if veredito == SUSPEITO else "Vendedor"
+    return f"{prefixo}: " + ", ".join(partes)
+
+
 def render_alert(listing: Listing, analysis: Analysis, reason: str,
                  search: Search, prev_price: float | None = None,
-                 realert: bool = False) -> str:
+                 realert: bool = False, seller: Seller | None = None) -> str:
     title = html.escape(listing.title)
     lines = []
     if realert:
@@ -211,6 +243,9 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
         extras.append(html.escape(listing.city))
     extras.append(f"{listing.views} views, {listing.favorites} favs")
     lines.append(" | ".join(extras))
+    vendedor = linha_do_vendedor(seller)
+    if vendedor:
+        lines.append(vendedor)
     if analysis.verdict:
         lines.append(html.escape(analysis.verdict))
     # Fonte UNICA do aviso (T1.14, ADR 0029 da OLX): `saiu_sem_juiz` e o mesmo
@@ -246,8 +281,10 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
                  search.id)
         return
     prev = _previous_price(session, listing.id) if reason == "price_drop" else None
+    vendedor = (session.get(Seller, listing.seller_id)
+                if listing.seller_id else None)
     text = render_alert(listing, analysis, reason, search,
-                        prev_price=prev, realert=realert)
+                        prev_price=prev, realert=realert, seller=vendedor)
     existing = session.execute(select(Notification).where(
         Notification.listing_id == listing.id,
         Notification.search_id == search.id)).scalars().first()

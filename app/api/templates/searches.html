@@ -24,6 +24,7 @@
        <option value="{{ p.key }}" {{ "selected" if p.key == "generico" else "" }}>{{ p.display_name }}</option>
        {% endfor %}
      </select></p>
+  <p><label><input type="checkbox" name="bloquear_vendedor_suspeito"> calar vendedor suspeito ⚠️ (conta com menos de 30 dias e nenhuma venda)</label></p>
   <p><label><input type="checkbox" name="sensor"> sensor 🛰️ (varre e alimenta a mediana, nunca notifica)</label>
      <label><input type="checkbox" name="notify_backlog"> notificar acervo (alerta tambem o que a baseline encontrar)</label>
      <span class="badge">(sem efeito ate o fluxo de acervo existir)</span>
@@ -85,6 +86,7 @@
              <option value="{{ p.key }}" {{ "selected" if p.key == s.profile_key else "" }}>{{ p.display_name }}</option>
              {% endfor %}
            </select></p>
+        <p><label><input type="checkbox" name="bloquear_vendedor_suspeito" {{ "checked" if s.bloquear_vendedor_suspeito else "" }}> calar vendedor suspeito ⚠️</label></p>
         <p><label><input type="checkbox" name="sensor" {{ "checked" if not s.notify_enabled else "" }}> sensor 🛰️</label>
            <label><input type="checkbox" name="notify_backlog" {{ "checked" if s.notify_backlog else "" }}> notificar acervo</label>
            <span class="badge">(sem efeito ate o fluxo de acervo existir)</span>
