@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -17,11 +17,13 @@ from app.models import ProviderState
 
 
 class _R:
-    def __init__(self, status_code, payload=None, text="", json_error=None):
+    def __init__(self, status_code, payload=None, text="", json_error=None,
+                 headers=None):
         self.status_code = status_code
         self._payload = payload or {}
         self.text = text
         self._json_error = json_error
+        self.headers = headers or {}
 
     def json(self):
         if self._json_error is not None:
@@ -47,6 +49,14 @@ class _FakeHttp:
         return self.responses.pop(0)
 
 
+class _Clock:
+    def __init__(self, value=100.0):
+        self.value = value
+
+    def __call__(self):
+        return self.value
+
+
 def _pool(cfg, sf, responses, **cfg_over):
     over = dict(gemini_api_key="gk",
                 gemini_analyze_models="m1:2:0,m2:2:0",
@@ -57,12 +67,36 @@ def _pool(cfg, sf, responses, **cfg_over):
     return pool
 
 
+def _groq_pool(cfg, sf, responses, *, clock=None, wall_clock=None):
+    kw = {"http": _FakeHttp(responses), "sleep": lambda _s: None}
+    if clock is not None:
+        kw["clock"] = clock
+    if wall_clock is not None:
+        kw["wall_clock"] = wall_clock
+    return ProviderPool(
+        replace(cfg, gemini_api_key="", groq_api_key="grk",
+                groq_model="g", groq_daily_budget=10,
+                groq_min_interval=0),
+        sf, **kw,
+    )
+
+
 def test_parse_chain_ignora_campos_extras_do_formato_olx():
     chain = parse_chain("gemma-4-31b-it:14400:30:16:120,x:5:1")
     assert chain[0] == ModelSpec("gemma-4-31b-it", 14400, 30.0, "gemini")
     assert chain[1].name == "x"
     with pytest.raises(ValueError):
         parse_chain("so-nome")
+
+
+def test_identidade_da_cadeia_preserva_compatibilidade_do_model_spec():
+    padrao = parse_chain("m1:2:0")[0]
+    analyze = parse_chain("m1:2:0", chain_id="analyze")[0]
+
+    assert padrao.chain_id == "default"
+    assert analyze.chain_id == "analyze"
+    assert padrao == analyze
+    assert hash(padrao) == hash(analyze)
 
 
 def test_sucesso_conta_uso_persistido(cfg, sf):
@@ -183,6 +217,195 @@ def test_groq_na_cauda_quando_gemini_esgota(cfg, sf):
     assert call["json"]["response_format"] == {"type": "json_object"}
 
 
+def test_recuo_do_groq_na_extracao_nao_bloqueia_o_juiz(cfg, sf):
+    http = _FakeHttp([_R(429, text="tokens per minute"),
+                      _groq('{"ok": 1}')])
+    pool = ProviderPool(
+        replace(cfg, gemini_api_key="", groq_api_key="grk",
+                groq_model="g", groq_daily_budget=10,
+                groq_min_interval=0),
+        sf, http=http, sleep=lambda _s: None, clock=_Clock(),
+    )
+
+    with pytest.raises(AllProvidersExhausted):
+        pool.complete_json(pool.chain_analyze, "s", "u")
+
+    data, model = pool.complete_json(pool.chain_confirm, "s", "u")
+    assert (data, model) == ({"ok": 1}, "g")
+    assert ("analyze", "g") in pool._disabled_until
+    assert ("confirm", "g") not in pool._disabled_until
+    with sf() as s:
+        assert s.get(ProviderState, "g").used == 2
+
+
+def test_cota_e_resumo_do_groq_continuam_compartilhados_por_modelo(cfg, sf):
+    pool = ProviderPool(
+        replace(cfg, gemini_api_key="", groq_api_key="grk",
+                groq_model="g", groq_daily_budget=10,
+                groq_min_interval=0),
+        sf, http=_FakeHttp([_groq('{"ok": 1}'), _groq('{"ok": 2}')]),
+        sleep=lambda _s: None, clock=_Clock(),
+    )
+
+    pool.complete_json(pool.chain_analyze, "s", "u")
+    pool.complete_json(pool.chain_confirm, "s", "u")
+
+    with sf() as s:
+        assert s.get(ProviderState, "g").used == 2
+    assert pool.quotas_today() == [{"model": "g", "used": 2, "rpd": 10}]
+
+
+def test_cota_gasta_na_extracao_indisponibiliza_o_modelo_no_juiz(cfg, sf):
+    pool = ProviderPool(
+        replace(cfg, gemini_api_key="", groq_api_key="grk",
+                groq_model="g", groq_daily_budget=1,
+                groq_min_interval=0),
+        sf, http=_FakeHttp([_groq('{"ok": 1}')]),
+        sleep=lambda _s: None, clock=_Clock(),
+    )
+
+    pool.complete_json(pool.chain_analyze, "s", "u")
+    with pytest.raises(AllProvidersExhausted) as exc:
+        pool.complete_json(pool.chain_confirm, "s", "u")
+
+    assert exc.value.motivos == {"g": ("cota", "cota do dia esgotada")}
+    assert len(pool._http.calls) == 1
+
+
+def test_exclude_por_nome_remove_modelo_de_qualquer_cadeia(cfg, sf):
+    pool = _groq_pool(cfg, sf, [])
+
+    with pytest.raises(AllProvidersExhausted):
+        pool.complete_json(pool.chain_confirm, "s", "u", exclude={"g"})
+
+    assert pool._http.calls == []
+
+
+def test_intervalo_do_groq_continua_compartilhado_por_modelo(cfg, sf):
+    esperas = []
+    pool = ProviderPool(
+        replace(cfg, gemini_api_key="", groq_api_key="grk",
+                groq_model="g", groq_daily_budget=10,
+                groq_min_interval=4),
+        sf, http=_FakeHttp([_groq('{"ok": 1}'), _groq('{"ok": 2}')]),
+        sleep=esperas.append, clock=_Clock(),
+    )
+
+    pool.complete_json(pool.chain_analyze, "s", "u")
+    pool.complete_json(pool.chain_confirm, "s", "u")
+
+    assert esperas == [4]
+    assert pool._last_call == {"g": 100.0}
+
+
+@pytest.mark.parametrize(("headers", "agora_utc", "espera"), [
+    ({"Retry-After": "2.5"}, datetime(2026, 9, 3, tzinfo=timezone.utc), 2.5),
+    ({"Retry-After": "Thu, 03 Sep 2026 12:01:30 GMT"},
+     datetime(2026, 9, 3, 12, tzinfo=timezone.utc), 90.0),
+    ({"x-ratelimit-reset-tokens": "2.5s"},
+     datetime(2026, 9, 3, tzinfo=timezone.utc), 2.5),
+    ({"x-ratelimit-reset-tokens": "7m30s"},
+     datetime(2026, 9, 3, tzinfo=timezone.utc), 450.0),
+    ({"x-ratelimit-reset-requests": "7m30s"},
+     datetime(2026, 9, 3, tzinfo=timezone.utc), 450.0),
+    ({"x-ratelimit-reset-tokens": "1h2m3s"},
+     datetime(2026, 9, 3, tzinfo=timezone.utc), 3723.0),
+])
+def test_groq_respeita_retry_after_e_formatos_de_reset(
+        cfg, sf, headers, agora_utc, espera):
+    clock = _Clock()
+    pool = _groq_pool(
+        cfg, sf, [_R(429, text="tokens per minute", headers=headers),
+                  _groq('{"ok": 1}')],
+        clock=clock, wall_clock=lambda: agora_utc,
+    )
+
+    with pytest.raises(AllProvidersExhausted):
+        pool.complete_json(pool.chain_analyze, "s", "u")
+
+    clock.value += espera - 0.01
+    with pytest.raises(AllProvidersExhausted):
+        pool.complete_json(pool.chain_analyze, "s", "u")
+    assert len(pool._http.calls) == 1
+
+    clock.value += 0.02
+    data, model = pool.complete_json(pool.chain_analyze, "s", "u")
+    assert (data, model) == ({"ok": 1}, "g")
+
+
+@pytest.mark.parametrize(("status", "headers", "espera"), [
+    (429, {}, 60.0),
+    (429, {"Retry-After": "ilegivel",
+           "x-ratelimit-reset-tokens": "ilegivel"}, 60.0),
+    (429, {"Retry-After": "0"}, 1.0),
+    (500, {}, 60.0),
+    (401, {}, 900.0),
+    (403, {}, 900.0),
+])
+def test_recuo_aplica_piso_e_padrao_proporcional(
+        cfg, sf, status, headers, espera):
+    clock = _Clock()
+    pool = _groq_pool(cfg, sf, [_R(status, headers=headers)], clock=clock)
+
+    with pytest.raises(AllProvidersExhausted):
+        pool.complete_json(pool.chain_analyze, "s", "u")
+
+    assert pool._disabled_until[("analyze", "g")] == 100.0 + espera
+
+
+@pytest.mark.parametrize("resposta", [
+    _R(429, text="rate limit reached: requests per day"),
+    _R(429, text="rate limit reached: tokens/day"),
+    _R(429, text="TPD limit reached"),
+    _R(429, text="rate limit reached",
+       headers={"x-ratelimit-remaining-requests": "0"}),
+])
+def test_groq_429_diario_queima_cota_compartilhada(cfg, sf, resposta):
+    pool = _groq_pool(cfg, sf, [resposta], clock=_Clock())
+
+    with pytest.raises(AllProvidersExhausted):
+        pool.complete_json(pool.chain_analyze, "s", "u")
+
+    with sf() as s:
+        assert s.get(ProviderState, "g").used == 10
+    assert pool._disabled_until == {}
+
+
+def test_groq_429_de_tokens_restaura_so_depois_da_janela(cfg, sf):
+    clock = _Clock()
+    pool = _groq_pool(cfg, sf, [
+        _R(429, text="tokens per minute", headers={
+            "x-ratelimit-remaining-tokens": "0",
+            "x-ratelimit-reset-tokens": "2.5s",
+        }),
+    ], clock=clock)
+
+    with pytest.raises(AllProvidersExhausted):
+        pool.complete_json(pool.chain_analyze, "s", "u")
+
+    with sf() as s:
+        assert s.get(ProviderState, "g").used == 1
+    assert pool._disabled_until[("analyze", "g")] == 102.5
+
+
+@pytest.mark.parametrize(("headers", "origem", "segundos"), [
+    ({"Retry-After": "12"}, "Retry-After", "12"),
+    ({}, "constante padrao", "60"),
+])
+def test_log_de_recuo_identifica_cadeia_modelo_tempo_e_origem(
+        cfg, sf, caplog, headers, origem, segundos):
+    pool = _groq_pool(cfg, sf, [_R(429, headers=headers)], clock=_Clock())
+
+    with caplog.at_level("WARNING", logger="app.ai.providers"):
+        with pytest.raises(AllProvidersExhausted):
+            pool.complete_json(pool.chain_analyze, "s", "u")
+
+    mensagem = caplog.records[-1].getMessage()
+    assert "cadeia=analyze" in mensagem
+    assert "modelo=g" in mensagem
+    assert f"segundos={segundos} origem={origem}" in mensagem
+
+
 def test_erro_de_rede_rotaciona_para_o_proximo(cfg, sf):
     class _FakeHttpComErro(_FakeHttp):
         """Mesma interface do _FakeHttp, mas uma resposta pode ser uma
@@ -203,7 +426,7 @@ def test_erro_de_rede_rotaciona_para_o_proximo(cfg, sf):
                         sf, http=http, sleep=lambda _s: None)
     data, model = pool.complete_json(pool.chain_analyze, "s", "u")
     assert (data, model) == ({"ok": 1}, "m2")
-    assert "m1" in pool._disabled_until  # desabilitado em memoria, sem derrubar o lote
+    assert ("analyze", "m1") in pool._disabled_until
     with pytest.raises(AllProvidersExhausted):
         pool.complete_json(pool.chain_analyze, "s", "u", exclude={"m2"})
 

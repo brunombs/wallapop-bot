@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import json
+import logging
+import math
+import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -15,6 +19,18 @@ from app.models import ProviderState
 GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
               "{model}:generateContent?key={key}")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+logger = logging.getLogger(__name__)
+
+# Em 03/09/2026, 60s e valor de arbitrio, nao uma medicao. A frequencia real
+# do castigo e desconhecida: _disabled_until vive na memoria do processo,
+# zera a cada restart e nao houve uma linha de 429 nos logs das ultimas 24h.
+_BACKOFF_PADRAO_S = 60.0
+_BACKOFF_MIN_S = 1.0
+
+# Chave revogada ou invalida nao merece retentativa apressada; por isso o teto
+# de 900s para 401/403 e maior e proposital.
+_BACKOFF_AUTENTICACAO_S = 900.0
 
 # cada provedor zera a cota diaria a meia-noite do seu proprio fuso, nao no
 # fuso de quem opera o bot (Madri): usar o dia de Madri aqui faria a cota
@@ -71,7 +87,13 @@ class _QuotaExceeded(Exception):
 
 
 class _Transient(Exception):
-    pass
+    def __init__(self, message: str, *, status_code: int | None = None,
+                 retry_after_s: float | None = None,
+                 retry_source: str | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+        self.retry_after_s = retry_after_s
+        self.retry_source = retry_source
 
 
 @dataclass(frozen=True)
@@ -80,9 +102,11 @@ class ModelSpec:
     rpd: int
     interval_s: float
     provider: str = "gemini"
+    chain_id: str = field(default="default", compare=False)
 
 
-def parse_chain(raw: str, provider: str = "gemini") -> list[ModelSpec]:
+def parse_chain(raw: str, provider: str = "gemini",
+                chain_id: str = "default") -> list[ModelSpec]:
     specs: list[ModelSpec] = []
     for part in raw.split(","):
         part = part.strip()
@@ -92,8 +116,118 @@ def parse_chain(raw: str, provider: str = "gemini") -> list[ModelSpec]:
         if len(fields) < 3:
             raise ValueError(f"cadeia invalida: '{part}' (esperado modelo:rpd:intervalo)")
         specs.append(ModelSpec(name=fields[0], rpd=int(fields[1]),
-                               interval_s=float(fields[2]), provider=provider))
+                               interval_s=float(fields[2]), provider=provider,
+                               chain_id=chain_id))
     return specs
+
+
+_DURACAO_GROQ_RE = re.compile(
+    r"(?:(?P<h>\d+(?:\.\d+)?)h)?"
+    r"(?:(?P<m>\d+(?:\.\d+)?)m)?"
+    r"(?:(?P<s>\d+(?:\.\d+)?)s)?",
+    re.IGNORECASE,
+)
+
+
+def _headers_normalizados(resp) -> dict[str, str]:
+    headers = getattr(resp, "headers", None) or {}
+    try:
+        return {str(nome).lower(): str(valor).strip()
+                for nome, valor in headers.items()}
+    except (AttributeError, TypeError, ValueError):
+        return {}
+
+
+def _numero_nao_negativo(valor: str | None) -> float | None:
+    if valor is None:
+        return None
+    try:
+        numero = float(valor)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(numero) or numero < 0:
+        return None
+    return numero
+
+
+def _retry_after_segundos(valor: str | None, agora: datetime) -> float | None:
+    segundos = _numero_nao_negativo(valor)
+    if segundos is not None:
+        return segundos
+    if not valor:
+        return None
+    try:
+        data = parsedate_to_datetime(valor)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if data.tzinfo is None:
+        data = data.replace(tzinfo=timezone.utc)
+    if agora.tzinfo is None:
+        agora = agora.replace(tzinfo=timezone.utc)
+    return max(0.0, (data - agora).total_seconds())
+
+
+def _duracao_groq_segundos(valor: str | None) -> float | None:
+    if not valor:
+        return None
+    match = _DURACAO_GROQ_RE.fullmatch(valor.strip())
+    if match is None or not any(match.groupdict().values()):
+        return None
+    partes = {nome: float(numero or 0.0)
+              for nome, numero in match.groupdict().items()}
+    segundos = partes["h"] * 3600 + partes["m"] * 60 + partes["s"]
+    return segundos if math.isfinite(segundos) else None
+
+
+def _dica_de_recuo(resp, agora: datetime, *, groq: bool) -> tuple:
+    headers = _headers_normalizados(resp)
+    retry_after = _retry_after_segundos(headers.get("retry-after"), agora)
+    if retry_after is not None:
+        return retry_after, "Retry-After"
+    if not groq:
+        return None, None
+
+    candidatas = []
+    for nome, valor in headers.items():
+        if not nome.startswith("x-ratelimit-reset-"):
+            continue
+        segundos = _duracao_groq_segundos(valor)
+        if segundos is not None:
+            candidatas.append((segundos, nome))
+    if not candidatas:
+        return None, None
+
+    corpo = str(getattr(resp, "text", "") or "").lower()
+    tokens_esgotados = _numero_nao_negativo(
+        headers.get("x-ratelimit-remaining-tokens")) == 0
+    if tokens_esgotados or "token" in corpo or "tpm" in corpo:
+        for segundos, nome in candidatas:
+            if nome.endswith("-tokens"):
+                return segundos, nome
+    return min(candidatas)
+
+
+def _groq_esgotou_cota_diaria(resp) -> bool:
+    headers = _headers_normalizados(resp)
+    restante = _numero_nao_negativo(
+        headers.get("x-ratelimit-remaining-requests"))
+    if restante == 0:
+        return True
+    corpo = str(getattr(resp, "text", "") or "").lower()
+    compacto = re.sub(r"[\s_-]+", "", corpo)
+    return ("perday" in compacto or "daily" in compacto
+            or "requests/day" in compacto or "request/day" in compacto
+            or "tokens/day" in compacto or "token/day" in compacto
+            or "rpd" in compacto or "tpd" in compacto)
+
+
+def _tempo_de_recuo(exc: _Transient) -> tuple[float, str]:
+    if exc.retry_after_s is not None:
+        segundos = max(_BACKOFF_MIN_S, exc.retry_after_s)
+        return segundos, exc.retry_source or "cabecalho do provedor"
+    if exc.status_code in {401, 403}:
+        return _BACKOFF_AUTENTICACAO_S, "constante 401/403"
+    return _BACKOFF_PADRAO_S, "constante padrao"
 
 
 def _extract_json(text: str):
@@ -198,14 +332,16 @@ def _aceita_schema(spec: ModelSpec) -> bool:
 
 class ProviderPool:
     def __init__(self, cfg: Config, sf, http=None, sleep=time.sleep,
-                 clock=time.monotonic):
+                 clock=time.monotonic, wall_clock=None):
         self._cfg = cfg
         self._sf = sf
         self._http = http
         self._sleep = sleep
         self._clock = clock
+        self._wall_clock = (wall_clock
+                            or (lambda: datetime.now(timezone.utc)))
         self._last_call: dict[str, float] = {}
-        self._disabled_until: dict[str, float] = {}
+        self._disabled_until: dict[tuple[str, str], float] = {}
 
     @property
     def cfg(self) -> Config:
@@ -219,21 +355,24 @@ class ProviderPool:
 
     @property
     def chain_analyze(self) -> list[ModelSpec]:
-        chain = (parse_chain(self._cfg.gemini_analyze_models)
+        chain = (parse_chain(self._cfg.gemini_analyze_models,
+                             chain_id="analyze")
                  if self._cfg.gemini_api_key else [])
-        return chain + self._groq_tail()
+        return chain + self._groq_tail("analyze")
 
     @property
     def chain_confirm(self) -> list[ModelSpec]:
-        chain = (parse_chain(self._cfg.gemini_confirm_models)
+        chain = (parse_chain(self._cfg.gemini_confirm_models,
+                             chain_id="confirm")
                  if self._cfg.gemini_api_key else [])
-        return chain + self._groq_tail()
+        return chain + self._groq_tail("confirm")
 
-    def _groq_tail(self) -> list[ModelSpec]:
+    def _groq_tail(self, chain_id: str) -> list[ModelSpec]:
         if not self._cfg.groq_api_key:
             return []
         return [ModelSpec(self._cfg.groq_model, self._cfg.groq_daily_budget,
-                          self._cfg.groq_min_interval, provider="groq")]
+                          self._cfg.groq_min_interval, provider="groq",
+                          chain_id=chain_id)]
 
     def quotas_today(self) -> list[dict]:
         seen: dict[str, ModelSpec] = {}
@@ -296,9 +435,10 @@ class ProviderPool:
         ultima_malformada: MalformedResponse | None = None
         espera_lista = (response_schema or {}).get("type") == "array"
         for spec in chain:
+            backoff_key = (spec.chain_id, spec.name)
             if spec.name in exclude:
                 continue
-            if self._disabled_until.get(spec.name, 0.0) > self._clock():
+            if self._disabled_until.get(backoff_key, 0.0) > self._clock():
                 motivos[spec.name] = ("provedor", "em recuo por erro recente")
                 continue
             if not self._available(spec):
@@ -320,7 +460,12 @@ class ProviderPool:
                 motivos[spec.name] = ("cota", "cota do dia esgotada")
                 continue
             except _Transient as exc:
-                self._disabled_until[spec.name] = self._clock() + 900
+                backoff_s, origem = _tempo_de_recuo(exc)
+                self._disabled_until[backoff_key] = self._clock() + backoff_s
+                logger.warning(
+                    "Modelo em recuo: cadeia=%s modelo=%s segundos=%g origem=%s",
+                    spec.chain_id, spec.name, backoff_s, origem,
+                )
                 motivos[spec.name] = ("provedor", str(exc) or "erro no provedor")
                 continue
             except MalformedResponse as exc:
@@ -370,11 +515,18 @@ class ProviderPool:
         if resp.status_code == 429:
             if "perday" in resp.text.lower().replace(" ", ""):
                 raise _QuotaExceeded()
-            raise _Transient("HTTP 429 (limite por minuto)")
+            espera, origem = _dica_de_recuo(
+                resp, self._wall_clock(), groq=False)
+            raise _Transient("HTTP 429 (limite por minuto)", status_code=429,
+                             retry_after_s=espera, retry_source=origem)
         if resp.status_code != 200:
             # 400/401/403 entram aqui: a rotacao segue igual, mas o detalhe vai
             # junto para o painel poder dizer "confira a chave" em vez de "cota"
-            raise _Transient(f"HTTP {resp.status_code}")
+            espera, origem = _dica_de_recuo(
+                resp, self._wall_clock(), groq=False)
+            raise _Transient(f"HTTP {resp.status_code}",
+                             status_code=resp.status_code,
+                             retry_after_s=espera, retry_source=origem)
         try:
             data = resp.json()
         except ValueError as exc:
@@ -398,8 +550,19 @@ class ProviderPool:
                 "Authorization": f"Bearer {self._cfg.groq_api_key}"})
         except httpx.HTTPError as exc:
             raise _Transient(f"rede: {type(exc).__name__}")
+        if resp.status_code == 429:
+            if _groq_esgotou_cota_diaria(resp):
+                raise _QuotaExceeded()
+            espera, origem = _dica_de_recuo(
+                resp, self._wall_clock(), groq=True)
+            raise _Transient("HTTP 429 (limite temporario)", status_code=429,
+                             retry_after_s=espera, retry_source=origem)
         if resp.status_code != 200:
-            raise _Transient(f"HTTP {resp.status_code}")
+            espera, origem = _dica_de_recuo(
+                resp, self._wall_clock(), groq=True)
+            raise _Transient(f"HTTP {resp.status_code}",
+                             status_code=resp.status_code,
+                             retry_after_s=espera, retry_source=origem)
         try:
             data = resp.json()
         except ValueError as exc:
