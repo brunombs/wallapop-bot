@@ -66,6 +66,16 @@ class Vocabulario:
         self.ruido = frozenset(ruido)
         self.sin_rx = compilar_sinonimos(self.sinonimos)
 
+    def _aplicar_sinonimos(self, texto: str) -> str:
+        """Aplica sinonimos ate o ponto fixo, com limite contra ciclos."""
+        t = texto
+        for _ in range(3):
+            trocado = self.sin_rx.sub(lambda m: self.sinonimos[m.group(1)], t)
+            if trocado == t:
+                break
+            t = trocado
+        return t
+
     def canon(
         self, texto: object, ordenar: bool = False, filtrar_ruido: bool = True
     ) -> str:
@@ -109,17 +119,25 @@ class Vocabulario:
         # passes cobrem com folga as cadeias reais (a mais longa do vocabulário
         # de hoje tem dois elos) e o `break` faz o caso comum, que converge no
         # segundo passe, não pagar pelo terceiro.
-        for _ in range(3):
-            trocado = self.sin_rx.sub(lambda m: self.sinonimos[m.group(1)], t)
-            if trocado == t:
-                break
-            t = trocado
+        t = self._aplicar_sinonimos(t)
         for rx, para in self.regras:
             t = rx.sub(para, t)
         tokens = [
             tk for tk in t.split("_")
             if tk and (not filtrar_ruido or tk not in self.ruido)
         ]
+        sem_ruido = "_".join(tokens)
+        if filtrar_ruido and sem_ruido != t:
+            # 03/09/2026: em 21 de 26 titulos BMW com F20/F21, Serie 1 tambem
+            # aparece. O ruido entre os dois so sai depois do primeiro passe;
+            # reaplicar aqui deixa o sinonimo idempotente sem enumerar frases.
+            sem_ruido = self._aplicar_sinonimos(sem_ruido)
+            for rx, para in self.regras:
+                sem_ruido = rx.sub(para, sem_ruido)
+            tokens = [
+                tk for tk in sem_ruido.split("_")
+                if tk and tk not in self.ruido
+            ]
         if ordenar:
             tokens = sorted(set(tokens))
         return "_".join(tokens)
