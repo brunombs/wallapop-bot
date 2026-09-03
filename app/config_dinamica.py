@@ -166,8 +166,9 @@ def assinatura_ia(session: Session, cfg: Config | None = None) -> tuple:
 
     O worker reconstroi o `ProviderPool` quando esta tupla muda, e SO quando
     muda: o pool carrega em memoria o intervalo entre chamadas
-    (`_last_call`) e o recuo de quinze minutos diante de erro transitorio
-    (`_disabled_until`), que reconstruir apagaria, e o bot voltaria a bater num
-    provedor que acabou de recusar.
+    (`_last_call`) e o recuo por (cadeia, modelo) diante de erro transitorio
+    (`_disabled_until`, cujo tempo passou a vir do retry-after do provedor
+    quando ha um, 03/09/2026), que reconstruir apagaria, e o bot voltaria a
+    bater num provedor que acabou de recusar.
     """
     return assinatura_de_config(config_efetiva(session, cfg))
