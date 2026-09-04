@@ -11,11 +11,30 @@ env:
 
 jobs:
   publicar:
-    # Sem matriz de arquitetura, de proposito: o bot roda numa maquina so (a
-    # servidor-amd64). O trabalho diz O QUE PRECISA - um processador Intel -, e
-    # nao ONDE FICA: `amd64` e nao `casa`. Mesma decisao 4 da spec da Fase 7a,
-    # e a mesma escolha que a Fase 7b ja fez para o OLX.
-    runs-on: [self-hosted, amd64]
+    # Matriz de arquitetura desde 04/09/2026 (Fase 11 do repositorio infra).
+    # Ate aqui este arquivo construia so amd64, porque o bot rodava numa
+    # maquina so (a servidor-amd64) - e ele rodava la por causa de uma frase que
+    # atravessou tres fases sem nunca ter sido medida: "IP de datacenter e o
+    # primeiro sinal que um site usa para bloquear". Em 04/09/2026 ela foi
+    # medida com o cliente real do projeto (curl_cffi impersonando chrome),
+    # saindo pelo IP residencial e pelo IP da VPS no mesmo minuto: /search,
+    # /items, /users e /users/stats deram 200 nos dois, com o mesmo primeiro
+    # item. O bot passa a rodar na vps-arm64, que e arm64 - sem esta
+    # matriz o docker compose de la falharia no pull.
+    #
+    # O trabalho continua dizendo O QUE PRECISA - a arquitetura -, e nao ONDE
+    # FICA - o apelido da maquina: `arm64`, e nao `vps`. E a decisao 4 da
+    # spec da Fase 7a, e ela e o que faz a matriz caber aqui sem reescrever
+    # nada: bastou trocar o valor fixo pela variavel.
+    strategy:
+      # Uma arquitetura que falha nao cancela a outra: com fail-fast, um erro
+      # so de dependencia no arm64 apagaria tambem o amd64 que ja ia sair, e
+      # a apolice de reversao (ver o comentario do sufixo) morreria junto.
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+
+    runs-on: [self-hosted, "${{ matrix.arch }}"]
 
     permissions:
       contents: read
@@ -45,11 +64,20 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          # O sufixo -amd64 fica MESMO havendo uma arquitetura so - mesmo
-          # raciocinio do OLX: uma variavel derivada custa zero, uma excecao
-          # ao "o sufixo nunca e escrito a mao" custaria toda atualizacao.
+          # O sufixo sai da matriz, e nunca da mao: e ele que faz a MESMA
+          # linha de `wallapop_versao` no repositorio infra servir as duas
+          # maquinas, porque cada uma completa a etiqueta com a arquitetura
+          # que os fatos do Ansible dizem que ela tem.
+          #
+          # O -amd64 CONTINUA sendo publicado mesmo com o bot rodando so na
+          # VPS, e isso e deliberado: e a apolice de reversao da Fase 11. Se
+          # for preciso trazer o bot de volta para a servidor-amd64, a etiqueta
+          # -amd64 DAQUELE MESMO commit ja existe no GHCR, e a volta e trocar
+          # linhas de arquivo - nao construir uma imagem nova, sob pressao, no
+          # pior momento possivel. O custo medido dessa apolice na Fase 7a foi
+          # cerca de 30 s com cache quente.
           flavor: |
-            suffix=-amd64
+            suffix=-${{ matrix.arch }}
           # Sem "latest" de proposito: a regra 3 do projeto e versao fixa.
           tags: |
             type=sha,format=short
@@ -69,8 +97,11 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=amd64
-          cache-to: type=gha,mode=max,scope=amd64
+          # O scope nomeado por arquitetura nao e enfeite: sem ele os dois
+          # trabalhos gravam sob a MESMA chave, cada execucao sobrescreve o
+          # cache da outra arquitetura, e os dois ficam frios para sempre.
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
 
       - name: Mostrar o que foi publicado
         run: |
