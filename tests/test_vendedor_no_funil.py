@@ -52,18 +52,19 @@ def test_linha_do_vendedor_estabelecido_nao_alarma():
 
 
 def test_vendedor_desconhecido_nao_gera_linha():
-    # Melhor esforco: nos primeiros dias a maioria dos anuncios nao tem
-    # vendedor coletado, e uma linha "nao sei" em todo alerta treinaria o olho
-    # a pular justamente o lugar onde o aviso mora.
-    assert linha_do_vendedor(None, AGORA) is None
-    assert linha_do_vendedor(
-        Seller(id="v1", situacao="sumiu"), AGORA) is None
+    # Ausencia de linha parece ausencia da funcionalidade. Todo alerta precisa
+    # distinguir "conta estabelecida", "conta nova" e "nao consegui medir".
+    assert linha_do_vendedor(None, AGORA) == \
+        "Vendedor: não foi possível consultar"
+    assert linha_do_vendedor(Seller(id="v1", situacao="sumiu"), AGORA) == \
+        "⚠️ Vendedor: conta não existe mais"
     assert linha_do_vendedor(
         Seller(id="v1", situacao="ok", registrado_em=AGORA - timedelta(days=3),
-               vendas=None), AGORA) is None
+               vendas=None), AGORA) == "Vendedor: informações incompletas"
 
 
-def test_alerta_inclui_a_linha_do_vendedor(sf):
+def test_alerta_inclui_a_linha_do_vendedor(sf, monkeypatch):
+    monkeypatch.setattr("app.telegram.utcnow", lambda: AGORA)
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=300.0)

@@ -55,12 +55,13 @@ PADROES = {
     # quarto do que o ritmo permite fisicamente em 24 h.
     CHAVE_PAGINAS_DIA: 5000,
     CHAVE_PAGINAS_HORA: 400,
-    CHAVE_DETALHES_DIA: 600,
-    # Medido em 03/09/2026, no proprio acervo: 471 a 681 detalhes por dia
-    # atingem 345 a 540 vendedores DISTINTOS (o resto e cache: o mesmo vendedor
-    # em varios anuncios). Com o atalho de `app.ai.vendedor.precisa_das_vendas`
-    # cortando ~85% das chamadas ao /stats, isso da cerca de 520 requisicoes
-    # por dia. 800 e essa medida com folga, nao um chute redondo.
+    # Os 600 iniciais nasceram de uma medicao de 471 a 681 detalhes/dia em
+    # 03/09/2026. Em 14/09 o teto bateu 600/600 e 149 alertas ja tinham saido
+    # sem detalhe. 2.000 preserva o freio anti-ban, mas deixa folga para picos.
+    # O limite por ciclo e o espacamento de 2 a 4 s continuam segurando rajadas.
+    CHAVE_DETALHES_DIA: 2000,
+    # O vendedor tem balde proprio: uma conta antiga custa uma chamada; conta
+    # nova custa duas porque tambem le /stats.
     CHAVE_VENDEDORES_DIA: 800,
 }
 

@@ -69,14 +69,125 @@ def test_bumped_conhecido_nao_conta_para_o_streak(sf, cfg):
 def test_orcamento_de_detalhes_respeitado(sf, cfg):
     small = type(cfg)(**{**cfg.__dict__, "detail_budget_per_cycle": 1})
     search_id = _setup(sf, small, [item("k0")])
+    perfil = {
+        "registrado_em_ms": 1_500_000_000_000,
+        "tipo": "normal",
+        "raw": {},
+    }
     client = FakeWallapopClient(
-        pages=[[item("n1"), item("n2"), item("k0")]],
-        details={"n1": detail("n1"), "n2": detail("n2")})
+        pages=[[item("n1", user_id="v1"), item("n2", user_id="v2"),
+                item("k0")]],
+        details={"n1": detail("n1"), "n2": detail("n2")},
+        sellers={"v1": {**perfil, "id": "v1"},
+                 "v2": {**perfil, "id": "v2"}})
     new_ids = run_incremental(sf, client, search_id, small)
     assert set(new_ids) == {"n1", "n2"}
     assert len(client.detail_calls) == 1
+    # O vendedor e requisito do alerta, nao um subproduto do detalhe.
+    assert {"v1", "v2"}.issubset(client.seller_calls)
     with sf() as s:  # os dois entram na fila de IA mesmo sem detalhe
         assert s.query(Analysis).filter_by(status="pending").count() == 2
+
+
+def test_vinculo_novo_monta_alerta_depois_de_consultar_vendedor(sf, cfg):
+    with sf() as s:
+        primeira = make_search(s)
+        listing = make_listing(
+            s, primeira, id="compartilhado", seller_id="v1")
+        s.add(Analysis(
+            listing_id=listing.id, trigger="new", status="done", score=90,
+            deal_confirmed=True))
+        segunda_id = make_search(s).id
+        s.commit()
+
+    registrado = int((utcnow() - timedelta(days=3)).timestamp() * 1000)
+    client = FakeWallapopClient(
+        pages=[[item("compartilhado", user_id="v1")]],
+        sellers={"v1": {"id": "v1", "registrado_em_ms": registrado,
+                         "tipo": "normal", "raw": {}}},
+        seller_stats={"v1": {"vendas": 0, "avaliacoes": 0,
+                             "denuncias": 0, "nota": 0.0, "raw": {}}})
+
+    run_incremental(sf, client, segunda_id, cfg)
+
+    with sf() as s:
+        alerta = s.query(Notification).filter_by(
+            listing_id="compartilhado", search_id=segunda_id).one()
+        assert "conta criada ha" in alerta.text
+        assert "nenhuma venda" in alerta.text
+
+
+def test_bloqueio_do_vendedor_nao_cala_alerta_de_vinculo_novo(sf, cfg):
+    class _BloqueiaVendedor(FakeWallapopClient):
+        def user_profile(self, user_id):
+            self.seller_calls.append(user_id)
+            raise WallapopBlocked("HTTP 429")
+
+    with sf() as s:
+        primeira = make_search(s)
+        listing = make_listing(
+            s, primeira, id="compartilhado", seller_id="v1")
+        s.add(Analysis(
+            listing_id=listing.id, trigger="new", status="done", score=90,
+            deal_confirmed=True))
+        segunda_id = make_search(s).id
+        s.commit()
+
+    client = _BloqueiaVendedor(
+        pages=[[item("compartilhado", user_id="v1")]])
+    with pytest.raises(WallapopBlocked):
+        run_incremental(sf, client, segunda_id, cfg)
+
+    with sf() as s:
+        alerta = s.query(Notification).filter_by(
+            listing_id="compartilhado", search_id=segunda_id).one()
+        assert "Vendedor: não foi possível consultar" in alerta.text
+
+
+def test_bloqueio_do_vendedor_nao_descarta_detalhe_ja_baixado(sf, cfg):
+    class _BloqueiaVendedor(FakeWallapopClient):
+        def user_profile(self, user_id):
+            raise WallapopBlocked("HTTP 429")
+
+    search_id = _setup(sf, cfg, [item("conhecido")])
+    client = _BloqueiaVendedor(
+        pages=[[item("novo", user_id="v1")]],
+        details={"novo": detail("novo")})
+
+    with pytest.raises(WallapopBlocked):
+        run_incremental(sf, client, search_id, cfg)
+
+    with sf() as s:
+        assert s.get(Listing, "novo").detail_fetched is True
+
+
+def test_vendedor_ausente_e_tentado_de_novo_na_varredura_seguinte(sf, cfg):
+    from app.models import Seller
+    from app.wallapop.client import WallapopError
+
+    class _FalhaTemporaria(FakeWallapopClient):
+        def user_profile(self, user_id):
+            self.seller_calls.append(user_id)
+            raise WallapopError("timeout")
+
+    search_id = _setup(sf, cfg, [item("conhecido")])
+    primeira = _FalhaTemporaria(
+        pages=[[item("novo", user_id="v1"), item("conhecido")]],
+        details={"novo": detail("novo")})
+    run_incremental(sf, primeira, search_id, cfg)
+    with sf() as s:
+        assert s.get(Seller, "v1") is None
+
+    perfil = {"id": "v1", "registrado_em_ms": 1_500_000_000_000,
+              "tipo": "normal", "raw": {}}
+    segunda = FakeWallapopClient(
+        pages=[[item("novo", user_id="v1"), item("conhecido")]],
+        sellers={"v1": perfil})
+    run_incremental(sf, segunda, search_id, cfg)
+
+    assert "v1" in segunda.seller_calls
+    with sf() as s:
+        assert s.get(Seller, "v1") is not None
 
 
 def test_bloqueio_propaga(sf, cfg):
@@ -466,7 +577,9 @@ def test_heartbeat_bate_a_cada_pagina(sf, cfg):
     client = FakeWallapopClient(pages=[[item("k0")]])
     batidas = []
     run_incremental(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
-    assert len(batidas) == 1
+    # Uma batida pela pagina e outra pela tentativa de preencher o vendedor
+    # ainda ausente do anuncio conhecido.
+    assert len(batidas) == 2
 
 
 def test_heartbeat_bate_tambem_entre_os_detalhes(sf, cfg):

@@ -1,7 +1,10 @@
+import pytest
+
 from app.ai.analyze import process_pending, repontuar_pendentes
 from app.ai.providers import AllProvidersExhausted
 from app.models import Analysis, Listing, Notification, PricePoint, Search
 from app.sweeps import run_baseline, run_incremental, upsert_listing
+from app.wallapop.client import WallapopBlocked
 from tests.factories import make_listing, make_search
 from tests.fakes import FakePool, FakeWallapopClient, extraido, item, nota_fixa
 
@@ -57,12 +60,9 @@ def test_notify_backlog_processa_e_alerta_o_acervo_da_propria_busca(sf, cfg):
         ).id
         s.commit()
 
-    run_baseline(
-        sf,
-        FakeWallapopClient(pages=[[item("acervo", shipping=True)]]),
-        search_id,
-        cfg,
-    )
+    client = FakeWallapopClient(pages=[[item("acervo", shipping=True)]])
+    run_baseline(sf, client, search_id, cfg)
+    assert client.seller_calls == ["u1"]
     with sf() as s:
         # O detalhe e externo ao contrato desta regressao; deixa a fila pronta
         # para provar o fluxo baseline -> analise -> notificacao.
@@ -125,6 +125,69 @@ def test_notify_backlog_avisa_a_propria_busca_mesmo_com_analise_de_outra(
         notification = s.query(Notification).filter_by(
             search_id=backlog_id).one()
         assert notification.reason == "new"
+
+
+def test_notify_backlog_monta_vinculo_depois_de_consultar_vendedor(sf, cfg):
+    from datetime import timedelta
+    from app.db import utcnow
+
+    with sf() as s:
+        primeira = make_search(s)
+        listing = make_listing(
+            s, primeira, id="compartilhado", seller_id="v1")
+        s.add(Analysis(
+            listing_id=listing.id, trigger="new", status="done", score=90,
+            deal_confirmed=True))
+        backlog_id = make_search(
+            s, baseline_done=False, notify_backlog=True).id
+        s.commit()
+
+    registrado = int((utcnow() - timedelta(days=3)).timestamp() * 1000)
+    client = FakeWallapopClient(
+        pages=[[item("compartilhado", user_id="v1")]],
+        sellers={"v1": {"id": "v1", "registrado_em_ms": registrado,
+                         "tipo": "normal", "raw": {}}},
+        seller_stats={"v1": {"vendas": 0, "avaliacoes": 0,
+                             "denuncias": 0, "nota": 0.0, "raw": {}}})
+
+    run_baseline(sf, client, backlog_id, cfg)
+
+    with sf() as s:
+        alerta = s.query(Notification).filter_by(
+            listing_id="compartilhado", search_id=backlog_id).one()
+        assert "conta criada ha" in alerta.text
+        assert "nenhuma venda" in alerta.text
+
+
+def test_baseline_repete_pagina_se_lote_de_vendedores_for_bloqueado(sf, cfg):
+    class _BloqueiaPrimeiro(FakeWallapopClient):
+        def user_profile(self, user_id):
+            self.seller_calls.append(user_id)
+            raise WallapopBlocked("HTTP 429")
+
+    with sf() as s:
+        search_id = make_search(
+            s, baseline_done=False, notify_backlog=True).id
+        s.commit()
+    paginas = [[item("n1", user_id="v1"), item("n2", user_id="v2")],
+               [item("fim", user_id="v3")]]
+
+    with pytest.raises(WallapopBlocked):
+        run_baseline(sf, _BloqueiaPrimeiro(pages=paginas), search_id, cfg)
+    with sf() as s:
+        search = s.get(Search, search_id)
+        assert search.baseline_done is False
+        assert search.full_sweep_cursor is None
+
+    perfil = {"registrado_em_ms": 1_500_000_000_000,
+              "tipo": "normal", "raw": {}}
+    recuperado = FakeWallapopClient(
+        pages=paginas,
+        sellers={seller_id: {**perfil, "id": seller_id}
+                 for seller_id in ("v1", "v2", "v3")})
+    run_baseline(sf, recuperado, search_id, cfg)
+
+    assert recuperado.seller_calls[:2] == ["v1", "v2"]
 
 
 def test_baseline_sensor_enfileira_elegivel_ja_persistido_por_alerta(sf, cfg):

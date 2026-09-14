@@ -178,18 +178,16 @@ def _linha_de_preco(listing: Listing, analysis: Analysis) -> str:
 
 
 def linha_do_vendedor(seller: Seller | None,
-                      agora: datetime | None = None) -> str | None:
-    """A linha do vendedor, ou None quando nao ha o que dizer.
-
-    Vendedor `desconhecido` NAO GERA LINHA. A coleta e melhor esforco e falha
-    por motivos banais (balde do dia cheio, timeout, conta que sumiu); uma
-    linha dizendo "nao sei" apareceria na maioria dos alertas dos primeiros
-    dias e treinaria o olho a pular justamente o lugar onde o aviso mora.
-    """
+                      agora: datetime | None = None) -> str:
+    """A linha do vendedor; nunca omite que a consulta ficou inconclusiva."""
     agora = agora or utcnow()
     veredito, _motivo = avalia_vendedor(seller, agora)
     if veredito == DESCONHECIDO:
-        return None
+        if seller is not None and seller.situacao == "sumiu":
+            return "⚠️ Vendedor: conta não existe mais"
+        if seller is not None and seller.situacao == "ok":
+            return "Vendedor: informações incompletas"
+        return "Vendedor: não foi possível consultar"
     partes = []
     if veredito == SUSPEITO:
         idade = idade_em_dias(seller.registrado_em, agora)

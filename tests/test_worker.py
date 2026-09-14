@@ -8,7 +8,7 @@ from sqlalchemy import text
 from app import limites as limites_mod
 from app.db import MADRID, now_madrid, utcnow
 from app.migrate import create_pre_migration_backup
-from app.models import Analysis, Notification, Search
+from app.models import Analysis, Notification, Search, Seller
 from app.settings_store import set_setting
 from app.wallapop.client import WallapopBlocked
 from app.worker import Worker, full_sweep_due, incremental_due, run_backup
@@ -427,11 +427,40 @@ def test_bloqueio_de_uma_busca_nao_para_as_demais(sf, cfg):
         assert s.get(Search, id_azarada).block_level == 1
         assert s.get(Search, id_outra).block_level in (0, None)
         assert s.get(Search, id_outra).last_incremental_at is not None
-        # so uma busca bloqueada nao e bloqueio de IP: ninguem acorda o dono
-        assert s.query(Notification).filter_by(reason="ops").count() == 0
+        # O primeiro 403/429 acorda o dono, mesmo que as demais buscas sigam.
+        assert s.query(Notification).filter_by(reason="ops").count() == 1
 
 
-def test_alerta_de_ops_espera_todas_bloqueadas_pelo_prazo(sf, cfg):
+def test_bloqueio_imediato_avisa_uma_vez_ate_o_freio_voltar_a_cem(sf, cfg):
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        id_azarada, _ = _duas_buscas(s)
+        s.commit()
+    client = _BloqueiaUma("azarada", pages=[[]])
+    worker, _t = _worker(sf, cfg, client=client)
+
+    worker.loop_once()
+    with sf() as s:
+        assert s.query(Notification).filter_by(reason="ops").count() == 1
+        s.get(Search, id_azarada).blocked_until = utcnow() - timedelta(seconds=1)
+        s.commit()
+
+    # Outro 429 no mesmo episodio corta o freio, mas nao repete Telegram. Um
+    # novo Worker prova que a deduplicacao nao depende so da memoria do processo.
+    worker = _worker(sf, cfg, client=client)[0]
+    worker.loop_once()
+    with sf() as s:
+        assert s.query(Notification).filter_by(reason="ops").count() == 1
+        set_setting(s, limites_mod.CHAVE_FATOR, "100")
+        s.get(Search, id_azarada).blocked_until = utcnow() - timedelta(seconds=1)
+        s.commit()
+
+    worker.loop_once()
+    with sf() as s:
+        assert s.query(Notification).filter_by(reason="ops").count() == 2
+
+
+def test_alerta_imediato_nao_repete_enquanto_todas_seguem_bloqueadas(sf, cfg):
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
         _duas_buscas(s)
@@ -440,8 +469,12 @@ def test_alerta_de_ops_espera_todas_bloqueadas_pelo_prazo(sf, cfg):
     client.raise_blocked = True
     worker, fake_time = _worker(sf, cfg, client=client, block_alert_minutes=30)
     worker.loop_once()
-    with sf() as s:  # todas bloqueadas, mas o prazo ainda nao correu
-        assert s.query(Notification).filter_by(reason="ops").count() == 0
+    with sf() as s:
+        assert s.query(Notification).filter_by(reason="ops").count() == 1
+    # Simula reinicio do container durante o mesmo episodio. O fator do
+    # autofreio fica salvo no banco e deve continuar sendo a deduplicacao.
+    worker, fake_time = _worker(
+        sf, cfg, client=client, block_alert_minutes=30)
     fake_time[0] += 30 * 60
     worker.loop_once()
     with sf() as s:
@@ -896,6 +929,95 @@ def test_busca_que_nem_varreu_nao_ganha_o_nivel_zero_de_graca(sf, cfg):
     worker.loop_once()
     with sf() as s:
         assert s.query(Search).one().block_level == 2
+
+
+def test_uso_de_detalhes_avisa_em_oitenta_e_cem_sem_repetir(sf, cfg):
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        limites_mod.registrar_consumo(s, detalhes=1600)
+        s.commit()
+    worker, _t = _worker(sf, cfg)
+
+    worker.loop_once()
+    worker.loop_once()
+    with sf() as s:
+        textos = [n.text for n in s.query(Notification).filter_by(reason="ops")]
+        assert len(textos) == 1
+        assert "Detalhes" in textos[0] and "80%" in textos[0]
+        limites_mod.registrar_consumo(s, detalhes=400)
+        s.commit()
+
+    worker.loop_once()
+    worker = _worker(sf, cfg)[0]
+    worker.loop_once()  # o carimbo sobrevive ao restart
+    with sf() as s:
+        textos = [n.text for n in s.query(Notification).filter_by(reason="ops")]
+        assert len(textos) == 2
+        assert "Detalhes" in textos[1] and "100%" in textos[1]
+
+
+def test_uso_de_vendedores_avisa_em_oitenta_e_cem_sem_repetir(sf, cfg):
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        limites_mod.registrar_consumo(s, vendedores=640)
+        s.commit()
+    worker, _t = _worker(sf, cfg)
+
+    worker.loop_once()
+    worker.loop_once()
+    with sf() as s:
+        textos = [n.text for n in s.query(Notification).filter_by(reason="ops")]
+        assert len(textos) == 1
+        assert "Vendedores" in textos[0] and "80%" in textos[0]
+        limites_mod.registrar_consumo(s, vendedores=160)
+        s.commit()
+
+    worker.loop_once()
+    with sf() as s:
+        textos = [n.text for n in s.query(Notification).filter_by(reason="ops")]
+        assert len(textos) == 2
+        assert "Vendedores" in textos[1] and "100%" in textos[1]
+
+
+@pytest.mark.parametrize("tipo,quantidade", [
+    ("detalhes", 2000),
+    ("vendedores", 800),
+])
+def test_uso_que_salta_direto_a_cem_avisa_oitenta_e_cem(
+        sf, cfg, tipo, quantidade):
+    with sf() as s:
+        set_setting(s, "error_chat_id", "-9")
+        limites_mod.registrar_consumo(s, **{tipo: quantidade})
+        s.commit()
+
+    _worker(sf, cfg)[0].loop_once()
+
+    with sf() as s:
+        textos = [n.text for n in s.query(Notification).filter_by(reason="ops")]
+        assert len(textos) == 2
+        assert "80%" in textos[0]
+        assert "100%" in textos[1]
+
+
+def test_balde_de_vendedor_nao_estoura_com_stats_da_conta_nova(sf, cfg):
+    registrado = int((utcnow() - timedelta(days=3)).timestamp() * 1000)
+    with sf() as s:
+        make_search(s)
+        limites_mod.registrar_consumo(s, vendedores=799)
+        s.commit()
+    client = FakeWallapopClient(
+        pages=[[item("novo", user_id="v1")]],
+        details={"novo": detail("novo")},
+        sellers={"v1": {"id": "v1", "registrado_em_ms": registrado,
+                         "tipo": "normal", "raw": {}}})
+
+    _worker(sf, cfg, client=client)[0].loop_once()
+
+    assert client.seller_calls == ["v1"]
+    assert client.seller_stats_calls == []
+    with sf() as s:
+        assert limites_mod.resta_vendedores(s) == 0
+        assert s.get(Seller, "v1").vendas is None
 
 
 def _zera_o_gasto(sf):

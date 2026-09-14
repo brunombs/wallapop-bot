@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
 from app.sweeps import run_baseline, run_full_sweep
-from tests.factories import make_comparaveis, make_search
+from tests.factories import make_comparaveis, make_listing, make_search
 from tests.fakes import FakeWallapopClient, detail, item, token_de_cursor
 
 
@@ -126,9 +126,9 @@ def test_heartbeat_bate_a_cada_pagina(sf, cfg):
     client = FakeWallapopClient(pages=[[item("a")], [item("b")], [item("c")]])
     batidas = []
     run_full_sweep(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
-    # 3 paginas + 1 por tentativa de detalhe dos dois novos (b e c); a tentativa
-    # que falha tambem gastou tempo de rede e tambem precisa da batida
-    assert len(batidas) == 5
+    # 3 paginas + 2 tentativas de detalhe + 1 consulta do vendedor compartilhado
+    # por b/c. Cada ida a rede bate o heartbeat, inclusive quando falha.
+    assert len(batidas) == 6
 
 
 def test_varredura_truncada_nao_carimba_a_data_da_completa(sf, cfg):
@@ -248,6 +248,55 @@ def test_redetalhe_nao_rouba_o_orcamento_do_anuncio_novo(sf, cfg):
                                 details={"a": detail("a"), "novo": detail("novo")})
     run_full_sweep(sf, client, search_id, um_detalhe)
     assert client.detail_calls == ["novo"]
+
+
+def test_completa_consulta_vendedor_mesmo_sem_orcamento_de_detalhe(sf, cfg):
+    um_detalhe = type(cfg)(**{**cfg.__dict__, "detail_budget_per_cycle": 1})
+    search_id = _setup(sf, um_detalhe, [item("conhecido")])
+    perfil = {
+        "registrado_em_ms": 1_500_000_000_000,
+        "tipo": "normal",
+        "raw": {},
+    }
+    client = FakeWallapopClient(
+        pages=[[item("n1", user_id="v1"), item("n2", user_id="v2")]],
+        details={"n1": detail("n1"), "n2": detail("n2")},
+        sellers={"v1": {**perfil, "id": "v1"},
+                 "v2": {**perfil, "id": "v2"}},
+    )
+
+    run_full_sweep(sf, client, search_id, um_detalhe)
+
+    assert client.detail_calls == ["n1"]
+    assert client.seller_calls == ["v1", "v2"]
+
+
+def test_completa_monta_alerta_de_vinculo_depois_do_vendedor(sf, cfg):
+    with sf() as s:
+        primeira = make_search(s)
+        listing = make_listing(
+            s, primeira, id="compartilhado", seller_id="v1")
+        s.add(Analysis(
+            listing_id=listing.id, trigger="new", status="done", score=90,
+            deal_confirmed=True))
+        segunda_id = make_search(s).id
+        s.commit()
+
+    registrado = int((utcnow() - timedelta(days=3)).timestamp() * 1000)
+    client = FakeWallapopClient(
+        pages=[[item("compartilhado", user_id="v1")]],
+        sellers={"v1": {"id": "v1", "registrado_em_ms": registrado,
+                         "tipo": "normal", "raw": {}}},
+        seller_stats={"v1": {"vendas": 0, "avaliacoes": 0,
+                             "denuncias": 0, "nota": 0.0, "raw": {}}})
+
+    run_full_sweep(sf, client, segunda_id, cfg)
+
+    with sf() as s:
+        alerta = s.query(Notification).filter_by(
+            listing_id="compartilhado", search_id=segunda_id).one()
+        assert "conta criada ha" in alerta.text
+        assert "nenhuma venda" in alerta.text
 
 
 def test_heartbeat_bate_tambem_entre_os_detalhes(sf, cfg):

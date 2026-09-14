@@ -22,7 +22,9 @@ gerenciar tudo, sem login (feito para rodar atrás de Tailscale).
    anúncio chega mesmo assim (suspeita não é prova); a caixa "calar vendedor
    suspeito", por busca, silencia esses anúncios quando você quiser. Vendedor
    suspeito também fica de fora da amostra da mediana, para o anúncio-isca não
-   puxar a régua de preço para baixo.
+   puxar a régua de preço para baixo. Essa consulta tem orçamento separado do
+   detalhe do anúncio; se o Wallapop não responder, a mensagem informa
+   explicitamente que não foi possível consultar, em vez de omitir a linha.
 5. Uma vez por dia ele revisita tudo: registra quedas de preço (pode
    virar alerta), marca vendidos e faz backup do banco.
 
@@ -110,10 +112,16 @@ o dashboard não tem login.
     .venv/bin/python -m pytest      # suite de testes
     .venv/bin/python -m pytest -m smoke   # valida a API real do Wallapop
 
+Os tetos diários padrão são 5.000 páginas, 2.000 detalhes e 800 vendedores.
+O grupo de erros recebe avisos únicos ao atingir 80% e 100% dos dois últimos.
+Um 403/429 do Wallapop também avisa imediatamente, reduz o ritmo e não repete
+o alerta durante o mesmo episódio, mesmo que o container reinicie.
+
 ## Perguntas frequentes
 
-- "Wallapop está bloqueando": o bot espera com backoff (5, 15, 60 min) e
-  avisa no grupo de erros; ele se recupera sozinho e avisa quando voltar.
+- "Wallapop está bloqueando": o bot espera com backoff (5, 15, 60 min),
+  reduz os tetos temporariamente e avisa uma vez no grupo de erros; ele se
+  recupera sozinho e rearma o alerta quando o ritmo voltar a 100%.
 - "Wallapop mudou o formato da API": alerta no grupo de erros; rode
   `.venv/bin/python -m pytest -m smoke` para ver o que mudou e ajuste
   app/wallapop/client.py.

@@ -20,7 +20,7 @@ def test_sem_bloqueio_o_freio_esta_cheio(sf):
         assert limites.freio_desde(s) is None
         assert limites.teto(s, limites.CHAVE_PAGINAS_DIA) == 5000
         assert limites.teto(s, limites.CHAVE_PAGINAS_HORA) == 400
-        assert limites.teto(s, limites.CHAVE_DETALHES_DIA) == 600
+        assert limites.teto(s, limites.CHAVE_DETALHES_DIA) == 2000
 
 
 def test_bloqueio_corta_trinta_pontos_e_carimba(sf):
@@ -102,6 +102,7 @@ def test_tetos_do_painel_sao_aparados_nunca_recusados(sf):
     assert limites.aparar(limites.CHAVE_PAGINAS_DIA, 999999) == 40000
     assert limites.aparar(limites.CHAVE_PAGINAS_HORA, 0) == 50
     assert limites.aparar(limites.CHAVE_DETALHES_DIA, 0) == 10
+    assert limites.aparar(limites.CHAVE_DETALHES_DIA, 999999) == 2000
     with sf() as s:
         limites.definir_teto(s, limites.CHAVE_PAGINAS_HORA, 99999)
         s.commit()
@@ -172,13 +173,13 @@ def test_consumo_gasta_o_teto_do_dia_e_da_hora(sf):
 
 def test_consumo_de_detalhes_tem_balde_proprio(sf):
     with sf() as s:
-        limites.registrar_consumo(s, paginas=10, detalhes=600, agora=AGORA)
+        limites.registrar_consumo(s, paginas=10, detalhes=2000, agora=AGORA)
         s.commit()
     with sf() as s:
         assert limites.resta_detalhes(s, AGORA) == 0
         assert limites.resta_paginas(s, AGORA) == 390
         # o dia vira e os dois baldes voltam
-        assert limites.resta_detalhes(s, AGORA + timedelta(days=1)) == 600
+        assert limites.resta_detalhes(s, AGORA + timedelta(days=1)) == 2000
 
 
 def test_sobra_nunca_e_negativa(sf):
@@ -196,7 +197,7 @@ def test_o_freio_encolhe_a_sobra(sf):
         s.commit()
     with sf() as s:
         assert limites.resta_paginas(s, AGORA) == 280
-        assert limites.resta_detalhes(s, AGORA) == 420
+        assert limites.resta_detalhes(s, AGORA) == 1400
 
 
 # --------------------------------------------------- bloqueio por busca

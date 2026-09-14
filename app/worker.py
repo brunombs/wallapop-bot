@@ -158,14 +158,24 @@ class _ClienteContado:
 
     # As duas consultas de vendedor debitam o BALDE PROPRIO (`vendedores`), e
     # nao o do detalhe: ver a razao escrita em `limites.resta_vendedores`.
-    def user_profile(self, user_id: str):
+    def _debita_vendedor_se_couber(self) -> bool:
+        """Reserva uma chamada sem deixar perfil + stats ultrapassar o teto."""
+        with self._sf() as s:
+            if limites.resta_vendedores(s) <= 0:
+                return False
+            limites.registrar_consumo(s, vendedores=1)
+            s.commit()
         self.vendedores += 1
-        self._debita(vendedores=1)
+        return True
+
+    def user_profile(self, user_id: str):
+        if not self._debita_vendedor_se_couber():
+            raise WallapopError("teto diario de vendedores esgotado")
         return self._alvo.user_profile(user_id)
 
     def user_stats(self, user_id: str):
-        self.vendedores += 1
-        self._debita(vendedores=1)
+        if not self._debita_vendedor_se_couber():
+            raise WallapopError("teto diario de vendedores esgotado")
         return self._alvo.user_stats(user_id)
 
 
@@ -281,6 +291,7 @@ class Worker(threading.Thread):
                         heartbeat=self._heartbeat)
         self._heartbeat()
         self._run_sweeps()
+        self._avisar_uso_das_coletas()
         self._heartbeat()
         self._repontuar()
         self._heartbeat()
@@ -474,9 +485,17 @@ class Worker(threading.Thread):
         with self._sf() as s:
             limites.bloquear_busca(s.get(Search, search_id))
             if not ja_cortou:
+                primeiro_do_episodio = (
+                    limites.fator_do_freio(s) == limites.FATOR_CHEIO)
                 fator = limites.registrar_bloqueio(s)
                 log.warning("bloqueado pelo wallapop (%s), autofreio em %d%%",
                             exc, fator)
+                if primeiro_do_episodio:
+                    notify_ops(
+                        s,
+                        f"Wallapop recusou uma requisicao ({exc}). O recuo "
+                        f"automatico foi ativado e o ritmo caiu para {fator}%. "
+                        "Novos bloqueios deste episodio nao serao repetidos.")
             s.commit()
         return True
 
@@ -493,6 +512,15 @@ class Worker(threading.Thread):
         if bloqueadas and len(bloqueadas) == len(searches):
             if self._bloqueio_geral_desde is None:
                 self._bloqueio_geral_desde = self._clock()
+            if not self._bloqueio_notificado:
+                with self._sf() as s:
+                    episodio_imediato_aberto = (
+                        limites.fator_do_freio(s) < limites.FATOR_CHEIO)
+                if episodio_imediato_aberto:
+                    # O fator fica salvo no banco, portanto tambem impede que
+                    # um restart transforme o mesmo episodio em outro alerta.
+                    self._bloqueio_notificado = True
+                    return
             parado = self._clock() - self._bloqueio_geral_desde
             if (parado >= self.cfg_efetiva.block_alert_minutes * 60
                     and not self._bloqueio_notificado):
@@ -510,6 +538,45 @@ class Worker(threading.Thread):
                 s.commit()
         self._bloqueio_geral_desde = None
         self._bloqueio_notificado = False
+
+    def _avisar_uso_das_coletas(self) -> None:
+        """Avisa 80% e 100% uma vez por faixa, dia e tipo de requisicao."""
+        especificacoes = (
+            ("Detalhes", limites.CHAVE_DETALHES_DIA,
+             limites.resta_detalhes, "alerta_uso_detalhes_dia"),
+            ("Vendedores", limites.CHAVE_VENDEDORES_DIA,
+             limites.resta_vendedores, "alerta_uso_vendedores_dia"),
+        )
+        dia = today_madrid()
+        with self._sf() as s:
+            for rotulo, chave_teto, resta, chave_alerta in especificacoes:
+                teto = limites.teto(s, chave_teto)
+                if chave_teto == limites.CHAVE_VENDEDORES_DIA \
+                        and limites.teto_configurado(s, chave_teto) <= 0:
+                    continue
+                usado = max(0, teto - resta(s))
+                percentual = (100 * usado // teto) if teto else 0
+                atingidas = [faixa for faixa in (80, 100)
+                             if percentual >= faixa]
+                if not atingidas:
+                    continue
+                marca, _, anterior = get_setting(s, chave_alerta).partition("|")
+                anterior_num = int(anterior) if anterior.isdigit() else 0
+                ultima = anterior_num if marca == dia else 0
+                for faixa in atingidas:
+                    if faixa <= ultima:
+                        continue
+                    if faixa == 100:
+                        sufixo = "; o teto foi esgotado"
+                    elif percentual >= 100:
+                        sufixo = "; faixa ultrapassada neste ciclo"
+                    else:
+                        sufixo = "; ainda ha margem"
+                    notify_ops(
+                        s, f"{rotulo} do Wallapop em {faixa}% "
+                        f"({usado}/{teto}){sufixo}.")
+                    set_setting(s, chave_alerta, f"{dia}|{faixa}")
+            s.commit()
 
     def _registra_incremental(self, search_id: int, itens: int) -> None:
         self._incrementais_vazias[search_id] = (
