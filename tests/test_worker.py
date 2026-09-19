@@ -959,7 +959,7 @@ def test_uso_de_detalhes_avisa_em_oitenta_e_cem_sem_repetir(sf, cfg):
 def test_uso_de_vendedores_avisa_em_oitenta_e_cem_sem_repetir(sf, cfg):
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
-        limites_mod.registrar_consumo(s, vendedores=640)
+        limites_mod.registrar_consumo(s, vendedores=960)
         s.commit()
     worker, _t = _worker(sf, cfg)
 
@@ -969,7 +969,7 @@ def test_uso_de_vendedores_avisa_em_oitenta_e_cem_sem_repetir(sf, cfg):
         textos = [n.text for n in s.query(Notification).filter_by(reason="ops")]
         assert len(textos) == 1
         assert "Vendedores" in textos[0] and "80%" in textos[0]
-        limites_mod.registrar_consumo(s, vendedores=160)
+        limites_mod.registrar_consumo(s, vendedores=240)
         s.commit()
 
     worker.loop_once()
@@ -981,7 +981,7 @@ def test_uso_de_vendedores_avisa_em_oitenta_e_cem_sem_repetir(sf, cfg):
 
 @pytest.mark.parametrize("tipo,quantidade", [
     ("detalhes", 2000),
-    ("vendedores", 800),
+    ("vendedores", 1200),
 ])
 def test_uso_que_salta_direto_a_cem_avisa_oitenta_e_cem(
         sf, cfg, tipo, quantidade):
@@ -1003,7 +1003,7 @@ def test_balde_de_vendedor_nao_estoura_com_stats_da_conta_nova(sf, cfg):
     registrado = int((utcnow() - timedelta(days=3)).timestamp() * 1000)
     with sf() as s:
         make_search(s)
-        limites_mod.registrar_consumo(s, vendedores=799)
+        limites_mod.registrar_consumo(s, vendedores=1199)
         s.commit()
     client = FakeWallapopClient(
         pages=[[item("novo", user_id="v1")]],

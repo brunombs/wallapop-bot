@@ -25,7 +25,9 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from sqlalchemy import select
 
@@ -41,6 +43,20 @@ log = logging.getLogger(__name__)
 # depois de uma semana os contadores ja nao descrevem o vendedor de hoje. A
 # data de registro nao envelhece, mas as vendas sim.
 VALIDADE_DIAS = 7
+
+
+class SellerQuotaExhausted(WallapopError):
+    """A chamada nao saiu porque a cota diaria de vendedores acabou."""
+
+
+EstadoVendedor = Literal["ready", "not_found", "temporary_failure",
+                        "quota_exhausted", "missing_id"]
+
+
+@dataclass(frozen=True)
+class ResultadoVendedor:
+    estado: EstadoVendedor
+    seller_id: str | None
 
 
 def _de_epoch_ms(ms) -> datetime | None:
@@ -77,54 +93,54 @@ def _a_consultar(session, listing_ids: list[str], agora: datetime) -> list[str]:
     return pendentes
 
 
-def _retrato(client, seller_id: str, agora: datetime) -> dict | None:
-    """Consulta o Wallapop. Devolve o retrato, ou None quando nao deu.
+def _retrato(client, seller_id: str, agora: datetime,
+             retrato: dict | None = None) -> tuple[EstadoVendedor, dict | None]:
+    """Consulta o que falta e preserva o perfil se apenas stats falhar.
 
     Deixa `WallapopBlocked` SUBIR: e ela que aciona o freio anti-ban no worker
     (`limites.registrar_bloqueio`). Engolida aqui, o bot seguiria batendo no
     mesmo ritmo depois de um 403, que e o oposto do que o freio existe para
     fazer.
     """
-    try:
-        perfil = client.user_profile(seller_id)
-    except WallapopNotFound:
-        # Conta apagada ou banida DEPOIS de anunciar. E resposta, nao falha, e
-        # por isso vira linha gravada: nao adianta perguntar de novo amanha.
-        return {"situacao": "sumiu"}
-    except WallapopBlocked:
-        raise
-    except WallapopError as exc:
-        # Falha passageira: NAO grava nada. Uma linha com `visto_em` de agora
-        # carimbaria este vendedor como "ja consultado" e cegaria o bot sobre
-        # ele por uma semana inteira por causa de um timeout.
-        log.warning("perfil do vendedor %s falhou: %s", seller_id, exc)
-        return None
-    registrado_em = _de_epoch_ms(perfil.get("registrado_em_ms"))
-    retrato = {
-        "situacao": "ok",
-        "registrado_em": registrado_em,
-        "tipo": perfil.get("tipo"),
-        "perfil_raw": perfil.get("raw"),
-    }
+    if retrato is None:
+        try:
+            perfil = client.user_profile(seller_id)
+        except WallapopNotFound:
+            return "not_found", {"situacao": "sumiu"}
+        except WallapopBlocked:
+            raise
+        except SellerQuotaExhausted:
+            return "quota_exhausted", None
+        except WallapopError as exc:
+            log.warning("perfil do vendedor %s falhou: %s", seller_id, exc)
+            return "temporary_failure", None
+        retrato = {
+            "situacao": "ok",
+            "registrado_em": _de_epoch_ms(perfil.get("registrado_em_ms")),
+            "tipo": perfil.get("tipo"),
+            "perfil_raw": perfil.get("raw"),
+        }
     # O ATALHO: com 30 dias ou mais a conta nunca e suspeita, saiba-se ou nao o
     # numero de vendas. O limiar mora em `app.ai.vendedor`, fonte unica: um
     # numero solto aqui faria o atalho pular justamente a consulta que
     # decidiria.
-    if not precisa_das_vendas(registrado_em, agora):
-        return retrato
+    if not precisa_das_vendas(retrato["registrado_em"], agora):
+        return "ready", retrato
     try:
         stats = client.user_stats(seller_id)
     except WallapopBlocked:
         raise
+    except SellerQuotaExhausted:
+        return "quota_exhausted", retrato
     except WallapopError as exc:
         # O perfil ja veio; grava so ele. `vendas` fica NULL ("nao perguntei"),
         # e a regra devolve `desconhecido` em vez de acusar.
         log.warning("stats do vendedor %s falharam: %s", seller_id, exc)
-        return retrato
+        return "temporary_failure", retrato
     retrato.update(vendas=stats.get("vendas"), avaliacoes=stats.get("avaliacoes"),
                    denuncias=stats.get("denuncias"), nota=stats.get("nota"),
                    stats_raw=stats.get("raw"))
-    return retrato
+    return ("ready" if retrato["vendas"] is not None else "temporary_failure"), retrato
 
 
 def _grava(session, seller_id: str, retrato: dict, agora: datetime) -> None:
@@ -153,6 +169,50 @@ def _grava(session, seller_id: str, retrato: dict, agora: datetime) -> None:
     vendedor.veredito = avalia_vendedor(vendedor, agora)[0]
 
 
+def consulta_vendedor(sf, client, seller_id: str | None, *,
+                      prioridade: Literal["alerta", "historico"],
+                      agora: datetime | None = None) -> ResultadoVendedor:
+    """Consulta um vendedor, com cache e reserva para os alertas ao vivo.
+
+    O cliente contado debita cada endpoint antes da rede. Aqui a prioridade
+    decide se a consulta pode comecar; o historico precisa de duas chamadas
+    livres acima da reserva mesmo quando o perfil pode dispensar stats.
+    """
+    if not seller_id:
+        return ResultadoVendedor("missing_id", seller_id)
+    # Sem relogio explicito, a janela de consumo segue Madrid, como o
+    # cliente contado; a idade e o cache continuam no UTC do banco.
+    agora_cota = agora
+    agora = agora or utcnow()
+    visto_em = agora
+    retrato = None
+    with sf() as s:
+        vendedor = s.get(Seller, seller_id)
+        if vendedor is not None and not _vencido(vendedor, agora):
+            if vendedor.situacao == "sumiu":
+                return ResultadoVendedor("not_found", seller_id)
+            if (not precisa_das_vendas(vendedor.registrado_em, agora)
+                    or vendedor.vendas is not None):
+                return ResultadoVendedor("ready", seller_id)
+            # Perfil fresco e incompleto: repetir apenas stats, sem renovar
+            # a validade do perfil a cada tentativa malsucedida.
+            visto_em = vendedor.visto_em
+            retrato = {"situacao": "ok", "registrado_em": vendedor.registrado_em,
+                       "tipo": vendedor.tipo}
+        if prioridade == "historico":
+            cabe = limites.resta_vendedores_historico(s, agora_cota) >= 2
+        else:
+            cabe = limites.resta_vendedores(s, agora_cota) >= 1
+        if not cabe:
+            return ResultadoVendedor("quota_exhausted", seller_id)
+    estado, retrato = _retrato(client, seller_id, agora, retrato)
+    if retrato is not None:
+        with sf() as s:
+            _grava(s, seller_id, retrato, visto_em)
+            s.commit()
+    return ResultadoVendedor(estado, seller_id)
+
+
 def atualiza_vendedores(sf, client, listing_ids: list[str], *,
                         heartbeat=None, agora: datetime | None = None) -> int:
     """Consulta e grava os vendedores destes anuncios. Devolve quantos foram.
@@ -168,7 +228,7 @@ def atualiza_vendedores(sf, client, listing_ids: list[str], *,
         return 0
     consultados = 0
     for seller_id in pendentes[:cabem]:
-        retrato = _retrato(client, seller_id, agora)
+        _estado, retrato = _retrato(client, seller_id, agora)
         # Batida POR VENDEDOR, mesma razao da batida por detalhe em
         # `run_incremental`: com a API lenta, um lote destas requisicoes
         # sozinho passa dos 600 s do watchdog, que entao mata o processo.

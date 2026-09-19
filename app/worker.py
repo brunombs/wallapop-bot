@@ -28,6 +28,7 @@ from app.sweeps import (
     run_incremental,
 )
 from app.telegram import notify_ops
+from app.vendedores import SellerQuotaExhausted
 from app.wallapop.client import WallapopBlocked, WallapopError, WallapopSchemaError
 
 log = logging.getLogger(__name__)
@@ -170,12 +171,12 @@ class _ClienteContado:
 
     def user_profile(self, user_id: str):
         if not self._debita_vendedor_se_couber():
-            raise WallapopError("teto diario de vendedores esgotado")
+            raise SellerQuotaExhausted("teto diario de vendedores esgotado")
         return self._alvo.user_profile(user_id)
 
     def user_stats(self, user_id: str):
         if not self._debita_vendedor_se_couber():
-            raise WallapopError("teto diario de vendedores esgotado")
+            raise SellerQuotaExhausted("teto diario de vendedores esgotado")
         return self._alvo.user_stats(user_id)
 
 

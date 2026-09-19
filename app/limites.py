@@ -40,6 +40,7 @@ CHAVE_PAGINAS_DIA = "paginas_dia"
 CHAVE_PAGINAS_HORA = "paginas_hora"
 CHAVE_DETALHES_DIA = "detalhes_dia"
 CHAVE_VENDEDORES_DIA = "vendedores_dia"
+VENDEDORES_RESERVA_ALERTAS = 400
 # O estado do freio (persistido: um restart do container nao pode devolver o
 # teto cheio a um bot que o Wallapop acabou de barrar).
 CHAVE_FATOR = "freio_fator"
@@ -62,7 +63,7 @@ PADROES = {
     CHAVE_DETALHES_DIA: 2000,
     # O vendedor tem balde proprio: uma conta antiga custa uma chamada; conta
     # nova custa duas porque tambem le /stats.
-    CHAVE_VENDEDORES_DIA: 800,
+    CHAVE_VENDEDORES_DIA: 1200,
 }
 
 # Faixas em que um valor vindo do painel e APARADO (nunca recusado). Recusar
@@ -385,6 +386,11 @@ def resta_vendedores(db: Session, agora: datetime | None = None) -> int:
         return 0
     return max(0, _com_freio(configurado, fator_do_freio(db))
                - _gasto(db, CHAVE_GASTO_VENDEDORES_DIA, _janela_dia(agora)))
+
+
+def resta_vendedores_historico(db: Session, agora: datetime | None = None) -> int:
+    """Chamadas disponiveis ao historico sem consumir a reserva dos alertas."""
+    return max(0, resta_vendedores(db, agora) - VENDEDORES_RESERVA_ALERTAS)
 
 
 # --------------------------------------------------------- bloqueio por busca
