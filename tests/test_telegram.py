@@ -356,7 +356,7 @@ def test_reserva_persistida_e_sessao_fechada_antes_do_http(sf):
     assert sender.step() == 1
 
 
-def test_run_recupera_so_envios_interrompidos_uma_vez(sf):
+def test_run_recupera_so_envios_interrompidos_uma_vez(sf, monkeypatch):
     from app.telegram import recover_interrupted_deliveries
 
     with sf() as s:
@@ -374,10 +374,75 @@ def test_run_recupera_so_envios_interrompidos_uma_vez(sf):
         rows["sending"].status = "sending"
         s.commit()
     sender = TelegramSender(sf, http=FakeHttp([]), sleep=lambda _s: None)
-    sender.stop_event.set()
+    monkeypatch.setattr(sender.stop_event, "wait", lambda _seconds: True)
     sender.run()
     with sf() as s:
         assert s.query(Notification).filter_by(text="sending").one().status == "delivery_unknown"
+
+
+def test_run_repete_recuperacao_bloqueada_antes_de_enviar(sf, monkeypatch):
+    from app import telegram
+
+    _sender_setup(sf, notifications=2, photo=False)
+    with sf() as s:
+        s.query(Notification).first().status = "sending"
+        s.commit()
+    http = FakeHttp([_R({"ok": True})])
+    sender = TelegramSender(sf, http=http, sleep=lambda _seconds: None)
+    recover = telegram.recover_interrupted_deliveries
+    attempts = 0
+    waits = []
+
+    def recovery_locked_once(factory):
+        nonlocal attempts
+        attempts += 1
+        assert http.calls == []
+        if attempts == 1:
+            raise OperationalError("update", {}, Exception("database is locked"))
+        return recover(factory)
+
+    def wait(seconds):
+        waits.append(seconds)
+        return sender.stop_event.is_set()
+
+    step = sender.step
+
+    def send_and_stop():
+        step()
+        sender.stop_event.set()
+
+    monkeypatch.setattr(telegram, "recover_interrupted_deliveries", recovery_locked_once)
+    monkeypatch.setattr(sender.stop_event, "wait", wait)
+    monkeypatch.setattr(sender, "step", send_and_stop)
+    sender.run()
+    assert attempts == 2
+    assert waits == [2.0, 2.0, 2.0]
+    assert len(http.calls) == 1
+    with sf() as s:
+        assert [n.status for n in s.query(Notification).order_by(Notification.id)] == [
+            "delivery_unknown", "sent"]
+
+
+def test_run_respeita_parada_durante_recuperacao_bloqueada(sf, monkeypatch):
+    from app import telegram
+
+    _sender_setup(sf, photo=False)
+    http = FakeHttp([])
+    sender = TelegramSender(sf, http=http, sleep=lambda _seconds: None)
+    attempts = 0
+
+    def recovery_locked(factory):
+        nonlocal attempts
+        attempts += 1
+        sender.stop_event.set()
+        raise OperationalError("update", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(telegram, "recover_interrupted_deliveries", recovery_locked)
+    sender.run()
+    assert attempts == 1
+    assert http.calls == []
+    with sf() as s:
+        assert s.query(Notification).one().status == "pending"
 
 
 def test_sender_erro_temporario_apos_limite_continua_na_fila(sf):

@@ -402,7 +402,14 @@ class TelegramSender(threading.Thread):
         self.stop_event = stop_event or threading.Event()
 
     def run(self) -> None:
-        recover_interrupted_deliveries(self._sf)
+        while not self.stop_event.is_set():
+            try:
+                recover_interrupted_deliveries(self._sf)
+                break
+            except Exception:
+                log.exception("erro ao recuperar envios interrompidos do telegram")
+                if self.stop_event.wait(2.0):
+                    return
         while not self.stop_event.wait(2.0):
             try:
                 self.step()
