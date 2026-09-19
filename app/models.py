@@ -366,10 +366,16 @@ class Notification(Base):
     score: Mapped[int | None] = mapped_column(default=None)
     price_at: Mapped[float | None] = mapped_column(default=None)
     attempts: Mapped[int] = mapped_column(default=0)
-    status: Mapped[str] = mapped_column(default="pending")  # pending | sent | failed
+    # waiting_seller | pending | sending | sent | delivery_unknown | failed | filtered
+    status: Mapped[str] = mapped_column(default="pending")
     error: Mapped[str | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     sent_at: Mapped[datetime | None] = mapped_column(default=None)
+    seller_deadline_at: Mapped[datetime | None] = mapped_column(default=None)
+    seller_next_attempt_at: Mapped[datetime | None] = mapped_column(default=None)
+    seller_attempts: Mapped[int] = mapped_column(default=0)
+    seller_error_kind: Mapped[str | None] = mapped_column(String(32), default=None)
+    telegram_message_id: Mapped[int | None] = mapped_column(default=None)
     # o carimbo da confirmacao premium (T1.14): "premium" | "sem_juiz" | None
     # (linhas anteriores a esta coluna, ou avisos de ops sem juiz nenhum).
     # Fonte unica em app.ai.confirm.juiz_no_envio, para nunca divergir do

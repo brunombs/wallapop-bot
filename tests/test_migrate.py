@@ -482,3 +482,18 @@ def test_par_duplicado_e_deduplicado_antes_do_indice_unico(tmp_path):
         "select name from sqlite_master where type='index'")}
     assert "ix_notifications_listing_search" in indices
     con.close()
+
+
+def test_020_adiciona_estado_de_entrega_e_fila_de_vendedor(tmp_path):
+    db = str(tmp_path / "notification-state.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "019")
+    command.upgrade(_cfg(engine), "head")
+    with sqlite3.connect(db) as con:
+        columns = {row[1]: row for row in con.execute(
+            "pragma table_info(notifications)")}
+    assert columns["seller_deadline_at"][3] == 0
+    assert columns["seller_next_attempt_at"][3] == 0
+    assert columns["seller_attempts"][3] == 1
+    assert columns["seller_error_kind"][3] == 0
+    assert columns["telegram_message_id"][3] == 0
