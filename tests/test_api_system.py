@@ -2,9 +2,11 @@ import os
 from pathlib import Path
 from unittest import mock
 
+import pytest
 from sqlalchemy import event
 
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
+from app.models import Notification
 from app.settings_store import get_setting, set_setting, set_settings
 
 
@@ -62,6 +64,75 @@ def test_avisos_ops_renderizam_sem_escape_duplo(web):
     page = client.get("/system")
     assert "&lt;class" in page.text
     assert "&amp;lt;" not in page.text
+
+
+@pytest.mark.parametrize("action, expected", [
+    ("mark_sent", "sent"),
+    ("retry", "pending"),
+])
+def test_system_resolve_envio_incerto(web, action, expected):
+    """A escolha do operador leva cada entrega incerta ao estado correto."""
+    client, app = web
+    with app.state.sf() as s:
+        row = Notification(chat_id="-1", reason="new", text="x",
+                           status="delivery_unknown")
+        s.add(row)
+        s.commit()
+        notification_id = row.id
+
+    response = client.post(
+        f"/system/notifications/{notification_id}/resolve",
+        data={"action": action}, follow_redirects=False)
+
+    assert response.status_code == 303
+    with app.state.sf() as s:
+        assert s.get(Notification, notification_id).status == expected
+
+
+@pytest.mark.parametrize("status, action, expected_status, expected_code", [
+    ("pending", "mark_sent", "pending", 409),
+    ("delivery_unknown", "invalid", "delivery_unknown", 400),
+])
+def test_system_rejeita_resolucao_invalida_sem_mudar_notificacao(
+        web, status, action, expected_status, expected_code):
+    """Apenas entregas incertas aceitam as duas acoes explicitas."""
+    client, app = web
+    with app.state.sf() as s:
+        row = Notification(chat_id="-1", reason="new", text="x", status=status,
+                           error="erro anterior")
+        s.add(row)
+        s.commit()
+        notification_id = row.id
+
+    response = client.post(
+        f"/system/notifications/{notification_id}/resolve",
+        data={"action": action}, follow_redirects=False)
+
+    assert response.status_code == expected_code
+    with app.state.sf() as s:
+        row = s.get(Notification, notification_id)
+        assert row.status == expected_status
+        assert row.error == "erro anterior"
+
+
+def test_pagina_sistema_mostra_acoes_apenas_para_envios_incerto(web):
+    """A fila manual nao oferece reenvio para uma entrega que nao e incerta."""
+    client, app = web
+    with app.state.sf() as s:
+        incerto = Notification(chat_id="-1", reason="new", text="incerto",
+                               status="delivery_unknown")
+        pendente = Notification(chat_id="-2", reason="new", text="pendente",
+                                status="pending")
+        s.add_all([incerto, pendente])
+        s.commit()
+        uncertain_id = incerto.id
+        pending_id = pendente.id
+
+    page = client.get("/system")
+
+    assert page.status_code == 200
+    assert f"/system/notifications/{uncertain_id}/resolve" in page.text
+    assert f"/system/notifications/{pending_id}/resolve" not in page.text
 
 
 # ------------------------------------------------------- config de IA (painel)

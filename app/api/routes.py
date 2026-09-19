@@ -741,6 +741,11 @@ def system_page(request: Request, msg: str = ""):
                         .where(Notification.reason == "ops")
                         .order_by(Notification.created_at.desc())
                         .limit(20)).scalars().all()
+        uncertain_notifications = s.execute(
+            select(Notification)
+            .where(Notification.status == "delivery_unknown")
+            .order_by(Notification.created_at)
+        ).scalars().all()
         token_set = bool(get_setting(s, "telegram_token"))
         error_chat = get_setting(s, "error_chat_id")
         telegram_chat_id = get_setting(s, "telegram_chat_id")
@@ -754,6 +759,7 @@ def system_page(request: Request, msg: str = ""):
     return templates.TemplateResponse(
         request=request, name="system.html",
         context={"msg": msg, "backlog": backlog, "failed": failed, "ops": ops,
+                 "uncertain_notifications": uncertain_notifications,
                  "quotas": quotas, "token_set": token_set,
                  "error_chat": error_chat, "telegram_chat_id": telegram_chat_id,
                  "telegram_topic_id": telegram_topic_id,
@@ -761,6 +767,23 @@ def system_page(request: Request, msg: str = ""):
                  "rotina_topic_id": rotina_topic_id, "backups": backups,
                  "cfg": cfg, "origem_ia": origem_ia,
                  "gemini_key_set": gemini_key_set, "groq_key_set": groq_key_set})
+
+
+@router.post("/system/notifications/{notification_id}/resolve")
+def resolve_uncertain_notification(request: Request, notification_id: int,
+                                   action: str = Form(...)):
+    if action not in {"mark_sent", "retry"}:
+        raise HTTPException(status_code=400, detail="acao invalida")
+    with _sf(request)() as s:
+        row = s.get(Notification, notification_id)
+        if row is None or row.status != "delivery_unknown":
+            raise HTTPException(status_code=409, detail="envio nao esta incerto")
+        row.status = "sent" if action == "mark_sent" else "pending"
+        row.error = f"resolvido manualmente: {action}"
+        if action == "mark_sent":
+            row.sent_at = row.sent_at or utcnow()
+        s.commit()
+    return _redirect("/system", "Envio incerto atualizado.")
 
 
 # ------------------------------------------------------------------- /status
