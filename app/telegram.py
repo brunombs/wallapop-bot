@@ -6,10 +6,12 @@ import json
 import logging
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime
 
 import httpx
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 
 from app import limites
 from app.ai.confirm import AVISO_SEM_JUIZ, juiz_no_envio, saiu_sem_juiz
@@ -38,12 +40,20 @@ def _falha_e_do_topico(erro: str | None) -> bool:
     return bool(erro) and any(t in erro.lower() for t in FALHAS_DE_TOPICO)
 
 
-def _api(http, token: str, method: str, payload: dict) -> dict:
+def _api(http, token: str, method: str, payload: dict, *, strict=False) -> dict:
     resp = http.post(API_BASE.format(token=token, method=method), json=payload)
     try:
-        return resp.json()
+        data = resp.json()
     except Exception:
+        if strict:
+            raise ValueError("resposta ilegivel do Telegram") from None
         return {"ok": False, "description": f"HTTP {resp.status_code}"}
+    if strict and (not isinstance(data, dict)
+                   or not isinstance(data.get("ok"), bool)
+                   or (data.get("parameters") is not None
+                       and not isinstance(data["parameters"], dict))):
+        raise ValueError("resposta ilegivel do Telegram")
+    return data
 
 
 def _topico_de_setting(session, chave: str) -> int | None:
@@ -358,15 +368,41 @@ def build_status_text(session, quotas: list[dict]) -> str:
     return "\n".join(lines)
 
 
+@dataclass(frozen=True)
+class NotificationPayload:
+    id: int
+    chat_id: str
+    topic_id: int | None
+    text: str
+    photo_url: str | None
+
+    @classmethod
+    def from_row(cls, row: Notification) -> NotificationPayload:
+        return cls(row.id, row.chat_id, row.topic_id, row.text, row.photo_url)
+
+
+def recover_interrupted_deliveries(sf) -> int:
+    with sf() as s:
+        rows = s.execute(select(Notification).where(
+            Notification.status == "sending")).scalars().all()
+        for row in rows:
+            row.status = "delivery_unknown"
+            row.error = "processo reiniciado durante o envio"
+        s.commit()
+        return len(rows)
+
+
 class TelegramSender(threading.Thread):
     def __init__(self, sf, http=None, sleep=time.sleep, stop_event=None):
         super().__init__(daemon=True, name="telegram-sender")
         self._sf = sf
         self._http = http or httpx.Client(timeout=30)
         self._sleep = sleep
+        self._confirmed_http: dict[int, int | None] = {}
         self.stop_event = stop_event or threading.Event()
 
     def run(self) -> None:
+        recover_interrupted_deliveries(self._sf)
         while not self.stop_event.wait(2.0):
             try:
                 self.step()
@@ -374,72 +410,114 @@ class TelegramSender(threading.Thread):
                 log.exception("erro no remetente do telegram")
 
     def step(self) -> int:
+        # Uma resposta positiva nunca volta ao HTTP: repete somente o commit.
+        for notification_id, message_id in list(self._confirmed_http.items()):
+            self._persist_sent(notification_id, message_id)
         with self._sf() as s:
             token = get_setting(s, "telegram_token")
             if not token:
                 return 0
             ids = s.execute(
                 select(Notification.id)
-                .where(Notification.status.in_(("pending", "delivery_unknown")))
+                .where(Notification.status == "pending")
                 .order_by(Notification.score.desc().nullslast(),
                           Notification.created_at)
                 .limit(5)).scalars().all()
         sent = 0
         for notification_id in ids:
-            with self._sf() as s:
-                notification = s.get(Notification, notification_id)
-                # A API do Telegram não oferece uma chave de idempotência. Se
-                # o processo morrer depois do HTTP, mas antes do commit final,
-                # não há como saber se o alerta chegou. Persistimos essa janela
-                # antes da chamada e, por decisão de produto, reenviamos depois.
-                notification.status = "delivery_unknown"
-                s.commit()
+            notification = self._reserve(notification_id)
+            if notification is None:
+                continue
+            try:
                 data = self._send(token, notification)
-                if data.get("ok"):
-                    notification.status = "sent"
-                    notification.sent_at = utcnow()
-                    notification.error = None
+            except (httpx.ConnectError, httpx.PoolTimeout) as exc:
+                # A conexao nao chegou a enviar uma requisicao.
+                self._persist_transport_failure(notification_id, "pending", exc)
+            except (httpx.TransportError, ValueError) as exc:
+                self._persist_transport_failure(notification_id, "delivery_unknown", exc)
+            else:
+                if data["ok"]:
+                    result = data.get("result")
+                    message_id = result.get("message_id") if isinstance(result, dict) else None
+                    self._persist_sent(notification_id, message_id)
                     sent += 1
-                    s.commit()
                 else:
                     retry_after = (data.get("parameters") or {}).get("retry_after")
-                    if retry_after:
-                        notification.status = "pending"
+                    with self._sf() as s:
+                        row = s.get(Notification, notification_id)
+                        if retry_after:
+                            row.status = "pending"
+                        else:
+                            row.attempts += 1
+                            erro = str(data.get("description") or "falha")
+                            row.error = erro
+                            if _falha_e_do_topico(erro) and row.topic_id is not None:
+                                row.status = "failed"
+                                self._alarme_de_topico(s, row)
+                            else:
+                                row.status = "pending"
                         s.commit()
+                    if retry_after:
                         self._sleep(float(retry_after))
                         return sent
-                    notification.attempts += 1
-                    erro = str(data.get("description") or "falha")
-                    notification.error = erro
-                    # `and topic_id is not None` porque erro de tópico numa
-                    # linha SEM tópico é outro problema, e o diagnóstico
-                    # erraria. Falha de tópico é permanente: insistir 5 vezes
-                    # só atrasa o resto da fila.
-                    if _falha_e_do_topico(erro) and notification.topic_id is not None:
-                        notification.status = "failed"
-                        self._alarme_de_topico(s, notification)
-                    else:
-                        # Falhas não classificadas podem ser temporárias (rede,
-                        # 5xx, rate limit sem retry_after). Tentativas servem ao
-                        # diagnóstico, não para descartar definitivamente.
-                        notification.status = "pending"
-                    s.commit()
             self._sleep(SEND_SPACING_S)
         return sent
 
-    def _send(self, token: str, notification: Notification) -> dict:
+    def _reserve(self, notification_id: int) -> NotificationPayload | None:
+        with self._sf() as s:
+            row = s.get(Notification, notification_id)
+            if row is None or row.status != "pending":
+                return None
+            row.status = "sending"
+            payload = NotificationPayload.from_row(row)
+            s.commit()
+            return payload
+
+    def _commit_sent_once(self, notification_id: int, message_id: int | None) -> None:
+        with self._sf() as s:
+            row = s.get(Notification, notification_id)
+            row.status = "sent"
+            row.telegram_message_id = message_id
+            row.sent_at = utcnow()
+            row.error = None
+            s.commit()
+
+    def _persist_sent(self, notification_id: int, message_id: int | None) -> bool:
+        self._confirmed_http[notification_id] = message_id
+        delays = (0.05, 0.1, 0.2, 0.4, 0.8)
+        for delay in delays:
+            try:
+                self._commit_sent_once(notification_id, message_id)
+                self._confirmed_http.pop(notification_id, None)
+                return True
+            except OperationalError as exc:
+                if "database is locked" not in str(exc).lower():
+                    raise
+                self._sleep(delay)
+        return False
+
+    def _persist_transport_failure(self, notification_id: int, status: str,
+                                   exc: Exception) -> None:
+        with self._sf() as s:
+            row = s.get(Notification, notification_id)
+            row.status = status
+            row.attempts += 1
+            row.error = str(exc)
+            s.commit()
+
+    def _send(self, token: str, notification: NotificationPayload) -> dict:
         if notification.photo_url:
             data = _api(self._http, token, "sendPhoto", _com_topico({
                 "chat_id": notification.chat_id,
                 "photo": notification.photo_url,
                 "caption": notification.text,
-                "parse_mode": "HTML"}, notification.topic_id))
+                "parse_mode": "HTML"}, notification.topic_id), strict=True)
             if data.get("ok") or (data.get("parameters") or {}).get("retry_after"):
                 return data
         return _api(self._http, token, "sendMessage", _com_topico({
             "chat_id": notification.chat_id,
             "text": notification.text,
-            "parse_mode": "HTML"}, notification.topic_id))
+            "parse_mode": "HTML"}, notification.topic_id), strict=True)
 
     def _alarme_de_topico(self, session, notification: Notification) -> None:
         """Avisa ops que um tópico ficou mudo — uma vez por dia, por destino.

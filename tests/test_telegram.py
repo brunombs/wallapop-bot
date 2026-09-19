@@ -2,6 +2,8 @@ import json
 from contextlib import contextmanager
 
 import pytest
+import httpx
+from sqlalchemy.exc import OperationalError
 
 from app.ai.confirm import AVISO_SEM_JUIZ
 from app.models import Analysis, Notification, PricePoint
@@ -221,40 +223,161 @@ def test_sender_respeita_retry_after_e_preserva_fila(sf):
         assert s.query(Notification).one().status == "pending"
 
 
-def test_sender_commit_falha_apos_http_registra_unknown_e_reenvia(sf):
-    """Sem confirmação do commit, reenviar pode duplicar, mas não perde alerta."""
+def test_http_ok_com_commit_bloqueado_nao_repete_post(sf, monkeypatch):
     _sender_setup(sf, photo=False)
-    http = FakeHttp([_R({"ok": True}), _R({"ok": True})])
+    http = FakeHttp([_R({"ok": True, "result": {"message_id": 321}})])
+    sender = TelegramSender(sf, http=http, sleep=lambda _s: None)
+    original = sender._commit_sent_once
+    attempts = 0
 
-    @contextmanager
-    def sf_com_falha_no_commit_final():
-        with sf() as s:
-            commit_real = s.commit
+    def locked_once(notification_id, message_id):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise OperationalError("update", {}, Exception("database is locked"))
+        return original(notification_id, message_id)
 
-            def commit():
-                # O primeiro commit após uma chamada HTTP é o que confirmaria
-                # o envio. Simula o processo falhando exatamente nessa janela.
-                if http.calls:
-                    raise RuntimeError("falha depois do HTTP")
-                commit_real()
+    monkeypatch.setattr(sender, "_commit_sent_once", locked_once)
+    assert sender.step() == 1
+    assert sender.step() == 0
+    assert len(http.calls) == 1
+    with sf() as s:
+        row = s.query(Notification).one()
+        assert row.status == "sent"
+        assert row.telegram_message_id == 321
 
-            s.commit = commit
-            yield s
 
-    sender = TelegramSender(sf_com_falha_no_commit_final, http=http,
-                            sleep=lambda _s: None)
-    with pytest.raises(RuntimeError, match="falha depois do HTTP"):
-        sender.step()
+def test_delivery_unknown_nao_e_selecionado_automaticamente(sf):
+    _sender_setup(sf)
+    http = FakeHttp([_R({"ok": True})])
+    sender = TelegramSender(sf, http=http, sleep=lambda _s: None)
+    with sf() as s:
+        s.query(Notification).one().status = "delivery_unknown"
+        s.commit()
+    assert sender.step() == 0
+    assert http.calls == []
 
+
+def test_commit_esgotado_tenta_so_persistencia_no_proximo_step(sf, monkeypatch):
+    _sender_setup(sf)
+    http = FakeHttp([_R({"ok": True, "result": {"message_id": 321}})])
+    sleeps = []
+    sender = TelegramSender(sf, http=http, sleep=sleeps.append)
+    original = sender._commit_sent_once
+
+    def locked(notification_id, message_id):
+        raise OperationalError("update", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(sender, "_commit_sent_once", locked)
+    assert sender.step() == 1
+    assert sleeps == [0.05, 0.1, 0.2, 0.4, 0.8, 3.0]
+    with sf() as s:
+        assert s.query(Notification).one().status == "sending"
+    monkeypatch.setattr(sender, "_commit_sent_once", original)
+    assert sender.step() == 0
+    assert len(http.calls) == 1
+    with sf() as s:
+        row = s.query(Notification).one()
+        assert row.status == "sent"
+        assert row.telegram_message_id == 321
+        assert row.sent_at is not None
+
+
+@pytest.mark.parametrize("failure, status", [
+    (httpx.ConnectError("connection refused"), "pending"),
+    (httpx.PoolTimeout("pool unavailable"), "pending"),
+    (httpx.ReadTimeout("timeout"), "delivery_unknown"),
+    (httpx.WriteError("write interrupted"), "delivery_unknown"),
+])
+def test_sender_classifica_falha_de_transporte(sf, failure, status):
+    _sender_setup(sf)
+
+    class BrokenHttp(FakeHttp):
+        def post(self, url, json=None):
+            self.calls.append({"url": url, "json": json})
+            raise failure
+
+    http = BrokenHttp([])
+    sender = TelegramSender(sf, http=http, sleep=lambda _s: None)
+    assert sender.step() == 0
+    with sf() as s:
+        row = s.query(Notification).one()
+        assert row.status == status
+        assert row.attempts == 1
+        assert row.error
+    assert len(http.calls) == 1
+    if status == "delivery_unknown":
+        assert sender.step() == 0
+        assert len(http.calls) == 1
+
+
+@pytest.mark.parametrize("payload", [None, [], {}, {"ok": "true"}, "invalid-json"])
+def test_resposta_ilegivel_nao_faz_fallback_nem_reenvia(sf, payload):
+    _sender_setup(sf)
+
+    class BadResponse(_R):
+        def json(self):
+            if payload == "invalid-json":
+                raise ValueError("invalid json")
+            return payload
+
+    http = FakeHttp([BadResponse(payload)])
+    sender = TelegramSender(sf, http=http, sleep=lambda _s: None)
+    assert sender.step() == 0
+    assert sender.step() == 0
     assert len(http.calls) == 1
     with sf() as s:
         assert s.query(Notification).one().status == "delivery_unknown"
 
-    # PROD-002: na dúvida, envia outra vez; a duplicação é deliberada.
-    assert TelegramSender(sf, http=http, sleep=lambda _s: None).step() == 1
+
+def test_reserva_persistida_e_sessao_fechada_antes_do_http(sf):
+    _sender_setup(sf)
+    active = 0
+
+    @contextmanager
+    def tracked_sf():
+        nonlocal active
+        with sf() as s:
+            active += 1
+            try:
+                yield s
+            finally:
+                active -= 1
+
+    class CheckingHttp(FakeHttp):
+        def post(self, url, json=None):
+            assert active == 0
+            with sf() as s:
+                assert s.query(Notification).one().status == "sending"
+            return super().post(url, json=json)
+
+    sender = TelegramSender(tracked_sf, http=CheckingHttp([_R({"ok": True})]),
+                            sleep=lambda _s: None)
+    assert sender.step() == 1
+
+
+def test_run_recupera_so_envios_interrompidos_uma_vez(sf):
+    from app.telegram import recover_interrupted_deliveries
+
     with sf() as s:
-        assert s.query(Notification).one().status == "sent"
-    assert len(http.calls) == 2
+        for status in ("sending", "pending", "sent", "delivery_unknown", "waiting_seller"):
+            s.add(Notification(chat_id="-100", reason="ops", text=status, status=status))
+        s.commit()
+    assert recover_interrupted_deliveries(sf) == 1
+    assert recover_interrupted_deliveries(sf) == 0
+    with sf() as s:
+        rows = {n.text: n for n in s.query(Notification).all()}
+        assert rows["sending"].status == "delivery_unknown"
+        assert rows["sending"].error == "processo reiniciado durante o envio"
+        for status in ("pending", "sent", "delivery_unknown", "waiting_seller"):
+            assert rows[status].status == status
+        rows["sending"].status = "sending"
+        s.commit()
+    sender = TelegramSender(sf, http=FakeHttp([]), sleep=lambda _s: None)
+    sender.stop_event.set()
+    sender.run()
+    with sf() as s:
+        assert s.query(Notification).filter_by(text="sending").one().status == "delivery_unknown"
 
 
 def test_sender_erro_temporario_apos_limite_continua_na_fila(sf):
