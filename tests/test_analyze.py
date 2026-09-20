@@ -74,6 +74,32 @@ def test_lote_extrai_e_a_analise_fica_pronta(sf, cfg):
         assert payload(analysis)["evidence"]
 
 
+def test_process_pending_respeita_ids_selecionados_sem_reabrir_irma_done(sf, cfg):
+    _sid, listing_id = _pendente(sf)
+    _sid, fora_do_limite = _pendente(sf)
+    with sf() as s:
+        selecionada = s.query(Analysis).filter_by(listing_id=listing_id).one().id
+        irma = Analysis(listing_id=listing_id, trigger="new", status="done",
+                       profile_key="iphone", score=30, score_version=SCORE_VERSION,
+                       scored_at=utcnow(), deal_confirmed=True)
+        s.add(irma)
+        s.commit()
+        irma_id = irma.id
+    recorder = EnqueueRecorder()
+    pool = FakePool([[_extraido(listing_id)],
+                     [{"id": listing_id, "confirmado": True}]])
+
+    assert process_pending(sf, pool, cfg, limit=1, enqueue=recorder,
+                           pontuar=nota_fixa(90)) == 1
+
+    with sf() as s:
+        assert s.get(Analysis, selecionada).score == 90
+        assert s.get(Analysis, irma_id).score == 30
+        pendente = s.query(Analysis).filter_by(listing_id=fora_do_limite).one()
+        assert (pendente.status, pendente.score) == ("pending", None)
+    assert [(c["listing"], c["score"]) for c in recorder.calls] == [(listing_id, 90)]
+
+
 def test_sem_nota_ninguem_e_notificado(sf, cfg):
     """A extracao nao produz nota neste desenho: ela vem da estatistica (T1.13)."""
     _pendente(sf)
@@ -600,12 +626,16 @@ def _repontuavel(sf, *, scored_at=None, ref_kind="none", version=SCORE_VERSION,
 @pytest.mark.parametrize("ref_kind", ["none", "carona"])
 @pytest.mark.parametrize("idade,esperado", [
     (timedelta(hours=5, minutes=59), 0),
+    (timedelta(hours=6), 0),
+    (timedelta(hours=6, microseconds=1), 1),
     (timedelta(hours=6, minutes=1), 1),
     (None, 1),
 ])
-def test_repontuacao_respeita_seis_horas(sf, cfg, ref_kind, idade, esperado):
+def test_repontuacao_respeita_seis_horas(sf, cfg, ref_kind, idade, esperado, monkeypatch):
+    agora = utcnow()
+    monkeypatch.setattr("app.ai.analyze.utcnow", lambda: agora)
     analysis_id, _ = _repontuavel(
-        sf, ref_kind=ref_kind, scored_at=utcnow() - idade if idade else None)
+        sf, ref_kind=ref_kind, scored_at=agora - idade if idade else None)
 
     assert repontuar_pendentes(
         sf, FakePool([]), cfg, pontuar=nota_fixa(30)) == esperado

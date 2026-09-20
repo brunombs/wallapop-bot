@@ -628,7 +628,7 @@ def repontuar_pendentes(sf, pool, cfg: Config,
                        and_(Analysis.score.is_(None),
                             Analysis.ref_kind.in_(("none", "carona")),
                             or_(Analysis.scored_at.is_(None),
-                                Analysis.scored_at <= cutoff))))
+                                Analysis.scored_at < cutoff))))
             .order_by(Analysis.scored_at, Analysis.id)
             .limit(limite)).scalars().all())
     if not ids:
@@ -657,9 +657,12 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
         escolhidas = fila_por_perfil(
             s, _fila_pendente(),
             [Analysis.attempts, Analysis.created_at, Analysis.id], limit)
-        lotes = _lotes(escolhidas, cfg.ai_batch_size)
+        # Guarda os IDs exatos escolhidos antes da extracao. Reconsultar por
+        # anuncio depois incluiria analises irmas ja concluidas fora do limite.
+        lotes = [(ids, [a.id for a in escolhidas if a.listing_id in ids])
+                 for ids in _lotes(escolhidas, cfg.ai_batch_size)]
         s.commit()
-    for ids in lotes:
+    for ids, analysis_ids in lotes:
         with sf() as s:
             anuncios = [lst for lst in (s.get(Listing, i) for i in ids)
                         if lst is not None]
@@ -670,11 +673,6 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
             # Ninguem atendeu: a fila fica intacta, sem tentativa queimada, e o
             # proximo ciclo remonta o mesmo lote quando a cota renovar.
             break
-        with sf() as s:
-            analysis_ids = list(s.execute(
-                select(Analysis.id).where(Analysis.listing_id.in_(ids),
-                                          Analysis.status == "done")
-                .order_by(Analysis.id)).scalars().all())
         _resolver(sf, pool, cfg, analysis_ids, enqueue, pontuar,
                   heartbeat=heartbeat)
     return feitos
