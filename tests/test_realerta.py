@@ -10,7 +10,7 @@ from datetime import timedelta
 from app.ai.analyze import _price_drop_action, handle_price_drop
 from app.ai.score import SCORE_VERSION
 from app.db import utcnow
-from app.models import Analysis, Notification, Search
+from app.models import Analysis, Listing, Notification, Search
 from app.sweeps import run_baseline, run_full_sweep
 from tests.factories import make_listing, make_search
 from tests.fakes import FakePool, FakeWallapopClient, item, nota_fixa
@@ -314,6 +314,8 @@ def test_queda_fatiada_realerta_contra_o_preco_do_ultimo_envio(sf, cfg):
         assert handle_price_drop(s, cfg, listing, 100.0,
                                  pontuar=nota_fixa(85)) == 0
         # segunda fatia: -6.4% sobre 94, mas -12% sobre o preco ALERTADO
+        # O adaptador fecha a sessao antes da rede; recarrega para nova coleta.
+        listing = s.get(Listing, listing.id)
         listing.price = 88.0
         assert handle_price_drop(s, cfg, listing, 94.0,
                                  pontuar=nota_fixa(85)) == 1

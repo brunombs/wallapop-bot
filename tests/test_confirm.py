@@ -106,7 +106,7 @@ class TestConfirmBatch:
         listing, analysis = _item(sf)
         pool = FakePool([[_resposta(listing.id, False,
                                     motivo="texto diz M1, identificado M4")]])
-        confirm_batch(sf, pool, cfg, [(listing, analysis)])
+        confirm_batch(sf, pool, cfg, [(listing.id, analysis.id)])
         with sf() as s:
             saved = s.get(Analysis, analysis.id)
             assert saved.deal_confirmed is False
@@ -117,7 +117,7 @@ class TestConfirmBatch:
     def test_veto_sem_motivo_declarado_grava_o_padrao(self, sf, cfg):
         listing, analysis = _item(sf)
         pool = FakePool([[_resposta(listing.id, False)]])
-        confirm_batch(sf, pool, cfg, [(listing, analysis)])
+        confirm_batch(sf, pool, cfg, [(listing.id, analysis.id)])
         with sf() as s:
             from app.ai.confirm import SEM_MOTIVO_DECLARADO
 
@@ -128,7 +128,7 @@ class TestConfirmBatch:
         pool = FakePool([[_resposta(listing.id, True,
                                     verdict="otimo preco, sem defeitos",
                                     risk_flags=["descricao curta"])]])
-        confirm_batch(sf, pool, cfg, [(listing, analysis)])
+        confirm_batch(sf, pool, cfg, [(listing.id, analysis.id)])
         with sf() as s:
             saved = s.get(Analysis, analysis.id)
             assert saved.deal_confirmed is True
@@ -143,7 +143,7 @@ class TestConfirmBatch:
     def test_omissao_na_resposta_e_fail_open(self, sf, cfg):
         listing, analysis = _item(sf)
         pool = FakePool([[]])  # o lote inteiro saiu omitido
-        confirm_batch(sf, pool, cfg, [(listing, analysis)])
+        confirm_batch(sf, pool, cfg, [(listing.id, analysis.id)])
         with sf() as s:
             saved = s.get(Analysis, analysis.id)
             assert saved.deal_confirmed is None
@@ -153,7 +153,7 @@ class TestConfirmBatch:
         listing, analysis = _item(sf)
         # `confirmado` como string, nao booleano: fora do contrato.
         pool = FakePool([[{"id": listing.id, "confirmado": "nao"}]])
-        confirm_batch(sf, pool, cfg, [(listing, analysis)])
+        confirm_batch(sf, pool, cfg, [(listing.id, analysis.id)])
         with sf() as s:
             saved = s.get(Analysis, analysis.id)
             assert saved.deal_confirmed is None
@@ -166,7 +166,7 @@ class TestConfirmBatch:
         listing, analysis = _item(sf)
         pool = FakePool([AllProvidersExhausted("cota do dia esgotada")])
         try:
-            confirm_batch(sf, pool, cfg, [(listing, analysis)])
+            confirm_batch(sf, pool, cfg, [(listing.id, analysis.id)])
             assert False, "deveria propagar"
         except AllProvidersExhausted:
             pass
@@ -179,7 +179,7 @@ class TestConfirmBatch:
         listing, analysis = _item(sf)
         pool = FakePool([MalformedResponse("fake-confirm", "sem json")])
         try:
-            confirm_batch(sf, pool, cfg, [(listing, analysis)])
+            confirm_batch(sf, pool, cfg, [(listing.id, analysis.id)])
             assert False, "deveria propagar"
         except MalformedResponse:
             pass
@@ -189,7 +189,7 @@ class TestConfirmBatch:
         nem o prompt nem o schema do juiz o carregam."""
         listing, analysis = _item(sf, score=97)
         pool = FakePool([[_resposta(listing.id, True)]])
-        confirm_batch(sf, pool, cfg, [(listing, analysis)])
+        confirm_batch(sf, pool, cfg, [(listing.id, analysis.id)])
         assert "97" not in pool.calls[0]["user"]
         assert "score" not in pool.calls[0]["schema"]["items"]["properties"]
 
@@ -207,7 +207,7 @@ class TestConfirmBatch:
             assert saved.deal_confirmed is None  # o selo caiu
 
         pool = FakePool([[_resposta(listing.id, True, verdict="confirmado de novo")]])
-        confirm_batch(sf, pool, cfg, [(listing, analysis)])
+        confirm_batch(sf, pool, cfg, [(listing.id, analysis.id)])
         assert len(pool.calls) == 1  # o juiz de fato rodou de novo
         with sf() as s:
             saved = s.get(Analysis, analysis.id)

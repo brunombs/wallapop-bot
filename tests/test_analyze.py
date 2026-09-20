@@ -409,7 +409,8 @@ def test_vinculo_novo_alerta_sem_gastar_ia(sf):
                        score=90, profile_key="iphone", deal_confirmed=True))
         segunda = make_search(s, profile_key="iphone")
         s.flush()
-        assert notificar_vinculo_novo(s, listing, segunda,
+        s.commit()
+        assert notificar_vinculo_novo(sf, listing.id, segunda.id,
                                       enqueue=recorder) is True
     assert recorder.calls[0]["score"] == 90
 
@@ -425,7 +426,7 @@ def test_vinculo_novo_alerta_abaixo_do_teto_sem_mediana(sf):
                        score=None, variant_key="iphone_12_pro_128",
                        deal_confirmed=True))
         s.commit()
-        assert notificar_vinculo_novo(s, listing, search,
+        assert notificar_vinculo_novo(sf, listing.id, search.id,
                                       enqueue=EnqueueRecorder()) is True
 
 
@@ -442,8 +443,9 @@ def test_vinculo_novo_sem_decisao_passa_pelo_juiz_antes_de_alertar(sf, cfg):
         pool = FakePool([[{"id": listing.id, "confirmado": False,
                           "motivo": "retrato inconsistente"}]])
 
+        s.commit()
         assert notificar_vinculo_novo(
-            s, listing, segunda, enqueue=recorder, pool=pool, cfg=cfg) is False
+            sf, listing.id, segunda.id, enqueue=recorder, pool=pool, cfg=cfg) is False
         saved = s.query(Analysis).filter_by(listing_id=listing.id).one()
         assert saved.deal_confirmed is False
 
@@ -461,7 +463,8 @@ def test_vinculo_novo_respeita_veto_do_juiz(sf):
                        score=90, profile_key="iphone", deal_confirmed=False))
         segunda = make_search(s, profile_key="iphone")
         s.flush()
-        assert notificar_vinculo_novo(s, listing, segunda,
+        s.commit()
+        assert notificar_vinculo_novo(sf, listing.id, segunda.id,
                                       enqueue=recorder) is False
     assert recorder.calls == []
 
@@ -711,10 +714,10 @@ def test_resolver_fecha_sessao_antes_de_confirmar_e_enfileira_lotes_curtos(sf, c
 
     def confirmar(factory, pool, config, candidatos):
         assert not abertas
-        confirmacoes.extend(a.id for _listing, a in candidatos)
+        confirmacoes.extend(analysis_id for _listing_id, analysis_id in candidatos)
         with factory() as session:
-            for _listing, analysis in candidatos:
-                session.get(Analysis, analysis.id).deal_confirmed = True
+            for _listing_id, analysis_id in candidatos:
+                session.get(Analysis, analysis_id).deal_confirmed = True
             session.commit()
 
     def enfileirar(session, listing, analysis, reason, search):

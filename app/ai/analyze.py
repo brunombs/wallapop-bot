@@ -8,17 +8,18 @@ por busca vinculada).
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import and_, or_, select
 
-from app.ai.confirm import confirm_batch, confirm_in_session
+from app.ai.confirm import confirm_batch
 from app.ai.extract import esquecer_o_juiz, extract_batch
 from app.ai.portao import no_alvo
 from app.ai.providers import AllProvidersExhausted
 from app.ai.score import SCORE_VERSION, rescore, score_analysis
 from app.config import Config
-from app.db import utcnow
+from app.db import make_session_factory, utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
 
 logger = logging.getLogger(__name__)
@@ -321,49 +322,31 @@ def _queda_do_par(notif: Notification | None, listing: Listing,
     return 100 * (notif.price_at - listing.price) / notif.price_at
 
 
-def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
-                      enqueue=None, pontuar=None, pool=None) -> int | None:
-    """Queda de preco e o sinal mais forte de oportunidade. Porte de
-    reaberturas.py:handle_price_drops da OLX (T1.16).
+@dataclass(frozen=True)
+class PriceDropWork:
+    listing_id: str
+    previous_price: float
 
-    So atua quando o anuncio JA TEM RETRATO (uma `Analysis` concluida):
-    devolve `None` quando nao ha nenhuma, e quem chama sabe que este anuncio
-    continua no caminho caro da extracao normal (a T1.16 nao muda isso, so o
-    que acontece DEPOIS que ele ja foi extraido uma vez).
 
-    Com retrato pronto, a REPONTUACAO e de graca (`score_analysis`, sem IA).
-    Se alguma busca puder receber o novo preco, a confirmacao premium roda
-    antes de reabrir o alerta na MESMA linha de `Notification` por par (indice
-    unico da migracao 007), nunca duplicando.
-    """
-    if enqueue is None:
-        from app.telegram import enqueue_alert as enqueue
-    if pontuar is None:
-        pontuar = score_analysis
-
-    analysis = session.execute(
-        select(Analysis).where(Analysis.listing_id == listing.id,
+def _ultima_concluida(session, listing_id):
+    return session.execute(
+        select(Analysis).where(Analysis.listing_id == listing_id,
                                Analysis.status == "done")
         .order_by(Analysis.id.desc()).limit(1)).scalars().first()
-    if analysis is None:
+
+
+def prepare_price_drop(session, cfg: Config, listing: Listing,
+                       previous_price: float | None) -> PriceDropWork | None:
+    """Registra trabalho sem rede; sem retrato, a coleta pode pedir extracao."""
+    if (not previous_price or listing.price >= previous_price
+            or _ultima_concluida(session, listing.id) is None):
         return None
+    return PriceDropWork(listing.id, previous_price)
 
-    drop_pct = 100 * (prev_price - listing.price) / prev_price
-    # Preco novo, negocio novo: selo e veto velhos nao valem mais. Zerado de
-    # forma INCONDICIONAL (porte literal do handle_price_drops da OLX), ao
-    # contrario do `rescore`/`invalida_confirmacao_se_o_retrato_mudou`, que
-    # so invalida quando o retrato de fato mudou: aqui o que mudou e o
-    # PRECO, nao a identificacao, e mesmo assim o selo (que e sobre o preco
-    # ja ter sido julgado bom) deixa de valer.
-    esquecer_o_juiz(analysis)
-    pontuar(session, cfg, listing, analysis)  # gratis: so estatistica
-    # NAO ha mais `if analysis.score is None: return 0` aqui. Desde a spec dos
-    # alvos de compra, `score is None` significa "nao sei o preco de mercado",
-    # e abaixo do teto ha o que dizer mesmo assim. Quem decide e o portao
-    # (`should_notify` -> `no_alvo`), uma vez por busca, mais abaixo.
 
-    count = 0
-    confirmacao_tentada = False
+def _candidaturas_da_queda(session, listing, analysis, previous_price):
+    drop_pct = 100 * (previous_price - listing.price) / previous_price
+    candidatos = []
     for search in buscas_vinculadas(session, listing.id):
         if not search.notify_enabled:  # sensor nunca realerta (T1.15)
             continue
@@ -377,24 +360,85 @@ def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
             continue
         if not should_notify(session, listing, search, analysis):
             continue
-        if not confirmacao_tentada:
-            try:
-                confirm_in_session(session, pool, cfg, [(listing, analysis)])
-            except Exception as exc:  # noqa: BLE001 - fail-open por decisao
-                logger.warning("Confirmacao premium indisponivel na queda de preco "
-                               "do anuncio %s: %s", listing.id,
-                               _porque_faltou_o_juiz(exc))
-            confirmacao_tentada = True
-        if analysis.deal_confirmed is False:
+        candidatos.append((search.id, action))
+    return candidatos
+
+
+def _repontuar_queda(sf, cfg, work, pontuar):
+    with sf() as s:
+        listing = s.get(Listing, work.listing_id)
+        analysis = _ultima_concluida(s, work.listing_id)
+        if (listing is None or analysis is None
+                or listing.price >= work.previous_price):
+            return None
+        # Preco novo invalida selo, veto e prosa, mas nao o contador de uso.
+        esquecer_o_juiz(analysis)
+        pontuar(s, cfg, listing, analysis)
+        candidatos = _candidaturas_da_queda(
+            s, listing, analysis, work.previous_price)
+        analysis_id = analysis.id
+        s.commit()
+        return analysis_id if candidatos else None
+
+
+def finish_price_drops(sf, pool, cfg: Config, works: list[PriceDropWork],
+                       *, enqueue=None, pontuar=None) -> int:
+    """Repontua, fecha a sessao, confirma e reavalia cada par antes de avisar."""
+    if enqueue is None:
+        from app.telegram import enqueue_alert as enqueue
+    if pontuar is None:
+        pontuar = score_analysis
+    count = 0
+    # Uma pagina pode repetir o mesmo anuncio. O primeiro preco anterior e
+    # a origem da queda; cada par so e enfileirado uma vez.
+    por_anuncio = {}
+    for work in works:
+        por_anuncio.setdefault(work.listing_id, work)
+    for work in por_anuncio.values():
+        analysis_id = _repontuar_queda(sf, cfg, work, pontuar)
+        if analysis_id is None:
             continue
-        enqueue(session, listing, analysis,
-               reason=("new" if action == "enqueue" else "price_drop"),
-               search=search, realert=(action == "realert"))
-        count += 1
+        try:
+            confirm_batch(sf, pool, cfg, [(work.listing_id, analysis_id)],
+                          immediate=True)
+        except Exception as exc:  # noqa: BLE001 - fail-open por decisao
+            logger.warning("Confirmacao premium indisponivel na queda de preco "
+                           "do anuncio %s: %s", work.listing_id,
+                           _porque_faltou_o_juiz(exc))
+        with sf() as s:
+            listing = s.get(Listing, work.listing_id)
+            analysis = _ultima_concluida(s, work.listing_id)
+            if (listing is None or analysis is None or analysis.id != analysis_id
+                    or analysis.deal_confirmed is False
+                    or listing.price >= work.previous_price):
+                continue
+            for search_id, action in _candidaturas_da_queda(
+                    s, listing, analysis, work.previous_price):
+                enqueue(s, listing, analysis,
+                        reason=("new" if action == "enqueue" else "price_drop"),
+                        search=s.get(Search, search_id), realert=action == "realert")
+                count += 1
+            s.commit()
     return count
 
 
-def notificar_vinculo_novo(session, listing: Listing, search: Search,
+def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
+                      enqueue=None, pontuar=None, pool=None) -> int | None:
+    """Adaptador legado: persiste e fecha a coleta antes de confirmar.
+
+    Chamadores que acumulam anuncios devem usar prepare/finish_price_drops.
+    Sem retrato pronto continua devolvendo None, para pedir extracao.
+    """
+    work = prepare_price_drop(session, cfg, listing, prev_price)
+    if work is None:
+        return None
+    sf = make_session_factory(session.get_bind())
+    session.commit()
+    session.close()
+    return finish_price_drops(sf, pool, cfg, [work], enqueue=enqueue, pontuar=pontuar)
+
+
+def notificar_vinculo_novo(sf, listing_id: str, search_id: int,
                            enqueue=None, pool=None, cfg: Config | None = None) -> bool:
     """Aplica uma busca nova ao retrato existente, sem repetir a extracao.
 
@@ -409,30 +453,39 @@ def notificar_vinculo_novo(session, listing: Listing, search: Search,
     """
     if enqueue is None:
         from app.telegram import enqueue_alert as enqueue
-    analysis = session.execute(
-        select(Analysis)
-        .where(Analysis.listing_id == listing.id, Analysis.status == "done")
-        .order_by(Analysis.id.desc()).limit(1)).scalars().first()
-    if analysis is None:
-        return False
-    if not should_notify(session, listing, search, analysis):
-        return False
+    with sf() as session:
+        analysis = _ultima_concluida(session, listing_id)
+        listing = session.get(Listing, listing_id)
+        search = session.get(Search, search_id)
+        if (analysis is None or listing is None or search is None
+                or not should_notify(session, listing, search, analysis)):
+            return False
+        analysis_id = analysis.id
+        precisa_confirmar = analysis.deal_confirmed is None
     # Um selo existente vale para todas as buscas do mesmo anuncio/retrato.
     # Sem decisao, este novo vinculo e uma candidatura nova e precisa tentar o
     # juiz antes de entrar na fila. Falha do juiz continua fail-open.
-    if analysis.deal_confirmed is None:
+    if precisa_confirmar:
         try:
-            confirm_in_session(session, pool, cfg, [(listing, analysis)])
+            confirm_batch(sf, pool, cfg, [(listing_id, analysis_id)], immediate=True)
         except Exception as exc:  # noqa: BLE001 - fail-open por decisao
             logger.warning("Confirmacao premium indisponivel no novo vinculo "
-                           "do anuncio %s: %s", listing.id,
+                           "do anuncio %s: %s", listing_id,
                            _porque_faltou_o_juiz(exc))
-    if analysis.deal_confirmed is False:
-        return False
     # Para esta busca o anuncio e novidade, qualquer que tenha sido o gatilho da
     # analise que a outra busca ja pagou.
-    enqueue(session, listing, analysis, reason="new", search=search)
-    return True
+    with sf() as session:
+        analysis = _ultima_concluida(session, listing_id)
+        listing = session.get(Listing, listing_id)
+        search = session.get(Search, search_id)
+        if (analysis is None or analysis.id != analysis_id
+                or listing is None or search is None
+                or analysis.deal_confirmed is False
+                or not should_notify(session, listing, search, analysis)):
+            return False
+        enqueue(session, listing, analysis, reason="new", search=search)
+        session.commit()
+        return True
 
 
 def _fechar_sem_ia(session, motivo: str, heartbeat=None) -> int:
@@ -546,7 +599,7 @@ def _resolver(sf, pool, cfg: Config, ids: list[int], enqueue, pontuar,
         # retrato recarregado e nenhuma sessao externa permanece aberta.
         with sf() as s:
             candidatos = list(s.execute(
-                select(Listing, Analysis)
+                select(Listing.id, Analysis.id)
                 .join(Analysis, Analysis.listing_id == Listing.id)
                 .where(Analysis.id.in_(candidatos_ids), Analysis.status == "done")
                 .order_by(Analysis.id)).all())

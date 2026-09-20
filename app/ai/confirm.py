@@ -307,20 +307,8 @@ def _por_id(resultados, esperados: set[str]) -> dict[str, dict]:
     return por_id
 
 
-def confirm_in_session(session: Session, pool, cfg: Config,
-                       items: list[tuple[Listing, Analysis]]) -> None:
-    """Confirma candidatos usando a sessao que ja contem suas alteracoes.
-
-    Este e o portao para caminhos sincronos, como queda de preco e vinculo
-    novo. Neles o novo preco ou vinculo ainda pode estar sem commit, portanto
-    abrir outra sessao faria o juiz ler um retrato antigo do anuncio.
-    """
-    if not items:
-        return
-    prompt = prompt_de_confirmacao(session, cfg, items)
-    result, model = pool.complete_json(
-        pool.chain_confirm, _SYSTEM_PROMPT, prompt,
-        response_schema=CONFIRMATION_SCHEMA)
+def _aplicar_confirmacao(items: list[tuple[Listing, Analysis]], result, model) -> None:
+    """Aplica a resposta ja recebida, sem fazer rede dentro da sessao."""
     if isinstance(result, dict):
         result = [result]
     by_id = _por_id(result, {lst.id for lst, _an in items})
@@ -358,7 +346,8 @@ def confirm_in_session(session: Session, pool, cfg: Config,
                         analysis.confirm_reason, listing.id)
 
 
-def confirm_batch(sf, pool, cfg: Config, items: list[tuple[Listing, Analysis]]) -> None:
+def confirm_batch(sf, pool, cfg: Config, items: list[tuple[str, int]],
+                  *, immediate: bool = False) -> None:
     """Confirmacao premium de quem VAI ser enviado (1 chamada, cadeia de confirmacao).
 
     ADR 0026 da OLX: a ultima checagem antes do alerta. O juiz re-le o anuncio
@@ -373,25 +362,45 @@ def confirm_batch(sf, pool, cfg: Config, items: list[tuple[Listing, Analysis]]) 
     do contrato (`confirmado` que nao e booleano), fica sem decisao (None),
     que e o MESMO caminho do fail-open: omissao nao e veto.
 
-    Re-seleciona `Listing`/`Analysis` por id DENTRO da propria sessao (mesmo
-    padrao de `extract_batch`): os objetos que chegam em `items` podem vir de
-    uma sessao que ja fechou.
+    Recebe apenas ids. Prepara o prompt e fecha a sessao antes da rede;
+    depois recarrega os mesmos ids para aplicar a resposta. Quedas e novos
+    vinculos preservam a confirmacao imediata, sem espera por lote.
     """
     if not items:
         return
-    if _esperar_para_juntar(pool, items, utcnow()):
-        logger.info(
-            "Confirmacao premium: %d candidato(s) aguardam lote maior (cota apertada)",
-            len(items))
+    prepared = _preparar_confirmacao(sf, pool, cfg, items, immediate)
+    if prepared is None:
         return
+    prompt, ids = prepared
+    result, model = pool.complete_json(
+        pool.chain_confirm, _SYSTEM_PROMPT, prompt,
+        response_schema=CONFIRMATION_SCHEMA)
+    with sf() as s:
+        pares = []
+        for listing_id, analysis_id in ids:
+            listing = s.get(Listing, listing_id)
+            analysis = s.get(Analysis, analysis_id)
+            if listing is not None and analysis is not None:
+                pares.append((listing, analysis))
+        _aplicar_confirmacao(pares, result, model)
+        s.commit()
+
+
+def _preparar_confirmacao(sf, pool, cfg, items, immediate):
+    """Entidades ORM ficam nesta etapa; apenas prompt e ids saem dela."""
     with sf() as s:
         pares: list[tuple[Listing, Analysis]] = []
-        for lst, an in items:
-            listing = s.get(Listing, lst.id)
-            analysis = s.get(Analysis, an.id)
+        for listing_id, analysis_id in dict.fromkeys(items):
+            listing = s.get(Listing, listing_id)
+            analysis = s.get(Analysis, analysis_id)
             if listing is not None and analysis is not None:
                 pares.append((listing, analysis))
         if not pares:
-            return
-        confirm_in_session(s, pool, cfg, pares)
-        s.commit()
+            return None
+        if not immediate and _esperar_para_juntar(pool, pares, utcnow()):
+            logger.info(
+                "Confirmacao premium: %d candidato(s) aguardam lote maior (cota apertada)",
+                len(pares))
+            return None
+        return (prompt_de_confirmacao(s, cfg, pares),
+                [(listing.id, analysis.id) for listing, analysis in pares])

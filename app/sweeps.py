@@ -9,7 +9,9 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.ai.analyze import handle_price_drop, notificar_vinculo_novo
+from app.ai.analyze import (
+    PriceDropWork, finish_price_drops, notificar_vinculo_novo, prepare_price_drop,
+)
 from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, PricePoint, Search
@@ -221,7 +223,7 @@ def _tem_retrato(session: Session, listing_id: str) -> bool:
 
 def queda_de_preco(session: Session, cfg: Config, listing: Listing,
                    prev_price: float | None, drop_threshold: float,
-                   pool=None) -> int:
+                   works: list[PriceDropWork]) -> int:
     """A queda de preco, tratada IGUAL nos tres caminhos que a observam.
 
     Os tres sao a varredura completa, a incremental e o detalhe re-buscado, e
@@ -236,13 +238,15 @@ def queda_de_preco(session: Session, cfg: Config, listing: Listing,
     caminho caro da extracao, e so acima do limiar da busca (`price_drop_pct`),
     porque ai a queda esta pagando uma requisicao de IA.
 
-    Devolve quantas quedas contam para o resultado da varredura.
+    Acumula confirmacoes para depois do commit/close. Devolve apenas as
+    quedas que ja enfileiraram extracao nesta sessao.
     """
     if not prev_price or listing.price >= prev_price:
         return 0
-    tratadas = handle_price_drop(session, cfg, listing, prev_price, pool=pool)
-    if tratadas is not None:
-        return tratadas
+    work = prepare_price_drop(session, cfg, listing, prev_price)
+    if work is not None:
+        works.append(work)
+        return 0
     drop_pct = 100 * (prev_price - listing.price) / prev_price
     if (drop_pct >= drop_threshold
             and enfileirar_analise(session, listing, "price_drop")):
@@ -368,7 +372,7 @@ def apply_detail(listing: Listing, detail: dict) -> float | None:
 
 
 def _aplica_detalhes(session: Session, cfg: Config, fetched: dict[str, dict],
-                     drop_threshold: float, pool=None) -> int:
+                     drop_threshold: float, works: list[PriceDropWork]) -> int:
     """Aplica os detalhes buscados e devolve quantas quedas eles revelaram.
 
     O detalhe traz o preco de dentro do anuncio, que as vezes ja caiu enquanto
@@ -388,7 +392,7 @@ def _aplica_detalhes(session: Session, cfg: Config, fetched: dict[str, dict],
         if anterior is not None:
             session.add(PricePoint(listing_id=listing.id, price=listing.price))
             quedas += queda_de_preco(session, cfg, listing, anterior,
-                                     drop_threshold, pool=pool)
+                                     drop_threshold, works)
     return quedas
 
 
@@ -476,14 +480,8 @@ def _notifica_vinculos_existentes(sf, search_id: int,
     """Enfileira alertas do vinculo; a fila persistida completa o vendedor."""
     if not listing_ids:
         return
-    with sf() as s:
-        search = s.get(Search, search_id)
-        for listing_id in dict.fromkeys(listing_ids):
-            listing = s.get(Listing, listing_id)
-            if listing is not None:
-                notificar_vinculo_novo(
-                    s, listing, search, pool=pool, cfg=cfg)
-        s.commit()
+    for listing_id in dict.fromkeys(listing_ids):
+        notificar_vinculo_novo(sf, listing_id, search_id, pool=pool, cfg=cfg)
 
 
 def run_incremental(sf, client, search_id: int, cfg: Config,
@@ -504,6 +502,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
         pages += 1
         to_fetch: list[str] = []
         vinculos_para_notificar: list[str] = []
+        works: list[PriceDropWork] = []
         topo_encerrado = False
         with sf() as s:
             search = s.get(Search, search_id)
@@ -516,7 +515,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
                     # completa uma vez ao dia, e o combo bump+rebaja (o padrao
                     # mais comum do Wallapop) passa primeiro por este laco.
                     queda_de_preco(s, cfg, listing, prev_price, drop_threshold,
-                                   pool=pool)
+                                   works)
                 if vinculo_novo:
                     # Novo para esta busca, mesmo que o anuncio ja fosse
                     # conhecido por outra: o streak recomeca aqui.
@@ -557,6 +556,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
                 _grava_cursor_incremental(search, continuation, proxima_origem)
             search.last_incremental_at = utcnow()
             s.commit()
+        finish_price_drops(sf, pool, cfg, works)
         fetched: dict[str, dict] = {}
         for listing_id in to_fetch:
             det = _fetch_detail_safe(client, listing_id)
@@ -567,9 +567,11 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
             # 600 s do watchdog, que entao mata o processo em ciclo.
             _bate(heartbeat)
         if fetched:
+            works = []
             with sf() as s:
-                _aplica_detalhes(s, cfg, fetched, drop_threshold, pool=pool)
+                _aplica_detalhes(s, cfg, fetched, drop_threshold, works)
                 s.commit()
+            finish_price_drops(sf, pool, cfg, works)
         _notifica_vinculos_existentes(
             sf, search_id, vinculos_para_notificar, pool, cfg)
         _bate(heartbeat)
@@ -700,6 +702,7 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
         to_fetch: list[str] = []
         vinculos_para_notificar: list[str] = []
         rebuscar: list[str] = []
+        works: list[PriceDropWork] = []
         with sf() as s:
             search = s.get(Search, search_id)
             if result.pages == 1 and not retomada:
@@ -728,12 +731,13 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
                 # reutilizando a linha existente (T1.16). Sem retrato nenhum
                 # (ex: veio de baseline silencioso), cai no caminho de extracao.
                 result.drops += queda_de_preco(s, cfg, listing, prev_price,
-                                               drop_threshold, pool=pool)
+                                               drop_threshold, works)
             # O que sobrou do orcamento vai para os detalhes vencidos.
             for listing_id in rebuscar[:max(0, details_left)]:
                 details_left -= 1
                 to_fetch.append(listing_id)
             s.commit()
+        result.drops += finish_price_drops(sf, pool, cfg, works)
         fetched: dict[str, dict] = {}
         for listing_id in to_fetch:
             det = _fetch_detail_safe(client, listing_id)
@@ -744,10 +748,12 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
             # 600 s do watchdog, que entao mata o processo em ciclo.
             _bate(heartbeat)
         if fetched:
+            works = []
             with sf() as s:
                 result.drops += _aplica_detalhes(
-                    s, cfg, fetched, drop_threshold, pool=pool)
+                    s, cfg, fetched, drop_threshold, works)
                 s.commit()
+            result.drops += finish_price_drops(sf, pool, cfg, works)
         _notifica_vinculos_existentes(
             sf, search_id, vinculos_para_notificar, pool, cfg)
         with sf() as s:
