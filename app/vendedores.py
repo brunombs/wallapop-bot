@@ -33,7 +33,7 @@ from sqlalchemy import select
 
 from app import limites
 from app.ai.vendedor import SUSPEITO, avalia_vendedor, precisa_das_vendas
-from app.db import utcnow
+from app.db import MADRID, utcnow
 from app.models import Listing, Seller
 from app.wallapop.client import WallapopBlocked, WallapopError, WallapopNotFound
 
@@ -180,9 +180,14 @@ def consulta_vendedor(sf, client, seller_id: str | None, *,
     """
     if not seller_id:
         return ResultadoVendedor("missing_id", seller_id)
-    # Sem relogio explicito, a janela de consumo segue Madrid, como o
-    # cliente contado; a idade e o cache continuam no UTC do banco.
-    agora_cota = agora
+    # `agora` explicito e o relogio UTC da agenda; a janela de consumo continua
+    # no dia civil de Madrid. Idade e cache seguem no UTC do banco.
+    if agora is None:
+        agora_cota = None
+    else:
+        instante_cota = (agora if agora.tzinfo is not None
+                          else agora.replace(tzinfo=timezone.utc))
+        agora_cota = instante_cota.astimezone(MADRID)
     agora = agora or utcnow()
     visto_em = agora
     retrato = None

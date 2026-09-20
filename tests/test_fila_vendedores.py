@@ -1,5 +1,5 @@
 """A fila persiste prazo e tentativas sem segurar sessao durante a rede."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -399,6 +399,36 @@ def test_fila_cota_usa_dia_de_madrid(sf, monkeypatch):
     with sf() as s:
         assert s.get(Notification, nid).seller_error_kind == "not_found"
         assert limites.resta_vendedores(s) == 1199
+
+
+@pytest.mark.parametrize("operacao", ["fila", "backfill"])
+def test_agora_explicito_utc_mantem_cota_no_dia_de_madrid(sf, monkeypatch,
+                                                          operacao):
+    """Um relogio UTC da agenda nao pode manter a cota no dia anterior."""
+    import app.fila_vendedores as fila
+    from app.worker import _ClienteContado
+
+    agenda_utc = datetime(2026, 9, 3, 22, 30)
+    madrugada_madrid = datetime(2026, 9, 4, 0, 30)
+    monkeypatch.setattr(limites, "now_madrid", lambda: madrugada_madrid)
+    with sf() as s:
+        limites.registrar_consumo(s, vendedores=1200,
+                                  agora=datetime(2026, 9, 3, 23, 30))
+        if operacao == "fila":
+            waiting_notification(sf, agenda_utc)
+        else:
+            make_listing(s, make_search(s), seller_id="seller-1")
+        s.commit()
+
+    client = FakeWallapopClient()
+    if operacao == "fila":
+        fila.processar_fila_vendedores(sf, _ClienteContado(client, sf),
+                                       agora=agenda_utc)
+    else:
+        fila.backfill_um_vendedor(sf, _ClienteContado(client, sf),
+                                  agora=agenda_utc)
+
+    assert client.seller_calls == ["seller-1"]
 
 
 def test_retry_de_stats_preserva_idade_e_mostra_no_alerta(sf):
