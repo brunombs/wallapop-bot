@@ -112,10 +112,32 @@ o dashboard não tem login.
     .venv/bin/python -m pytest      # suite de testes
     .venv/bin/python -m pytest -m smoke   # valida a API real do Wallapop
 
-Os tetos diários padrão são 5.000 páginas, 2.000 detalhes e 800 vendedores.
-O grupo de erros recebe avisos únicos ao atingir 80% e 100% dos dois últimos.
-Um 403/429 do Wallapop também avisa imediatamente, reduz o ritmo e não repete
-o alerta durante o mesmo episódio, mesmo que o container reinicie.
+Os tetos diários padrão são 5.000 páginas, 2.000 detalhes e **1.200 consultas
+de vendedor**. Destas, 400 ficam reservadas para alertas novos: o preenchimento
+do histórico só usa a sobra, para não deixar uma boa oportunidade sem retrato
+do vendedor. O grupo de erros recebe avisos únicos ao atingir 80% e 100% dos
+dois últimos. Um 403/429 do Wallapop também avisa imediatamente, reduz o ritmo
+e não repete o alerta durante o mesmo episódio, mesmo que o container reinicie.
+
+### Filas e recuperação de alertas
+
+Quando um alerta precisa consultar o vendedor, ele percorre
+`waiting_seller -> pending -> sending -> sent`: espera o retrato do vendedor,
+fica pronto para envio, reserva o envio antes de falar com o Telegram e só
+então é confirmado como enviado. A espera não passa de dois minutos; falha
+temporária, conta removida e cota esgotada aparecem com um motivo claro na
+mensagem.
+
+Se o Telegram pode ter aceitado a mensagem, mas o bot não conseguiu gravar a
+confirmação, a linha fica em `delivery_unknown`. Esse estado nunca é reenviado
+automaticamente, porque duplicar um alerta é pior que pedir conferência. Na
+página Sistema, revise o caso e escolha **Marcar como enviado** (não faz novo
+envio) ou **Tentar enviar novamente** (volta a `pending` para uma tentativa
+explícita).
+
+Análises sem preço de referência não entram em repontuação contínua: depois de
+uma tentativa, aguardam seis horas. Análises ainda sem nota e versões novas da
+regra de score continuam tendo prioridade.
 
 ## Perguntas frequentes
 
