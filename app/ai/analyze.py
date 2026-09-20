@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 
 from app.ai.confirm import confirm_batch, confirm_in_session
 from app.ai.extract import esquecer_o_juiz, extract_batch
@@ -36,6 +36,7 @@ ESPERA_POR_DETALHE_MIN = 15
 # worker roda a cada 5 s e o acervo de producao tem dezenas de milhares de
 # linhas: sem teto, este passo sozinho passaria o ciclo inteiro no banco.
 REPONTUACAO_POR_CICLO = 50
+REPONTUACAO_COOLDOWN = timedelta(hours=6)
 
 # Volta atual do revezamento entre perfis, para deslocar quem comeca. So importa
 # quando o limite e menor que o numero de perfis (orcamento quase esgotado): sem
@@ -511,7 +512,7 @@ def _candidatos_a_confirmar(session, analises: list[Analysis]) -> list[tuple[Lis
     return candidatos
 
 
-def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar,
+def _resolver(sf, pool, cfg: Config, ids: list[int], enqueue, pontuar,
               heartbeat=None) -> None:
     """Pontua, confirma (o portao premium da T1.14) e notifica o que o lote
     acabou de extrair.
@@ -521,20 +522,34 @@ def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar,
     score de `pontuar` ja esta gravado e nao muda aqui), e um juiz
     indisponivel nunca impede o alerta (fail-open, T1.14).
     """
-    with sf() as s:
-        analises = s.execute(
-            select(Analysis).where(Analysis.listing_id.in_(ids),
-                                   Analysis.status == "done")
-            .order_by(Analysis.id)).scalars().all()
-        for analysis in analises:
-            if heartbeat is not None:
-                heartbeat()
+    ids = sorted(set(ids))
+    candidatos_ids: list[int] = []
+    for analysis_id in ids:
+        if heartbeat is not None:
+            heartbeat()
+        # A estatistica consulta o banco, mas nenhuma transacao de escrita
+        # atravessa a pontuacao do proximo anuncio.
+        with sf() as s:
+            analysis = s.get(Analysis, analysis_id)
+            if analysis is None or analysis.status != "done":
+                continue
             listing = s.get(Listing, analysis.listing_id)
+            if listing is None:
+                continue
             pontuar(s, cfg, listing, analysis)
-        s.commit()
-        candidatos = _candidatos_a_confirmar(s, analises)
+            s.commit()
+            if analysis.status == "done" and _candidatos_a_confirmar(s, [analysis]):
+                candidatos_ids.append(analysis_id)
 
-    if candidatos:
+    if candidatos_ids:
+        # Somente ids sobrevivem entre etapas; a confirmacao recebe um
+        # retrato recarregado e nenhuma sessao externa permanece aberta.
+        with sf() as s:
+            candidatos = list(s.execute(
+                select(Listing, Analysis)
+                .join(Analysis, Analysis.listing_id == Listing.id)
+                .where(Analysis.id.in_(candidatos_ids), Analysis.status == "done")
+                .order_by(Analysis.id)).all())
         try:
             confirm_batch(sf, pool, cfg, candidatos)
         except Exception as exc:  # noqa: BLE001 - fail-open por decisao (o juiz
@@ -543,31 +558,32 @@ def _resolver(sf, pool, cfg: Config, ids: list[str], enqueue, pontuar,
             logger.warning("Confirmacao premium indisponivel para %d candidato(s): %s",
                            len(candidatos), _porque_faltou_o_juiz(exc))
 
-    with sf() as s:
-        analises = s.execute(
-            select(Analysis).where(Analysis.listing_id.in_(ids),
-                                   Analysis.status == "done")
-            .order_by(Analysis.id)).scalars().all()
-        for analysis in analises:
-            if heartbeat is not None:
-                heartbeat()
-            # Sem `if analysis.score is None: continue`: o portao decide, e
-            # abaixo do teto ele fala. Ver a spec dos alvos de compra.
-            #
-            # Veto explicito: tira da fila, com motivo (T1.14). Nunca chega
-            # aqui por fail-open (fail-open e `None`, nao `False`).
-            if analysis.deal_confirmed is False:
-                continue
-            listing = s.get(Listing, analysis.listing_id)
-            for search in buscas_vinculadas(s, listing.id):
-                if not _analise_pode_notificar_busca(s, analysis, search):
+    tamanho = max(1, cfg.ai_batch_size)
+    for inicio in range(0, len(ids), tamanho):
+        with sf() as s:
+            analises = s.execute(
+                select(Analysis).where(Analysis.id.in_(ids[inicio:inicio + tamanho]),
+                                       Analysis.status == "done")
+                .order_by(Analysis.id)).scalars().all()
+            for analysis in analises:
+                if heartbeat is not None:
+                    heartbeat()
+                # Sem nota, o teto ainda pode liberar. So o veto explicito
+                # cala; juiz indisponivel continua fail-open (None).
+                if analysis.deal_confirmed is False:
                     continue
-                if should_notify(s, listing, search, analysis):
-                    reason = ("new" if analysis.trigger == "sensor_baseline"
-                              else analysis.trigger)
-                    enqueue(s, listing, analysis, reason=reason,
-                            search=search)
-        s.commit()
+                listing = s.get(Listing, analysis.listing_id)
+                if listing is None:
+                    continue
+                for search in buscas_vinculadas(s, listing.id):
+                    if not _analise_pode_notificar_busca(s, analysis, search):
+                        continue
+                    if should_notify(s, listing, search, analysis):
+                        reason = ("new" if analysis.trigger == "sensor_baseline"
+                                  else analysis.trigger)
+                        enqueue(s, listing, analysis, reason=reason,
+                                search=search)
+            s.commit()
 
 
 def repontuar_pendentes(sf, pool, cfg: Config,
@@ -589,8 +605,8 @@ def repontuar_pendentes(sf, pool, cfg: Config,
 
     TETO por ciclo e ordem por `scored_at` ASC: o ciclo do worker roda a cada
     5 s e nao pode virar uma varredura do acervo inteiro. Como cada passagem
-    reescreve `scored_at`, o rodizio cobre todo o backlog sem nunca reler o
-    mesmo pedaco.
+    reescreve `scored_at`, o rodizio cobre todo o backlog. Sem nota, cada
+    analise espera seis horas antes de tentar novamente.
 
     O ramo por VERSAO existe porque `ref_kind="ambiguous"` (o anuncio que o
     catalogo da epoca nao soube identificar) nunca era alcancado pelos dois
@@ -603,12 +619,16 @@ def repontuar_pendentes(sf, pool, cfg: Config,
         from app.telegram import enqueue_alert as enqueue
     if pontuar is None:
         pontuar = rescore
+    cutoff = utcnow() - REPONTUACAO_COOLDOWN
     with sf() as s:
         ids = list(s.execute(
-            select(Analysis.listing_id)
-            .where(Analysis.status == "done", Analysis.score.is_(None),
-                   or_(Analysis.ref_kind.in_(("none", "carona")),
-                       Analysis.score_version < SCORE_VERSION))
+            select(Analysis.id)
+            .where(Analysis.status == "done",
+                   or_(Analysis.score_version < SCORE_VERSION,
+                       and_(Analysis.score.is_(None),
+                            Analysis.ref_kind.in_(("none", "carona")),
+                            or_(Analysis.scored_at.is_(None),
+                                Analysis.scored_at <= cutoff))))
             .order_by(Analysis.scored_at, Analysis.id)
             .limit(limite)).scalars().all())
     if not ids:
@@ -650,6 +670,11 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
             # Ninguem atendeu: a fila fica intacta, sem tentativa queimada, e o
             # proximo ciclo remonta o mesmo lote quando a cota renovar.
             break
-        _resolver(sf, pool, cfg, ids, enqueue, pontuar,
+        with sf() as s:
+            analysis_ids = list(s.execute(
+                select(Analysis.id).where(Analysis.listing_id.in_(ids),
+                                          Analysis.status == "done")
+                .order_by(Analysis.id)).scalars().all())
+        _resolver(sf, pool, cfg, analysis_ids, enqueue, pontuar,
                   heartbeat=heartbeat)
     return feitos
