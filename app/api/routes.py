@@ -746,6 +746,19 @@ def system_page(request: Request, msg: str = ""):
             .where(Notification.status == "delivery_unknown")
             .order_by(Notification.created_at)
         ).scalars().all()
+        waiting_seller_count = s.execute(
+            select(func.count()).select_from(Notification)
+            .where(Notification.status == "waiting_seller")
+        ).scalar()
+        pending_oldest = s.execute(
+            select(func.min(Notification.created_at))
+            .where(Notification.status == "pending")
+        ).scalar()
+        pending_oldest_seconds = (
+            max(0, int((utcnow() - pending_oldest).total_seconds()))
+            if pending_oldest is not None else None)
+        seller_limit = limites.teto(s, limites.CHAVE_VENDEDORES_DIA)
+        seller_usage = max(0, seller_limit - limites.resta_vendedores(s))
         token_set = bool(get_setting(s, "telegram_token"))
         error_chat = get_setting(s, "error_chat_id")
         telegram_chat_id = get_setting(s, "telegram_chat_id")
@@ -760,6 +773,11 @@ def system_page(request: Request, msg: str = ""):
         request=request, name="system.html",
         context={"msg": msg, "backlog": backlog, "failed": failed, "ops": ops,
                  "uncertain_notifications": uncertain_notifications,
+                 "unknown_count": len(uncertain_notifications),
+                 "waiting_seller_count": waiting_seller_count,
+                 "pending_oldest_seconds": pending_oldest_seconds,
+                 "seller_usage": seller_usage, "seller_limit": seller_limit,
+                 "seller_reserved": limites.VENDEDORES_RESERVA_ALERTAS,
                  "quotas": quotas, "token_set": token_set,
                  "error_chat": error_chat, "telegram_chat_id": telegram_chat_id,
                  "telegram_topic_id": telegram_topic_id,
@@ -782,7 +800,11 @@ def resolve_uncertain_notification(request: Request, notification_id: int,
         row.error = f"resolvido manualmente: {action}"
         if action == "mark_sent":
             row.sent_at = row.sent_at or utcnow()
+        transition = (row.id, row.status, row.seller_error_kind,
+                      row.telegram_message_id)
         s.commit()
+    log.info("notification transition notification_id=%s status=%s "
+             "seller_result=%s telegram_message_id=%s", *transition)
     return _redirect("/system", "Envio incerto atualizado.")
 
 

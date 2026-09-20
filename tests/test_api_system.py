@@ -1,4 +1,6 @@
 import os
+import logging
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -6,6 +8,8 @@ import pytest
 from sqlalchemy import event
 
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
+from app import limites
+from app.db import utcnow
 from app.models import Notification
 from app.settings_store import get_setting, set_setting, set_settings
 
@@ -16,6 +20,31 @@ def test_pagina_sistema_renderiza(web):
     assert page.status_code == 200
     assert "Telegram" in page.text
     assert "Fila pendente" in page.text
+
+
+def test_pagina_sistema_mostra_cota_de_vendedores_e_filas(web):
+    """O operador ve a cota e as filas que podem atrasar um alerta."""
+    client, app = web
+    with app.state.sf() as s:
+        limites.registrar_consumo(s, vendedores=800)
+        s.add_all([
+            Notification(chat_id="-1", reason="new", text="espera",
+                         status="waiting_seller"),
+            Notification(chat_id="-1", reason="new", text="pendente",
+                         status="pending",
+                         created_at=utcnow() - timedelta(seconds=65)),
+            Notification(chat_id="-1", reason="new", text="incerto",
+                         status="delivery_unknown"),
+        ])
+        s.commit()
+
+    page = client.get("/system")
+
+    assert "Cota de vendedores hoje: 800/1200" in page.text
+    assert "Reserva para alertas: 400" in page.text
+    assert "Aguardando vendedor: 1" in page.text
+    assert "Pendente mais antigo: 1 min" in page.text
+    assert "Envios incertos: 1" in page.text
 
 
 def test_salvar_telegram_preserva_token_quando_em_branco(web):
@@ -87,6 +116,27 @@ def test_system_resolve_envio_incerto(web, action, expected):
     assert response.status_code == 303
     with app.state.sf() as s:
         assert s.get(Notification, notification_id).status == expected
+
+
+def test_system_registra_resolucao_de_envio_incerto_sem_texto(web, caplog):
+    """A acao manual entra na mesma trilha de correlacao sem vazar payload."""
+    client, app = web
+    with app.state.sf() as s:
+        row = Notification(chat_id="-1", reason="new", text="dado-pessoal",
+                           status="delivery_unknown")
+        s.add(row)
+        s.commit()
+        notification_id = row.id
+
+    with caplog.at_level(logging.INFO, logger="app.api.routes"):
+        response = client.post(
+            f"/system/notifications/{notification_id}/resolve",
+            data={"action": "mark_sent"}, follow_redirects=False)
+
+    assert response.status_code == 303
+    assert (f"notification_id={notification_id} status=sent seller_result=None "
+            "telegram_message_id=None") in caplog.text
+    assert "dado-pessoal" not in caplog.text
 
 
 @pytest.mark.parametrize("status, action, expected_status, expected_code", [

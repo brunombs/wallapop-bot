@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+import logging
 import os
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from app import limites as limites_mod
 from app.db import MADRID, now_madrid, utcnow
 from app.migrate import create_pre_migration_backup
 from app.models import Analysis, Notification, Search, Seller
-from app.settings_store import set_setting
+from app.settings_store import get_setting, set_setting
 from app.wallapop.client import WallapopBlocked
 from app.worker import Worker, full_sweep_due, incremental_due, run_backup
 from tests.factories import make_listing, make_search
@@ -510,6 +511,21 @@ def test_teto_de_paginas_esgotado_pula_as_varreduras(sf, cfg):
     worker, _t = _worker(sf, cfg, client=client)
     worker.loop_once()
     assert client.search_calls == []
+
+
+def test_aviso_de_cota_sem_canal_nao_grava_carimbo(sf, cfg, caplog):
+    """Sem destino de ops, a faixa continua elegivel para a proxima tentativa."""
+    with sf() as s:
+        limites_mod.registrar_consumo(s, vendedores=960)
+        s.commit()
+    worker, _ = _worker(sf, cfg)
+
+    with caplog.at_level(logging.WARNING, logger="app.worker"):
+        worker._avisar_uso_das_coletas()
+
+    assert "canal de operacoes nao configurado" in caplog.text
+    with sf() as s:
+        assert get_setting(s, "alerta_uso_vendedores_dia") == ""
 
 
 def test_consumo_do_ciclo_e_contabilizado(sf, cfg):

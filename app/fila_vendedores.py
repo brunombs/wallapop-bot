@@ -1,6 +1,7 @@
 """Enriquece alertas em sessoes curtas, com tentativas e prazo persistidos."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
@@ -18,6 +19,16 @@ from app.wallapop.client import WallapopBlocked
 RETRY_AT_SECONDS = (0, 20, 60, 90)
 SELLER_DEADLINE_SECONDS = 120
 SELLER_BACKFILL_INTERVAL_SECONDS = 120
+
+log = logging.getLogger(__name__)
+
+
+def _log_notification_transition(row: Notification, seller_result: str) -> None:
+    """Correlaciona a liberacao da fila sem gravar texto ou dados do vendedor."""
+    log.info(
+        "notification transition notification_id=%s status=%s "
+        "seller_result=%s telegram_message_id=%s",
+        row.id, row.status, seller_result, row.telegram_message_id)
 
 
 def _next_attempt(row: Notification, agora: datetime) -> datetime:
@@ -40,6 +51,7 @@ def _apply_result(sf, notification_id: int, result: ResultadoVendedor,
             row.seller_next_attempt_at = _next_attempt(row, agora)
             row.seller_error_kind = result.estado
             s.commit()
+            _log_notification_transition(row, result.estado)
             return
         listing = s.get(Listing, row.listing_id)
         search = s.get(Search, row.search_id)
@@ -64,6 +76,7 @@ def _apply_result(sf, notification_id: int, result: ResultadoVendedor,
             row.juiz_no_envio = juiz_no_envio(analysis)
             row.status = "pending"
         s.commit()
+        _log_notification_transition(row, result.estado)
 
 
 def _release_expired(sf, agora: datetime) -> int:

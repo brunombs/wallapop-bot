@@ -1,5 +1,6 @@
 """A fila persiste prazo e tentativas sem segurar sessao durante a rede."""
 from datetime import datetime, timedelta
+import logging
 
 import pytest
 
@@ -114,6 +115,22 @@ def test_fila_consulta_e_libera_alerta_com_vendedor(sf):
         assert row.seller_next_attempt_at is None
         assert row.seller_deadline_at is None
         assert row.seller_attempts == 1
+
+
+def test_fila_registra_resultado_de_vendedor_correlacionado(sf, caplog):
+    """A liberacao conserva no log o resultado que mudou a notificacao."""
+    from app.fila_vendedores import processar_fila_vendedores
+
+    now = utcnow()
+    notification_id = waiting_notification(sf, now)
+    client = FakeWallapopClient(sellers={"seller-1": {
+        "registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}})
+
+    with caplog.at_level(logging.INFO, logger="app.fila_vendedores"):
+        assert processar_fila_vendedores(sf, client, agora=now) == 1
+
+    assert (f"notification_id={notification_id} status=pending seller_result=ready "
+            "telegram_message_id=None") in caplog.text
 
 
 class FailingClient(FakeWallapopClient):

@@ -5,6 +5,11 @@
 <div>
 <h2>IA</h2>
 <p>Fila pendente: <strong>{{ backlog }}</strong> | Falhas definitivas: {{ failed }}</p>
+<p>Cota de vendedores hoje: {{ seller_usage }}/{{ seller_limit }}<br>
+   Reserva para alertas: {{ seller_reserved }}<br>
+   Aguardando vendedor: {{ waiting_seller_count }}<br>
+   Pendente mais antigo: {% if pending_oldest_seconds is none %}nenhum{% else %}{{ pending_oldest_seconds // 60 }} min{% endif %}<br>
+   Envios incertos: {{ unknown_count }}</p>
 <table><tr><th>Modelo</th><th>Uso hoje</th></tr>
 {% for q in quotas %}<tr><td>{{ q.model }}</td><td>{{ q.used }}/{{ q.rpd }}</td></tr>
 {% else %}<tr><td colspan="2">nenhuma chave de IA configurada no .env</td></tr>{% endfor %}</table>

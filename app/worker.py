@@ -604,10 +604,16 @@ class Worker(threading.Thread):
                         sufixo = "; faixa ultrapassada neste ciclo"
                     else:
                         sufixo = "; ainda ha margem"
-                    notify_ops(
+                    enfileirado = notify_ops(
                         s, f"{rotulo} do Wallapop em {faixa}% "
                         f"({usado}/{teto}){sufixo}.")
-                    set_setting(s, chave_alerta, f"{dia}|{faixa}")
+                    if enfileirado:
+                        set_setting(s, chave_alerta, f"{dia}|{faixa}")
+                    else:
+                        log.warning(
+                            "canal de operacoes nao configurado; aviso de "
+                            "cota de %s em %d%% nao foi enfileirado",
+                            rotulo.lower(), faixa)
             s.commit()
 
     def _registra_incremental(self, search_id: int, itens: int) -> None:

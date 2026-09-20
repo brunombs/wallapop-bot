@@ -1,4 +1,5 @@
 import json
+import logging
 from contextlib import contextmanager
 
 import pytest
@@ -162,11 +163,11 @@ def test_enqueue_alert_grava_notification_com_preco_anterior(sf):
 
 def test_notify_ops_exige_chat_configurado(sf):
     with sf() as s:
-        notify_ops(s, "erro X")
+        assert notify_ops(s, "erro X") is False
         s.commit()
         assert s.query(Notification).count() == 0
         set_setting(s, "error_chat_id", "-100999")
-        notify_ops(s, "erro X")
+        assert notify_ops(s, "erro X") is True
         s.commit()
         n = s.query(Notification).one()
         assert (n.chat_id, n.reason) == ("-100999", "ops")
@@ -201,6 +202,25 @@ def test_sender_envia_foto_e_marca_sent(sf):
         n = s.query(Notification).one()
         assert n.status == "sent" and n.sent_at is not None
     assert "sendPhoto" in sender._http.calls[0]["url"]
+
+
+def test_sender_registra_transicao_correlacionada_sem_token(sf, caplog):
+    """O log permite ligar o envio ao id persistido sem expor o token."""
+    _sender_setup(sf, photo=False)
+    with sf() as s:
+        set_setting(s, "telegram_token", "token-ultra-secreto")
+        notification_id = s.query(Notification).one().id
+        s.commit()
+    sender = TelegramSender(
+        sf, http=FakeHttp([_R({"ok": True, "result": {"message_id": 777}})]),
+        sleep=lambda _s: None)
+
+    with caplog.at_level(logging.INFO, logger="app.telegram"):
+        assert sender.step() == 1
+
+    assert (f"notification_id={notification_id} status=sent seller_result=None "
+            "telegram_message_id=777") in caplog.text
+    assert "token-ultra-secreto" not in caplog.text
 
 
 def test_sender_fallback_para_texto_quando_foto_falha(sf):

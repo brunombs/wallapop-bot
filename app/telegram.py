@@ -38,6 +38,16 @@ FALHAS_DE_TOPICO = (
 )
 
 
+def _log_notification_transition(notification_id: int, status: str,
+                                 seller_result: str | None,
+                                 telegram_message_id: int | None) -> None:
+    """Registra somente os identificadores operacionais de uma transicao."""
+    log.info(
+        "notification transition notification_id=%s status=%s "
+        "seller_result=%s telegram_message_id=%s",
+        notification_id, status, seller_result, telegram_message_id)
+
+
 def _falha_e_do_topico(erro: str | None) -> bool:
     return bool(erro) and any(t in erro.lower() for t in FALHAS_DE_TOPICO)
 
@@ -347,7 +357,7 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     existing.sent_at = None
 
 
-def notify_ops(session, text: str, rotina: bool = False) -> None:
+def notify_ops(session, text: str, rotina: bool = False) -> bool:
     """Enfileira notificacao para o grupo de ops. O texto armazenado eh
     html-escapado aqui, e a pagina Sistema depende disso (renderiza com | safe).
 
@@ -360,11 +370,12 @@ def notify_ops(session, text: str, rotina: bool = False) -> None:
     """
     chat = get_setting(session, "error_chat_id")
     if not chat:
-        return
+        return False
     topico = _topico_de_setting(
         session, "rotina_topic_id" if rotina else "error_topic_id")
     session.add(Notification(chat_id=chat, topic_id=topico, reason="ops",
                              text=html.escape(text)[:3900]))
+    return True
 
 
 def build_status_text(session, quotas: list[dict]) -> str:
@@ -417,7 +428,11 @@ def recover_interrupted_deliveries(sf) -> int:
         for row in rows:
             row.status = "delivery_unknown"
             row.error = "processo reiniciado durante o envio"
+        transitions = [(row.id, row.status, row.seller_error_kind,
+                        row.telegram_message_id) for row in rows]
         s.commit()
+        for transition in transitions:
+            _log_notification_transition(*transition)
         return len(rows)
 
 
@@ -492,7 +507,10 @@ class TelegramSender(threading.Thread):
                                 self._alarme_de_topico(s, row)
                             else:
                                 row.status = "pending"
+                        transition = (row.id, row.status, row.seller_error_kind,
+                                      row.telegram_message_id)
                         s.commit()
+                        _log_notification_transition(*transition)
                     if retry_after:
                         self._sleep(float(retry_after))
                         return sent
@@ -506,7 +524,10 @@ class TelegramSender(threading.Thread):
                 return None
             row.status = "sending"
             payload = NotificationPayload.from_row(row)
+            transition = (row.id, row.status, row.seller_error_kind,
+                          row.telegram_message_id)
             s.commit()
+            _log_notification_transition(*transition)
             return payload
 
     def _commit_sent_once(self, notification_id: int, message_id: int | None) -> None:
@@ -516,7 +537,10 @@ class TelegramSender(threading.Thread):
             row.telegram_message_id = message_id
             row.sent_at = utcnow()
             row.error = None
+            transition = (row.id, row.status, row.seller_error_kind,
+                          row.telegram_message_id)
             s.commit()
+            _log_notification_transition(*transition)
 
     def _persist_sent(self, notification_id: int, message_id: int | None) -> bool:
         self._confirmed_http[notification_id] = message_id
@@ -539,7 +563,10 @@ class TelegramSender(threading.Thread):
             row.status = status
             row.attempts += 1
             row.error = str(exc)
+            transition = (row.id, row.status, row.seller_error_kind,
+                          row.telegram_message_id)
             s.commit()
+            _log_notification_transition(*transition)
 
     def _send(self, token: str, notification: NotificationPayload) -> dict:
         if notification.photo_url:
