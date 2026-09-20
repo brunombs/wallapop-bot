@@ -62,7 +62,7 @@ def test_notify_backlog_processa_e_alerta_o_acervo_da_propria_busca(sf, cfg):
 
     client = FakeWallapopClient(pages=[[item("acervo", shipping=True)]])
     run_baseline(sf, client, search_id, cfg)
-    assert client.seller_calls == ["u1"]
+    assert client.seller_calls == []
     with sf() as s:
         # O detalhe e externo ao contrato desta regressao; deixa a fila pronta
         # para provar o fluxo baseline -> analise -> notificacao.
@@ -153,13 +153,18 @@ def test_notify_backlog_monta_vinculo_depois_de_consultar_vendedor(sf, cfg):
     run_baseline(sf, client, backlog_id, cfg)
 
     with sf() as s:
+        assert s.query(Notification).one().status == "waiting_seller"
+    from app.fila_vendedores import processar_fila_vendedores
+    processar_fila_vendedores(sf, client)
+
+    with sf() as s:
         alerta = s.query(Notification).filter_by(
             listing_id="compartilhado", search_id=backlog_id).one()
         assert "conta criada ha" in alerta.text
         assert "nenhuma venda" in alerta.text
 
 
-def test_baseline_repete_pagina_se_lote_de_vendedores_for_bloqueado(sf, cfg):
+def test_baseline_termina_sem_tocar_endpoint_de_vendedor_bloqueado(sf, cfg):
     class _BloqueiaPrimeiro(FakeWallapopClient):
         def user_profile(self, user_id):
             self.seller_calls.append(user_id)
@@ -172,22 +177,14 @@ def test_baseline_repete_pagina_se_lote_de_vendedores_for_bloqueado(sf, cfg):
     paginas = [[item("n1", user_id="v1"), item("n2", user_id="v2")],
                [item("fim", user_id="v3")]]
 
-    with pytest.raises(WallapopBlocked):
-        run_baseline(sf, _BloqueiaPrimeiro(pages=paginas), search_id, cfg)
+    client = _BloqueiaPrimeiro(pages=paginas)
+    run_baseline(sf, client, search_id, cfg)
     with sf() as s:
         search = s.get(Search, search_id)
-        assert search.baseline_done is False
+        assert search.baseline_done is True
         assert search.full_sweep_cursor is None
-
-    perfil = {"registrado_em_ms": 1_500_000_000_000,
-              "tipo": "normal", "raw": {}}
-    recuperado = FakeWallapopClient(
-        pages=paginas,
-        sellers={seller_id: {**perfil, "id": seller_id}
-                 for seller_id in ("v1", "v2", "v3")})
-    run_baseline(sf, recuperado, search_id, cfg)
-
-    assert recuperado.seller_calls[:2] == ["v1", "v2"]
+    assert client.seller_calls == []
+    assert len(client.search_calls) == 2
 
 
 def test_baseline_sensor_enfileira_elegivel_ja_persistido_por_alerta(sf, cfg):

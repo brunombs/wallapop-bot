@@ -7,7 +7,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import httpx
 from sqlalchemy import func, select
@@ -16,9 +16,11 @@ from sqlalchemy.exc import OperationalError
 from app import limites
 from app.ai.confirm import AVISO_SEM_JUIZ, juiz_no_envio, saiu_sem_juiz
 from app.db import today_madrid, utcnow
-from app.ai.vendedor import DESCONHECIDO, SUSPEITO, avalia_vendedor, idade_em_dias
+from app.ai.vendedor import (DESCONHECIDO, SUSPEITO, avalia_vendedor,
+                             idade_em_dias, precisa_das_vendas)
 from app.models import Analysis, Listing, Notification, PricePoint, Search, Seller
 from app.settings_store import get_setting, set_setting
+from app.vendedores import VALIDADE_DIAS
 
 log = logging.getLogger(__name__)
 
@@ -196,6 +198,9 @@ def linha_do_vendedor(seller: Seller | None,
         if seller is not None and seller.situacao == "sumiu":
             return "⚠️ Vendedor: conta não existe mais"
         if seller is not None and seller.situacao == "ok":
+            if seller.registrado_em is not None:
+                return (f"Vendedor: conta criada em {seller.registrado_em:%d/%m/%Y}, "
+                        "vendas indisponíveis")
             return "Vendedor: informações incompletas"
         return "Vendedor: não foi possível consultar"
     partes = []
@@ -217,7 +222,8 @@ def linha_do_vendedor(seller: Seller | None,
 
 def render_alert(listing: Listing, analysis: Analysis, reason: str,
                  search: Search, prev_price: float | None = None,
-                 realert: bool = False, seller: Seller | None = None) -> str:
+                 realert: bool = False, seller: Seller | None = None,
+                 seller_error_kind: str | None = None) -> str:
     title = html.escape(listing.title)
     lines = []
     if realert:
@@ -252,6 +258,14 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
     extras.append(f"{listing.views} views, {listing.favorites} favs")
     lines.append(" | ".join(extras))
     vendedor = linha_do_vendedor(seller)
+    if seller_error_kind == "missing_id":
+        vendedor = "Vendedor: anúncio sem identificador do vendedor"
+    elif seller_error_kind == "temporary_failure":
+        vendedor += " — consulta temporariamente indisponível"
+    elif seller_error_kind == "quota_exhausted":
+        vendedor += " — cota diária de consultas esgotada"
+    elif seller_error_kind == "not_found":
+        vendedor = "⚠️ Vendedor: conta não existe mais"
     if vendedor:
         lines.append(vendedor)
     if analysis.verdict:
@@ -291,19 +305,29 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     prev = _previous_price(session, listing.id) if reason == "price_drop" else None
     vendedor = (session.get(Seller, listing.seller_id)
                 if listing.seller_id else None)
+    agora = utcnow()
+    fresco = (vendedor is not None
+              and vendedor.visto_em >= agora - timedelta(days=VALIDADE_DIAS))
+    pronto = fresco and (vendedor.situacao == "sumiu"
+                          or not precisa_das_vendas(vendedor.registrado_em, agora)
+                          or vendedor.vendas is not None)
+    espera = bool(listing.seller_id) and not pronto
+    erro_vendedor = ("missing_id" if not listing.seller_id else
+                     "not_found" if fresco and vendedor.situacao == "sumiu" else None)
     text = render_alert(listing, analysis, reason, search,
-                        prev_price=prev, realert=realert, seller=vendedor)
+                        prev_price=prev, realert=realert, seller=vendedor,
+                        seller_error_kind=erro_vendedor)
     existing = session.execute(select(Notification).where(
         Notification.listing_id == listing.id,
         Notification.search_id == search.id)).scalars().first()
-    if existing is None:
-        session.add(Notification(listing_id=listing.id, search_id=search.id,
-                                 chat_id=chat_id, topic_id=topic_id,
-                                 reason=reason, text=text,
-                                 photo_url=listing.image_url,
-                                 score=analysis.score, price_at=listing.price,
-                                 juiz_no_envio=juiz_no_envio(analysis)))
+    if existing is not None and existing.status in (
+            "waiting_seller", "sending", "delivery_unknown"):
+        # Repontuar o mesmo anuncio nao pode reiniciar seu prazo de espera.
+        # Uma entrega reservada ou ambigua tambem nunca volta para a fila aqui.
         return
+    if existing is None:
+        existing = Notification(listing_id=listing.id, search_id=search.id)
+        session.add(existing)
     existing.chat_id = chat_id
     existing.topic_id = topic_id
     existing.reason = reason
@@ -312,7 +336,12 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     existing.score = analysis.score
     existing.price_at = listing.price
     existing.juiz_no_envio = juiz_no_envio(analysis)
-    existing.status = "pending"
+    existing.status = "waiting_seller" if espera else "pending"
+    existing.created_at = agora
+    existing.seller_deadline_at = agora + timedelta(seconds=120) if espera else None
+    existing.seller_next_attempt_at = agora if espera else None
+    existing.seller_attempts = 0
+    existing.seller_error_kind = erro_vendedor
     existing.attempts = 0
     existing.error = None
     existing.sent_at = None

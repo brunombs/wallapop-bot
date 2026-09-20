@@ -18,6 +18,12 @@ from app.ai.analyze import process_pending, repontuar_pendentes
 from app.config import Config
 from app.config_dinamica import assinatura_de_config, config_efetiva
 from app.db import now_madrid, today_madrid, utcnow
+from app.fila_vendedores import (
+    SELLER_BACKFILL_INTERVAL_SECONDS,
+    backfill_um_vendedor,
+    processar_fila_vendedores,
+    segundos_ate_proximo_vendedor,
+)
 from app.models import Analysis, Search
 from app.products import overrides
 from app.settings_store import get_setting, set_setting
@@ -221,6 +227,7 @@ class Worker(threading.Thread):
         self._feed_mudo_notificado = False
         self._teto_notificado = False
         self._sweep_offset = 0
+        self._ultimo_backfill_vendedor: float | None = None
         self.last_loop_at: datetime | None = None
 
     @property
@@ -236,7 +243,15 @@ class Worker(threading.Thread):
             return self._pool
 
     def run(self) -> None:
-        while not self.stop_event.wait(5.0):
+        while True:
+            try:
+                seller_due = segundos_ate_proximo_vendedor(self._sf)
+            except Exception:
+                log.exception("erro ao ler agenda de vendedores; tentando no proximo ciclo")
+                seller_due = None
+            delay = 5.0 if seller_due is None else max(0.1, min(5.0, seller_due))
+            if self.stop_event.wait(delay):
+                return
             try:
                 self.loop_once()
             except Exception:
@@ -291,6 +306,21 @@ class Worker(threading.Thread):
                         limit=self.cfg_efetiva.ai_budget_per_cycle,
                         heartbeat=self._heartbeat)
         self._heartbeat()
+        # Perfil e stats debitam pelo MESMO cliente contado; a consulta pode
+        # precisar de duas chamadas e a segunda ainda precisa caber na cota.
+        contado = _ClienteContado(self._client, self._sf)
+        try:
+            processar_fila_vendedores(self._sf, contado)
+            self._heartbeat()
+            agora = self._clock()
+            if (self._ultimo_backfill_vendedor is None
+                    or agora - self._ultimo_backfill_vendedor >= SELLER_BACKFILL_INTERVAL_SECONDS):
+                self._ultimo_backfill_vendedor = agora
+                backfill_um_vendedor(self._sf, contado)
+        except WallapopBlocked as exc:
+            self._bloquear(None, exc, False)
+            self._heartbeat()
+            return
         self._run_sweeps()
         self._avisar_uso_das_coletas()
         self._heartbeat()
@@ -476,7 +506,7 @@ class Worker(threading.Thread):
             detail_budget_per_cycle=min(self.cfg_efetiva.detail_budget_per_cycle,
                                         detalhes))
 
-    def _bloquear(self, search_id: int, exc: Exception, ja_cortou: bool) -> bool:
+    def _bloquear(self, search_id: int | None, exc: Exception, ja_cortou: bool) -> bool:
         """Pausa a busca e, no maximo uma vez por ciclo, corta o autofreio.
 
         Um corte por ciclo, e nao um por busca: o corte mede o Wallapop
@@ -484,7 +514,8 @@ class Worker(threading.Thread):
         bloqueio derrubariam o fator ao piso de uma vez so.
         """
         with self._sf() as s:
-            limites.bloquear_busca(s.get(Search, search_id))
+            if search_id is not None:
+                limites.bloquear_busca(s.get(Search, search_id))
             if not ja_cortou:
                 primeiro_do_episodio = (
                     limites.fator_do_freio(s) == limites.FATOR_CHEIO)

@@ -15,7 +15,6 @@ from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, PricePoint, Search
 from app.products import get_profile
 from app.telegram import notify_ops
-from app.vendedores import atualiza_vendedores
 from app.wallapop import cursor as cursor_api
 from app.wallapop.client import WallapopBlocked, WallapopError
 from app.wallapop.urlmap import params_for_sweep
@@ -429,10 +428,8 @@ def run_baseline(sf, client, search_id: int, cfg: Config,
     result = SweepResult()
     retomada = next_page is not None
     while result.pages < cfg.max_pages:
-        token_lido = next_page
         items, next_page = client.search_page(params, next_page)
         result.pages += 1
-        seller_candidates: list[str] = []
         vinculos_para_notificar: list[str] = []
         with sf() as s:
             search = s.get(Search, search_id)
@@ -448,9 +445,6 @@ def run_baseline(sf, client, search_id: int, cfg: Config,
                     baseline_origin=True)
                 result.new += int(criado)
                 if processa_acervo:
-                    # O cache decide se ha rede. Incluir tambem os conhecidos
-                    # faz uma falha passageira ser tentada na proxima pagina.
-                    seller_candidates.append(listing.id)
                     if has_analysis(s, listing.id):
                         if vinculo_novo:
                             # Acervo ja retratado por OUTRA busca: aplica o
@@ -468,28 +462,6 @@ def run_baseline(sf, client, search_id: int, cfg: Config,
                 _grava_cursor(search, next_page, inicio,
                               lidas_antes + result.pages)
             s.commit()
-        if seller_candidates:
-            try:
-                atualiza_vendedores(
-                    sf, client, seller_candidates, heartbeat=heartbeat)
-            except WallapopBlocked:
-                _notifica_vinculos_existentes(
-                    sf, search_id, vinculos_para_notificar, pool, cfg)
-                # A pagina foi persistida, mas o lote de vendedores nao. Volta
-                # o cursor para repeti-la depois do cooldown; o cache pula os
-                # perfis que chegaram antes do bloqueio.
-                with sf() as s:
-                    search = s.get(Search, search_id)
-                    search.baseline_done = False
-                    if token_lido is None:
-                        search.full_sweep_cursor = None
-                    else:
-                        _grava_cursor(
-                            search, token_lido, inicio,
-                            lidas_antes + result.pages - 1)
-                    s.commit()
-                result.completed = False
-                raise
         _notifica_vinculos_existentes(
             sf, search_id, vinculos_para_notificar, pool, cfg)
         _bate(heartbeat)
@@ -501,7 +473,7 @@ def run_baseline(sf, client, search_id: int, cfg: Config,
 def _notifica_vinculos_existentes(sf, search_id: int,
                                   listing_ids: list[str], pool,
                                   cfg: Config) -> None:
-    """Monta alertas de vinculo so depois da tentativa de ler o vendedor."""
+    """Enfileira alertas do vinculo; a fila persistida completa o vendedor."""
     if not listing_ids:
         return
     with sf() as s:
@@ -527,15 +499,10 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
     pages = 0
     origem = (proxima_origem if continuation and cfg.max_pages == 1 else "topo")
     while pages < cfg.max_pages:
-        with sf() as s:
-            search = s.get(Search, search_id)
-            cursor_antes = search.incremental_sweep_cursor
-            ultima_incremental_antes = search.last_incremental_at
         token_lido = continuation if origem == "continuacao" else None
         items, next_page = client.search_page(params, token_lido)
         pages += 1
         to_fetch: list[str] = []
-        seller_candidates: list[str] = []
         vinculos_para_notificar: list[str] = []
         topo_encerrado = False
         with sf() as s:
@@ -543,9 +510,6 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
             for it in items:
                 listing, criado, prev_price, vinculo_novo = upsert_listing(
                     s, search, it)
-                # Barato quando ja existe no cache; essencial para repetir uma
-                # consulta passageiramente falha na varredura seguinte.
-                seller_candidates.append(listing.id)
                 if not criado:
                     # A queda vista aqui vale tanto quanto a que a completa ve,
                     # e chega antes: a incremental roda a cada ~30 min, a
@@ -570,7 +534,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
                     else:
                         # Anuncio ja analisado por outra busca: esta avalia o
                         # proprio min_score sobre o veredito que ja existe. A
-                        # mensagem espera a consulta do vendedor logo abaixo.
+                        # mensagem aguarda o vendedor na fila persistida.
                         vinculos_para_notificar.append(listing.id)
                 elif not it["bumped"]:
                     known_streak += 1
@@ -606,24 +570,6 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
             with sf() as s:
                 _aplica_detalhes(s, cfg, fetched, drop_threshold, pool=pool)
                 s.commit()
-        alvos_vendedor = list(dict.fromkeys([*seller_candidates, *fetched]))
-        if alvos_vendedor:
-            # A conta do vendedor e parte do alerta, nao do detalhe. Um anuncio
-            # fora do orcamento de detalhes continua precisando deste retrato.
-            try:
-                atualiza_vendedores(
-                    sf, client, alvos_vendedor, heartbeat=heartbeat)
-            except WallapopBlocked:
-                # A coleta e melhor esforco: registra o alerta como
-                # inconclusivo antes de deixar o bloqueio acionar o autofreio.
-                _notifica_vinculos_existentes(
-                    sf, search_id, vinculos_para_notificar, pool, cfg)
-                with sf() as s:
-                    search = s.get(Search, search_id)
-                    search.incremental_sweep_cursor = cursor_antes
-                    search.last_incremental_at = ultima_incremental_antes
-                    s.commit()
-                raise
         _notifica_vinculos_existentes(
             sf, search_id, vinculos_para_notificar, pool, cfg)
         _bate(heartbeat)
@@ -752,7 +698,6 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
         items, next_page = client.search_page(params, next_page)
         result.pages += 1
         to_fetch: list[str] = []
-        seller_candidates: list[str] = []
         vinculos_para_notificar: list[str] = []
         rebuscar: list[str] = []
         with sf() as s:
@@ -762,7 +707,6 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
             for it in items:
                 listing, criado, prev_price, vinculo_novo = upsert_listing(
                     s, search, it)
-                seller_candidates.append(listing.id)
                 seen.add(listing.id)
                 if criado:
                     result.new += 1
@@ -804,18 +748,6 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
                 result.drops += _aplica_detalhes(
                     s, cfg, fetched, drop_threshold, pool=pool)
                 s.commit()
-        alvos_vendedor = list(dict.fromkeys([*seller_candidates, *fetched]))
-        if alvos_vendedor:
-            # Fora da transacao de proposito: a consulta do vendedor passa pela
-            # fila anti-ban (2 a 4 s por requisicao) e seguraria o lock de
-            # escrita do SQLite por dezenas de segundos.
-            try:
-                atualiza_vendedores(
-                    sf, client, alvos_vendedor, heartbeat=heartbeat)
-            except WallapopBlocked:
-                _notifica_vinculos_existentes(
-                    sf, search_id, vinculos_para_notificar, pool, cfg)
-                raise
         _notifica_vinculos_existentes(
             sf, search_id, vinculos_para_notificar, pool, cfg)
         with sf() as s:

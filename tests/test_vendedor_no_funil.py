@@ -60,7 +60,8 @@ def test_vendedor_desconhecido_nao_gera_linha():
         "⚠️ Vendedor: conta não existe mais"
     assert linha_do_vendedor(
         Seller(id="v1", situacao="ok", registrado_em=AGORA - timedelta(days=3),
-               vendas=None), AGORA) == "Vendedor: informações incompletas"
+               vendas=None), AGORA) == \
+        "Vendedor: conta criada em 31/08/2026, vendas indisponíveis"
 
 
 def test_alerta_inclui_a_linha_do_vendedor(sf, monkeypatch):

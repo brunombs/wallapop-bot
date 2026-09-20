@@ -126,9 +126,7 @@ def test_heartbeat_bate_a_cada_pagina(sf, cfg):
     client = FakeWallapopClient(pages=[[item("a")], [item("b")], [item("c")]])
     batidas = []
     run_full_sweep(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
-    # 3 paginas + 2 tentativas de detalhe + 1 consulta do vendedor compartilhado
-    # por b/c. Cada ida a rede bate o heartbeat, inclusive quando falha.
-    assert len(batidas) == 6
+    assert len(batidas) == 5  # 3 paginas + 2 tentativas de detalhe
 
 
 def test_varredura_truncada_nao_carimba_a_data_da_completa(sf, cfg):
@@ -250,7 +248,7 @@ def test_redetalhe_nao_rouba_o_orcamento_do_anuncio_novo(sf, cfg):
     assert client.detail_calls == ["novo"]
 
 
-def test_completa_consulta_vendedor_mesmo_sem_orcamento_de_detalhe(sf, cfg):
+def test_completa_nao_consulta_vendedor_mesmo_com_detalhe(sf, cfg):
     um_detalhe = type(cfg)(**{**cfg.__dict__, "detail_budget_per_cycle": 1})
     search_id = _setup(sf, um_detalhe, [item("conhecido")])
     perfil = {
@@ -268,7 +266,7 @@ def test_completa_consulta_vendedor_mesmo_sem_orcamento_de_detalhe(sf, cfg):
     run_full_sweep(sf, client, search_id, um_detalhe)
 
     assert client.detail_calls == ["n1"]
-    assert client.seller_calls == ["v1", "v2"]
+    assert client.seller_calls == []
 
 
 def test_completa_monta_alerta_de_vinculo_depois_do_vendedor(sf, cfg):
@@ -293,6 +291,11 @@ def test_completa_monta_alerta_de_vinculo_depois_do_vendedor(sf, cfg):
     run_full_sweep(sf, client, segunda_id, cfg)
 
     with sf() as s:
+        assert s.query(Notification).one().status == "waiting_seller"
+    from app.fila_vendedores import processar_fila_vendedores
+    processar_fila_vendedores(sf, client)
+
+    with sf() as s:
         alerta = s.query(Notification).filter_by(
             listing_id="compartilhado", search_id=segunda_id).one()
         assert "conta criada ha" in alerta.text
@@ -309,13 +312,8 @@ def test_heartbeat_bate_tambem_entre_os_detalhes(sf, cfg):
     batidas = []
     run_full_sweep(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
     assert client.detail_calls == ["n1", "n2"]
-    # 4 = 1 pagina + 1 por detalhe + 1 pela consulta do VENDEDOR. `n1` e `n2`
-    # sao do mesmo `user_id` (ver `tests.fakes.item`), entao a coleta pergunta
-    # UMA vez para os dois: a batida extra e uma so, e e o cache aparecendo.
-    # A batida por vendedor existe pela mesma razao da batida por detalhe — sao
-    # requisicoes de rede, e um lote delas passa dos 600 s do watchdog sozinho.
-    assert client.seller_calls == ["u1"]
-    assert len(batidas) == 4
+    assert client.seller_calls == []
+    assert len(batidas) == 3  # 1 pagina + 1 por detalhe
 
 
 def test_completa_carimba_a_agenda_com_o_fim_e_a_cobertura_com_o_inicio(sf, cfg):
@@ -367,7 +365,7 @@ def test_queda_vista_so_no_detalhe_realerta(sf, cfg):
     with sf() as s:
         assert s.get(Listing, "alvo").price == 320.0
         n = s.query(Notification).filter_by(listing_id="alvo").one()
-        assert (n.status, n.reason, n.price_at) == ("pending", "price_drop", 320.0)
+        assert (n.status, n.reason, n.price_at) == ("waiting_seller", "price_drop", 320.0)
         assert "PRECO CAIU" in n.text
 
 

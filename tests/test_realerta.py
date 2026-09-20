@@ -454,7 +454,7 @@ def test_run_full_sweep_realerta_com_scorer_real(sf, cfg):
         assert s.query(Notification).filter_by(listing_id="alvo").count() == 1
         n = s.query(Notification).filter_by(
             listing_id="alvo", search_id=search_id).one()
-        assert n.status == "pending"
+        assert n.status == "waiting_seller"
         assert n.reason == "price_drop"
         assert "PRECO CAIU" in n.text
         assert n.price_at == 320.0

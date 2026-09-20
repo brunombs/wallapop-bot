@@ -32,6 +32,17 @@ def _setup(sf, cfg, baseline_items):
     return search_id
 
 
+@pytest.mark.parametrize("sweep", [run_baseline, run_incremental, run_full_sweep])
+def test_varreduras_nao_gastam_cota_de_vendedor(sf, cfg, sweep):
+    with sf() as s:
+        search_id = make_search(s, notify_backlog=True).id
+        s.commit()
+    client = FakeWallapopClient(pages=[[item("novo")]],
+                               details={"novo": detail("novo")})
+    sweep(sf, client, search_id, cfg)
+    assert client.seller_calls == client.seller_stats_calls == []
+
+
 def test_novos_sao_detectados_analisados_e_enfileirados(sf, cfg):
     known = [item(f"k{i}") for i in range(6)]
     search_id = _setup(sf, cfg, known)
@@ -83,13 +94,13 @@ def test_orcamento_de_detalhes_respeitado(sf, cfg):
     new_ids = run_incremental(sf, client, search_id, small)
     assert set(new_ids) == {"n1", "n2"}
     assert len(client.detail_calls) == 1
-    # O vendedor e requisito do alerta, nao um subproduto do detalhe.
-    assert {"v1", "v2"}.issubset(client.seller_calls)
+    # So os alertas aprovados consultam vendedor pela fila persistida.
+    assert client.seller_calls == []
     with sf() as s:  # os dois entram na fila de IA mesmo sem detalhe
         assert s.query(Analysis).filter_by(status="pending").count() == 2
 
 
-def test_vinculo_novo_monta_alerta_depois_de_consultar_vendedor(sf, cfg):
+def test_vinculo_novo_espera_fila_antes_de_montar_alerta_com_vendedor(sf, cfg):
     with sf() as s:
         primeira = make_search(s)
         listing = make_listing(
@@ -109,6 +120,12 @@ def test_vinculo_novo_monta_alerta_depois_de_consultar_vendedor(sf, cfg):
                              "denuncias": 0, "nota": 0.0, "raw": {}}})
 
     run_incremental(sf, client, segunda_id, cfg)
+
+    with sf() as s:
+        assert s.query(Notification).one().status == "waiting_seller"
+    assert client.seller_calls == []
+    from app.fila_vendedores import processar_fila_vendedores
+    processar_fila_vendedores(sf, client)
 
     with sf() as s:
         alerta = s.query(Notification).filter_by(
@@ -135,12 +152,16 @@ def test_bloqueio_do_vendedor_nao_cala_alerta_de_vinculo_novo(sf, cfg):
 
     client = _BloqueiaVendedor(
         pages=[[item("compartilhado", user_id="v1")]])
+    run_incremental(sf, client, segunda_id, cfg)
+    assert client.seller_calls == []
+    from app.fila_vendedores import processar_fila_vendedores
     with pytest.raises(WallapopBlocked):
-        run_incremental(sf, client, segunda_id, cfg)
+        processar_fila_vendedores(sf, client)
 
     with sf() as s:
         alerta = s.query(Notification).filter_by(
             listing_id="compartilhado", search_id=segunda_id).one()
+        assert alerta.status == "waiting_seller"
         assert "Vendedor: não foi possível consultar" in alerta.text
 
 
@@ -154,14 +175,14 @@ def test_bloqueio_do_vendedor_nao_descarta_detalhe_ja_baixado(sf, cfg):
         pages=[[item("novo", user_id="v1")]],
         details={"novo": detail("novo")})
 
-    with pytest.raises(WallapopBlocked):
-        run_incremental(sf, client, search_id, cfg)
+    run_incremental(sf, client, search_id, cfg)
+    assert client.seller_calls == []
 
     with sf() as s:
         assert s.get(Listing, "novo").detail_fetched is True
 
 
-def test_vendedor_ausente_e_tentado_de_novo_na_varredura_seguinte(sf, cfg):
+def test_varreduras_seguidas_nao_consultam_vendedor_fora_da_fila(sf, cfg):
     from app.models import Seller
     from app.wallapop.client import WallapopError
 
@@ -185,9 +206,9 @@ def test_vendedor_ausente_e_tentado_de_novo_na_varredura_seguinte(sf, cfg):
         sellers={"v1": perfil})
     run_incremental(sf, segunda, search_id, cfg)
 
-    assert "v1" in segunda.seller_calls
+    assert primeira.seller_calls == segunda.seller_calls == []
     with sf() as s:
-        assert s.get(Seller, "v1") is not None
+        assert s.get(Seller, "v1") is None
 
 
 def test_bloqueio_propaga(sf, cfg):
@@ -499,7 +520,7 @@ def test_queda_vista_pela_incremental_realerta(sf, cfg):
 
     with sf() as s:
         n = s.query(Notification).filter_by(listing_id="alvo").one()
-        assert (n.status, n.reason, n.price_at) == ("pending", "price_drop", 320.0)
+        assert (n.status, n.reason, n.price_at) == ("waiting_seller", "price_drop", 320.0)
         assert "PRECO CAIU" in n.text
         # o realerta repontuou de graca com a estatistica de verdade
         assert s.query(Analysis).filter_by(listing_id="alvo").one().score == 84
@@ -577,9 +598,7 @@ def test_heartbeat_bate_a_cada_pagina(sf, cfg):
     client = FakeWallapopClient(pages=[[item("k0")]])
     batidas = []
     run_incremental(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
-    # Uma batida pela pagina e outra pela tentativa de preencher o vendedor
-    # ainda ausente do anuncio conhecido.
-    assert len(batidas) == 2
+    assert len(batidas) == 1
 
 
 def test_heartbeat_bate_tambem_entre_os_detalhes(sf, cfg):
@@ -589,10 +608,5 @@ def test_heartbeat_bate_tambem_entre_os_detalhes(sf, cfg):
         details={"n1": detail("n1"), "n2": detail("n2")})
     batidas = []
     run_incremental(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
-    # 4 = 1 pagina + 1 por detalhe + 1 pela consulta do VENDEDOR. `n1` e `n2`
-    # sao do mesmo `user_id` (ver `tests.fakes.item`), entao a coleta pergunta
-    # UMA vez para os dois: a batida extra e uma so, e e o cache aparecendo.
-    # A batida por vendedor existe pela mesma razao da batida por detalhe — sao
-    # requisicoes de rede, e um lote delas passa dos 600 s do watchdog sozinho.
-    assert client.seller_calls == ["u1"]
-    assert len(batidas) == 4
+    assert client.seller_calls == []
+    assert len(batidas) == 3  # 1 pagina + 1 por detalhe
