@@ -1,5 +1,5 @@
 """A fila persiste prazo e tentativas sem segurar sessao durante a rede."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 
 import pytest
@@ -461,7 +461,8 @@ def test_retry_de_stats_preserva_idade_e_mostra_no_alerta(sf):
 
     registered = now - timedelta(days=3)
     client = StatsFail(sellers={"seller-1": {
-        "registrado_em_ms": int(registered.timestamp() * 1000),
+        "registrado_em_ms": int(registered.replace(
+            tzinfo=timezone.utc).timestamp() * 1000),
         "tipo": "normal", "raw": {}}})
     for offset in (0, 20, 60, 90, 120):
         processar_fila_vendedores(sf, client, agora=now + timedelta(seconds=offset))
