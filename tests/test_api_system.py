@@ -47,6 +47,18 @@ def test_pagina_sistema_mostra_cota_de_vendedores_e_filas(web):
     assert "Envios incertos: 1" in page.text
 
 
+def test_pagina_sistema_mostra_cota_de_vendedores_desligada(web):
+    """Desligar a coleta no painel nao aparece como um limite fantasma."""
+    client, app = web
+    with app.state.sf() as s:
+        limites.definir_teto(s, limites.CHAVE_VENDEDORES_DIA, 0)
+        s.commit()
+
+    page = client.get("/system")
+
+    assert "Cota de vendedores hoje: 0/0" in page.text
+
+
 def test_salvar_telegram_preserva_token_quando_em_branco(web):
     client, app = web
     client.post("/system/telegram", data={"telegram_token": "111:aaa",

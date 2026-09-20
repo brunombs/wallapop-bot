@@ -757,8 +757,12 @@ def system_page(request: Request, msg: str = ""):
         pending_oldest_seconds = (
             max(0, int((utcnow() - pending_oldest).total_seconds()))
             if pending_oldest is not None else None)
-        seller_limit = limites.teto(s, limites.CHAVE_VENDEDORES_DIA)
-        seller_usage = max(0, seller_limit - limites.resta_vendedores(s))
+        seller_limit = limites.teto_configurado(
+            s, limites.CHAVE_VENDEDORES_DIA)
+        seller_usage = 0
+        if seller_limit > 0:
+            seller_limit = limites.teto(s, limites.CHAVE_VENDEDORES_DIA)
+            seller_usage = max(0, seller_limit - limites.resta_vendedores(s))
         token_set = bool(get_setting(s, "telegram_token"))
         error_chat = get_setting(s, "error_chat_id")
         telegram_chat_id = get_setting(s, "telegram_chat_id")
