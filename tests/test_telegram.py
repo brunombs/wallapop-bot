@@ -488,6 +488,30 @@ def test_sender_erro_temporario_apos_limite_continua_na_fila(sf):
         assert s.query(Notification).one().status == "sent"
 
 
+@pytest.mark.parametrize("description", [
+    "Bad Request: chat not found",
+    "Forbidden: bot was blocked by the user",
+    "Forbidden: bot was kicked from the supergroup chat",
+    "Forbidden: bot was removed from the group chat",
+    "Forbidden: bot is deactivated",
+    "Forbidden: user is deactivated",
+    "Bad Request: group chat was deactivated",
+])
+def test_sender_falha_permanente_de_chat_nao_volta_para_fila(sf, description):
+    """Remover a classificacao terminal reintroduz retry infinito no chat morto."""
+    _sender_setup(sf, photo=False)
+    sender = TelegramSender(
+        sf, http=FakeHttp([_R({"ok": False, "description": description})]),
+        sleep=lambda _s: None)
+
+    assert sender.step() == 0
+
+    with sf() as s:
+        notification = s.query(Notification).one()
+        assert notification.status == "failed"
+        assert notification.error == description
+
+
 def test_sender_sem_token_nao_faz_nada(sf):
     with sf() as s:
         search = make_search(s)

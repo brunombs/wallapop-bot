@@ -429,8 +429,8 @@ class TestEscopoDaFalha:
             assert s.query(Notification).filter(
                 Notification.reason == "ops").count() == 1
 
-    def test_falha_do_chat_continua_com_as_5_tentativas(self, sf):
-        """Chat quebrado não é tópico quebrado: o caminho antigo continua."""
+    def test_falha_permanente_do_chat_nao_reentra_na_fila(self, sf):
+        """Chat removido e terminal, sem afetar o alarme proprio de topico."""
         with sf() as s:
             self._fila(s)
         recusa = _R({"ok": False, "description": "Bad Request: chat not found"})
@@ -439,7 +439,7 @@ class TestEscopoDaFalha:
         with sf() as s:
             n = s.query(Notification).filter(
                 Notification.reason == "new").one()
-            assert n.status == "pending" and n.attempts == 1
+            assert n.status == "failed" and n.attempts == 1
 
     def test_erro_de_topico_em_linha_sem_topico_nao_e_falha_de_topico(self, sf):
         """Sem `topic_id`, o problema é outro e o diagnóstico erraria."""

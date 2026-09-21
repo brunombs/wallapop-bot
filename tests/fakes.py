@@ -3,6 +3,7 @@ import base64
 import json
 import re
 
+from app.ai.score import SCORE_VERSION
 from app.wallapop.client import (
     WallapopBlocked,
     WallapopError,
@@ -122,6 +123,7 @@ def nota_fixa(valor: int):
     porque o que se testa e a ORQUESTRACAO, nao a regua de preco."""
     def pontuar(_session, _cfg, _listing, analysis):
         analysis.score = valor
+        analysis.score_version = SCORE_VERSION
     return pontuar
 
 

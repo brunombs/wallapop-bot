@@ -2,6 +2,7 @@
 import itertools
 from datetime import timedelta
 
+from app.ai.score import SCORE_VERSION
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Search
 
@@ -60,5 +61,5 @@ def make_comparaveis(session, search, precos,
         session.add(Analysis(listing_id=comp.id, trigger="new", status="done",
                              profile_key=profile_key, is_product=True,
                              variant_key=variante, condition="bom",
-                             confidence=1.0))
+                             confidence=1.0, score_version=SCORE_VERSION))
     session.flush()

@@ -658,6 +658,19 @@ def test_repontuacao_versao_nova_nao_espera_cooldown(sf, cfg, score):
         assert s.get(Analysis, analysis_id).score_version == SCORE_VERSION
 
 
+def test_repontuacao_versao_nula_trata_analise_legada_como_antiga(sf, cfg):
+    """Trocar a comparacao por SQL simples volta a deixar o acervo legado mudo."""
+    analysis_id, _ = _repontuavel(
+        sf, scored_at=utcnow(), ref_kind="ambiguous", version=None, score=30)
+
+    assert repontuar_pendentes(
+        sf, FakePool([]), cfg, pontuar=nota_fixa(55)) == 1
+
+    with sf() as s:
+        analysis = s.get(Analysis, analysis_id)
+        assert analysis.score == 55
+
+
 def test_repontuacao_so_processa_analise_selecionada_do_anuncio(sf, cfg):
     antigo, listing_id = _repontuavel(sf, scored_at=utcnow() - timedelta(days=1))
     recente, _ = _repontuavel(sf, listing_id=listing_id, scored_at=utcnow())

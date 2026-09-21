@@ -37,6 +37,20 @@ FALHAS_DE_TOPICO = (
     "topic_deleted",
 )
 
+# Destino de chat removido ou inacessivel nao se recupera com espera. As frases
+# sao as respostas especificas do Bot API, mantidas separadas das falhas de
+# topico porque um topico fechado ainda merece o alarme proprio abaixo.
+FALHAS_PERMANENTES_DE_CHAT = (
+    "chat not found",
+    "bot was blocked by the user",
+    "bot was kicked from the group chat",
+    "bot was kicked from the supergroup chat",
+    "bot was removed from the group chat",
+    "bot is deactivated",
+    "user is deactivated",
+    "group chat was deactivated",
+)
+
 
 def _log_notification_transition(notification_id: int, status: str,
                                  seller_result: str | None,
@@ -50,6 +64,10 @@ def _log_notification_transition(notification_id: int, status: str,
 
 def _falha_e_do_topico(erro: str | None) -> bool:
     return bool(erro) and any(t in erro.lower() for t in FALHAS_DE_TOPICO)
+
+
+def _falha_e_permanente_de_chat(erro: str | None) -> bool:
+    return bool(erro) and any(t in erro.lower() for t in FALHAS_PERMANENTES_DE_CHAT)
 
 
 def _api(http, token: str, method: str, payload: dict, *, strict=False) -> dict:
@@ -355,6 +373,7 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     existing.attempts = 0
     existing.error = None
     existing.sent_at = None
+    existing.telegram_message_id = None
 
 
 def notify_ops(session, text: str, rotina: bool = False) -> bool:
@@ -505,6 +524,8 @@ class TelegramSender(threading.Thread):
                             if _falha_e_do_topico(erro) and row.topic_id is not None:
                                 row.status = "failed"
                                 self._alarme_de_topico(s, row)
+                            elif _falha_e_permanente_de_chat(erro):
+                                row.status = "failed"
                             else:
                                 row.status = "pending"
                         transition = (row.id, row.status, row.seller_error_kind,

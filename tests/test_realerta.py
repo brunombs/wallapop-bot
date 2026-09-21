@@ -12,6 +12,7 @@ from app.ai.score import SCORE_VERSION
 from app.db import utcnow
 from app.models import Analysis, Listing, Notification, Search
 from app.sweeps import run_baseline, run_full_sweep
+from app.telegram import enqueue_alert
 from tests.factories import make_listing, make_search
 from tests.fakes import FakePool, FakeWallapopClient, item, nota_fixa
 
@@ -170,7 +171,8 @@ def test_realerta_reusa_a_mesma_linha_nao_duplica(sf, cfg):
         antiga = Notification(listing_id=listing.id, search_id=search.id,
                               chat_id=search.chat_id, reason="new",
                               text="texto antigo", score=80, price_at=100.0,
-                              status="sent", attempts=0)
+                              status="sent", attempts=0,
+                              telegram_message_id=901)
         s.add(antiga)
         s.flush()
         antiga_id = antiga.id
@@ -184,10 +186,33 @@ def test_realerta_reusa_a_mesma_linha_nao_duplica(sf, cfg):
         n = s.query(Notification).one()
         assert n.id == antiga_id  # MESMA linha
         assert n.status == "pending"
+        assert n.telegram_message_id is None
         assert n.price_at == 80.0
         assert n.reason == "price_drop"
         assert "PRECO CAIU" in n.text
         assert "100€ para 80€" in n.text or "100" in n.text
+
+
+def test_realerta_nao_apaga_id_de_entrega_incerta_para_auditoria(sf):
+    """Uma reabertura nao pode apagar a unica prova de entrega ambigua."""
+    with sf() as s:
+        search = make_search(s)
+        listing = make_listing(s, search, price=80.0)
+        analysis = _analise_pronta(listing)
+        s.add(analysis)
+        s.add(Notification(
+            listing_id=listing.id, search_id=search.id, chat_id=search.chat_id,
+            reason="new", text="entrega incerta", price_at=100.0,
+            status="delivery_unknown", telegram_message_id=902))
+        s.flush()
+
+        enqueue_alert(s, listing, analysis, "price_drop", search, realert=True)
+        s.commit()
+
+    with sf() as s:
+        notification = s.query(Notification).one()
+        assert (notification.status, notification.telegram_message_id,
+                notification.text) == ("delivery_unknown", 902, "entrega incerta")
 
 
 def test_queda_de_preco_passa_pelo_juiz_antes_de_realertar(sf, cfg):

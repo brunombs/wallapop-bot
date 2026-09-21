@@ -677,7 +677,8 @@ def repontuar_pendentes(sf, pool, cfg: Config,
         ids = list(s.execute(
             select(Analysis.id)
             .where(Analysis.status == "done",
-                   or_(Analysis.score_version < SCORE_VERSION,
+                   or_(Analysis.score_version.is_(None),
+                       Analysis.score_version < SCORE_VERSION,
                        and_(Analysis.score.is_(None),
                             Analysis.ref_kind.in_(("none", "carona")),
                             or_(Analysis.scored_at.is_(None),
