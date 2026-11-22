@@ -1314,3 +1314,93 @@ def test_gasto_e_debitado_pagina_a_pagina(sf, cfg):
         worker.loop_once()
     # Um turno por ciclo, sempre debitado ANTES de a chamada sair.
     assert client.sobras == [teto - 1, teto - 2, teto - 3]
+
+
+def test_watchdog_nao_mata_repontuacao_que_progride_entre_analises(
+        sf, cfg, monkeypatch):
+    """Regressao do ciclo de reinicios de 11/2026: a repontuacao rodava sem
+    heartbeat, e duas analises lentas somadas passavam dos 600 s."""
+    import json
+
+    import app.ai.analyze as analyze_mod
+    import app.worker as worker_mod
+
+    relogio = [utcnow()]
+    monkeypatch.setattr(worker_mod, "utcnow", lambda: relogio[0])
+
+    with sf() as s:
+        search = make_search(s, profile_key="iphone")
+        for _ in range(2):
+            listing = make_listing(s, search)
+            s.add(Analysis(
+                listing_id=listing.id, trigger="new", status="done",
+                profile_key="iphone", is_product=True, ref_kind="none",
+                extracted=json.dumps({"is_target": True, "confidence": 1.0,
+                                      "model": "iphone 13 pro",
+                                      "storage_gb": 128})))
+        s.commit()
+
+    worker, _t = _worker(sf, cfg)
+    exits = []
+    dog = worker_mod.Watchdog(worker, exit_fn=lambda: exits.append(1))
+    pontuadas = []
+
+    def _pontuar_lento(session, config, listing, analysis):
+        for _ in range(5):
+            relogio[0] += timedelta(seconds=60)
+            dog.check()
+        relogio[0] += timedelta(seconds=1)
+        dog.check()
+        pontuadas.append(analysis.id)
+
+    monkeypatch.setattr(analyze_mod, "rescore", _pontuar_lento)
+    monkeypatch.setattr(worker, "_run_sweeps", lambda: None)
+
+    worker.loop_once()
+
+    assert len(pontuadas) == 2
+    assert exits == []
+
+
+def test_watchdog_grava_a_pilha_das_threads_antes_de_encerrar(sf, cfg, capfd):
+    """Sem a pilha, o log so dizia "travado" e nunca ONDE: descobrir que era a
+    repontuacao exigiu reproduzir o travamento fora da VPS."""
+    from app.worker import Watchdog
+
+    worker, _t = _worker(sf, cfg)
+    worker.last_loop_at = utcnow() - timedelta(seconds=601)
+    exits = []
+    dog = Watchdog(worker, exit_fn=lambda: exits.append(1))
+
+    dog.check()
+
+    assert exits == [1]
+    assert "most recent call first" in capfd.readouterr().err
+
+
+def test_etapa_lenta_do_ciclo_aparece_no_log(sf, cfg, caplog, monkeypatch):
+    worker, fake_time = _worker(sf, cfg)
+
+    def _repontuar_lento():
+        fake_time[0] += 45.0
+
+    monkeypatch.setattr(worker, "_repontuar", _repontuar_lento)
+    monkeypatch.setattr(worker, "_run_sweeps", lambda: None)
+
+    with caplog.at_level(logging.INFO, logger="app.worker"):
+        worker.loop_once()
+
+    lentas = [r for r in caplog.records if "etapa lenta" in r.getMessage()]
+    assert len(lentas) == 1
+    assert "repontuacao" in lentas[0].getMessage()
+    assert "45" in lentas[0].getMessage()
+
+
+def test_ciclo_rapido_nao_gera_log_de_etapa(sf, cfg, caplog, monkeypatch):
+    worker, _t = _worker(sf, cfg)
+    monkeypatch.setattr(worker, "_run_sweeps", lambda: None)
+
+    with caplog.at_level(logging.INFO, logger="app.worker"):
+        worker.loop_once()
+
+    assert not [r for r in caplog.records if "etapa lenta" in r.getMessage()]

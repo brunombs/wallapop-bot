@@ -340,6 +340,9 @@ class Analysis(Base):
 
 
 Index("ix_analyses_status", Analysis.status)
+# A ultima analise de cada anuncio (`_ULTIMA_ANALISE`, app/ai/score.py). Sem
+# ele a regua lia a tabela inteira por comparavel (revisao 021).
+Index("ix_analyses_listing_id", Analysis.listing_id, Analysis.id)
 # As duas chaves sao o agrupamento da mediana: sem indice, cada anuncio
 # analisado varre a tabela inteira duas vezes para achar os comparaveis dele.
 Index("ix_analyses_variant_key", Analysis.variant_key)

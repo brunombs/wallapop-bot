@@ -497,3 +497,14 @@ def test_020_adiciona_estado_de_entrega_e_fila_de_vendedor(tmp_path):
     assert columns["seller_attempts"][3] == 1
     assert columns["seller_error_kind"][3] == 0
     assert columns["telegram_message_id"][3] == 0
+
+
+def test_021_cria_indice_da_ultima_analise(tmp_path):
+    db = str(tmp_path / "ultima-analise.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "020")
+    command.upgrade(_cfg(engine), "head")
+    with sqlite3.connect(db) as con:
+        colunas = [row[2] for row in con.execute(
+            "pragma index_info(ix_analyses_listing_id)")]
+    assert colunas == ["listing_id", "id"]

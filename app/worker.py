@@ -1,11 +1,14 @@
 """Agendador central. Uma thread, ciclos curtos, nenhuma excecao mata o loop."""
 from __future__ import annotations
 
+import faulthandler
 import logging
 import os
+import sys
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -43,6 +46,11 @@ log = logging.getLogger(__name__)
 # para o proximo ciclo, permitindo que todas as buscas tenham a sua vez antes
 # de uma consulta larga continuar descendo no catalogo.
 PAGINAS_POR_TURNO = 1
+
+# Etapa do ciclo que passa disto vai para o log (INFO). A partir da metade do
+# limite do watchdog vira WARNING: e o aviso antes de ele matar o processo.
+ETAPA_LENTA_S = 30.0
+ETAPA_MUITO_LENTA_S = 300.0
 
 
 def incremental_due(search: Search, now: datetime) -> bool:
@@ -295,6 +303,24 @@ class Worker(threading.Thread):
         self._assinatura = assinatura
         log.info("chaves de IA mudaram no painel, pool de IA reconstruido")
 
+    @contextmanager
+    def _etapa(self, nome: str):
+        """Mede a etapa do ciclo e registra no log so quando ela demora.
+
+        Sem isto, o travamento de 11/2026 deixava o log mudo por 10 minutos
+        antes de cada morte, sem dizer qual etapa segurava o ciclo.
+        """
+        inicio = self._clock()
+        try:
+            yield
+        finally:
+            duracao = self._clock() - inicio
+            if duracao >= ETAPA_LENTA_S:
+                nivel = (logging.WARNING if duracao >= ETAPA_MUITO_LENTA_S
+                         else logging.INFO)
+                log.log(nivel, "etapa lenta do ciclo: %s levou %.1f s",
+                        nome, duracao)
+
     def loop_once(self) -> None:
         self._heartbeat()
         self._sync_config()
@@ -302,33 +328,38 @@ class Worker(threading.Thread):
         with self._sf() as s:
             limites.relaxar_freio(s)
             s.commit()
-        process_pending(self._sf, self._pool, self.cfg_efetiva,
-                        limit=self.cfg_efetiva.ai_budget_per_cycle,
-                        heartbeat=self._heartbeat)
+        with self._etapa("fila de IA"):
+            process_pending(self._sf, self._pool, self.cfg_efetiva,
+                            limit=self.cfg_efetiva.ai_budget_per_cycle,
+                            heartbeat=self._heartbeat)
         self._heartbeat()
         # Perfil e stats debitam pelo MESMO cliente contado; a consulta pode
         # precisar de duas chamadas e a segunda ainda precisa caber na cota.
         contado = _ClienteContado(self._client, self._sf)
-        try:
-            processar_fila_vendedores(self._sf, contado)
-            self._heartbeat()
-            agora = self._clock()
-            if (self._ultimo_backfill_vendedor is None
-                    or agora - self._ultimo_backfill_vendedor >= SELLER_BACKFILL_INTERVAL_SECONDS):
-                self._ultimo_backfill_vendedor = agora
-                backfill_um_vendedor(self._sf, contado)
-        except WallapopBlocked as exc:
-            self._bloquear(None, exc, False)
-            self._heartbeat()
-            return
-        self._run_sweeps()
+        with self._etapa("vendedores"):
+            try:
+                processar_fila_vendedores(self._sf, contado)
+                self._heartbeat()
+                agora = self._clock()
+                if (self._ultimo_backfill_vendedor is None
+                        or agora - self._ultimo_backfill_vendedor >= SELLER_BACKFILL_INTERVAL_SECONDS):
+                    self._ultimo_backfill_vendedor = agora
+                    backfill_um_vendedor(self._sf, contado)
+            except WallapopBlocked as exc:
+                self._bloquear(None, exc, False)
+                self._heartbeat()
+                return
+        with self._etapa("varreduras"):
+            self._run_sweeps()
         self._avisar_uso_das_coletas()
         self._heartbeat()
-        self._repontuar()
+        with self._etapa("repontuacao"):
+            self._repontuar()
         self._heartbeat()
         self._check_backlog()
-        self._maybe_backup()
-        self._faxina_de_espaco()
+        with self._etapa("manutencao"):
+            self._maybe_backup()
+            self._faxina_de_espaco()
         self._heartbeat()
 
     def _sync_profiles(self) -> None:
@@ -666,7 +697,8 @@ class Worker(threading.Thread):
         troca de chave do painel ja aplicada.
         """
         try:
-            repontuar_pendentes(self._sf, self.pool, self.cfg_efetiva)
+            repontuar_pendentes(self._sf, self.pool, self.cfg_efetiva,
+                                heartbeat=self._heartbeat)
         except Exception:
             log.exception("repontuacao da espera por comparaveis falhou "
                           "neste ciclo")
@@ -767,4 +799,10 @@ class Watchdog(threading.Thread):
         if watchdog_stale(reference, now):
             log.critical("worker travado ha mais de %.0fs, encerrando o "
                          "processo para o Docker reiniciar", WATCHDOG_STALE_S)
+            # A pilha de cada thread vai para o log do contêiner: e ela que
+            # diz ONDE o worker travou, sem precisar reproduzir fora da VPS.
+            try:
+                faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
+            except Exception:
+                log.exception("nao consegui gravar a pilha das threads")
             self._exit_fn()

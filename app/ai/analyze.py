@@ -641,7 +641,7 @@ def _resolver(sf, pool, cfg: Config, ids: list[int], enqueue, pontuar,
 
 def repontuar_pendentes(sf, pool, cfg: Config,
                         limite: int = REPONTUACAO_POR_CICLO, enqueue=None,
-                        pontuar=None) -> int:
+                        pontuar=None, heartbeat=None) -> int:
     """Acorda a "espera por comparaveis" quando a base cresce (T1.22, F7).
 
     `compute_reference` promete que a analise sem amostra suficiente ESPERA
@@ -690,7 +690,9 @@ def repontuar_pendentes(sf, pool, cfg: Config,
     # O MESMO funil da extracao: pontua, passa pelo portao premium e so entao
     # notifica. Uma nota que nasce aqui tem de valer exatamente o que vale uma
     # que nasce no lote.
-    _resolver(sf, pool, cfg, ids, enqueue, pontuar)
+    # Com heartbeat, como a fila de IA: sem ele, 50 repontuacoes lentas
+    # somadas passavam dos 600 s do watchdog (ciclo de reinicios de 11/2026).
+    _resolver(sf, pool, cfg, ids, enqueue, pontuar, heartbeat=heartbeat)
     return len(ids)
 
 

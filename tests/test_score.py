@@ -989,3 +989,63 @@ class TestRescore:
             s.commit()
         assert analysis.variant_key == "iphone_13_pro_256"
         assert analysis.deal_confirmed is True
+
+
+# --- plano de consulta da regua -----------------------------------------------
+
+def _planos_das_consultas(sf, executar) -> list[str]:
+    """Roda `executar(session)` e devolve o EXPLAIN QUERY PLAN de cada SELECT
+    que ele disparou contra `analyses`."""
+    from sqlalchemy import event
+
+    capturadas: list[tuple[str, object]] = []
+
+    def _captura(_conn, _cursor, statement, parameters, _context, _many):
+        if statement.lstrip().upper().startswith("SELECT") and "analyses" in statement:
+            capturadas.append((statement, parameters))
+
+    with sf() as s:
+        engine = s.get_bind()
+        event.listen(engine, "before_cursor_execute", _captura)
+        try:
+            executar(s)
+        finally:
+            event.remove(engine, "before_cursor_execute", _captura)
+        cur = s.connection().connection.cursor()
+        planos = []
+        for statement, parameters in capturadas:
+            linhas = cur.execute("EXPLAIN QUERY PLAN " + statement,
+                                 parameters).fetchall()
+            planos.append("\n".join(linha[-1] for linha in linhas))
+        cur.close()
+    return planos
+
+
+def test_regua_nunca_varre_analyses_inteira(sf, cfg):
+    """Regressao do ciclo de reinicios de 11/2026 na VPS.
+
+    `_ULTIMA_ANALISE` procura a ultima analise de cada comparavel por
+    `listing_id`. Sem indice nessa coluna o SQLite le a tabela inteira por
+    comparavel: com 138 mil analises, 45 s por consulta, e o watchdog matava o
+    processo a cada ~11 min. Toda leitura de `analyses` da regua tem de usar
+    indice.
+    """
+    with sf() as s:
+        busca = make_search(s)
+        listing = make_listing(s, busca)
+        _analise(s, listing, variant_key="iphone_13_128",
+                 fallback_key="iphone_13")
+        s.commit()
+
+    def _executar(s):
+        reference_prices(s, cfg, "iphone_13_128", Analysis.variant_key,
+                         "outro", "iphone", ("bom",))
+        is_covered(s, cfg, "iphone", "iphone_13_128", Analysis.variant_key)
+        is_covered(s, cfg, "iphone", "iphone_13", Analysis.fallback_key)
+
+    planos = _planos_das_consultas(sf, _executar)
+    assert len(planos) == 3
+    for plano in planos:
+        for linha in plano.splitlines():
+            if linha.startswith(("SCAN", "SEARCH")) and "analyses" in linha:
+                assert "USING" in linha, plano
