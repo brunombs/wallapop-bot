@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Callable
 
@@ -24,6 +25,25 @@ EXCLUDED_CONDITIONS = ("pecas", "defeito_grave")
 # O que, no menu, é declaração de defeito. Só este lado do menu tem uso: ver
 # `estado_declarado` para o porquê de o lado bom não valer nada.
 _ESTADO_DEFEITO = {"has_given_it_all"}   # "lo ha dado todo", o unico lado-defeito do menu
+
+
+# O veredito de quem nem foi a IA porque o titulo nao nomeia o produto. Mora
+# aqui, e nao em `app/sweeps.py`, porque a saude do perfil (painel) tambem o
+# conta, e o painel nao pode importar as varreduras.
+VEREDITO_SEM_PALAVRA = "titulo sem a palavra do produto"
+
+
+def titulo_comparavel(titulo: str | None) -> str:
+    """Título sem acento e em minúsculas, para as travas lidas sobre ele."""
+    texto = unicodedata.normalize("NFKD", titulo or "")
+    return texto.encode("ascii", "ignore").decode().lower()
+
+
+def sem_palavra_do_produto(perfil: "ProductProfile", titulo: str | None) -> bool:
+    """O título não nomeia o produto do perfil? Então nem vale detalhe e IA."""
+    if perfil.palavra_do_produto is None:
+        return False
+    return perfil.palavra_do_produto.search(titulo_comparavel(titulo)) is None
 
 
 def estado_declarado(attrs: dict | None) -> str | None:
@@ -232,6 +252,16 @@ class ProductProfile:
     # 0022 da OLX), e pular por causa deles seria perder um negócio sem nunca
     # saber.
     out_of_scope: Callable[[str], bool] = lambda _titulo: False
+    # A palavra do produto, que o TÍTULO precisa ter para o anúncio ir à IA,
+    # lida sobre o título sem acento e em minúsculas (`titulo_comparavel`).
+    # Inclui os erros de digitação comuns ("wach", "mackbook", "ipone").
+    #
+    # Existe porque a busca do Wallapop devolve muito anúncio de outro produto
+    # ("iphone 12 pro" traz Xiaomi 12 Pro), e cada um pagava detalhe e IA para
+    # ouvir "não é o produto". Medido em 22/11/2026, nos últimos 30 dias: corta
+    # 33% das análises e ~160 detalhes por dia, perdendo 12 iPhones de verdade
+    # (nenhum virou alerta). None = perfil sem esta trava (genérico).
+    palavra_do_produto: "re.Pattern[str] | None" = None
     # Perfil SEM catálogo fechado monta a chave a partir do que a IA leu, e a
     # IA reinventa a grafia a cada lote: "playstation 5 slim" hoje, "ps5 slim"
     # amanhã. Cada grafia junta 3 anúncios, nenhuma chega aos 5 mínimos, e as

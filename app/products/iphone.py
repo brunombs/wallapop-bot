@@ -473,6 +473,20 @@ _TITULO_DENTRO_RX = re.compile(
 )
 
 
+# Palavra do produto no titulo (sem acento, minusculo), com os erros comuns
+# medidos em producao ("ipone", "ihpone", "iphon") e o titulo que so traz o
+# modelo ("15 Pro Max", "Phone 16 pro"). Ver `palavra_do_produto` em base.py.
+# O titulo so com o modelo nao vale quando cita outra marca: "Xiaomi 12 Pro"
+# e o anuncio que mais aparece na busca "iphone 12 pro".
+_OUTRA_MARCA = (r"xiaomi|redmi|poco|samsung|galaxy|oppo|realme|huawei|honor"
+                r"|oneplus|motorola|moto|pixel|vivo|nothing|tcl|zte")
+_PALAVRA_RX = re.compile(
+    r"i\s*-?\s*ph?o?ne?|ipho|ifone|ihpone|ihone|ipone|iphne"
+    rf"|^(?!.*\b(?:{_OUTRA_MARCA})\b).*(?:\bphone\b"
+    r"|\b1[2-9]\s*(?:pro|plus|mini|max)\b|\b1[6-9]e\b|\bpro\s*max\b)"
+)
+
+
 def _out_of_scope(titulo: str | None) -> bool:
     """O titulo nomeia SO modelo antigo? Entao nem vale a requisicao do detalhe.
 
@@ -636,6 +650,7 @@ PROFILE = ProductProfile(
     score_penalty=_score_penalty,
     reference_discount_eur=_reference_discount_eur,
     out_of_scope=_out_of_scope,
+    palavra_do_produto=_PALAVRA_RX,
     label=_label,
     corroborate=_corroborate,
     spec_props=("brand", "model", "storage_capacity", "color", "condition"),

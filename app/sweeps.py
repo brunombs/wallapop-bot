@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.ai.analyze import (
@@ -16,6 +16,7 @@ from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, PricePoint, Search
 from app.products import get_profile
+from app.products.base import VEREDITO_SEM_PALAVRA, sem_palavra_do_produto
 from app.telegram import notify_ops
 from app.wallapop import cursor as cursor_api
 from app.wallapop.client import WallapopBlocked, WallapopError
@@ -24,6 +25,8 @@ from app.wallapop.urlmap import params_for_sweep
 log = logging.getLogger(__name__)
 
 _STOP_AFTER_KNOWN = 5
+
+VEREDITO_FORA_DO_ESCOPO = "fora do escopo do perfil"
 
 # Anuncio ativo cujo detalhe tem mais de uma semana volta ao orcamento da
 # varredura completa: `views`, `favorites` e o preco do detalhe sao o que o
@@ -138,8 +141,23 @@ def alguma_busca_dispensa_envio(session: Session, listing_id: str) -> bool:
         select(Search.id).join(ListingSearch,
                                ListingSearch.search_id == Search.id)
         .where(ListingSearch.listing_id == listing_id,
-               Search.exige_envio.is_(False))
+               ~Search.exige_envio)
         .limit(1)).scalars().first() is not None
+
+
+def _corte_pelo_titulo(perfil, titulo: str | None) -> str:
+    """O veredito do corte pelo titulo, ou "" quando o anuncio segue.
+
+    Dois cortes de graca, antes do detalhe e da IA: o titulo nomeia so modelo
+    fora do escopo (`out_of_scope`), ou nao nomeia o produto do perfil
+    (`palavra_do_produto`). Os dois sao vereditos (`_tem_veredito`): titulo
+    novo e que reabre a questao.
+    """
+    if perfil.out_of_scope(titulo):
+        return VEREDITO_FORA_DO_ESCOPO
+    if sem_palavra_do_produto(perfil, titulo):
+        return VEREDITO_SEM_PALAVRA
+    return ""
 
 
 def enfileirar_analise(session: Session, listing: Listing,
@@ -167,11 +185,11 @@ def enfileirar_analise(session: Session, listing: Listing,
             session, listing.id):
         return None
     profile_key = profile_key_do_anuncio(session, listing.id)
-    fora = get_profile(profile_key).out_of_scope(listing.title)
+    veredito = _corte_pelo_titulo(get_profile(profile_key), listing.title)
     analysis = Analysis(listing_id=listing.id, trigger=trigger,
                         price_at=listing.price, profile_key=profile_key,
-                        status="skipped" if fora else "pending",
-                        verdict="fora do escopo do perfil" if fora else "")
+                        status="skipped" if veredito else "pending",
+                        verdict=veredito)
     session.add(analysis)
     return analysis
 
@@ -188,7 +206,7 @@ def vale_o_detalhe(session: Session, listing: Listing,
     profile_key = (analysis.profile_key if analysis is not None
                    else profile_key_do_anuncio(session, listing.id))
     perfil = get_profile(profile_key)
-    if (perfil.out_of_scope(listing.title)
+    if (_corte_pelo_titulo(perfil, listing.title)
             or listing.price < perfil.ref_price_floor_eur):
         return False
     # Envio desconhecido merece o detalhe justamente para decidir se o anuncio
@@ -221,6 +239,28 @@ def _tem_retrato(session: Session, listing_id: str) -> bool:
         Analysis.status == "done")).first() is not None
 
 
+def _tem_veredito(session: Session, listing_id: str) -> bool:
+    """O anuncio ja tem uma decisao que a volta ao ar nao apaga?
+
+    Tres decisoes valem: o retrato (`done`), a recusa da IA ("nao e o
+    produto") e o corte do escopo pelo titulo. Enquanto so o retrato contava,
+    o anuncio recusado voltava a fila a cada ressurreicao, envio ligado ou
+    queda de preco: 16.588 chamadas (19% de todas) reanalisaram recusa, e 99,4%
+    foram recusadas de novo. Em 22/11/2026 isso esgotou as cotas do dia.
+
+    A analise fechada sem IA porque o anuncio saiu do ar NAO e veredito: ela
+    nunca chegou a ser decidida, e e justamente quem deve voltar a fila.
+    """
+    return session.execute(select(Analysis.id).where(
+        Analysis.listing_id == listing_id,
+        or_(Analysis.status == "done",
+            and_(Analysis.status == "skipped",
+                 or_(Analysis.is_product.is_(False),
+                     Analysis.verdict.in_((VEREDITO_FORA_DO_ESCOPO,
+                                           VEREDITO_SEM_PALAVRA))))))
+    ).first() is not None
+
+
 def queda_de_preco(session: Session, cfg: Config, listing: Listing,
                    prev_price: float | None, drop_threshold: float,
                    works: list[PriceDropWork]) -> int:
@@ -248,7 +288,10 @@ def queda_de_preco(session: Session, cfg: Config, listing: Listing,
         works.append(work)
         return 0
     drop_pct = 100 * (prev_price - listing.price) / prev_price
+    # Recusado pela IA continua recusado mais barato: o preco nao muda o que
+    # o anuncio e. Sem esta trava, 4.328 quedas reanalisaram recusa.
     if (drop_pct >= drop_threshold
+            and not _tem_veredito(session, listing.id)
             and enfileirar_analise(session, listing, "price_drop")):
         return 1
     return 0
@@ -270,6 +313,7 @@ def upsert_listing(session: Session, search: Search,
     criado = listing is None
     prev_price: float | None = None
     ressuscitou = False
+    titulo_mudou = False
     if criado:
         listing = Listing(
             id=item["id"], title=item["title"],
@@ -296,6 +340,7 @@ def upsert_listing(session: Session, search: Search,
             prev_price = listing.price
             listing.price = item["price"]
             session.add(PricePoint(listing_id=listing.id, price=item["price"]))
+        titulo_mudou = listing.title != item["title"]
         listing.title = item["title"]
         listing.reserved = item["reserved"]
         # Envio e reavaliado a cada varredura (o vendedor pode liga-lo ou
@@ -308,17 +353,22 @@ def upsert_listing(session: Session, search: Search,
             ressuscitou = True
     vinculo_novo = _garante_vinculo(
         session, listing.id, search.id, baseline_origin=baseline_origin)
-    if (enqueue_analysis and not criado and envio_anterior is not True
-            and listing.shipping is True and not _tem_retrato(session, listing.id)):
+    if not enqueue_analysis or criado:
+        return listing, criado, prev_price, vinculo_novo
+    if titulo_mudou and not _tem_retrato(session, listing.id) \
+            and _tem_veredito(session, listing.id):
+        # A recusa (ou o corte do escopo) foi decidida sobre o titulo ANTIGO:
+        # "Movil" recusado pode virar "iPhone 13 128GB". Titulo novo e anuncio
+        # novo para a IA. Quem tem retrato fica como esta.
         enfileirar_analise(session, listing, analysis_trigger)
-    if enqueue_analysis and ressuscitou and not _tem_retrato(session, listing.id):
-        # Pausar e reativar o anuncio e rotina de vendedor no Wallapop, e a
-        # analise que estava pendente na hora em que ele saiu do ar foi fechada
-        # sem IA (`_fechar_sem_ia`). Na volta, `criado` e `vinculo_novo` sao os
-        # dois falsos e nada mais o re-enfileirava: silencio permanente e sem
-        # contador, so quebrado por uma queda de preco acima do limiar. Quem ja
-        # tem retrato NAO volta para a fila: a volta ao ar nao apaga o que ja
-        # foi extraido, e re-extrair custaria cota de verdade.
+    elif ((envio_anterior is not True and listing.shipping is True)
+          or ressuscitou) and not _tem_veredito(session, listing.id):
+        # Envio ligado depois de publicar, ou anuncio que voltou do gone.
+        # Pausar e reativar e rotina de vendedor no Wallapop, e a analise que
+        # estava pendente na hora em que ele saiu do ar foi fechada sem IA
+        # (`_fechar_sem_ia`): sem este ramo, silencio permanente. Quem ja tem
+        # veredito (retrato ou recusa) NAO volta: a volta ao ar nao apaga a
+        # decisao, e re-decidir custaria cota de verdade.
         enfileirar_analise(session, listing, analysis_trigger)
     return listing, criado, prev_price, vinculo_novo
 
@@ -387,7 +437,7 @@ def _aplica_detalhes(session: Session, cfg: Config, fetched: dict[str, dict],
         envio_anterior = listing.shipping
         anterior = apply_detail(listing, det)
         if (envio_anterior is not True and listing.shipping is True
-                and not _tem_retrato(session, listing.id)):
+                and not _tem_veredito(session, listing.id)):
             enfileirar_analise(session, listing, "new")
         if anterior is not None:
             session.add(PricePoint(listing_id=listing.id, price=listing.price))

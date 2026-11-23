@@ -1,12 +1,23 @@
 """Tabelas. Filas persistidas: Analysis(status=pending) e Notification(status=pending)."""
 from __future__ import annotations
 
+import json
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, String, Text
+from sqlalchemy import ForeignKey, Index, String, Text, func
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.db import utcnow
+
+
+def _params(api_params: str | None) -> dict:
+    """`api_params` como dict; vazio ou torto vira `{}`."""
+    try:
+        dados = json.loads(api_params or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return dados if isinstance(dados, dict) else {}
 
 
 class Base(DeclarativeBase):
@@ -69,14 +80,30 @@ class Search(Base):
     # no perfil generico a chave e montada pela IA e varia de anuncio para
     # anuncio: lista fechada nasceria velha.
     variantes_permitidas: Mapped[str] = mapped_column(Text, default="")
-    # A trava do envio e da BUSCA, e nao global (migracao 018). Para eletronico
-    # `True` esta certo: envio e a compra protegida do Wallapop, e a trava
-    # poupa o orcamento de requisicao de DETALHE, que e o recurso escasso.
-    # Para CARRO ela e absurda — nenhum carro tem envio —, e enquanto era
-    # global a busca de BMW ligou 171 anuncios e produziu ZERO analises, ou
-    # seja, coletava para o vazio sem erro e sem log. Padrao `True` preserva o
-    # comportamento de hoje para toda busca existente.
-    exige_envio: Mapped[bool] = mapped_column(default=True)
+    # A trava do envio e da BUSCA, e nao global (migracao 018): para carro ela
+    # e absurda, nenhum carro tem envio. Desde a migracao 022 ela nao e mais
+    # coluna: e lida do filtro `is_shippable=true` dos parametros, que vem da
+    # URL colada (`urlmap` traduz o `shipping=true` do site). Uma fonte so: o
+    # campo separado podia discordar da URL, e quem decidia era o campo.
+    @hybrid_property
+    def exige_envio(self) -> bool:
+        return _params(self.api_params).get("is_shippable") == "true"
+
+    @exige_envio.inplace.setter
+    def _exige_envio_setter(self, valor: bool) -> None:
+        params = _params(self.api_params)
+        if valor:
+            params["is_shippable"] = "true"
+        else:
+            params.pop("is_shippable", None)
+        self.api_params = json.dumps(params, ensure_ascii=False)
+
+    @exige_envio.inplace.expression
+    @classmethod
+    def _exige_envio_expression(cls):
+        return func.coalesce(
+            func.json_extract(cls.api_params, "$.is_shippable"), "") == "true"
+
     # Cala o anuncio de vendedor SUSPEITO (conta nova e sem nenhuma venda; a
     # regra mora em `app.ai.vendedor.avalia_vendedor`). Padrao False = o
     # comportamento de hoje: o anuncio chega, so que carimbado, porque a

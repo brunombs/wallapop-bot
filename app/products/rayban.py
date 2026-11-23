@@ -431,6 +431,14 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
 _TITULO_FORA_RX = re.compile(r"\bstories\b|\bdisplay\b|\boakley\b")
 
 
+# Palavra do produto no titulo (sem acento, minusculo). "Gafas" sozinha nao
+# entra: casaria com todo oculos de sol e a trava nao cortaria nada. Ver
+# `palavra_do_produto` em base.py.
+_PALAVRA_RX = re.compile(
+    r"ray\s*-?\s*ban|\bmeta\b|wayfarer|skyler|headliner|smart\s*glasses"
+)
+
+
 def _out_of_scope(titulo: str | None) -> bool:
     """O título nomeia um produto irmão? Então nem vale a requisição.
 
@@ -627,6 +635,7 @@ PROFILE = ProductProfile(
     text_flags=_text_flags,
     score_penalty=_score_penalty,
     out_of_scope=_out_of_scope,
+    palavra_do_produto=_PALAVRA_RX,
     label=_label,
     corroborate=_corroborate,
     spec_props=("brand", "model", "condition"),

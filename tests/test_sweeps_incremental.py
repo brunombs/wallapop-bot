@@ -593,6 +593,69 @@ def test_anuncio_que_volta_do_gone_com_retrato_pronto_nao_regasta_ia(sf, cfg):
         assert s.query(Analysis).filter_by(listing_id="volta").count() == 1
 
 
+def _recusado_pela_ia(sf, cfg, listing_id="volta"):
+    """Busca com o anuncio ja recusado pela IA ("nao e o produto")."""
+    search_id = _setup(sf, cfg, [item("k0")])
+    run_incremental(sf, FakeWallapopClient(
+        pages=[[item(listing_id, price=300.0), item("k0")]]), search_id, cfg)
+    with sf() as s:
+        analise = s.query(Analysis).filter_by(listing_id=listing_id).one()
+        analise.status = "skipped"
+        analise.is_product = False
+        analise.provider = "gemini-3.5-flash-lite"
+        s.commit()
+    return search_id
+
+
+def test_recusado_pela_ia_que_volta_do_gone_nao_regasta_ia(sf, cfg):
+    """A recusa e veredito tanto quanto o retrato (onda 0, 22/11/2026).
+
+    So o `done` contava, e 16.588 chamadas (19% de todas) reanalisaram anuncio
+    que a IA ja tinha recusado; 99,4% foram recusados de novo.
+    """
+    search_id = _recusado_pela_ia(sf, cfg)
+    with sf() as s:
+        s.get(Listing, "volta").status = "gone"
+        s.commit()
+    run_incremental(sf, FakeWallapopClient(
+        pages=[[item("volta", price=300.0), item("k0")]]), search_id, cfg)
+    with sf() as s:
+        assert s.get(Listing, "volta").status == "active"
+        assert s.query(Analysis).filter_by(listing_id="volta").count() == 1
+
+
+def test_recusado_pela_ia_com_queda_de_preco_nao_regasta_ia(sf, cfg):
+    search_id = _recusado_pela_ia(sf, cfg)
+    run_incremental(sf, FakeWallapopClient(
+        pages=[[item("volta", price=200.0, bumped=True), item("k0")]]),
+        search_id, cfg)
+    with sf() as s:
+        assert s.query(Analysis).filter_by(listing_id="volta").count() == 1
+
+
+def test_recusado_pela_ia_que_liga_o_envio_nao_regasta_ia(sf, cfg):
+    search_id = _recusado_pela_ia(sf, cfg)
+    with sf() as s:
+        s.get(Listing, "volta").shipping = False
+        s.commit()
+    run_incremental(sf, FakeWallapopClient(
+        pages=[[item("volta", price=300.0), item("k0")]]), search_id, cfg)
+    with sf() as s:
+        assert s.get(Listing, "volta").shipping is True
+        assert s.query(Analysis).filter_by(listing_id="volta").count() == 1
+
+
+def test_recusado_pela_ia_com_titulo_novo_volta_para_a_fila(sf, cfg):
+    """Titulo novo e anuncio novo para a IA: "Movil" pode virar "iPhone 13"."""
+    search_id = _recusado_pela_ia(sf, cfg)
+    run_incremental(sf, FakeWallapopClient(
+        pages=[[item("volta", price=300.0, title="iPhone 13 128GB"),
+                item("k0")]]), search_id, cfg)
+    with sf() as s:
+        assert s.query(Analysis).filter_by(listing_id="volta",
+                                           status="pending").count() == 1
+
+
 def test_heartbeat_bate_a_cada_pagina(sf, cfg):
     search_id = _setup(sf, cfg, [item("k0")])
     client = FakeWallapopClient(pages=[[item("k0")]])

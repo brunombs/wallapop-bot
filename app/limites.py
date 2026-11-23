@@ -119,6 +119,16 @@ def reserva_para_incrementais(buscas_ativas: int) -> int:
     return buscas_ativas * PAGINAS_RESERVADAS_POR_BUSCA
 
 
+# Detalhes do teto DIARIO que a varredura completa NAO pode tocar: sao do
+# anuncio novo, que pode virar alerta hoje. A completa comeca de manha e
+# re-detalha toda semana o acervo ativo inteiro (milhares de anuncios), entao
+# sem reserva ela chega primeiro no balde e o esvazia: em 22/11/2026 o teto de
+# 2.000 acabou as 19h UTC e o anuncio novo da noite ficou sem detalhe. 400 e
+# o que o anuncio novo pede por dia depois do filtro da palavra do produto
+# (500 a 600 medidos em 11/2026, menos ~170 cortados pelo titulo).
+DETALHES_RESERVADOS_PARA_INCREMENTAIS = 400
+
+
 # Tres varreduras incrementais seguidas SEM NENHUM ITEM (nem conhecido) em
 # TODAS as buscas ativas. O modo de falha realista nao e a excecao ruidosa, e a
 # API mudar de contrato e o feed emudecer com "sucesso".

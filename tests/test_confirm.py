@@ -1,8 +1,7 @@
 """Confirmacao premium: veta o ENVIO, nunca o numero (ADR 0026 da OLX).
 
 Porte de OLX `score.py:CONFIRMATION_SCHEMA/prompt_de_confirmacao/confirm_batch`,
-`processa.py:_juiz_no_envio/_esperar_para_juntar` e `notifier.py:saiu_sem_juiz`
-(T1.14). O dinheiro deste modulo: um juiz indisponivel (cota esgotada, resposta
+`processa.py:_juiz_no_envio` e `notifier.py:saiu_sem_juiz` (T1.14). O dinheiro deste modulo: um juiz indisponivel (cota esgotada, resposta
 malformada, resposta fora do contrato, anuncio omitido) NUNCA muda o score nem
 bloqueia o alerta (fail-open); so um veto EXPLICITO tira o anuncio da fila.
 """
@@ -10,20 +9,15 @@ from __future__ import annotations
 
 import ast
 import json
-from datetime import timedelta
 from pathlib import Path
 
 from app.ai.confirm import (
-    ESPERA_MAX_MINUTOS,
-    LOTE_ALVO,
-    _esperar_para_juntar,
     confirm_batch,
     juiz_no_envio,
     saiu_sem_juiz,
 )
 from app.ai.extract import invalida_confirmacao_se_o_retrato_mudou, o_que_o_juiz_ve
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
-from app.db import utcnow
 from app.models import Analysis, Listing, Search
 from tests.factories import make_listing, make_search
 from tests.fakes import FakePool
@@ -322,42 +316,3 @@ class TestFonteUnica:
             aviso = saiu_sem_juiz(analysis, search, listing)
             carimbo = juiz_no_envio(analysis)
             assert aviso == (carimbo == "sem_juiz")
-
-
-# --- espera adaptativa (ADR 0033 da OLX, numeros exatos) ---------------------
-
-def _pendente(idade_minutos=0):
-    criado = utcnow() - timedelta(minutes=idade_minutos)
-    return (None, Analysis(created_at=criado))
-
-
-class TestEsperaAdaptativa:
-    def test_cota_folgada_nao_espera(self):
-        pool = FakePool([], quotas=[{"model": "fake-confirm", "used": 5, "rpd": 100}])
-        pendentes = [_pendente(), _pendente()]
-        assert _esperar_para_juntar(pool, pendentes, utcnow()) is False
-
-    def test_lote_alvo_nao_espera(self):
-        pool = FakePool([], quotas=[{"model": "fake-confirm", "used": 38, "rpd": 40}])
-        pendentes = [_pendente() for _ in range(LOTE_ALVO)]
-        assert _esperar_para_juntar(pool, pendentes, utcnow()) is False
-
-    def test_seis_minutos_de_fila_nao_espera(self):
-        pool = FakePool([], quotas=[{"model": "fake-confirm", "used": 38, "rpd": 40}])
-        pendentes = [_pendente(idade_minutos=6)]
-        assert ESPERA_MAX_MINUTOS < 6
-        assert _esperar_para_juntar(pool, pendentes, utcnow()) is False
-
-    def test_cota_apertada_dois_candidatos_um_minuto_espera(self):
-        pool = FakePool([], quotas=[{"model": "fake-confirm", "used": 38, "rpd": 40}])
-        pendentes = [_pendente(idade_minutos=1), _pendente(idade_minutos=1)]
-        assert _esperar_para_juntar(pool, pendentes, utcnow()) is True
-
-    def test_sem_juiz_configurado_nunca_espera(self):
-        pool = FakePool([])  # sem quotas: total == 0
-        pendentes = [_pendente()]
-        assert _esperar_para_juntar(pool, pendentes, utcnow()) is False
-
-    def test_sem_pendentes_nunca_espera(self):
-        pool = FakePool([], quotas=[{"model": "fake-confirm", "used": 38, "rpd": 40}])
-        assert _esperar_para_juntar(pool, [], utcnow()) is False

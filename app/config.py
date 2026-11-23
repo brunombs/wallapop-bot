@@ -37,9 +37,13 @@ class Config:
     # nao e inofensivo: `_available` deixa passar, `_count` gasta uma unidade
     # da cota do dia e so entao o 404 chega, entao a perna morta COBRA sem
     # nunca responder.
+    # O Gemma tem RPM 30, mas TPM de so 16 mil: um lote de 8 custa ~4 mil
+    # tokens (prompt de ~2.500 medido em 22/11/2026, mais a resposta), entao
+    # ele aguenta ~4 chamadas por minuto. Com intervalo de 2 s ele estourava o
+    # TPM na terceira chamada; 15 s fica dentro.
     gemini_analyze_models: str = (
         "gemini-3.5-flash-lite:500:4,gemini-3.1-flash-lite:500:4,"
-        "gemma-4-31b-it:14400:2,gemma-4-26b-a4b-it:14400:2")
+        "gemma-4-31b-it:14400:15,gemma-4-26b-a4b-it:14400:15")
     gemini_confirm_models: str = (
         "gemini-3.7-flash:20:12,gemini-3.6-flash:20:12,"
         "gemini-3.5-flash:20:12,gemini-3-flash-preview:20:12,"

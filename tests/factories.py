@@ -13,8 +13,11 @@ def make_search(session, **kw) -> Search:
     defaults = dict(
         name=f"busca {next(_seq)}",
         url="https://es.wallapop.com/search?keywords=iphone+13+pro",
+        # com `is_shippable`: a busca padrao exige envio, como toda busca de
+        # eletronico (`Search.exige_envio` e lido daqui)
         api_params='{"keywords": "iphone 13 pro", "source": "search_box", '
-                   '"latitude": "40.4168", "longitude": "-3.7038"}',
+                   '"latitude": "40.4168", "longitude": "-3.7038", '
+                   '"is_shippable": "true"}',
         chat_id="-100200300",
         baseline_done=True,
     )

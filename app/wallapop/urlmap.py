@@ -54,6 +54,12 @@ def search_url_to_params(url: str, cfg: Config | None = None) -> dict[str, str]:
                 category_ids, first,
             )
         params.setdefault("category_id", first)
+    # O `shipping=true` que o site poe na URL NAO filtra nada na API: medido
+    # ao vivo em 22/11/2026, 32 itens e 23 com envio, igual a sem filtro. O
+    # filtro de verdade e `is_shippable=true` (23 de 23). E e ele que diz se a
+    # busca exige envio (`Search.exige_envio`).
+    if params.pop("shipping", "").lower() == "true":
+        params["is_shippable"] = "true"
     if not params.get("keywords") and not params.get("category_id"):
         raise ValueError("a busca precisa ter palavras-chave ou categoria")
     params.setdefault("source", "search_box")

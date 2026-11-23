@@ -348,6 +348,18 @@ def test_saude_conta_coletados_analisados_com_chave_e_referencia(sf):
     assert item["mudo"] is False
 
 
+def test_saude_conta_os_cortados_pelo_titulo(sf):
+    from app.products.base import VEREDITO_SEM_PALAVRA
+    with sf() as s:
+        busca = make_search(s, profile_key="iphone")
+        _analise(s, make_listing(s, search=busca), profile_key="iphone",
+                status="skipped", verdict=VEREDITO_SEM_PALAVRA)
+        _analise(s, make_listing(s, search=busca), profile_key="iphone",
+                status="done")
+        s.commit()
+        assert saude(s)["iphone"]["sem_palavra"] == 1
+
+
 def test_saude_perfil_sem_nada_ainda_nao_aparece(sf):
     with sf() as s:
         assert saude(s) == {}

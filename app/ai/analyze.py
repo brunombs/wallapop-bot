@@ -66,7 +66,8 @@ def perfis_com_fila(session, base) -> list[str | None]:
     return list(session.execute(coluna.distinct()).scalars().all())
 
 
-def fila_por_perfil(session, base, ordenacao, limite: int) -> list[Analysis]:
+def fila_por_perfil(session, base, ordenacao, limite: int,
+                    lote: int = 1) -> list[Analysis]:
     """Ate `limite` analises de `base`, repartidas entre os perfis que tem fila.
 
     A fila era por data e nada mais, o que era justo por acidente enquanto havia
@@ -81,6 +82,8 @@ def fila_por_perfil(session, base, ordenacao, limite: int) -> list[Analysis]:
     global _volta
     if limite <= 0:
         return []
+    if lote > 1:
+        return _fila_em_lotes_cheios(session, base, ordenacao, limite, lote)
 
     perfis = perfis_com_fila(session, base)
     if len(perfis) <= 1:
@@ -119,6 +122,51 @@ def fila_por_perfil(session, base, ordenacao, limite: int) -> list[Analysis]:
     return escolhidas[:limite]
 
 
+def _fila_em_lotes_cheios(session, base, ordenacao, limite: int,
+                          lote: int) -> list[Analysis]:
+    """A mesma justica entre perfis, so que contada em CHAMADAS, nao anuncios.
+
+    Dividir `limite` anuncios entre os perfis dava lote de 3 quando havia tres
+    perfis com fila (22/11/2026: 3,5 anuncios por chamada com o lote em 8). A
+    cota e por requisicao, entao lote pela metade custa o dobro. Aqui o ciclo
+    paga `ceil(limite / lote)` chamadas, cada perfil da vez recebe um lote
+    inteiro, e o revezamento (`_volta`) passa a vez para o proximo no ciclo
+    seguinte. Chamada que sobra (poucos perfis com fila) vira mais um lote de
+    quem ainda tem anuncio esperando.
+    """
+    global _volta
+    chamadas = max(1, -(-limite // lote))
+    ordem = sorted(perfis_com_fila(session, base),
+                   key=lambda k: (k is None, k or ""))
+    if not ordem:
+        return []
+    _volta += 1
+    desloc = _volta % len(ordem)
+    ordem = ordem[desloc:] + ordem[:desloc]
+
+    escolhidas: list[Analysis] = []
+    vistas: set[int] = set()
+    while chamadas > 0:
+        andou = False
+        for chave in ordem:
+            if chamadas <= 0:
+                break
+            consulta = _do_perfil(base, chave)
+            if vistas:
+                consulta = consulta.where(Analysis.id.not_in(vistas))
+            pegou = list(session.execute(
+                consulta.order_by(*ordenacao).limit(lote)).scalars())
+            if not pegou:
+                continue
+            escolhidas.extend(pegou)
+            vistas.update(a.id for a in pegou)
+            chamadas -= 1
+            andou = True
+        if not andou:
+            break
+    return escolhidas
+
+
 def envio_dispensado_em_sql():
     """Condicao SQL: alguma busca que cobre este anuncio dispensa envio.
 
@@ -132,7 +180,7 @@ def envio_dispensado_em_sql():
     return (select(1).select_from(ListingSearch)
             .join(Search, Search.id == ListingSearch.search_id)
             .where(ListingSearch.listing_id == Listing.id,
-                   Search.exige_envio.is_(False))
+                   ~Search.exige_envio)
             .exists())
 
 
@@ -399,8 +447,7 @@ def finish_price_drops(sf, pool, cfg: Config, works: list[PriceDropWork],
         if analysis_id is None:
             continue
         try:
-            confirm_batch(sf, pool, cfg, [(work.listing_id, analysis_id)],
-                          immediate=True)
+            confirm_batch(sf, pool, cfg, [(work.listing_id, analysis_id)])
         except Exception as exc:  # noqa: BLE001 - fail-open por decisao
             logger.warning("Confirmacao premium indisponivel na queda de preco "
                            "do anuncio %s: %s", work.listing_id,
@@ -467,7 +514,7 @@ def notificar_vinculo_novo(sf, listing_id: str, search_id: int,
     # juiz antes de entrar na fila. Falha do juiz continua fail-open.
     if precisa_confirmar:
         try:
-            confirm_batch(sf, pool, cfg, [(listing_id, analysis_id)], immediate=True)
+            confirm_batch(sf, pool, cfg, [(listing_id, analysis_id)])
         except Exception as exc:  # noqa: BLE001 - fail-open por decisao
             logger.warning("Confirmacao premium indisponivel no novo vinculo "
                            "do anuncio %s: %s", listing_id,
@@ -698,7 +745,9 @@ def repontuar_pendentes(sf, pool, cfg: Config,
 
 def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
                     pontuar=None, heartbeat=None) -> int:
-    """Um ciclo da fila de IA. `limit` e o teto de ANUNCIOS, nao de requisicoes.
+    """Um ciclo da fila de IA. `limit` e o teto de ANUNCIOS, arredondado para
+    cima em lotes inteiros (`cfg.ai_batch_size`): o que o ciclo paga e
+    `ceil(limit / lote)` requisicoes, cada uma com um lote cheio quando ha fila.
 
     Devolve quantas analises sairam de `pending` (extraidas, recusadas ou
     fechadas sem IA).
@@ -712,7 +761,12 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
             s, "pulado: anuncio descartado ou fora do ar", heartbeat=heartbeat)
         escolhidas = fila_por_perfil(
             s, _fila_pendente(),
-            [Analysis.attempts, Analysis.created_at, Analysis.id], limit)
+            # Mais recente primeiro: oferta boa some em minutos, e o anuncio
+            # novo nao pode esperar atras de um acumulado (22/11/2026: 1.910
+            # pendentes antigos na frente de tudo). Quem ja falhou vai para o
+            # fim, como antes.
+            [Analysis.attempts, Analysis.created_at.desc(), Analysis.id.desc()],
+            limit, lote=max(1, cfg.ai_batch_size))
         # Guarda os IDs exatos escolhidos antes da extracao. Reconsultar por
         # anuncio depois incluiria analises irmas ja concluidas fora do limite.
         lotes = [(ids, [a.id for a in escolhidas if a.listing_id in ids])

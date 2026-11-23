@@ -528,6 +528,21 @@ def test_aviso_de_cota_sem_canal_nao_grava_carimbo(sf, cfg, caplog):
         assert get_setting(s, "alerta_uso_vendedores_dia") == ""
 
 
+def test_aviso_de_cota_sem_canal_loga_uma_vez_so(sf, cfg, caplog):
+    """Sem canal, o aviso ia para o log a CADA ciclo de 5 s (49 linhas em 2 h
+    na VPS, 22/11/2026), afogando o resto do log."""
+    with sf() as s:
+        limites_mod.registrar_consumo(s, vendedores=960)
+        s.commit()
+    worker, _ = _worker(sf, cfg)
+
+    with caplog.at_level(logging.WARNING, logger="app.worker"):
+        for _ in range(3):
+            worker._avisar_uso_das_coletas()
+
+    assert caplog.text.count("canal de operacoes nao configurado") == 1
+
+
 def test_consumo_do_ciclo_e_contabilizado(sf, cfg):
     from app import limites
     with sf() as s:
@@ -1404,3 +1419,21 @@ def test_ciclo_rapido_nao_gera_log_de_etapa(sf, cfg, caplog, monkeypatch):
         worker.loop_once()
 
     assert not [r for r in caplog.records if "etapa lenta" in r.getMessage()]
+
+
+def test_completa_nao_encosta_na_reserva_de_detalhes(sf, cfg):
+    """O re-detalhe semanal da completa usava o mesmo teto diario que o
+    anuncio novo e sem reserva: em 22/11/2026 o teto de 2.000 acabou as 19h
+    UTC e o anuncio novo da noite ficou sem detalhe. As paginas ja tinham
+    reserva; os detalhes passam a ter tambem."""
+    from types import SimpleNamespace
+    worker, _t = _worker(sf, cfg)
+    contado = SimpleNamespace(paginas=0, detalhes=0)
+    poucos = limites_mod.DETALHES_RESERVADOS_PARA_INCREMENTAIS - 1
+
+    completa = worker._cfg_da_vez(1000, poucos, contado, reserva=6)
+    incremental = worker._cfg_da_vez(1000, poucos, contado)
+
+    assert completa.detail_budget_per_cycle == 0
+    assert incremental.detail_budget_per_cycle == min(
+        cfg.detail_budget_per_cycle, poucos)

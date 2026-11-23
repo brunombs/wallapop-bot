@@ -75,8 +75,9 @@ def test_lote_extrai_e_a_analise_fica_pronta(sf, cfg):
 
 
 def test_process_pending_respeita_ids_selecionados_sem_reabrir_irma_done(sf, cfg):
-    _sid, listing_id = _pendente(sf)
+    # a fila entrega o mais recente primeiro: o criado por ultimo e o escolhido
     _sid, fora_do_limite = _pendente(sf)
+    _sid, listing_id = _pendente(sf)
     with sf() as s:
         selecionada = s.query(Analysis).filter_by(listing_id=listing_id).one().id
         irma = Analysis(listing_id=listing_id, trigger="new", status="done",
@@ -98,6 +99,26 @@ def test_process_pending_respeita_ids_selecionados_sem_reabrir_irma_done(sf, cfg
         pendente = s.query(Analysis).filter_by(listing_id=fora_do_limite).one()
         assert (pendente.status, pendente.score) == ("pending", None)
     assert [(c["listing"], c["score"]) for c in recorder.calls] == [(listing_id, 90)]
+
+
+def test_cota_do_juiz_apertada_nao_manda_alerta_sem_juiz(sf, cfg):
+    """Com a cota do juiz apertada, `_esperar_para_juntar` mandava "esperar",
+    a confirmacao voltava sem chamar ninguem e `_resolver` enfileirava o
+    alerta do mesmo jeito, SEM juiz e sem nada que o segurasse para depois.
+    A espera nunca segurou nada: so tirou o juiz de quem tinha cota para ele.
+    """
+    _sid, listing_id = _pendente(sf)
+    recorder = EnqueueRecorder()
+    pool = FakePool([[_extraido(listing_id)],
+                     [{"id": listing_id, "confirmado": True}]],
+                    quotas=[{"model": "fake-confirm", "used": 75, "rpd": 100}])
+
+    process_pending(sf, pool, cfg, enqueue=recorder, pontuar=nota_fixa(90))
+
+    assert [c["chain"] for c in pool.calls][-1] == ["fake-confirm"]
+    with sf() as s:
+        assert s.query(Analysis).one().deal_confirmed is True
+    assert [c["listing"] for c in recorder.calls] == [listing_id]
 
 
 def test_sem_nota_ninguem_e_notificado(sf, cfg):
@@ -270,6 +291,30 @@ def test_lote_nao_passa_do_tamanho_configurado(sf, cfg):
     assert [len(c["ids"]) for c in pool.calls] == [2, 2, 1]
 
 
+def test_anuncio_recem_chegado_passa_na_frente_da_fila(sf, cfg):
+    """Em dia de fila, o anuncio novo de verdade nao espera os antigos.
+
+    A fila era por ordem de chegada: em 22/11/2026, 1.910 reanalises
+    antigas ficaram na frente de todo anuncio novo ate a cota renovar. Oferta
+    boa no Wallapop some em minutos; o acumulado escoa quando a fila esvazia.
+    """
+    with sf() as s:
+        search = make_search(s, profile_key="iphone")
+        antigo = make_listing(s, search, detail_fetched=True)
+        novo = make_listing(s, search, detail_fetched=True)
+        s.add(Analysis(listing_id=antigo.id, trigger="new", profile_key="iphone",
+                       price_at=antigo.price,
+                       created_at=utcnow() - timedelta(hours=3)))
+        s.add(Analysis(listing_id=novo.id, trigger="new", profile_key="iphone",
+                       price_at=novo.price))
+        s.commit()
+        novo_id = novo.id
+    pool = FakePool([[_extraido(novo_id)]])
+    process_pending(sf, pool, replace(cfg, ai_batch_size=1), limit=1,
+                    enqueue=EnqueueRecorder())
+    assert pool.calls[0]["ids"] == [novo_id]
+
+
 def test_um_lote_nunca_mistura_perfis(sf, cfg):
     with sf() as s:
         for chave, titulo in (("iphone", "iPhone 13 Pro"),
@@ -303,6 +348,27 @@ def test_fila_justa_divide_o_ciclo_entre_os_perfis_com_trabalho(sf, cfg):
     assert len(escolhidas) == 4
     # a busca grande nao monopoliza: a pequena leva a cota dela
     assert perfis.count("rayban") == 2
+
+
+def test_em_dia_de_fila_cada_chamada_sai_cheia(sf, cfg):
+    """O teto do ciclo era dividido entre os perfis: 10 anuncios por 3 perfis
+    davam lotes de 3, e em 22/11/2026 a fila andou a 3,5 por chamada com o
+    lote configurado em 8. A cota e por REQUISICAO: lote pela metade custa o
+    dobro."""
+    with sf() as s:
+        for chave, titulo in (("iphone", "iPhone 13 Pro"),
+                              ("watch", "Apple Watch Series 10"),
+                              ("macbook", "MacBook Air M1")):
+            search = make_search(s, profile_key=chave)
+            for _ in range(10):
+                listing = make_listing(s, search, title=titulo, detail_fetched=True)
+                s.add(Analysis(listing_id=listing.id, trigger="new",
+                               profile_key=chave, price_at=listing.price))
+        s.commit()
+    pool = FakePool([[], []])
+    process_pending(sf, pool, replace(cfg, ai_batch_size=8), limit=10,
+                    enqueue=EnqueueRecorder())
+    assert [len(c["ids"]) for c in pool.calls] == [8, 8]
 
 
 def test_fila_pendente_so_entrega_anuncio_com_envio_true(sf):

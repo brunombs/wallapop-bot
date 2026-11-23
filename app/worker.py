@@ -234,6 +234,7 @@ class Worker(threading.Thread):
         self._incrementais_vazias: dict[int, int] = {}
         self._feed_mudo_notificado = False
         self._teto_notificado = False
+        self._sem_canal_logado: set[tuple[str, str, int]] = set()
         self._sweep_offset = 0
         self._ultimo_backfill_vendedor: float | None = None
         self.last_loop_at: datetime | None = None
@@ -520,9 +521,10 @@ class Worker(threading.Thread):
         sobra uma vez e usa-la dentro do laco faria o teto valer uma vez por
         busca, que e o vazamento classico deste tipo de contabilidade.
 
-        `reserva` e o piso que a varredura completa nao encosta, para ela nao
-        levar o balde inteiro e deixar as incrementais (que sao o alerta) sem
-        nada pelo resto da hora.
+        `reserva` e o piso de paginas que a varredura completa nao encosta,
+        para ela nao levar o balde inteiro e deixar as incrementais (que sao o
+        alerta) sem nada pelo resto da hora. Com ele vale tambem a reserva de
+        detalhes do dia (`limites.DETALHES_RESERVADOS_PARA_INCREMENTAIS`).
         """
         paginas = paginas_livres - contado.paginas - reserva
         if paginas <= 0:
@@ -530,6 +532,11 @@ class Worker(threading.Thread):
                      "varredura completa" if reserva else "varredura")
             return None
         detalhes = max(0, detalhes_livres - contado.detalhes)
+        if reserva:
+            # a completa (quem passa `reserva`) tambem nao encosta na reserva
+            # de detalhes: eles sao do anuncio novo das incrementais
+            detalhes = max(
+                0, detalhes - limites.DETALHES_RESERVADOS_PARA_INCREMENTAIS)
         return replace(
             self.cfg_efetiva,
             max_pages=min(self.cfg_efetiva.max_pages, paginas,
@@ -640,7 +647,11 @@ class Worker(threading.Thread):
                         f"({usado}/{teto}){sufixo}.")
                     if enfileirado:
                         set_setting(s, chave_alerta, f"{dia}|{faixa}")
-                    else:
+                    elif (chave_alerta, dia, faixa) not in self._sem_canal_logado:
+                        # A faixa segue elegivel (o aviso sai quando o canal
+                        # existir), mas o log fala uma vez: a cada ciclo de 5 s
+                        # eram 49 linhas em 2 h.
+                        self._sem_canal_logado.add((chave_alerta, dia, faixa))
                         log.warning(
                             "canal de operacoes nao configurado; aviso de "
                             "cota de %s em %d%% nao foi enfileirado",

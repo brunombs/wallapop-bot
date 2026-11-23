@@ -563,6 +563,11 @@ _TITULO_DENTRO_RX = re.compile(
 )
 
 
+# Palavra do produto no titulo (sem acento, minusculo). Ver
+# `palavra_do_produto` em base.py.
+_PALAVRA_RX = re.compile(r"i\s*-?\s*pad|\bipda\b")
+
+
 def _out_of_scope(titulo: str | None) -> bool:
     """O título nomeia SÓ modelo antigo? Então nem vale a requisição do detalhe.
 
@@ -683,6 +688,7 @@ PROFILE = ProductProfile(
     text_flags=_text_flags,
     score_penalty=_score_penalty,
     out_of_scope=_out_of_scope,
+    palavra_do_produto=_PALAVRA_RX,
     label=_label,
     corroborate=_corroborate,
     spec_props=("brand", "model", "storage_capacity", "condition"),

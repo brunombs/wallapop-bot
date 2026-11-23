@@ -508,3 +508,36 @@ def test_021_cria_indice_da_ultima_analise(tmp_path):
         colunas = [row[2] for row in con.execute(
             "pragma index_info(ix_analyses_listing_id)")]
     assert colunas == ["listing_id", "id"]
+
+
+def test_022_le_o_envio_da_url_e_apaga_a_coluna(tmp_path):
+    import json
+    db = str(tmp_path / "envio.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "021")
+    with sqlite3.connect(db) as con:
+        # colunas obrigatorias da revisao 021, preenchidas com o neutro do tipo
+        obrigatorias = {nome: (0 if "INT" in tipo or "BOOL" in tipo else "")
+                        for _cid, nome, tipo, notnull, padrao, _pk
+                        in con.execute("pragma table_info(searches)")
+                        if notnull and padrao is None and nome != "id"}
+        for i, params, exige in (
+                (1, {"keywords": "ps5", "shipping": "true"}, 1),
+                (2, {"keywords": "iphone"}, 1),
+                (3, {"category_id": "100"}, 0),
+                (4, {"keywords": "x", "is_shippable": "true"}, 0)):
+            linha = {**obrigatorias, "id": i, "api_params": json.dumps(params),
+                     "exige_envio": exige}
+            con.execute(
+                f"INSERT INTO searches ({', '.join(linha)}) "
+                f"VALUES ({', '.join('?' * len(linha))})", list(linha.values()))
+    command.upgrade(_cfg(engine), "head")
+    with sqlite3.connect(db) as con:
+        colunas = {row[1] for row in con.execute("pragma table_info(searches)")}
+        params = {i: json.loads(p) for i, p in con.execute(
+            "SELECT id, api_params FROM searches")}
+    assert "exige_envio" not in colunas
+    assert params[1] == {"keywords": "ps5", "is_shippable": "true"}
+    assert params[2] == {"keywords": "iphone", "is_shippable": "true"}
+    assert params[3] == {"category_id": "100"}
+    assert params[4] == {"keywords": "x"}

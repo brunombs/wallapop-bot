@@ -321,13 +321,17 @@ def _validar_schema(valor, schema: dict, caminho: str = "$") -> None:
 
 
 def _aceita_schema(spec: ModelSpec) -> bool:
-    """So o Gemini nao-Gemma aceita `responseSchema`.
+    """Todo modelo da API do Gemini aceita `responseSchema`, o Gemma inclusive.
 
-    O Groq roda `json_object` puro (sem schema nenhum) e o Gemma nao tem o
-    campo. Nos dois casos a lista e pedida por INSTRUCAO no prompt e conferida
-    no desembrulho, que e o que torna a perna de reserva utilizavel.
+    So o Groq fica de fora: ele roda `json_object` puro (sem schema nenhum), e
+    a lista e pedida por INSTRUCAO no prompt e conferida no desembrulho.
+
+    O Gemma ficava de fora ate 11/2026, e era metade do motivo de ele quase
+    nunca responder (380 acertos em 1.384 tentativas): sem modo JSON, a
+    resposta vinha em prosa ou em markdown. A OLX manda o schema para o Gemma
+    desde o ADR 0014 e ele funciona como reserva la.
     """
-    return spec.provider != "groq" and not spec.name.startswith("gemma")
+    return spec.provider != "groq"
 
 
 class ProviderPool:
@@ -500,13 +504,14 @@ class ProviderPool:
         text = f"{system}\n\n{user}" if is_gemma else user
         body: dict = {
             "contents": [{"role": "user", "parts": [{"text": text}]}],
-            "generationConfig": {"temperature": 0.2},
+            "generationConfig": {"temperature": 0.2,
+                                 "responseMimeType": "application/json"},
         }
+        # O Gemma nao tem instrucao de sistema: ela vai no proprio texto, acima.
         if not is_gemma:
             body["system_instruction"] = {"parts": [{"text": system}]}
-            body["generationConfig"]["responseMimeType"] = "application/json"
-            if schema is not None:
-                body["generationConfig"]["responseSchema"] = schema
+        if schema is not None:
+            body["generationConfig"]["responseSchema"] = schema
         url = GEMINI_URL.format(model=spec.name, key=self._cfg.gemini_api_key)
         try:
             resp = self._client().post(url, json=body)
@@ -533,9 +538,26 @@ class ProviderPool:
             raise MalformedResponse(spec.name,
                                     "resposta HTTP do Gemini nao e JSON") from exc
         try:
-            return data["candidates"][0]["content"]["parts"][0]["text"]
-        except (KeyError, IndexError, TypeError):
+            candidato = data["candidates"][0]
+            partes = candidato.get("content", {}).get("parts") or []
+            fim = candidato.get("finishReason") or "?"
+        except (KeyError, IndexError, TypeError, AttributeError):
             raise MalformedResponse(spec.name, "resposta do Gemini sem texto")
+        # TODAS as partes de texto, pulando as de raciocinio: no modelo que
+        # "pensa", a parte 0 e o pensamento e o JSON vem depois. Ler so
+        # `parts[0]` dava "sem JSON no texto" (a OLX ja tinha corrigido isto).
+        texto = "".join(p["text"] for p in partes
+                        if isinstance(p, dict) and isinstance(p.get("text"), str)
+                        and not p.get("thought"))
+        if fim == "MAX_TOKENS":
+            # Sem isto, o JSON cortado chegava como um "Expecting ','" generico.
+            raise MalformedResponse(
+                spec.name, f"{spec.name}: resposta cortada no limite de tokens "
+                f"({len(texto)} caracteres); o lote e grande demais para ele")
+        if not texto:
+            raise MalformedResponse(
+                spec.name, f"resposta do Gemini sem texto (finishReason={fim})")
+        return texto
 
     def _call_groq(self, spec: ModelSpec, system: str, user: str) -> str:
         body = {

@@ -1,8 +1,9 @@
 """Etapa 3, confirmacao premium: a ULTIMA checagem antes de um alerta sair.
 
 Porte de `score.py:CONFIRMATION_SCHEMA/prompt_de_confirmacao/confirm_batch`,
-`processa.py:_juiz_no_envio/_esperar_para_juntar` e `notifier.py:saiu_sem_juiz`
-da OLX (ADR 0026 e ADR 0033).
+`processa.py:_juiz_no_envio` e `notifier.py:saiu_sem_juiz` da OLX (ADR 0026).
+A espera para juntar candidatos (ADR 0033 da OLX) saiu em 11/2026: ver
+`_preparar_confirmacao`.
 
 Regra de dinheiro (ADR 0026 da OLX, mantida aqui): o juiz e BINARIO e veta o
 ENVIO, nunca o NUMERO. Nao existe campo de nota neste schema, e o score que a
@@ -72,13 +73,6 @@ AVISO_SEM_JUIZ = "⚠️ sem confirmação premium, confira com atenção"
 # veto e so LOGADA, e o anuncio simplesmente nao entra na fila).
 CONFIRM_VETO_PREFIX = "veto da confirmação: "
 
-# --- espera adaptativa da confirmacao premium (ADR 0033 da OLX), numeros EXATOS ---
-# Uma chamada do juiz comporta varios anuncios, e confirmar um de cada vez
-# (assim que ele fica pronto) desperdica a cota do mesmo jeito que desperdicava
-# na OLX. Estes tres numeros fazem a espera existir SO quando ela se paga:
-COTA_FOLGADA = 40      # acima disto sobrando, velocidade primeiro (nada muda)
-LOTE_ALVO = 4          # juntou isto, nao espera mais: ja rende
-ESPERA_MAX_MINUTOS = 5  # teto absoluto, contado da entrada na fila
 
 
 def juiz_no_envio(analysis: Analysis | None) -> str:
@@ -124,50 +118,6 @@ def saiu_sem_juiz(analysis: Analysis | None, search: Search | None,
         and analysis.deal_confirmed is None
         and no_alvo(search, listing, analysis)
     )
-
-
-def _cota_do_juiz(pool) -> tuple[int, int]:
-    """(usado, total) da cadeia de confirmacao hoje, somando os modelos dela.
-
-    Mesma ideia do `cota_do_tier` da OLX, adaptada a interface deste bot
-    (`ProviderPool.quotas_today`, que ja consulta o banco): soma o que a
-    cadeia de confirmacao comporta e o que ja foi gasto, sem contar duas vezes
-    um modelo que tambem aparece na cadeia de extracao (o rabo do Groq e
-    compartilhado entre as duas, ver `ProviderPool._groq_tail`).
-    """
-    nomes = {getattr(spec, "name", spec) for spec in pool.chain_confirm}
-    usado = total = 0
-    vistos: set[str] = set()
-    for q in pool.quotas_today():
-        if q["model"] in nomes and q["model"] not in vistos:
-            vistos.add(q["model"])
-            usado += q["used"]
-            total += q["rpd"]
-    return usado, total
-
-
-def _esperar_para_juntar(pool, pendentes: list[tuple[Listing, Analysis]], agora) -> bool:
-    """Vale segurar estes candidatos para o juiz atender mais de um por chamada?
-
-    Porte de `_esperar_para_juntar` (ADR 0033 da OLX). Tres guardas, cada uma
-    para nao pagar atraso onde nao se ganha:
-
-    1. **Cota folgada, nada muda.** Velocidade primeiro quando a cota nem
-       chega perto do fim.
-    2. **Lote ja bom, nao espera.** Juntou `LOTE_ALVO`, a chamada ja rende.
-    3. **Teto absoluto.** Passou `ESPERA_MAX_MINUTOS` desde que o mais velho
-       entrou na fila, confirma assim mesmo. E o que impede a espera de virar
-       fila que nunca escoa, e o que garante atraso maximo conhecido.
-
-    Sem juiz configurado (`total == 0`) nunca espera: nao ha cota para poupar.
-    """
-    if not pendentes or len(pendentes) >= LOTE_ALVO:
-        return False
-    usado, total = _cota_do_juiz(pool)
-    if total <= 0 or (total - usado) > COTA_FOLGADA:
-        return False
-    mais_velho = min(an.created_at for _lst, an in pendentes)
-    return (agora - mais_velho) < timedelta(minutes=ESPERA_MAX_MINUTOS)
 
 
 def _comparaveis_amostra(session: Session, cfg: Config, listing: Listing,
@@ -347,7 +297,7 @@ def _aplicar_confirmacao(items: list[tuple[Listing, Analysis]], result, model) -
 
 
 def confirm_batch(sf, pool, cfg: Config, items: list[tuple[str, int]],
-                  *, immediate: bool = False) -> None:
+) -> None:
     """Confirmacao premium de quem VAI ser enviado (1 chamada, cadeia de confirmacao).
 
     ADR 0026 da OLX: a ultima checagem antes do alerta. O juiz re-le o anuncio
@@ -368,7 +318,7 @@ def confirm_batch(sf, pool, cfg: Config, items: list[tuple[str, int]],
     """
     if not items:
         return
-    prepared = _preparar_confirmacao(sf, pool, cfg, items, immediate)
+    prepared = _preparar_confirmacao(sf, cfg, items)
     if prepared is None:
         return
     prompt, ids = prepared
@@ -386,8 +336,16 @@ def confirm_batch(sf, pool, cfg: Config, items: list[tuple[str, int]],
         s.commit()
 
 
-def _preparar_confirmacao(sf, pool, cfg, items, immediate):
-    """Entidades ORM ficam nesta etapa; apenas prompt e ids saem dela."""
+def _preparar_confirmacao(sf, cfg, items):
+    """Entidades ORM ficam nesta etapa; apenas prompt e ids saem dela.
+
+    Aqui morava a espera para juntar candidatos (ADR 0033 da OLX): com a cota
+    do juiz apertada, devolvia None para "esperar um lote maior". So que nada
+    segurava o candidato para depois: `_resolver` enfileirava o alerta do
+    mesmo jeito, SEM juiz. A espera so tirava o juiz de quem tinha cota para
+    ele. E juntar rendia pouco: em 11/2026 eram ~1,2 candidato por chamada e
+    sobrava cota no dia. Quem vai alertar passa pelo juiz na hora.
+    """
     with sf() as s:
         pares: list[tuple[Listing, Analysis]] = []
         for listing_id, analysis_id in dict.fromkeys(items):
@@ -396,11 +354,6 @@ def _preparar_confirmacao(sf, pool, cfg, items, immediate):
             if listing is not None and analysis is not None:
                 pares.append((listing, analysis))
         if not pares:
-            return None
-        if not immediate and _esperar_para_juntar(pool, pares, utcnow()):
-            logger.info(
-                "Confirmacao premium: %d candidato(s) aguardam lote maior (cota apertada)",
-                len(pares))
             return None
         return (prompt_de_confirmacao(s, cfg, pares),
                 [(listing.id, analysis.id) for listing, analysis in pares])

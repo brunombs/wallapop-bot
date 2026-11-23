@@ -64,6 +64,7 @@ valor do codigo. "voltar ao padrao" apaga a sobreposicao inteira de uma vez.</p>
     com chave {{ item.saude.get("com_chave", 0) }} ·
     com referencia {{ item.saude.get("com_referencia", 0) }} ·
     repontuando {{ item.saude.get("repontuando", 0) }}
+    {% if item.saude.get("sem_palavra") %} · cortados pelo titulo {{ item.saude.get("sem_palavra") }}{% endif %}
     {% if item.saude.get("mudo") %}<br><span class="flash">perfil mudo: analisou {{ item.saude.get("analisados", 0) }} e nunca montou chave nenhuma</span>{% endif %}
     {% for erro in item.erros %}<br><span class="flash">{{ erro }}</span>{% endfor %}
   </td>

@@ -195,15 +195,39 @@ def test_json_com_cerca_de_codigo_e_aceito(cfg, sf):
     assert data == {"score": 9}
 
 
-def test_gemma_nao_usa_system_instruction(cfg, sf):
+def test_gemma_nao_usa_system_instruction_mas_recebe_modo_json(cfg, sf):
+    """Como na OLX, onde o Gemma roda de reserva: o sistema vai no texto, e o
+    modo JSON com schema vale para ele tambem. Sem o modo JSON, 72% das
+    respostas do Gemma vinham fora do formato (1.384 tentativas, 380 acertos)."""
     pool = _pool(cfg, sf, [_gem('{"ok": 1}')],
                  gemini_analyze_models="gemma-4-31b-it:10:0")
-    pool.complete_json(pool.chain_analyze, "SISTEMA", "usuario")
+    pool.complete_json(pool.chain_analyze, "SISTEMA", "usuario",
+                       response_schema={"type": "object"})
     body = pool._http.calls[0]["json"]
     assert "system_instruction" not in body
-    assert "responseMimeType" not in body["generationConfig"]
-    assert "responseSchema" not in body["generationConfig"]
+    assert body["generationConfig"]["responseMimeType"] == "application/json"
+    assert body["generationConfig"]["responseSchema"] == {"type": "object"}
     assert "SISTEMA" in body["contents"][0]["parts"][0]["text"]
+
+
+def test_parte_de_raciocinio_e_pulada(cfg, sf):
+    """Modelo que "pensa" devolve o raciocinio na parte 0 e o JSON depois; ler
+    so `parts[0]` dava "sem JSON no texto" (o mesmo defeito que a OLX ja tinha
+    corrigido)."""
+    resposta = _R(200, {"candidates": [{"content": {"parts": [
+        {"text": "Vou analisar cada anuncio...", "thought": True},
+        {"text": '{"ok": '}, {"text": "1}"}]}}]})
+    pool = _pool(cfg, sf, [resposta], gemini_analyze_models="gemma-4-31b-it:10:0")
+    data, _ = pool.complete_json(pool.chain_analyze, "s", "u")
+    assert data == {"ok": 1}
+
+
+def test_resposta_cortada_no_limite_de_tokens_diz_o_motivo(cfg, sf):
+    resposta = _R(200, {"candidates": [{"finishReason": "MAX_TOKENS",
+                                        "content": {"parts": [{"text": '{"ok": '}]}}]})
+    pool = _pool(cfg, sf, [resposta], gemini_analyze_models="m1:2:0")
+    with pytest.raises(MalformedResponse, match="limite de tokens"):
+        pool.complete_json(pool.chain_analyze, "s", "u")
 
 
 def test_groq_na_cauda_quando_gemini_esgota(cfg, sf):
@@ -516,14 +540,15 @@ def test_groq_pede_embrulho_no_prompt_e_desembrulha_a_resposta(cfg, sf):
     assert '{"items": [ ... ]}' in pedido
 
 
-def test_gemma_tambem_recebe_a_instrucao_de_embrulho(cfg, sf):
-    pool = _pool(cfg, sf, [_gem('{"results": [{"id": "a"}]}')],
+def test_gemma_recebe_o_schema_do_lote_e_dispensa_o_embrulho(cfg, sf):
+    pool = _pool(cfg, sf, [_gem('[{"id": "a"}]')],
                  gemini_analyze_models="gemma-4-31b-it:10:0")
     data, _ = pool.complete_json(pool.chain_analyze, "s", "u",
                                  response_schema=_LOTE)
     assert data == [{"id": "a"}]
-    enviado = pool._http.calls[0]["json"]["contents"][0]["parts"][0]["text"]
-    assert "IMPORTANTE" in enviado
+    body = pool._http.calls[0]["json"]
+    assert body["generationConfig"]["responseSchema"] == _LOTE
+    assert "IMPORTANTE" not in body["contents"][0]["parts"][0]["text"]
 
 
 def test_objeto_sem_lista_reconhecivel_nao_vira_lote_vazio(cfg, sf):

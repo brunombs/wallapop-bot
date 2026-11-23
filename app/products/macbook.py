@@ -802,6 +802,14 @@ _TITULO_FORA_RX = re.compile(
 _TITULO_DENTRO_RX = re.compile(r"\bm[1-9]\d?\b|\bneo\b|\b(202[1-9])\b")
 
 
+# Palavra do produto no titulo (sem acento, minusculo), com os erros comuns
+# medidos em producao ("mackbook", "macboock", "mcbook"). Ver
+# `palavra_do_produto` em base.py.
+_PALAVRA_RX = re.compile(
+    r"ma[ck]+\s*-?\s*bo+c?k|mcbook|macbok|\bmbp\b|\bmba\b"
+)
+
+
 def _out_of_scope(titulo: str | None) -> bool:
     """O titulo nomeia SO MacBook fora do escopo? Entao nem vale a requisicao.
 
@@ -834,6 +842,7 @@ PROFILE = ProductProfile(
     grave_defect_rx=_GRAVE_RX,
     score_penalty=_score_penalty,
     out_of_scope=_out_of_scope,
+    palavra_do_produto=_PALAVRA_RX,
     spec_props=("brand", "model", "storage_capacity", "condition"),
     # Decisao 3 da spec: nenhum MacBook Apple Silicon real custa menos de 150
     # EUR; abaixo disso e preco simbolico (o "escribeme").

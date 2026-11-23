@@ -101,3 +101,39 @@ def test_params_for_sweep_incremental_forca_today_sem_time_filter_na_url():
     assert "time_filter" not in p
     inc = params_for_sweep(p, incremental=True)
     assert inc["time_filter"] == "today"
+
+
+def test_shipping_da_url_vira_is_shippable():
+    """O `shipping=true` do site nao filtra nada na API: ao vivo, em 22/11/2026,
+    32 itens e 23 com envio, igual a sem filtro. `is_shippable=true` devolveu
+    23 de 23. As buscas com `shipping` recebiam 25 a 45% de anuncio sem envio."""
+    p = search_url_to_params(
+        "https://es.wallapop.com/search?keywords=ps5+slim&shipping=true")
+    assert "shipping" not in p
+    assert p["is_shippable"] == "true"
+
+
+def test_url_sem_envio_nao_ganha_filtro():
+    p = search_url_to_params("https://es.wallapop.com/search?keywords=bmw+serie+1")
+    assert "is_shippable" not in p and "shipping" not in p
+
+
+def test_exige_envio_e_lido_dos_parametros(sf):
+    """Uma fonte so: a URL colada. O campo separado `exige_envio` podia
+    discordar dela, e quem decidia era o campo."""
+    import json
+
+    from sqlalchemy import select
+
+    from app.models import Search
+    from tests.factories import make_search
+
+    with sf() as s:
+        com = make_search(s, api_params=json.dumps(
+            search_url_to_params("https://es.wallapop.com/search?keywords=x&shipping=true")))
+        sem = make_search(s, api_params=json.dumps(
+            search_url_to_params("https://es.wallapop.com/search?keywords=x")))
+        s.commit()
+        assert com.exige_envio is True and sem.exige_envio is False
+        dispensam = s.execute(select(Search.id).where(~Search.exige_envio)).scalars().all()
+        assert dispensam == [sem.id]
