@@ -27,7 +27,7 @@ class Config:
     ai_backlog_alert: int = 50
     block_alert_minutes: int = 30
     gemini_api_key: str = ""
-    # cadeias no formato modelo:rpd:intervalo. Os intervalos respeitam o RPM de
+    # cadeias no formato modelo:rpd:intervalo[:raciocinio]. Os intervalos respeitam o RPM de
     # cada modelo (15 RPM => 4 s, 30 RPM => 2 s, 5 RPM => 12 s), entao a cadeia
     # nunca bate mais rapido do que a cota por minuto permite.
     # Os nomes sao conferidos contra o `models.list` da API (teste
@@ -41,13 +41,22 @@ class Config:
     # tokens (prompt de ~2.500 medido em 22/11/2026, mais a resposta), entao
     # ele aguenta ~4 chamadas por minuto. Com intervalo de 2 s ele estourava o
     # TPM na terceira chamada; 15 s fica dentro.
+    #
+    # Revisao de 23/11/2026:
+    # - extracao com raciocinio `minimal`: ler titulo e descricao e tarefa
+    #   simples (todos os modelos concordaram em 99-100% no "e o produto?",
+    #   23 mil pares), e raciocinar menos gasta menos token e responde antes;
+    # - sai o `gemma-4-26b-a4b-it`: ele deixava anuncio de fora do lote;
+    # - juiz com `high`: e a decisao mais cara (a OLX faz igual, ADR 0027);
+    # - saem `gemini-3.7-flash` e `gemini-3.5-flash`, que o Google redireciona
+    #   para o 3.8 e o 3.6 (e-mails de 10/2026): eram o mesmo modelo duas
+    #   vezes, dividindo a mesma cota; sai `gemini-2.5-flash`, que responde 404.
     gemini_analyze_models: str = (
-        "gemini-3.5-flash-lite:500:4,gemini-3.1-flash-lite:500:4,"
-        "gemma-4-31b-it:14400:15,gemma-4-26b-a4b-it:14400:15")
+        "gemini-3.5-flash-lite:500:4:minimal,gemini-3.1-flash-lite:500:4:minimal,"
+        "gemma-4-31b-it:14400:15")
     gemini_confirm_models: str = (
-        "gemini-3.7-flash:20:12,gemini-3.6-flash:20:12,"
-        "gemini-3.5-flash:20:12,gemini-3-flash-preview:20:12,"
-        "gemini-2.5-flash:20:12")
+        "gemini-3.8-flash:20:12:high,gemini-3.6-flash:20:12:high,"
+        "gemini-3-flash-preview:20:12:high")
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
     groq_daily_budget: int = 900

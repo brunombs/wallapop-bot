@@ -91,11 +91,14 @@ o dashboard não tem login.
 - Chaves gratuitas: Gemini em aistudio.google.com/apikey, Groq em
   console.groq.com/keys. Use chaves EXCLUSIVAS deste projeto: cota é
   compartilhada por chave, outro bot na mesma chave rouba a sua.
-- GEMINI_ANALYZE_MODELS: modelos baratos que analisam tudo.
+- GEMINI_ANALYZE_MODELS: modelos baratos que analisam tudo. O Groq, se
+  tiver chave, entra no fim desta cadeia como última reserva.
 - GEMINI_CONFIRM_MODELS: modelos premium que revalidam só os candidatos a
-  alerta antes de notificar. Se esgotarem, o alerta sai marcado
-  "score não confirmado" (nunca se perde negócio por cota).
-- Formato: modelo:req_por_dia:segundos_entre_chamadas (igual ao .env.example).
+  alerta antes de notificar. O Groq não entra aqui. Se esgotarem, o alerta
+  sai marcado "sem confirmação premium" (nunca se perde negócio por cota).
+- Formato: modelo:req_por_dia:segundos_entre_chamadas[:raciocinio] (igual ao
+  .env.example). Raciocínio é opcional: minimal, low, medium ou high. No
+  painel, um modelo por linha.
 - A página Sistema mostra o uso do dia e a fila pendente.
 
 ## Backup e restauração

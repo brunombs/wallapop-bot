@@ -11,7 +11,7 @@ def test_defaults():
     assert cfg.request_delay_min == 2.0
     assert cfg.confirm_margin == 10
     assert cfg.gemini_analyze_models.startswith("gemini-3.5-flash-lite:500:4")
-    assert cfg.gemini_confirm_models.startswith("gemini-3.7-flash:20:12")
+    assert cfg.gemini_confirm_models.startswith("gemini-3.8-flash:20:12")
     assert cfg.db_path == "data/wallapop.db"
     assert (cfg.center_lat, cfg.center_lon) == ("40.4168", "-3.7038")
     assert cfg.piso_retencao_dias == 90
@@ -53,7 +53,10 @@ def test_cadeias_padrao_nao_citam_modelo_que_nao_existe():
     """
     from app.config import Config
 
-    mortos = ("gemini-3-flash:", "gemma-4-26b-it:")
+    # 23/11/2026: o 2.5 Flash respondia 404, e o 3.5 e o 3.7 Flash sao
+    # redirecionados pelo Google para o 3.6 e o 3.8 (mesma cota duas vezes)
+    mortos = ("gemini-3-flash:", "gemma-4-26b-it:", "gemini-2.5-flash:",
+              "gemini-3.5-flash:", "gemini-3.7-flash:")
     cadeias = f"{Config.gemini_analyze_models},{Config.gemini_confirm_models},"
     for nome in mortos:
         assert nome not in cadeias, f"{nome} nao existe na API do Gemini"

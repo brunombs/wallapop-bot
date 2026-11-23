@@ -103,10 +103,23 @@ class ModelSpec:
     interval_s: float
     provider: str = "gemini"
     chain_id: str = field(default="default", compare=False)
+    # nivel de raciocinio (`thinkingLevel` do Gemini); None = padrao do modelo
+    pensamento: str | None = field(default=None, compare=False)
+
+
+# Os niveis que o Gemini aceita em `thinkingLevel` (o substituto do
+# `thinking_budget`, aviso do Google de 10/2026).
+NIVEIS_DE_PENSAMENTO = ("minimal", "low", "medium", "high")
 
 
 def parse_chain(raw: str, provider: str = "gemini",
                 chain_id: str = "default") -> list[ModelSpec]:
+    """`modelo:rpd:intervalo[:nivel]`, separados por virgula.
+
+    O quarto campo e o nivel de raciocinio. Numero ali e o formato da OLX (o
+    lote) e e ignorado; texto fora de `NIVEIS_DE_PENSAMENTO` e erro, para um
+    erro de digitacao no painel nao virar "sem nivel" calado.
+    """
     specs: list[ModelSpec] = []
     for part in raw.split(","):
         part = part.strip()
@@ -114,10 +127,19 @@ def parse_chain(raw: str, provider: str = "gemini",
             continue
         fields = part.split(":")
         if len(fields) < 3:
-            raise ValueError(f"cadeia invalida: '{part}' (esperado modelo:rpd:intervalo)")
+            raise ValueError(f"cadeia invalida: '{part}' "
+                             "(esperado modelo:rpd:intervalo[:nivel])")
+        pensamento = None
+        extra = fields[3].strip().lower() if len(fields) > 3 else ""
+        if extra and not extra.isdigit():
+            if extra not in NIVEIS_DE_PENSAMENTO:
+                raise ValueError(
+                    f"nivel de raciocinio invalido em '{part}' (use "
+                    f"{', '.join(NIVEIS_DE_PENSAMENTO)})")
+            pensamento = extra
         specs.append(ModelSpec(name=fields[0], rpd=int(fields[1]),
                                interval_s=float(fields[2]), provider=provider,
-                               chain_id=chain_id))
+                               chain_id=chain_id, pensamento=pensamento))
     return specs
 
 
@@ -392,7 +414,11 @@ class ProviderPool:
         chain = (parse_chain(self._cfg.gemini_confirm_models,
                              chain_id="confirm")
                  if self._cfg.gemini_api_key else [])
-        return chain + self._groq_tail("confirm")
+        # Sem Groq de proposito: ele e reserva da ANALISE, nao do juiz. Foi o
+        # juiz de 873 de 2.707 confirmacoes (out-nov/2026), e a OLX ja o tinha
+        # reprovado como juiz (ADR 0032). Sem juiz Gemini, o alerta sai
+        # marcado "sem confirmacao premium".
+        return chain
 
     def _groq_tail(self, chain_id: str) -> list[ModelSpec]:
         if not self._cfg.groq_api_key:
@@ -530,9 +556,14 @@ class ProviderPool:
         text = f"{system}\n\n{user}" if is_gemma else user
         body: dict = {
             "contents": [{"role": "user", "parts": [{"text": text}]}],
-            "generationConfig": {"temperature": 0.2,
-                                 "responseMimeType": "application/json"},
+            # Sem `temperature`/`top_p`/`top_k`: desde o 3.6 Flash eles nao
+            # tem efeito, e o Google avisou (10/2026) que os proximos modelos
+            # devolvem erro com eles.
+            "generationConfig": {"responseMimeType": "application/json"},
         }
+        if spec.pensamento:
+            body["generationConfig"]["thinkingConfig"] = {
+                "thinkingLevel": spec.pensamento}
         # O Gemma nao tem instrucao de sistema: ela vai no proprio texto, acima.
         if not is_gemma:
             body["system_instruction"] = {"parts": [{"text": system}]}

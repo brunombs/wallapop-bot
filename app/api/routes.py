@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import logging
 import time
 from collections import Counter
@@ -1090,6 +1091,13 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
     # parcial nao pode zerar o que o dono salvou noutra tela
     enviados = {campo: bruto.strip() for campo, bruto in enviados.items()
                 if bruto is not None}
+    # A caixa da cadeia aceita um modelo por linha; grava no formato de
+    # sempre, separado por virgula e sem espacos.
+    for campo in ("gemini_analyze_models", "gemini_confirm_models"):
+        if campo in enviados:
+            enviados[campo] = ",".join(
+                parte.strip() for parte in re.split(r"[,\n]", enviados[campo])
+                if parte.strip())
     try:
         for campo in ("gemini_analyze_models", "gemini_confirm_models"):
             if enviados.get(campo):

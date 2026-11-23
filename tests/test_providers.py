@@ -230,6 +230,40 @@ def test_resposta_cortada_no_limite_de_tokens_diz_o_motivo(cfg, sf):
         pool.complete_json(pool.chain_analyze, "s", "u")
 
 
+def test_groq_nao_e_juiz(cfg, sf):
+    """O Groq e reserva da ANALISE, nao do juiz premium. Ele foi o juiz de 873
+    de 2.707 confirmacoes (out-nov/2026), e a OLX ja o tinha reprovado como
+    juiz (ADR 0032). Sem juiz Gemini, o alerta sai marcado "sem confirmacao
+    premium", que e mais honesto que um juiz fraco."""
+    pool = _groq_pool(cfg, sf, [])
+    assert [spec.name for spec in pool.chain_analyze] == ["g"]
+    assert pool.chain_confirm == []
+    with pytest.raises(AllProvidersExhausted):
+        pool.complete_json(pool.chain_confirm, "s", "u")
+    assert pool._http.calls == []
+
+
+def test_parse_chain_le_o_nivel_de_raciocinio():
+    chain = parse_chain("a:500:4:minimal,b:20:12:high,c:5:1")
+    assert [spec.pensamento for spec in chain] == ["minimal", "high", None]
+    with pytest.raises(ValueError):
+        parse_chain("a:500:4:maximo")
+
+
+def test_nivel_de_raciocinio_vai_como_thinking_level(cfg, sf):
+    """O Google pediu `thinking_level` no lugar de `thinking_budget` (10/2026).
+    Extrair atributos e tarefa simples: `minimal` gasta menos token e responde
+    mais rapido. Sem nivel na cadeia, vale o padrao do modelo."""
+    pool = _pool(cfg, sf, [_gem('{"ok": 1}'), _gem('{"ok": 1}')],
+                 gemini_analyze_models="m1:2:0:minimal",
+                 gemini_confirm_models="m2:2:0")
+    pool.complete_json(pool.chain_analyze, "s", "u")
+    pool.complete_json(pool.chain_confirm, "s", "u")
+    com, sem = (c["json"]["generationConfig"] for c in pool._http.calls)
+    assert com["thinkingConfig"] == {"thinkingLevel": "minimal"}
+    assert "thinkingConfig" not in sem
+
+
 def test_groq_na_cauda_quando_gemini_esgota(cfg, sf):
     pool = _pool(cfg, sf, [_groq('{"ok": 1}')],
                  gemini_analyze_models="m1:2:0", groq_api_key="grk",
@@ -239,87 +273,6 @@ def test_groq_na_cauda_quando_gemini_esgota(cfg, sf):
     call = pool._http.calls[0]
     assert call["headers"]["Authorization"] == "Bearer grk"
     assert call["json"]["response_format"] == {"type": "json_object"}
-
-
-def test_recuo_do_groq_na_extracao_nao_bloqueia_o_juiz(cfg, sf):
-    http = _FakeHttp([_R(429, text="tokens per minute"),
-                      _groq('{"ok": 1}')])
-    pool = ProviderPool(
-        replace(cfg, gemini_api_key="", groq_api_key="grk",
-                groq_model="g", groq_daily_budget=10,
-                groq_min_interval=0),
-        sf, http=http, sleep=lambda _s: None, clock=_Clock(),
-    )
-
-    with pytest.raises(AllProvidersExhausted):
-        pool.complete_json(pool.chain_analyze, "s", "u")
-
-    data, model = pool.complete_json(pool.chain_confirm, "s", "u")
-    assert (data, model) == ({"ok": 1}, "g")
-    assert ("analyze", "g") in pool._disabled_until
-    assert ("confirm", "g") not in pool._disabled_until
-    with sf() as s:
-        assert s.get(ProviderState, "g").used == 2
-
-
-def test_cota_e_resumo_do_groq_continuam_compartilhados_por_modelo(cfg, sf):
-    pool = ProviderPool(
-        replace(cfg, gemini_api_key="", groq_api_key="grk",
-                groq_model="g", groq_daily_budget=10,
-                groq_min_interval=0),
-        sf, http=_FakeHttp([_groq('{"ok": 1}'), _groq('{"ok": 2}')]),
-        sleep=lambda _s: None, clock=_Clock(),
-    )
-
-    pool.complete_json(pool.chain_analyze, "s", "u")
-    pool.complete_json(pool.chain_confirm, "s", "u")
-
-    with sf() as s:
-        assert s.get(ProviderState, "g").used == 2
-    assert pool.quotas_today() == [{"model": "g", "used": 2, "rpd": 10}]
-
-
-def test_cota_gasta_na_extracao_indisponibiliza_o_modelo_no_juiz(cfg, sf):
-    pool = ProviderPool(
-        replace(cfg, gemini_api_key="", groq_api_key="grk",
-                groq_model="g", groq_daily_budget=1,
-                groq_min_interval=0),
-        sf, http=_FakeHttp([_groq('{"ok": 1}')]),
-        sleep=lambda _s: None, clock=_Clock(),
-    )
-
-    pool.complete_json(pool.chain_analyze, "s", "u")
-    with pytest.raises(AllProvidersExhausted) as exc:
-        pool.complete_json(pool.chain_confirm, "s", "u")
-
-    assert exc.value.motivos == {"g": ("cota", "cota do dia esgotada")}
-    assert len(pool._http.calls) == 1
-
-
-def test_exclude_por_nome_remove_modelo_de_qualquer_cadeia(cfg, sf):
-    pool = _groq_pool(cfg, sf, [])
-
-    with pytest.raises(AllProvidersExhausted):
-        pool.complete_json(pool.chain_confirm, "s", "u", exclude={"g"})
-
-    assert pool._http.calls == []
-
-
-def test_intervalo_do_groq_continua_compartilhado_por_modelo(cfg, sf):
-    esperas = []
-    pool = ProviderPool(
-        replace(cfg, gemini_api_key="", groq_api_key="grk",
-                groq_model="g", groq_daily_budget=10,
-                groq_min_interval=4),
-        sf, http=_FakeHttp([_groq('{"ok": 1}'), _groq('{"ok": 2}')]),
-        sleep=esperas.append, clock=_Clock(),
-    )
-
-    pool.complete_json(pool.chain_analyze, "s", "u")
-    pool.complete_json(pool.chain_confirm, "s", "u")
-
-    assert esperas == [4]
-    assert pool._last_call == {"g": 100.0}
 
 
 @pytest.mark.parametrize(("headers", "agora_utc", "espera"), [
@@ -517,7 +470,9 @@ def test_gemini_manda_o_schema_como_trava_da_resposta(cfg, sf):
     gen = pool._http.calls[0]["json"]["generationConfig"]
     assert gen["responseMimeType"] == "application/json"
     assert gen["responseSchema"] == _LOTE
-    assert gen["temperature"] == 0.2
+    # o Google pediu (10/2026): sem temperature/top_p/top_k, que nao tem
+    # efeito desde o 3.6 Flash e vao dar erro nos proximos modelos
+    assert "temperature" not in gen
     assert data == [{"id": "a"}]
 
 

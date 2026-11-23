@@ -278,6 +278,25 @@ def test_salvar_ia_cadeia_invalida_nao_grava(web):
         assert get_setting(s, "gemini_analyze_models") == ""
 
 
+def test_salvar_ia_aceita_um_modelo_por_linha(web):
+    """O campo de uma linha so mostrava 60 caracteres: em 23/11/2026 o dono
+    trocou o intervalo do ultimo Gemma e nao viu o do meio. A caixa aceita
+    um modelo por linha e grava no formato de sempre, com virgula."""
+    client, app = web
+    client.post("/system/ia", data={
+        "gemini_analyze_models": "a:500:4:minimal,\n b:14400:15\n\n",
+    })
+    with app.state.sf() as s:
+        assert get_setting(s, "gemini_analyze_models") == "a:500:4:minimal,b:14400:15"
+
+
+def test_painel_mostra_a_cadeia_um_modelo_por_linha(web):
+    client, app = web
+    client.post("/system/ia", data={"gemini_analyze_models": "a:500:4,b:20:12"})
+    pagina = client.get("/system").text
+    assert "a:500:4,\nb:20:12" in pagina
+
+
 def test_salvar_ia_rejeita_numero_invalido(web):
     client, app = web
     resp = client.post("/system/ia", data={"groq_daily_budget": "muitos"},

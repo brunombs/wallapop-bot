@@ -23,12 +23,12 @@
   <p><input name="gemini_api_key" placeholder="{{ 'chave configurada (deixe vazio para manter)' if gemini_key_set else 'chave da API do Gemini' }}" size="42">
      <span class="badge">{{ origem_ia.gemini_api_key }}</span></p>
   {% if gemini_key_set %}<p><label><input type="checkbox" name="limpar_gemini_api_key"> remover chave salva do Gemini</label></p>{% endif %}
-  <p><input name="gemini_analyze_models" value="{{ cfg.gemini_analyze_models }}" placeholder="modelo:rpd:intervalo, modelo:rpd:intervalo" size="60">
+  <p><textarea name="gemini_analyze_models" rows="4" cols="70" placeholder="modelo:req_por_dia:segundos[:raciocinio], um por linha">{{ cfg.gemini_analyze_models | replace(",", ",\n") }}</textarea>
      <span class="badge">{{ origem_ia.gemini_analyze_models }}</span><br>
-     <small>cadeia de analise (triagem)</small></p>
-  <p><input name="gemini_confirm_models" value="{{ cfg.gemini_confirm_models }}" placeholder="modelo:rpd:intervalo, modelo:rpd:intervalo" size="60">
+     <small>cadeia de analise (triagem): um modelo por linha, no formato modelo:req_por_dia:segundos_entre_chamadas[:raciocinio]. Raciocinio e opcional: minimal, low, medium ou high</small></p>
+  <p><textarea name="gemini_confirm_models" rows="4" cols="70" placeholder="modelo:req_por_dia:segundos[:raciocinio], um por linha">{{ cfg.gemini_confirm_models | replace(",", ",\n") }}</textarea>
      <span class="badge">{{ origem_ia.gemini_confirm_models }}</span><br>
-     <small>cadeia de confirmacao</small></p>
+     <small>cadeia de confirmacao (juiz premium), no mesmo formato. O Groq nao entra aqui</small></p>
   <p><input name="groq_api_key" placeholder="{{ 'chave configurada (deixe vazio para manter)' if groq_key_set else 'chave da API do Groq' }}" size="42">
      <span class="badge">{{ origem_ia.groq_api_key }}</span></p>
   {% if groq_key_set %}<p><label><input type="checkbox" name="limpar_groq_api_key"> remover chave salva do Groq</label></p>{% endif %}
