@@ -581,3 +581,31 @@ def test_item_incompleto_para_o_schema_tenta_o_proximo_modelo(cfg, sf):
     data, model = pool.complete_json(
         pool.chain_analyze, "s", "u", response_schema=schema)
     assert (data, model) == ([{"id": "a", "is_target": True}], "m2")
+
+
+def test_varios_blocos_json_seguidos_viram_o_lote(cfg, sf):
+    """O Gemma devolvia um objeto por linha, e `json.loads` do texto inteiro
+    parava em "Extra data: line 2" (36 falhas na primeira meia hora com o
+    modo JSON ligado, 23/11/2026)."""
+    pool = _pool(cfg, sf, [_gem('{"id": "a"}\n{"id": "b"}')],
+                 gemini_analyze_models="gemma-4-31b-it:10:0")
+    data, _ = pool.complete_json(pool.chain_analyze, "s", "u",
+                                 response_schema=_LOTE)
+    assert data == [{"id": "a"}, {"id": "b"}]
+
+
+def test_lixo_depois_do_json_e_ignorado(cfg, sf):
+    pool = _pool(cfg, sf, [_gem('[{"id": "a"}]\n]}')],
+                 gemini_analyze_models="gemma-4-31b-it:10:0")
+    data, _ = pool.complete_json(pool.chain_analyze, "s", "u",
+                                 response_schema=_LOTE)
+    assert data == [{"id": "a"}]
+
+
+def test_resposta_sem_json_guarda_o_comeco_do_texto(cfg, sf):
+    """Sem o comeco da resposta no erro, nao havia como saber o que o modelo
+    tinha devolvido."""
+    pool = _pool(cfg, sf, [_gem("Aqui esta a analise que voce pediu")],
+                 gemini_analyze_models="m1:2:0")
+    with pytest.raises(MalformedResponse, match="Aqui esta a analise"):
+        pool.complete_json(pool.chain_analyze, "s", "u")

@@ -27,10 +27,14 @@ EXCLUDED_CONDITIONS = ("pecas", "defeito_grave")
 _ESTADO_DEFEITO = {"has_given_it_all"}   # "lo ha dado todo", o unico lado-defeito do menu
 
 
-# O veredito de quem nem foi a IA porque o titulo nao nomeia o produto. Mora
-# aqui, e nao em `app/sweeps.py`, porque a saude do perfil (painel) tambem o
-# conta, e o painel nao pode importar as varreduras.
+# Os vereditos gravados sem IA. Moram aqui, e nao em `app/sweeps.py`, porque
+# a fila de IA e a saude do perfil (painel) tambem os leem, e nenhum dos dois
+# pode importar as varreduras.
+VEREDITO_FORA_DO_ESCOPO = "fora do escopo do perfil"
 VEREDITO_SEM_PALAVRA = "titulo sem a palavra do produto"
+# Marca da analise reaberta porque o titulo mudou depois de uma recusa: e o
+# que impede a fila de fecha-la como repeticao.
+VEREDITO_TITULO_NOVO = "reaberto: titulo novo"
 
 
 def titulo_comparavel(titulo: str | None) -> str:

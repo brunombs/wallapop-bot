@@ -6,17 +6,21 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.analyze import (
     PriceDropWork, finish_price_drops, notificar_vinculo_novo, prepare_price_drop,
+    veredito_em_sql,
 )
 from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, PricePoint, Search
 from app.products import get_profile
-from app.products.base import VEREDITO_SEM_PALAVRA, sem_palavra_do_produto
+from app.products.base import (
+    VEREDITO_FORA_DO_ESCOPO, VEREDITO_SEM_PALAVRA, VEREDITO_TITULO_NOVO,
+    sem_palavra_do_produto,
+)
 from app.telegram import notify_ops
 from app.wallapop import cursor as cursor_api
 from app.wallapop.client import WallapopBlocked, WallapopError
@@ -26,7 +30,6 @@ log = logging.getLogger(__name__)
 
 _STOP_AFTER_KNOWN = 5
 
-VEREDITO_FORA_DO_ESCOPO = "fora do escopo do perfil"
 
 # Anuncio ativo cujo detalhe tem mais de uma semana volta ao orcamento da
 # varredura completa: `views`, `favorites` e o preco do detalhe sao o que o
@@ -252,12 +255,7 @@ def _tem_veredito(session: Session, listing_id: str) -> bool:
     nunca chegou a ser decidida, e e justamente quem deve voltar a fila.
     """
     return session.execute(select(Analysis.id).where(
-        Analysis.listing_id == listing_id,
-        or_(Analysis.status == "done",
-            and_(Analysis.status == "skipped",
-                 or_(Analysis.is_product.is_(False),
-                     Analysis.verdict.in_((VEREDITO_FORA_DO_ESCOPO,
-                                           VEREDITO_SEM_PALAVRA))))))
+        Analysis.listing_id == listing_id, veredito_em_sql(Analysis))
     ).first() is not None
 
 
@@ -359,8 +357,12 @@ def upsert_listing(session: Session, search: Search,
             and _tem_veredito(session, listing.id):
         # A recusa (ou o corte do escopo) foi decidida sobre o titulo ANTIGO:
         # "Movil" recusado pode virar "iPhone 13 128GB". Titulo novo e anuncio
-        # novo para a IA. Quem tem retrato fica como esta.
-        enfileirar_analise(session, listing, analysis_trigger)
+        # novo para a IA. Quem tem retrato fica como esta. A marca no veredito
+        # e o que a fila usa para NAO fechar esta reabertura como repeticao
+        # (`analyze._fechar_repeticoes`).
+        reaberta = enfileirar_analise(session, listing, analysis_trigger)
+        if reaberta is not None and reaberta.status == "pending":
+            reaberta.verdict = VEREDITO_TITULO_NOVO
     elif ((envio_anterior is not True and listing.shipping is True)
           or ressuscitou) and not _tem_veredito(session, listing.id):
         # Envio ligado depois de publicar, ou anuncio que voltou do gone.

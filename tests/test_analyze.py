@@ -79,7 +79,12 @@ def test_process_pending_respeita_ids_selecionados_sem_reabrir_irma_done(sf, cfg
     _sid, fora_do_limite = _pendente(sf)
     _sid, listing_id = _pendente(sf)
     with sf() as s:
-        selecionada = s.query(Analysis).filter_by(listing_id=listing_id).one().id
+        pendente = s.query(Analysis).filter_by(listing_id=listing_id).one()
+        # pendente ao lado de uma irma `done` so existe como reabertura
+        # marcada; sem a marca, a fila a fecharia como repeticao
+        from app.products.base import VEREDITO_TITULO_NOVO
+        pendente.verdict = VEREDITO_TITULO_NOVO
+        selecionada = pendente.id
         irma = Analysis(listing_id=listing_id, trigger="new", status="done",
                        profile_key="iphone", score=30, score_version=SCORE_VERSION,
                        scored_at=utcnow(), deal_confirmed=True)
@@ -99,6 +104,39 @@ def test_process_pending_respeita_ids_selecionados_sem_reabrir_irma_done(sf, cfg
         pendente = s.query(Analysis).filter_by(listing_id=fora_do_limite).one()
         assert (pendente.status, pendente.score) == ("pending", None)
     assert [(c["listing"], c["score"]) for c in recorder.calls] == [(listing_id, 90)]
+
+
+def test_fila_fecha_sem_ia_a_repeticao_de_quem_ja_tem_veredito(sf, cfg):
+    """3.213 pendentes assim na producao em 23/11/2026: anuncios que a IA ja
+    tinha recusado, reenfileirados antes do conserto das varreduras."""
+    from app.ai.analyze import MOTIVO_REPETICAO
+    from app.products.base import VEREDITO_TITULO_NOVO
+    with sf() as s:
+        search = make_search(s, profile_key="iphone")
+        repetido, reaberto, sem_decisao = (
+            make_listing(s, search, detail_fetched=True) for _ in range(3))
+        s.add_all([
+            Analysis(listing_id=repetido.id, trigger="new", profile_key="iphone",
+                     status="skipped", is_product=False),
+            Analysis(listing_id=reaberto.id, trigger="new", profile_key="iphone",
+                     status="skipped", is_product=False),
+            Analysis(listing_id=sem_decisao.id, trigger="new", profile_key="iphone",
+                     status="skipped", verdict="pulado: anuncio descartado ou fora do ar"),
+        ])
+        s.flush()
+        for listing, verdict in ((repetido, ""), (reaberto, VEREDITO_TITULO_NOVO),
+                                 (sem_decisao, "")):
+            s.add(Analysis(listing_id=listing.id, trigger="new", profile_key="iphone",
+                           price_at=listing.price, verdict=verdict))
+        s.commit()
+        ids = (repetido.id, reaberto.id, sem_decisao.id)
+    pool = FakePool([[_extraido(ids[1]), _extraido(ids[2])]])
+    process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
+    assert sorted(pool.calls[0]["ids"]) == sorted(ids[1:])
+    with sf() as s:
+        ultima = s.query(Analysis).filter_by(listing_id=ids[0]).order_by(
+            Analysis.id.desc()).first()
+        assert (ultima.status, ultima.verdict) == ("skipped", MOTIVO_REPETICAO)
 
 
 def test_cota_do_juiz_apertada_nao_manda_alerta_sem_juiz(sf, cfg):

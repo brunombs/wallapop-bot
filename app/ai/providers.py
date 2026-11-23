@@ -230,24 +230,47 @@ def _tempo_de_recuo(exc: _Transient) -> tuple[float, str]:
     return _BACKOFF_PADRAO_S, "constante padrao"
 
 
+def _valores_json(text: str) -> list:
+    """Todos os valores JSON completos do texto, na ordem, pulando o resto.
+
+    Le valor a valor (`raw_decode`), a partir de cada `{` ou `[`: o que vem
+    antes, entre e depois (cerca de codigo, frase, lixo) fica de fora. Um
+    delimitador que nao abre JSON valido e pulado e a busca segue dele.
+    """
+    decoder = json.JSONDecoder()
+    valores: list = []
+    i = 0
+    while True:
+        posicoes = [p for p in (text.find("{", i), text.find("[", i)) if p != -1]
+        if not posicoes:
+            return valores
+        inicio = min(posicoes)
+        try:
+            valor, i = decoder.raw_decode(text, inicio)
+        except ValueError:
+            i = inicio + 1
+            continue
+        valores.append(valor)
+
+
 def _extract_json(text: str):
-    """O primeiro objeto OU lista JSON do texto, mesmo com cerca de codigo.
+    """O objeto OU a lista JSON do texto, mesmo com cerca de codigo.
 
     A lista existe porque a extracao em lote pede um array de objetos, um por
-    anuncio. Vale o delimitador que aparece PRIMEIRO: procurar `{` antes de `[`
-    faria um array de objetos ser lido como o primeiro objeto dele, ou seja, o
-    lote inteiro viraria um anuncio so, calado.
+    anuncio. Vale o valor que comeca PRIMEIRO: procurar `{` antes de `[` faria
+    um array de objetos ser lido como o primeiro objeto dele, ou seja, o lote
+    inteiro viraria um anuncio so, calado.
+
+    Varios OBJETOS seguidos sao um por anuncio (o Gemma responde assim, um por
+    linha) e viram a lista. Antes, `json.loads` do texto inteiro parava em
+    "Extra data". Qualquer outra sobra depois do primeiro valor e ignorada.
     """
-    candidatos = [(text.find(abre), abre, fecha)
-                  for abre, fecha in (("{", "}"), ("[", "]"))
-                  if text.find(abre) != -1]
-    if not candidatos:
+    valores = _valores_json(text)
+    if not valores:
         raise ValueError("sem JSON no texto")
-    _pos, abre, fecha = min(candidatos)
-    start, end = text.find(abre), text.rfind(fecha)
-    if end <= start:
-        raise ValueError("sem JSON no texto")
-    return json.loads(text[start:end + 1])
+    if len(valores) > 1 and all(isinstance(v, dict) for v in valores):
+        return valores
+    return valores[0]
 
 
 # As chaves com que um modelo sem `responseSchema` costuma embrulhar a lista
@@ -485,8 +508,11 @@ class ProviderPool:
                     _validar_schema(resultado, response_schema)
                 return resultado, spec.name
             except ValueError as exc:
+                # O comeco da resposta vai junto: sem ele nao havia como saber
+                # o que o modelo devolveu (vai para o log e para `error`).
+                inicio = " ".join(text.split())[:160]
                 ultima_malformada = MalformedResponse(
-                    spec.name, f"{spec.name}: {exc}")
+                    spec.name, f"{spec.name}: {exc} | inicio: {inicio!r}")
                 motivos[spec.name] = ("provedor", str(ultima_malformada))
                 continue
         # Preserva o contrato de quem chama: uma resposta paga mas invalida

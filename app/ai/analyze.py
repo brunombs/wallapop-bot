@@ -11,7 +11,8 @@ import logging
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, exists, or_, select
+from sqlalchemy.orm import aliased
 
 from app.ai.confirm import confirm_batch
 from app.ai.extract import esquecer_o_juiz, extract_batch
@@ -21,6 +22,9 @@ from app.ai.score import SCORE_VERSION, rescore, score_analysis
 from app.config import Config
 from app.db import make_session_factory, utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
+from app.products.base import (
+    VEREDITO_FORA_DO_ESCOPO, VEREDITO_SEM_PALAVRA, VEREDITO_TITULO_NOVO,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -535,6 +539,53 @@ def notificar_vinculo_novo(sf, listing_id: str, search_id: int,
         return True
 
 
+def veredito_em_sql(analise):
+    """Condicao SQL: esta linha de `analise` e um veredito que a volta ao ar
+    nao apaga (o retrato, a recusa da IA ou um corte pelo titulo).
+
+    Fonte unica para as varreduras (`sweeps._tem_veredito`, que decide se o
+    anuncio volta a fila) e para a fila (`_fechar_repeticoes`, que fecha a
+    repeticao que ja estava nela). Recebe a entidade (ou um `aliased`) para
+    poder ser usada numa subconsulta sobre a propria tabela.
+    """
+    return or_(analise.status == "done",
+               and_(analise.status == "skipped",
+                    or_(analise.is_product.is_(False),
+                        analise.verdict.in_((VEREDITO_FORA_DO_ESCOPO,
+                                             VEREDITO_SEM_PALAVRA)))))
+
+
+MOTIVO_REPETICAO = "pulado: anuncio ja tinha veredito"
+
+
+def _fechar_repeticoes(session, heartbeat=None) -> int:
+    """Fecha sem IA a pendente de anuncio que JA tem veredito.
+
+    O codigo novo nao cria mais essa repeticao (`sweeps._tem_veredito`), mas a
+    fila de producao chegou a 3.213 pendentes assim em 23/11/2026, cerca de
+    tres dias de cota gastos para ouvir de novo "nao e o produto". A unica
+    reabertura legitima, o titulo novo depois de uma recusa, leva a marca
+    `VEREDITO_TITULO_NOVO` e passa.
+    """
+    anterior = aliased(Analysis)
+    pendentes = session.execute(
+        select(Analysis).where(
+            Analysis.status == "pending",
+            or_(Analysis.verdict.is_(None),
+                Analysis.verdict != VEREDITO_TITULO_NOVO),
+            exists().where(anterior.listing_id == Analysis.listing_id,
+                           anterior.id != Analysis.id,
+                           veredito_em_sql(anterior)))
+    ).scalars().all()
+    for analysis in pendentes:
+        if heartbeat is not None:
+            heartbeat()
+        analysis.status = "skipped"
+        analysis.verdict = MOTIVO_REPETICAO
+        analysis.analyzed_at = utcnow()
+    return len(pendentes)
+
+
 def _fechar_sem_ia(session, motivo: str, heartbeat=None) -> int:
     """Anuncio descartado ou fora do ar sai da fila sem gastar requisicao."""
     pendentes = session.execute(
@@ -759,6 +810,7 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
     with sf() as s:
         feitos = _fechar_sem_ia(
             s, "pulado: anuncio descartado ou fora do ar", heartbeat=heartbeat)
+        feitos += _fechar_repeticoes(s, heartbeat=heartbeat)
         escolhidas = fila_por_perfil(
             s, _fila_pendente(),
             # Mais recente primeiro: oferta boa some em minutos, e o anuncio
