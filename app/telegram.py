@@ -17,7 +17,7 @@ from app import limites
 from app.ai.confirm import AVISO_SEM_JUIZ, juiz_no_envio, saiu_sem_juiz
 from app.db import today_madrid, utcnow
 from app.ai.vendedor import (DESCONHECIDO, SUSPEITO, avalia_vendedor,
-                             idade_em_dias, precisa_das_vendas)
+                             data_do_anuncio, idade_em_dias, precisa_das_vendas)
 from app.models import Analysis, Listing, Notification, PricePoint, Search, Seller
 from app.settings_store import get_setting, set_setting
 from app.vendedores import VALIDADE_DIAS
@@ -218,10 +218,15 @@ def _linha_de_preco(listing: Listing, analysis: Analysis) -> str:
 
 
 def linha_do_vendedor(seller: Seller | None,
-                      agora: datetime | None = None) -> str:
-    """A linha do vendedor; nunca omite que a consulta ficou inconclusiva."""
+                      agora: datetime | None = None,
+                      quando: datetime | None = None) -> str:
+    """A linha do vendedor; nunca omite que a consulta ficou inconclusiva.
+
+    `quando` e o dia do anuncio, em que o veredito e medido (o mesmo da porta
+    do funil); `agora` so serve para escrever "ha N dias" para quem le.
+    """
     agora = agora or utcnow()
-    veredito, _motivo = avalia_vendedor(seller, agora)
+    veredito, _motivo = avalia_vendedor(seller, quando or agora)
     if veredito == DESCONHECIDO:
         if seller is not None and seller.situacao == "sumiu":
             return "⚠️ Vendedor: conta não existe mais"
@@ -235,9 +240,14 @@ def linha_do_vendedor(seller: Seller | None,
     if veredito == SUSPEITO:
         idade = idade_em_dias(seller.registrado_em, agora)
         dias = max(0, int(idade))
-        quando = "hoje" if dias == 0 else f"ha {dias} dia{'s' if dias > 1 else ''}"
-        partes.append(f"conta criada {quando} "
-                      f"({seller.registrado_em:%d/%m/%Y}), nenhuma venda")
+        ha_quanto = ("hoje" if dias == 0
+                     else f"ha {dias} dia{'s' if dias > 1 else ''}")
+        partes.append(f"conta criada {ha_quanto} ({seller.registrado_em:%d/%m/%Y})")
+        # abaixo de 7 dias a conta e suspeita mesmo com vendas
+        if seller.vendas == 0:
+            partes.append("nenhuma venda")
+        elif seller.vendas is not None:
+            partes.append(f"{seller.vendas} venda{'s' if seller.vendas > 1 else ''}")
     else:
         partes.append(f"desde {seller.registrado_em:%m/%Y}")
         if seller.vendas is not None:
@@ -285,7 +295,7 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
         extras.append(html.escape(listing.city))
     extras.append(f"{listing.views} views, {listing.favorites} favs")
     lines.append(" | ".join(extras))
-    vendedor = linha_do_vendedor(seller)
+    vendedor = linha_do_vendedor(seller, quando=data_do_anuncio(listing))
     if seller_error_kind == "missing_id":
         vendedor = "Vendedor: anúncio sem identificador do vendedor"
     elif seller_error_kind == "temporary_failure":

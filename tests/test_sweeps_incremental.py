@@ -108,10 +108,13 @@ def test_vinculo_novo_espera_fila_antes_de_montar_alerta_com_vendedor(sf, cfg):
         s.add(Analysis(
             listing_id=listing.id, trigger="new", status="done", score=90,
             deal_confirmed=True))
-        segunda_id = make_search(s).id
+        # trava desligada: o teste e da linha do vendedor no alerta, nao da
+        # trava (que nasce ligada e calaria a conta nova sem vendas)
+        segunda_id = make_search(s, bloquear_vendedor_suspeito=False).id
         s.commit()
 
-    registrado = int((utcnow() - timedelta(days=3)).timestamp() * 1000)
+    # 10 dias: na faixa em que as vendas sao consultadas (7 a 30)
+    registrado = int((utcnow() - timedelta(days=10)).timestamp() * 1000)
     client = FakeWallapopClient(
         pages=[[item("compartilhado", user_id="v1")]],
         sellers={"v1": {"id": "v1", "registrado_em_ms": registrado,
@@ -133,6 +136,40 @@ def test_vinculo_novo_espera_fila_antes_de_montar_alerta_com_vendedor(sf, cfg):
         assert "conta criada ha" in alerta.text
         assert "nenhuma venda" in alerta.text
 
+
+
+def test_trava_ligada_cala_vinculo_novo_de_conta_suspeita(sf, cfg):
+    """O caminho de producao desde 24/11/2026: a trava nasce ligada, o
+    vendedor e consultado na fila e a conta de 3 dias cala o alerta (sem nem
+    gastar a consulta de vendas, que abaixo de 7 dias nao muda nada)."""
+    with sf() as s:
+        primeira = make_search(s)
+        listing = make_listing(
+            s, primeira, id="compartilhado", seller_id="v1")
+        s.add(Analysis(
+            listing_id=listing.id, trigger="new", status="done", score=90,
+            deal_confirmed=True))
+        segunda = make_search(s)
+        assert segunda.bloquear_vendedor_suspeito is True
+        segunda_id = segunda.id
+        s.commit()
+
+    registrado = int((utcnow() - timedelta(days=3)).timestamp() * 1000)
+    client = FakeWallapopClient(
+        pages=[[item("compartilhado", user_id="v1")]],
+        sellers={"v1": {"id": "v1", "registrado_em_ms": registrado,
+                         "tipo": "normal", "raw": {}}})
+
+    run_incremental(sf, client, segunda_id, cfg)
+    from app.fila_vendedores import processar_fila_vendedores
+    processar_fila_vendedores(sf, client)
+
+    assert client.seller_calls == ["v1"]
+    assert client.seller_stats_calls == []
+    with sf() as s:
+        alerta = s.query(Notification).filter_by(
+            listing_id="compartilhado", search_id=segunda_id).one()
+        assert alerta.status == "filtered"
 
 def test_bloqueio_do_vendedor_nao_cala_alerta_de_vinculo_novo(sf, cfg):
     class _BloqueiaVendedor(FakeWallapopClient):

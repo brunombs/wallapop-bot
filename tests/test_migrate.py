@@ -541,3 +541,33 @@ def test_022_le_o_envio_da_url_e_apaga_a_coluna(tmp_path):
     assert params[2] == {"keywords": "iphone", "is_shippable": "true"}
     assert params[3] == {"category_id": "100"}
     assert params[4] == {"keywords": "x"}
+
+
+def test_023_liga_a_trava_do_suspeito_e_muda_o_padrao(tmp_path):
+    db = str(tmp_path / "trava.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "022")
+    with sqlite3.connect(db) as con:
+        obrigatorias = {nome: (0 if "INT" in tipo or "BOOL" in tipo else "")
+                        for _cid, nome, tipo, notnull, padrao, _pk
+                        in con.execute("pragma table_info(searches)")
+                        if notnull and padrao is None and nome != "id"}
+        linha = {**obrigatorias, "id": 1, "api_params": "{}"}
+        con.execute(
+            f"INSERT INTO searches ({', '.join(linha)}) "
+            f"VALUES ({', '.join('?' * len(linha))})", list(linha.values()))
+        assert con.execute("SELECT bloquear_vendedor_suspeito FROM searches"
+                           ).fetchone() == (0,)
+    command.upgrade(_cfg(engine), "head")
+    with sqlite3.connect(db) as con:
+        # a busca que ja existia liga...
+        assert con.execute("SELECT bloquear_vendedor_suspeito FROM searches "
+                           "WHERE id = 1").fetchone() == (1,)
+        # ...e a que nasce sem dizer nada tambem
+        linha = {**obrigatorias, "id": 2, "api_params": "{}"}
+        linha.pop("bloquear_vendedor_suspeito", None)
+        con.execute(
+            f"INSERT INTO searches ({', '.join(linha)}) "
+            f"VALUES ({', '.join('?' * len(linha))})", list(linha.values()))
+        assert con.execute("SELECT bloquear_vendedor_suspeito FROM searches "
+                           "WHERE id = 2").fetchone() == (1,)

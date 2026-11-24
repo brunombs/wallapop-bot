@@ -52,9 +52,11 @@ DICAS: dict[str, str] = {
     "variantes": "Filtro de modelos aceitos, pela chave da variante. * é "
                  "curinga e ! exclui. Ex.: iphone_13_pro*, !*mini*. Vazio = "
                  "qualquer variante.",
-    "vendedor_suspeito": "Se marcado, cala anúncio de conta com menos de 30 "
-                         "dias e nenhuma venda. Desmarcado, o alerta sai, mas "
-                         "com o aviso de vendedor suspeito.",
+    "vendedor_suspeito": "Marcado (o padrão), cala anúncio de conta suspeita: "
+                         "menos de 7 dias, ou menos de 30 dias e nenhuma "
+                         "venda, contando a idade no dia do anúncio. "
+                         "Desmarcado, o alerta sai com o aviso de vendedor "
+                         "suspeito.",
     "grupo": "O chat do Telegram desta busca (o número -100... do grupo). "
              "Vazio = usa o fórum principal configurado em Sistema.",
     "topico": "O tópico do fórum onde os alertas desta busca caem. Vazio = "

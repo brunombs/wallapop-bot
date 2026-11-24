@@ -48,8 +48,8 @@ def test_enqueue_sem_cache_espera_vendedor(sf):
 
 @pytest.mark.parametrize("fresh,days,sales,want", [
     (True, 100, None, "pending"),
-    (True, 3, 2, "pending"),
-    (True, 3, None, "waiting_seller"),
+    (True, 10, 2, "pending"),
+    (True, 10, None, "waiting_seller"),
     (False, 100, 2, "waiting_seller"),
 ])
 def test_enqueue_cache_so_libera_quando_fresco_e_completo(sf, fresh, days, sales, want):
@@ -197,7 +197,7 @@ def test_fila_reavalia_bloqueio_de_suspeito_antes_de_liberar(sf):
     now = utcnow()
     nid = waiting_notification(sf, now, block=True)
     client = FakeWallapopClient(sellers={"seller-1": {
-        "registrado_em_ms": int((now - timedelta(days=3)).timestamp() * 1000),
+        "registrado_em_ms": int((now - timedelta(days=10)).timestamp() * 1000),
         "tipo": "normal", "raw": {}}}, seller_stats={"seller-1": {
             "vendas": 0, "avaliacoes": 0, "denuncias": 0, "nota": None,
             "raw": {}}})
@@ -257,7 +257,7 @@ def test_rede_sem_nenhuma_sessao_aberta(sf):
     now = utcnow()
     nid = waiting_notification(sf, now)
     client = ProbeClient(sellers={"seller-1": {
-        "registrado_em_ms": int(now.timestamp() * 1000), "tipo": "normal", "raw": {}}},
+        "registrado_em_ms": int((now - timedelta(days=10)).timestamp() * 1000), "tipo": "normal", "raw": {}}},
         seller_stats={"seller-1": {"vendas": 1, "raw": {}}})
     processar_fila_vendedores(tracked_sf, _ClienteContado(client, tracked_sf), agora=now)
     with sf() as s:
@@ -274,7 +274,7 @@ def test_uma_chamada_restante_preserva_perfil_sem_overshoot(sf):
         limites.registrar_consumo(s, vendedores=1199)
         s.commit()
     client = FakeWallapopClient(sellers={"seller-1": {
-        "registrado_em_ms": int(now.timestamp() * 1000), "tipo": "normal", "raw": {}}})
+        "registrado_em_ms": int((now - timedelta(days=10)).timestamp() * 1000), "tipo": "normal", "raw": {}}})
     processar_fila_vendedores(sf, _ClienteContado(client, sf), agora=now)
     assert client.seller_calls == ["seller-1"]
     assert client.seller_stats_calls == []
@@ -333,7 +333,7 @@ def test_backfill_reserva_duas_chamadas_acima_de_400(sf, spent, want, calls, bal
         limites.registrar_consumo(s, vendedores=spent)
         s.commit()
     client = FakeWallapopClient(sellers={"seller-1": {
-        "registrado_em_ms": int(now.timestamp() * 1000), "tipo": "normal", "raw": {}}},
+        "registrado_em_ms": int((now - timedelta(days=10)).timestamp() * 1000), "tipo": "normal", "raw": {}}},
         seller_stats={"seller-1": {"vendas": 1, "raw": {}}})
     assert backfill_um_vendedor(sf, _ClienteContado(client, sf), agora=now) == want
     assert client.seller_calls == client.seller_stats_calls == calls
@@ -459,7 +459,7 @@ def test_retry_de_stats_preserva_idade_e_mostra_no_alerta(sf):
             self.seller_stats_calls.append(user_id)
             raise WallapopError("stats timeout")
 
-    registered = now - timedelta(days=3)
+    registered = now - timedelta(days=10)
     client = StatsFail(sellers={"seller-1": {
         "registrado_em_ms": int(registered.replace(
             tzinfo=timezone.utc).timestamp() * 1000),

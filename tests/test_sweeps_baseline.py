@@ -138,11 +138,15 @@ def test_notify_backlog_monta_vinculo_depois_de_consultar_vendedor(sf, cfg):
         s.add(Analysis(
             listing_id=listing.id, trigger="new", status="done", score=90,
             deal_confirmed=True))
+        # trava desligada: o teste e da linha do vendedor no alerta, nao da
+        # trava (que nasce ligada e calaria a conta nova sem vendas)
         backlog_id = make_search(
-            s, baseline_done=False, notify_backlog=True).id
+            s, baseline_done=False, notify_backlog=True,
+            bloquear_vendedor_suspeito=False).id
         s.commit()
 
-    registrado = int((utcnow() - timedelta(days=3)).timestamp() * 1000)
+    # 10 dias: na faixa em que as vendas sao consultadas (7 a 30)
+    registrado = int((utcnow() - timedelta(days=10)).timestamp() * 1000)
     client = FakeWallapopClient(
         pages=[[item("compartilhado", user_id="v1")]],
         sellers={"v1": {"id": "v1", "registrado_em_ms": registrado,

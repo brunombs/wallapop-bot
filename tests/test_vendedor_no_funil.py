@@ -59,16 +59,16 @@ def test_vendedor_desconhecido_nao_gera_linha():
     assert linha_do_vendedor(Seller(id="v1", situacao="sumiu"), AGORA) == \
         "⚠️ Vendedor: conta não existe mais"
     assert linha_do_vendedor(
-        Seller(id="v1", situacao="ok", registrado_em=AGORA - timedelta(days=3),
+        Seller(id="v1", situacao="ok", registrado_em=AGORA - timedelta(days=10),
                vendas=None), AGORA) == \
-        "Vendedor: conta criada em 31/08/2026, vendas indisponíveis"
+        "Vendedor: conta criada em 24/08/2026, vendas indisponíveis"
 
 
 def test_alerta_inclui_a_linha_do_vendedor(sf, monkeypatch):
     monkeypatch.setattr("app.telegram.utcnow", lambda: AGORA)
     with sf() as s:
         search = make_search(s)
-        listing = make_listing(s, search, price=300.0)
+        listing = make_listing(s, search, price=300.0, posted_at=AGORA)
         listing.seller_id = "v1"
         vendedor = _vendedor(s, "v1", dias=26, vendas=0)
         texto = render_alert(listing, _analise(listing), "new", search,
@@ -82,8 +82,7 @@ def test_alerta_inclui_a_linha_do_vendedor(sf, monkeypatch):
 def test_trava_desligada_deixa_passar_o_suspeito(sf):
     # O padrao. A suspeita vira carimbo, nunca silencio, ate o dono decidir.
     with sf() as s:
-        search = make_search(s)
-        assert search.bloquear_vendedor_suspeito is False
+        search = make_search(s, bloquear_vendedor_suspeito=False)
         listing = make_listing(s, search, price=300.0)
         listing.seller_id = "v1"
         _vendedor(s, "v1", dias=3, vendas=0)
@@ -91,14 +90,59 @@ def test_trava_desligada_deixa_passar_o_suspeito(sf):
 
 
 def test_trava_ligada_cala_o_suspeito(sf):
+    """A idade da conta e medida NO DIA DO ANUNCIO, nunca no dia de hoje.
+
+    Este teste falhou sozinho de 30/09 a 24/11/2026: ele cria a conta 3 dias
+    antes de uma data fixa (03/09), e a porta media a idade contra o relogio
+    real. Passados 30 dias, a conta "envelhecia" e o golpista do anuncio de
+    setembro virava vendedor estabelecido. O anuncio tem data; a regra usa a
+    data dele (`posted_at`).
+    """
     with sf() as s:
         search = make_search(s)
         search.bloquear_vendedor_suspeito = True
-        listing = make_listing(s, search, price=300.0)
+        listing = make_listing(s, search, price=300.0, posted_at=AGORA)
         listing.seller_id = "v1"
         _vendedor(s, "v1", dias=3, vendas=0)
         s.commit()
         assert should_notify(s, listing, search, _analise(listing)) is False
+
+
+def test_sem_data_de_publicacao_vale_o_primeiro_avistamento(sf):
+    # `posted_at` vem da API e pode faltar; o primeiro avistamento e a melhor
+    # aproximacao do dia do anuncio (o bot ve anuncio novo em minutos).
+    with sf() as s:
+        search = make_search(s)
+        search.bloquear_vendedor_suspeito = True
+        listing = make_listing(s, search, price=300.0, posted_at=None,
+                               first_seen_at=AGORA)
+        listing.seller_id = "v1"
+        _vendedor(s, "v1", dias=3, vendas=0)
+        s.commit()
+        assert should_notify(s, listing, search, _analise(listing)) is False
+
+
+def test_conta_de_menos_de_7_dias_e_calada_mesmo_com_vendas(sf):
+    with sf() as s:
+        search = make_search(s)
+        search.bloquear_vendedor_suspeito = True
+        listing = make_listing(s, search, price=300.0, posted_at=AGORA)
+        listing.seller_id = "v1"
+        _vendedor(s, "v1", dias=5, vendas=4)
+        s.commit()
+        assert should_notify(s, listing, search, _analise(listing)) is False
+
+
+def test_busca_nova_nasce_com_a_trava_ligada(sf):
+    # Combinado em 22/11/2026: calar o suspeito e o padrao; a busca desliga
+    # se quiser.
+    from app.models import Search
+
+    with sf() as s:
+        search = Search(name="x", url="u", api_params="{}")
+        s.add(search)
+        s.commit()
+        assert search.bloquear_vendedor_suspeito is True
 
 
 def test_trava_ligada_nao_cala_vendedor_desconhecido(sf):

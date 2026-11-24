@@ -104,13 +104,13 @@ class Search(Base):
         return func.coalesce(
             func.json_extract(cls.api_params, "$.is_shippable"), "") == "true"
 
-    # Cala o anuncio de vendedor SUSPEITO (conta nova e sem nenhuma venda; a
-    # regra mora em `app.ai.vendedor.avalia_vendedor`). Padrao False = o
-    # comportamento de hoje: o anuncio chega, so que carimbado, porque a
-    # suspeita nao e prova e ha vendedor legitimo estreante. E por busca, e nao
-    # global, pela mesma razao do `exige_envio` vizinho: o risco de conta nova
-    # e enorme num PS5 de 300 EUR e irrelevante num lote de cabos.
-    bloquear_vendedor_suspeito: Mapped[bool] = mapped_column(default=False)
+    # Cala o anuncio de vendedor SUSPEITO (a regra mora em
+    # `app.ai.vendedor.avalia_vendedor`). Padrao True desde 24/11/2026
+    # (migracao 023): o dono preferiu calar e desligar por busca quando
+    # quiser ver tudo. E por busca, e nao global, pela mesma razao do
+    # `exige_envio` vizinho: o risco de conta nova e enorme num PS5 de 300 EUR
+    # e irrelevante num lote de cabos.
+    bloquear_vendedor_suspeito: Mapped[bool] = mapped_column(default=True)
     price_drop_pct: Mapped[int] = mapped_column(default=10)
     # notify_enabled=False -> busca SENSOR (porte do ADR 0006 do scrapper-olx-ai):
     # varre, persiste e repontua normalmente, mas NUNCA enfileira

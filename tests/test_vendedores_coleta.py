@@ -77,7 +77,7 @@ def _anuncio(s, listing_id, seller_id):
 def test_grava_o_vendedor_com_os_campos_derivados(sf):
     with sf() as s:
         _anuncio(s, "a1", "v1")
-    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 3)},
+    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 10)},
                             stats={"v1": stats(vendas=0, avaliacoes=0)})
     atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
     with sf() as s:
@@ -85,7 +85,7 @@ def test_grava_o_vendedor_com_os_campos_derivados(sf):
         assert vendedor.situacao == "ok"
         assert vendedor.vendas == 0
         assert vendedor.tipo == "normal"
-        assert vendedor.registrado_em.date() == (AGORA - timedelta(days=3)).date()
+        assert vendedor.registrado_em.date() == (AGORA - timedelta(days=10)).date()
         assert vendedor.perfil_raw and vendedor.stats_raw
 
 
@@ -107,7 +107,7 @@ def test_o_atalho_nao_consulta_stats_de_conta_estabelecida(sf):
 def test_conta_nova_consulta_stats(sf):
     with sf() as s:
         _anuncio(s, "a1", "v1")
-    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 3)},
+    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 10)},
                             stats={"v1": stats(vendas=2)})
     atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
     assert cliente.chamadas_stats == ["v1"]
@@ -177,7 +177,7 @@ def test_balde_esgotado_nao_consulta(sf):
         set_setting(s, CHAVE_VENDEDORES_DIA, "0")
         s.commit()
         assert resta_vendedores(s, AGORA) == 0
-    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 3)})
+    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 10)})
     atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
     assert cliente.chamadas_perfil == []
 
@@ -274,14 +274,14 @@ def test_consulta_cache_completo_dura_sete_dias_e_independe_de_cota(sf):
 def test_consulta_repete_so_stats_apos_perfil_parcial(sf, falha):
     erro = (vendedores.SellerQuotaExhausted() if falha == "quota" else
             WallapopError("timeout") if falha == "timeout" else stats(None))
-    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 3)}, stats={"v1": erro})
+    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 10)}, stats={"v1": erro})
     resultado = vendedores.consulta_vendedor(
         sf, cliente, "v1", prioridade="alerta", agora=AGORA)
     assert resultado.estado == ("quota_exhausted" if falha == "quota" else
                                 "temporary_failure")
     with sf() as s:
         vendedor = s.get(Seller, "v1")
-        assert vendedor.registrado_em == AGORA - timedelta(days=3)
+        assert vendedor.registrado_em == AGORA - timedelta(days=10)
         assert vendedor.vendas is None
     cliente.stats["v1"] = stats(2)
     assert vendedores.consulta_vendedor(
@@ -296,7 +296,7 @@ def test_consulta_repete_so_stats_apos_perfil_parcial(sf, falha):
 def test_consulta_bloqueio_continua_subindo(sf, endpoint):
     erro = WallapopBlocked("403")
     cliente = _ClienteFalso(
-        perfis={"v1": erro if endpoint == "perfil" else perfil("v1", 3)},
+        perfis={"v1": erro if endpoint == "perfil" else perfil("v1", 10)},
         stats={"v1": erro})
     with pytest.raises(WallapopBlocked):
         vendedores.consulta_vendedor(

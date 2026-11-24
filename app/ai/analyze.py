@@ -229,15 +229,17 @@ def _analise_pode_notificar_busca(session, analysis: Analysis,
 
 
 def _vendedor_liberado(session, listing: Listing, search: Search) -> bool:
-    """A trava do vendedor suspeito, que nasce DESLIGADA em toda busca.
+    """A trava do vendedor suspeito, que nasce LIGADA em toda busca.
 
-    Desligada por padrao de proposito: suspeita nao e prova, existe vendedor
-    legitimo estreante, e o dono quis ver a mao antes de decidir. Ligada, ela
-    cala o anuncio de conta nova e sem nenhuma venda.
+    Ligada por padrao desde 24/11/2026 (combinado em 22/11): o dono viu a mao
+    e preferiu calar; a busca que quiser ver tudo desliga. Ligada, ela cala o
+    anuncio de conta suspeita (`app.ai.vendedor`).
 
-    Chama `avalia_vendedor` em vez de ler `Seller.veredito`: com o objeto na
-    mao, o veredito de AGORA custa o mesmo e nao herda o envelhecimento do
-    retrato. A coluna existe so para quem filtra dentro do SQL (a mediana).
+    Chama `avalia_vendedor` com a data DO ANUNCIO, e nao a de hoje nem a
+    coluna `Seller.veredito`: o veredito sobre um anuncio nao pode mudar so
+    porque o tempo passou (a conta do golpista "envelhecia" e virava
+    estabelecida 30 dias depois). A coluna existe so para quem filtra dentro
+    do SQL (a mediana).
 
     `desconhecido` NUNCA cala. A coleta e melhor esforco e falha por motivos
     banais (balde do dia cheio, timeout, conta que sumiu); calar o que nao se
@@ -247,11 +249,12 @@ def _vendedor_liberado(session, listing: Listing, search: Search) -> bool:
         return True
     if listing.seller_id is None:
         return True
-    from app.ai.vendedor import SUSPEITO, avalia_vendedor
+    from app.ai.vendedor import SUSPEITO, avalia_vendedor, data_do_anuncio
     from app.models import Seller
 
     vendedor = session.get(Seller, listing.seller_id)
-    return avalia_vendedor(vendedor, utcnow())[0] != SUSPEITO
+    quando = data_do_anuncio(listing) or utcnow()
+    return avalia_vendedor(vendedor, quando)[0] != SUSPEITO
 
 
 def should_notify(session, listing: Listing, search: Search,

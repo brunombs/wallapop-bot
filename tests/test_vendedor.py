@@ -5,7 +5,9 @@ import pytest
 
 from app.ai.vendedor import (
     DIAS_DE_CONTA_NOVA,
+    DIAS_DE_CONTA_NOVISSIMA,
     MOTIVO_CONTA_NOVA_SEM_VENDAS,
+    MOTIVO_CONTA_NOVISSIMA,
     MOTIVO_CONTA_SUMIU,
     MOTIVO_SEM_REGISTRO,
     MOTIVO_VENDAS_NAO_MEDIDAS,
@@ -13,6 +15,7 @@ from app.ai.vendedor import (
     SUSPEITO,
     DESCONHECIDO,
     avalia_vendedor,
+    data_do_anuncio,
     precisa_das_vendas,
 )
 
@@ -39,7 +42,7 @@ def test_o_caso_que_motivou_a_regra_e_suspeito():
     vendedor.registrado_em = AGORA - timedelta(minutes=12)
     veredito, motivo = avalia_vendedor(vendedor, AGORA)
     assert veredito == SUSPEITO
-    assert motivo == MOTIVO_CONTA_NOVA_SEM_VENDAS
+    assert motivo == MOTIVO_CONTA_NOVISSIMA
 
 
 @pytest.mark.parametrize("dias, vendas, esperado", [
@@ -58,9 +61,20 @@ def test_vendedores_reais_do_acervo(dias, vendas, esperado):
 
 
 def test_conta_nova_que_ja_vendeu_nao_e_suspeita():
-    # A regra e "conta nova E sem vendas". Vendedor legitimo estreante que ja
-    # concluiu venda tem historico, e historico e o que a regra procura.
-    assert avalia_vendedor(_Seller(dias=3, vendas=1), AGORA)[0] == OK
+    # Entre 7 e 30 dias a regra e "conta nova E sem vendas". Vendedor legitimo
+    # estreante que ja concluiu venda tem historico, e historico e o que a
+    # regra procura.
+    assert avalia_vendedor(_Seller(dias=10, vendas=1), AGORA)[0] == OK
+    veredito, motivo = avalia_vendedor(_Seller(dias=10, vendas=0), AGORA)
+    assert (veredito, motivo) == (SUSPEITO, MOTIVO_CONTA_NOVA_SEM_VENDAS)
+
+
+def test_conta_de_menos_de_7_dias_e_suspeita_mesmo_com_vendas():
+    # Combinado em 22/11/2026: abaixo de 7 dias uma venda nao prova nada
+    # (facil de forjar), e o golpe tipico cria a conta na vespera.
+    for vendas in (0, 3, None):
+        veredito, motivo = avalia_vendedor(_Seller(dias=5, vendas=vendas), AGORA)
+        assert (veredito, motivo) == (SUSPEITO, MOTIVO_CONTA_NOVISSIMA), vendas
 
 
 def test_conta_antiga_sem_nenhuma_venda_nao_e_suspeita():
@@ -71,6 +85,13 @@ def test_conta_antiga_sem_nenhuma_venda_nao_e_suspeita():
 
 
 # ---------------------------------------------------------- as fronteiras
+
+
+def test_fronteira_dos_7_dias():
+    assert avalia_vendedor(
+        _Seller(dias=DIAS_DE_CONTA_NOVISSIMA - 1, vendas=2), AGORA)[0] == SUSPEITO
+    assert avalia_vendedor(
+        _Seller(dias=DIAS_DE_CONTA_NOVISSIMA, vendas=2), AGORA)[0] == OK
 
 
 def test_fronteira_dos_30_dias():
@@ -89,7 +110,7 @@ def test_vendas_none_nunca_vira_suspeito():
     # atalho pulou o /stats, ou a requisicao falhou) e NAO "vendeu zero". Um
     # `not vendedor.vendas` no lugar de `vendedor.vendas == 0` faz a regra
     # acusar de golpe justamente o vendedor que ela nao conseguiu medir.
-    veredito, motivo = avalia_vendedor(_Seller(dias=3, vendas=None), AGORA)
+    veredito, motivo = avalia_vendedor(_Seller(dias=10, vendas=None), AGORA)
     assert veredito == DESCONHECIDO
     assert motivo == MOTIVO_VENDAS_NAO_MEDIDAS
 
@@ -120,11 +141,12 @@ def test_situacao_de_erro_e_desconhecido():
 # ------------------------------------------- o atalho que poupa requisicao
 
 
-def test_precisa_das_vendas_so_para_conta_nova():
-    # `idade >= 30 dias` ja decide "nao suspeito" sozinho: perguntar as vendas
-    # de quem tem conta velha gastaria orcamento anti-ban para nao mudar
-    # veredito nenhum. Medido: ~85% dos vendedores caem neste ramo.
-    assert precisa_das_vendas(AGORA - timedelta(days=3), AGORA) is True
+def test_precisa_das_vendas_so_entre_7_e_30_dias():
+    # Fora dessa faixa a idade decide sozinha: com 30 dias ou mais nunca e
+    # suspeito (~85% dos vendedores), com menos de 7 sempre e. Perguntar as
+    # vendas ali gastaria orcamento anti-ban sem mudar veredito nenhum.
+    assert precisa_das_vendas(AGORA - timedelta(days=10), AGORA) is True
+    assert precisa_das_vendas(AGORA - timedelta(days=3), AGORA) is False
     assert precisa_das_vendas(AGORA - timedelta(days=1200), AGORA) is False
     assert precisa_das_vendas(None, AGORA) is False
 
@@ -134,8 +156,34 @@ def test_o_atalho_concorda_com_a_regra():
     # dois, o atalho passa a pular justamente a consulta que decidiria.
     for dias in range(0, 60):
         registrado = AGORA - timedelta(days=dias)
-        pulou = _Seller(dias=dias, vendas=None)
         if not precisa_das_vendas(registrado, AGORA):
             # Pulou o /stats: o veredito nao pode depender do que nao se
             # perguntou.
-            assert avalia_vendedor(pulou, AGORA)[0] == OK
+            vereditos = {avalia_vendedor(_Seller(dias=dias, vendas=v), AGORA)[0]
+                         for v in (None, 0, 5)}
+            assert len(vereditos) == 1, (dias, vereditos)
+            assert vereditos != {DESCONHECIDO}, dias
+
+
+# ------------------------------------------------- o dia em que se mede
+
+
+def test_idade_e_medida_no_dia_do_anuncio_e_nao_hoje():
+    # O golpista de um anuncio de setembro nao vira "estabelecido" em
+    # novembro: o veredito sobre um anuncio usa a data dele.
+    vendedor = _Seller(dias=3, vendas=0)
+    assert avalia_vendedor(vendedor, AGORA)[0] == SUSPEITO
+    assert avalia_vendedor(vendedor, AGORA + timedelta(days=80))[0] == OK
+
+
+class _Anuncio:
+    def __init__(self, posted_at=None, first_seen_at=None):
+        self.posted_at = posted_at
+        self.first_seen_at = first_seen_at
+
+
+def test_data_do_anuncio_prefere_a_publicacao():
+    visto = AGORA + timedelta(hours=2)
+    assert data_do_anuncio(_Anuncio(AGORA, visto)) == AGORA
+    assert data_do_anuncio(_Anuncio(None, visto)) == visto
+    assert data_do_anuncio(None) is None
