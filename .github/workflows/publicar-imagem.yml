@@ -4,10 +4,10 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-  # Botao "Run workflow" na aba Actions: publica UMA arquitetura sob demanda.
-  # Existe para o -amd64 (ver o comentario da matriz). Ele constroi o commit
-  # na PONTA do ramo ou da etiqueta escolhida; para um commit antigo, crie
-  # antes um ramo apontando para ele.
+  # Botao "Run workflow" na aba Actions: publica UMA arquitetura sob demanda,
+  # para republicar so uma delas sem precisar de um commit novo. Ele constroi
+  # o commit na PONTA do ramo ou da etiqueta escolhida; para um commit
+  # antigo, crie antes um ramo apontando para ele.
   workflow_dispatch:
     inputs:
       arquitetura:
@@ -38,21 +38,23 @@ jobs:
     # spec da Fase 7a, e ela e o que faz a matriz caber aqui sem reescrever
     # nada: bastou trocar o valor fixo pela variavel.
     #
-    # Desde 24/11/2026 o push publica SO o arm64. O -amd64 de todo commit
-    # dependia do runner da servidor-amd64, que ficou desligada: o trabalho
-    # amd64 passava 24 h na fila e o run inteiro terminava "cancelado",
-    # mesmo com o arm64 publicado. O amd64 agora sai pelo botao manual
-    # (workflow_dispatch acima). Voltar para o servidor amd64 ja exige o servidor amd64 ligada,
-    # e com ela ligada o build e um clique - o que se perdeu foi so ter a
-    # imagem pronta antes.
+    # Cada arquitetura leva o SEU runner desde 24/11/2026:
+    # - arm64: o runner self-hosted da VPS arm64, onde o bot roda.
+    # - amd64: o runner hospedado pelo GitHub (ubuntu-latest, sempre x86_64,
+    #   entao a imagem continua nativa, sem emulacao). Ate aqui o amd64
+    #   dependia do runner da servidor-amd64, que ficou desligada: o trabalho
+    #   passava 24 h na fila e o run inteiro terminava "cancelado", mesmo com
+    #   o arm64 publicado. Custa ~2 min da cota do plano Free por push.
+    # O push publica as DUAS; o botao manual publica so a escolhida.
     strategy:
-      # Uma arquitetura que falha nao cancela a outra, caso a matriz volte a
-      # ter duas.
+      # Uma arquitetura que falha nao cancela a outra: com fail-fast, um erro
+      # so de dependencia no arm64 apagaria tambem o amd64 que ja ia sair, e
+      # a apolice de reversao (ver o comentario do sufixo) morreria junto.
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.arquitetura) || '["arm64"]') }}
+        arch: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.arquitetura) || '["amd64", "arm64"]') }}
 
-    runs-on: [self-hosted, "${{ matrix.arch }}"]
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-latest' || fromJSON('["self-hosted", "arm64"]') }}
 
     permissions:
       contents: read
@@ -87,9 +89,12 @@ jobs:
           # maquinas, porque cada uma completa a etiqueta com a arquitetura
           # que os fatos do Ansible dizem que ela tem.
           #
-          # O -amd64 era publicado em todo push como apolice de reversao da
-          # Fase 11. Desde 24/11/2026 ele sai so pelo botao manual (ver o
-          # comentario da matriz).
+          # O -amd64 CONTINUA sendo publicado em todo push mesmo com o bot
+          # rodando so na VPS, e isso e deliberado: e a apolice de reversao
+          # da Fase 11. Se for preciso trazer o bot de volta para a
+          # servidor-amd64, a etiqueta -amd64 DAQUELE MESMO commit ja existe no
+          # GHCR, e a volta e trocar linhas de arquivo - nao construir uma
+          # imagem nova, sob pressao, no pior momento possivel.
           flavor: |
             suffix=-${{ matrix.arch }}
           # Sem "latest" de proposito: a regra 3 do projeto e versao fixa.
