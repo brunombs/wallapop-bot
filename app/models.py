@@ -433,6 +433,31 @@ class ProviderState(Base):
     used: Mapped[int] = mapped_column(default=0)
 
 
+class AiUso(Base):
+    """Resultado de cada chamada de IA, somado por dia, modelo, cadeia e motivo.
+
+    `provider_state` so diz quantas requisicoes da cota foram GASTAS; esta
+    tabela diz o que cada uma RENDEU ("ok") ou por que falhou ("timeout",
+    "http_503", "cota_dia", "malformada", ...). Nasceu em 24/11/2026: o 3.8
+    Flash gastava a cota inteira do dia sem entregar nenhum julgamento, e nada
+    no banco nem no log dizia por que. Tambem soma os tokens, porque o recurso
+    escasso do nivel gratuito sao as requisicoes, nao os tokens.
+    """
+    __tablename__ = "ai_uso"
+
+    dia: Mapped[str] = mapped_column(primary_key=True)  # dia_da_cota
+    modelo: Mapped[str] = mapped_column(primary_key=True)
+    cadeia: Mapped[str] = mapped_column(primary_key=True)
+    resultado: Mapped[str] = mapped_column(primary_key=True)
+    n: Mapped[int] = mapped_column(default=0)
+    tokens_entrada: Mapped[int] = mapped_column(default=0)
+    tokens_saida: Mapped[int] = mapped_column(default=0)
+    tokens_pensamento: Mapped[int] = mapped_column(default=0)
+    segundos: Mapped[float] = mapped_column(default=0.0)
+    ultimo_detalhe: Mapped[str | None] = mapped_column(default=None)
+    ultimo_em: Mapped[datetime | None] = mapped_column(default=None)
+
+
 class Setting(Base):
     __tablename__ = "settings"
 

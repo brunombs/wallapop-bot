@@ -103,6 +103,14 @@ DICAS: dict[str, str] = {
     "uso_ia": "Chamadas de IA feitas hoje por modelo, contra o limite diário "
               "(requisições por dia). A cota do Gemini vira à meia-noite da "
               "Califórnia.",
+    "uso_resultado": "O que as requisições de hoje renderam: quantas "
+                     "responderam (ok, com o tempo médio) e por que as outras "
+                     "falharam. Tempo esgotado = o bot desistiu de esperar, mas "
+                     "o Google conta a requisição igual. A última falha mostra "
+                     "a mensagem do provedor.",
+    "uso_tokens": "Tokens de hoje: entrada (o prompt) → saída (a resposta), e "
+                  "o raciocínio à parte. No nível gratuito o limite que aperta "
+                  "é o de requisições, não o de tokens.",
     "cadeia": "Lista de modelos em ordem de preferência. Quando um esgota a "
               "cota ou falha, o bot passa para o próximo.",
     "cadeia_analise": "Modelos baratos que leem o anúncio e extraem os dados "

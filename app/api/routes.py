@@ -50,6 +50,19 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.globals["dica"] = dica
 templates.env.filters["ha"] = ha
 
+
+def _mil(n) -> str:
+    """Contagem curta: 950, 12,3 mil, 1,2 mi (tokens no Status)."""
+    n = int(n or 0)
+    if n < 1000:
+        return str(n)
+    if n < 1_000_000:
+        return f"{n / 1000:.1f} mil".replace(".", ",")
+    return f"{n / 1_000_000:.1f} mi".replace(".", ",")
+
+
+templates.env.filters["mil"] = _mil
+
 log = logging.getLogger(__name__)
 
 # rotulo em pt-BR para cada procedencia que `app.config_dinamica.origens` devolve
@@ -773,7 +786,7 @@ def _cotas_das_cadeias(session, cfg) -> tuple[list[dict], str | None]:
     de o dono trocar a cadeia. Modelo que so sobrou em `provider_state` nunca
     aparece. Devolve (linhas, erro); erro e a cadeia torta gravada no banco.
     """
-    from app.ai.providers import ProviderPool, dia_da_cota
+    from app.ai.providers import ProviderPool, dia_da_cota, uso_de_ia_hoje
 
     pool = ProviderPool(cfg, None)
     try:
@@ -790,10 +803,14 @@ def _cotas_das_cadeias(session, cfg) -> tuple[list[dict], str | None]:
                 "cadeias": [], "dia": dia_da_cota(spec.provider), "used": 0})
             if rotulo not in linha["cadeias"]:
                 linha["cadeias"].append(rotulo)
+    uso = uso_de_ia_hoje(session, {nome: linha["provider"]
+                                   for nome, linha in linhas.items()})
     for linha in linhas.values():
         state = session.get(ProviderState, linha["model"])
         if state is not None and state.day == linha["dia"]:
             linha["used"] = state.used
+        # o que as requisicoes gastas RENDERAM (ok x falha, com o motivo)
+        linha["uso"] = uso.get(linha["model"])
     return list(linhas.values()), None
 
 

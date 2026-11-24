@@ -12,9 +12,12 @@ from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
 import httpx
+from sqlalchemy import func, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.config import Config
-from app.models import ProviderState
+from app.db import utcnow
+from app.models import AiUso, ProviderState
 
 GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
               "{model}:generateContent?key={key}")
@@ -77,9 +80,19 @@ class AllProvidersExhausted(ProviderError):
 
 
 class MalformedResponse(ProviderError):
-    def __init__(self, model: str, message: str = ""):
+    """Resposta paga que nao serve.
+
+    `motivo` e a chave do contador (`ai_uso.resultado`): "malformada" (sem JSON
+    valido ou fora do schema), "cortada" (finishReason=MAX_TOKENS) ou
+    "sem_texto" (SAFETY, RECITATION...). `uso` sao os tokens que ela custou.
+    """
+
+    def __init__(self, model: str, message: str = "", *,
+                 motivo: str = "malformada", uso: dict | None = None):
         super().__init__(message or f"resposta malformada de {model}")
         self.model = model
+        self.motivo = motivo
+        self.uso = uso or {}
 
 
 class _QuotaExceeded(Exception):
@@ -87,13 +100,137 @@ class _QuotaExceeded(Exception):
 
 
 class _Transient(Exception):
+    """Falha que tira o modelo de cena por um tempo (recuo em memoria).
+
+    `motivo` e a chave do contador: "timeout", "rede", "http_429_minuto" ou
+    "http_<status>". A mensagem leva a frase curta do provedor, porque "HTTP
+    503" sozinho nao separa sobrecarga de modelo desligado.
+    """
+
     def __init__(self, message: str, *, status_code: int | None = None,
                  retry_after_s: float | None = None,
-                 retry_source: str | None = None):
+                 retry_source: str | None = None,
+                 motivo: str = "rede"):
         super().__init__(message)
         self.status_code = status_code
         self.retry_after_s = retry_after_s
         self.retry_source = retry_source
+        self.motivo = motivo
+
+
+# Tamanho maximo do detalhe que vai para o log e para `ai_uso`.
+_DETALHE_MAX = 160
+_CHAVE_NA_URL_RE = re.compile(r"key=[^&\s'\"]+")
+
+
+def _limpar_detalhe(texto, segredos=()) -> str:
+    """Uma linha curta, sem chave de API (a do Gemini vai na URL)."""
+    limpo = _CHAVE_NA_URL_RE.sub("key=***", " ".join(str(texto or "").split()))
+    for segredo in segredos:
+        if segredo:
+            limpo = limpo.replace(segredo, "***")
+    return limpo[:_DETALHE_MAX]
+
+
+def _mensagem_do_provedor(resp) -> str:
+    """A frase curta de erro (`error.message`, igual no Gemini e no Groq)."""
+    try:
+        dados = resp.json()
+    except Exception:  # noqa: BLE001 - corpo de erro pode ser qualquer coisa
+        dados = None
+    mensagem = ""
+    if isinstance(dados, dict):
+        erro = dados.get("error")
+        if isinstance(erro, dict):
+            mensagem = str(erro.get("message") or "")
+        elif isinstance(erro, str):
+            mensagem = erro
+    if not mensagem:
+        mensagem = str(getattr(resp, "text", "") or "")
+    return " ".join(mensagem.split())[:_DETALHE_MAX]
+
+
+def _erro_de_rede(exc: Exception) -> _Transient:
+    # So o NOME da excecao: o texto do httpx pode trazer a URL, e a URL do
+    # Gemini traz a chave.
+    motivo = "timeout" if isinstance(exc, httpx.TimeoutException) else "rede"
+    return _Transient(f"rede: {type(exc).__name__}", motivo=motivo)
+
+
+def _inteiro(valor) -> int:
+    try:
+        return max(0, int(valor or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _gravar_uso(sf, *, dia: str, modelo: str, cadeia: str, resultado: str,
+                segundos: float, uso: dict | None, detalhe: str | None) -> None:
+    """Soma uma chamada em `ai_uso` (upsert atomico: worker e painel gravam)."""
+    uso = uso or {}
+    agora = utcnow()
+    stmt = sqlite_insert(AiUso).values(
+        dia=dia, modelo=modelo, cadeia=cadeia, resultado=resultado, n=1,
+        tokens_entrada=_inteiro(uso.get("entrada")),
+        tokens_saida=_inteiro(uso.get("saida")),
+        tokens_pensamento=_inteiro(uso.get("pensamento")),
+        segundos=max(0.0, float(segundos)), ultimo_detalhe=detalhe,
+        ultimo_em=agora)
+    novo = stmt.excluded
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["dia", "modelo", "cadeia", "resultado"],
+        set_={
+            "n": AiUso.n + 1,
+            "tokens_entrada": AiUso.tokens_entrada + novo.tokens_entrada,
+            "tokens_saida": AiUso.tokens_saida + novo.tokens_saida,
+            "tokens_pensamento": (AiUso.tokens_pensamento
+                                  + novo.tokens_pensamento),
+            "segundos": AiUso.segundos + novo.segundos,
+            "ultimo_detalhe": func.coalesce(novo.ultimo_detalhe,
+                                            AiUso.ultimo_detalhe),
+            "ultimo_em": novo.ultimo_em,
+        })
+    with sf() as s:
+        s.execute(stmt)
+        s.commit()
+
+
+def uso_de_ia_hoje(session, provedores: dict[str, str]) -> dict[str, dict]:
+    """Resultado de hoje por modelo (todas as cadeias somadas).
+
+    `provedores` e modelo -> provedor, para cada modelo ler o SEU dia de cota.
+    """
+    saida: dict[str, dict] = {}
+    for modelo, provedor in provedores.items():
+        linhas = session.execute(
+            select(AiUso).where(AiUso.modelo == modelo,
+                                AiUso.dia == dia_da_cota(provedor))
+        ).scalars().all()
+        resumo = {"ok": 0, "falhas": {}, "tokens_entrada": 0,
+                  "tokens_saida": 0, "tokens_pensamento": 0,
+                  "segundos_ok": None, "ultimo_motivo": None,
+                  "ultimo_detalhe": None, "ultimo_em": None}
+        segundos_ok = 0.0
+        for linha in linhas:
+            resumo["tokens_entrada"] += linha.tokens_entrada
+            resumo["tokens_saida"] += linha.tokens_saida
+            resumo["tokens_pensamento"] += linha.tokens_pensamento
+            if linha.resultado == "ok":
+                resumo["ok"] += linha.n
+                segundos_ok += linha.segundos
+                continue
+            resumo["falhas"][linha.resultado] = (
+                resumo["falhas"].get(linha.resultado, 0) + linha.n)
+            if linha.ultimo_em is not None and (
+                    resumo["ultimo_em"] is None
+                    or linha.ultimo_em > resumo["ultimo_em"]):
+                resumo["ultimo_em"] = linha.ultimo_em
+                resumo["ultimo_motivo"] = linha.resultado
+                resumo["ultimo_detalhe"] = linha.ultimo_detalhe
+        if resumo["ok"]:
+            resumo["segundos_ok"] = segundos_ok / resumo["ok"]
+        saida[modelo] = resumo
+    return saida
 
 
 @dataclass(frozen=True)
@@ -503,27 +640,29 @@ class ProviderPool:
             pedido = user
             if espera_lista and schema is None:
                 pedido += _INSTRUCAO_DE_EMBRULHO
+            t0 = self._clock()
             try:
                 if spec.provider == "groq":
-                    text = self._call_groq(spec, system, pedido)
+                    text, uso = self._call_groq(spec, system, pedido)
                 else:
-                    text = self._call_gemini(spec, system, pedido, schema)
-            except _QuotaExceeded:
+                    text, uso = self._call_gemini(spec, system, pedido, schema)
+            except _QuotaExceeded as exc:
                 self._count(spec, burn_all=True)
+                self._falhou(spec, "cota_dia", t0,
+                             str(exc) or "cota do dia esgotada no provedor")
                 motivos[spec.name] = ("cota", "cota do dia esgotada")
                 continue
             except _Transient as exc:
                 backoff_s, origem = _tempo_de_recuo(exc)
                 self._disabled_until[backoff_key] = self._clock() + backoff_s
-                logger.warning(
-                    "Modelo em recuo: cadeia=%s modelo=%s segundos=%g origem=%s",
-                    spec.chain_id, spec.name, backoff_s, origem,
-                )
+                self._falhou(spec, exc.motivo, t0, str(exc),
+                             recuo=f"recuo segundos={backoff_s:g} origem={origem}")
                 motivos[spec.name] = ("provedor", str(exc) or "erro no provedor")
                 continue
             except MalformedResponse as exc:
                 # Corpo HTTP 200 sem o envelope esperado tambem e falha deste
                 # modelo, nao motivo para impedir os seguintes de responder.
+                self._falhou(spec, exc.motivo, t0, str(exc), uso=exc.uso)
                 ultima_malformada = exc
                 motivos[spec.name] = ("provedor", str(exc))
                 continue
@@ -532,15 +671,19 @@ class ProviderPool:
                 resultado = _desembrulhar(data) if espera_lista else data
                 if response_schema is not None:
                     _validar_schema(resultado, response_schema)
-                return resultado, spec.name
             except ValueError as exc:
                 # O comeco da resposta vai junto: sem ele nao havia como saber
                 # o que o modelo devolveu (vai para o log e para `error`).
                 inicio = " ".join(text.split())[:160]
                 ultima_malformada = MalformedResponse(
-                    spec.name, f"{spec.name}: {exc} | inicio: {inicio!r}")
+                    spec.name, f"{spec.name}: {exc} | finishReason="
+                    f"{uso.get('fim') or '?'} | inicio: {inicio!r}", uso=uso)
+                self._falhou(spec, "malformada", t0, str(ultima_malformada),
+                             uso=uso)
                 motivos[spec.name] = ("provedor", str(ultima_malformada))
                 continue
+            self._anotar(spec, "ok", t0, uso=uso)
+            return resultado, spec.name
         # Preserva o contrato de quem chama: uma resposta paga mas invalida
         # conta como `MalformedResponse` somente depois de o pool inteiro
         # falhar. A extracao pode entao manter o item pendente e registrar a
@@ -550,8 +693,33 @@ class ProviderPool:
         raise AllProvidersExhausted("nenhum modelo de IA disponivel agora",
                                     motivos=motivos)
 
+    def _segredos(self) -> tuple[str, ...]:
+        return (self._cfg.gemini_api_key, self._cfg.groq_api_key)
+
+    def _anotar(self, spec: ModelSpec, resultado: str, t0: float, *,
+                uso: dict | None = None, detalhe: str | None = None) -> None:
+        """Soma a chamada em `ai_uso`. Nunca derruba a chamada de IA."""
+        try:
+            _gravar_uso(self._sf, dia=dia_da_cota(spec.provider),
+                        modelo=spec.name, cadeia=spec.chain_id,
+                        resultado=resultado,
+                        segundos=self._clock() - t0, uso=uso, detalhe=detalhe)
+        except Exception as exc:  # noqa: BLE001 - contador e acessorio
+            logger.warning("Contador de uso de IA falhou (%s): %s",
+                           spec.name, type(exc).__name__)
+
+    def _falhou(self, spec: ModelSpec, motivo: str, t0: float, detalhe: str,
+                *, uso: dict | None = None, recuo: str | None = None) -> None:
+        """Uma linha de log por falha, com o motivo, e a soma no contador."""
+        segundos = self._clock() - t0
+        detalhe = _limpar_detalhe(detalhe, self._segredos())
+        logger.warning("Falha de IA: cadeia=%s modelo=%s motivo=%s em %.1f s: "
+                       "%s%s", spec.chain_id, spec.name, motivo, segundos,
+                       detalhe, f" | {recuo}" if recuo else "")
+        self._anotar(spec, motivo, t0, uso=uso, detalhe=detalhe)
+
     def _call_gemini(self, spec: ModelSpec, system: str, user: str,
-                     schema: dict | None = None) -> str:
+                     schema: dict | None = None) -> tuple[str, dict]:
         is_gemma = spec.name.startswith("gemma")
         text = f"{system}\n\n{user}" if is_gemma else user
         body: dict = {
@@ -573,33 +741,39 @@ class ProviderPool:
         try:
             resp = self._client().post(url, json=body)
         except httpx.HTTPError as exc:
-            raise _Transient(f"rede: {type(exc).__name__}")
+            raise _erro_de_rede(exc)
         if resp.status_code == 429:
             if "perday" in resp.text.lower().replace(" ", ""):
-                raise _QuotaExceeded()
+                raise _QuotaExceeded(_mensagem_do_provedor(resp))
             espera, origem = _dica_de_recuo(
                 resp, self._wall_clock(), groq=False)
-            raise _Transient("HTTP 429 (limite por minuto)", status_code=429,
-                             retry_after_s=espera, retry_source=origem)
+            raise _Transient(
+                _com_mensagem("HTTP 429 (limite por minuto)", resp),
+                status_code=429, retry_after_s=espera, retry_source=origem,
+                motivo="http_429_minuto")
         if resp.status_code != 200:
             # 400/401/403 entram aqui: a rotacao segue igual, mas o detalhe vai
             # junto para o painel poder dizer "confira a chave" em vez de "cota"
             espera, origem = _dica_de_recuo(
                 resp, self._wall_clock(), groq=False)
-            raise _Transient(f"HTTP {resp.status_code}",
+            raise _Transient(_com_mensagem(f"HTTP {resp.status_code}", resp),
                              status_code=resp.status_code,
-                             retry_after_s=espera, retry_source=origem)
+                             retry_after_s=espera, retry_source=origem,
+                             motivo=f"http_{resp.status_code}")
         try:
             data = resp.json()
         except ValueError as exc:
             raise MalformedResponse(spec.name,
                                     "resposta HTTP do Gemini nao e JSON") from exc
+        uso = _uso_gemini(data)
         try:
             candidato = data["candidates"][0]
             partes = candidato.get("content", {}).get("parts") or []
             fim = candidato.get("finishReason") or "?"
         except (KeyError, IndexError, TypeError, AttributeError):
-            raise MalformedResponse(spec.name, "resposta do Gemini sem texto")
+            raise MalformedResponse(spec.name, "resposta do Gemini sem texto",
+                                    motivo="sem_texto", uso=uso)
+        uso["fim"] = fim
         # TODAS as partes de texto, pulando as de raciocinio: no modelo que
         # "pensa", a parte 0 e o pensamento e o JSON vem depois. Ler so
         # `parts[0]` dava "sem JSON no texto" (a OLX ja tinha corrigido isto).
@@ -610,13 +784,16 @@ class ProviderPool:
             # Sem isto, o JSON cortado chegava como um "Expecting ','" generico.
             raise MalformedResponse(
                 spec.name, f"{spec.name}: resposta cortada no limite de tokens "
-                f"({len(texto)} caracteres); o lote e grande demais para ele")
+                f"(finishReason=MAX_TOKENS, {len(texto)} caracteres); o lote e "
+                "grande demais para ele", motivo="cortada", uso=uso)
         if not texto:
             raise MalformedResponse(
-                spec.name, f"resposta do Gemini sem texto (finishReason={fim})")
-        return texto
+                spec.name, f"resposta do Gemini sem texto (finishReason={fim})",
+                motivo="sem_texto", uso=uso)
+        return texto, uso
 
-    def _call_groq(self, spec: ModelSpec, system: str, user: str) -> str:
+    def _call_groq(self, spec: ModelSpec, system: str,
+                   user: str) -> tuple[str, dict]:
         body = {
             "model": spec.name,
             "messages": [{"role": "system", "content": system},
@@ -628,29 +805,60 @@ class ProviderPool:
             resp = self._client().post(GROQ_URL, json=body, headers={
                 "Authorization": f"Bearer {self._cfg.groq_api_key}"})
         except httpx.HTTPError as exc:
-            raise _Transient(f"rede: {type(exc).__name__}")
+            raise _erro_de_rede(exc)
         if resp.status_code == 429:
             if _groq_esgotou_cota_diaria(resp):
-                raise _QuotaExceeded()
+                raise _QuotaExceeded(_mensagem_do_provedor(resp))
             espera, origem = _dica_de_recuo(
                 resp, self._wall_clock(), groq=True)
-            raise _Transient("HTTP 429 (limite temporario)", status_code=429,
-                             retry_after_s=espera, retry_source=origem)
+            raise _Transient(
+                _com_mensagem("HTTP 429 (limite temporario)", resp),
+                status_code=429, retry_after_s=espera, retry_source=origem,
+                motivo="http_429_minuto")
         if resp.status_code != 200:
             espera, origem = _dica_de_recuo(
                 resp, self._wall_clock(), groq=True)
-            raise _Transient(f"HTTP {resp.status_code}",
+            raise _Transient(_com_mensagem(f"HTTP {resp.status_code}", resp),
                              status_code=resp.status_code,
-                             retry_after_s=espera, retry_source=origem)
+                             retry_after_s=espera, retry_source=origem,
+                             motivo=f"http_{resp.status_code}")
         try:
             data = resp.json()
         except ValueError as exc:
             raise MalformedResponse(spec.name,
                                     "resposta HTTP do Groq nao e JSON") from exc
+        uso = _uso_groq(data)
         try:
-            return data["choices"][0]["message"]["content"]
+            escolha = data["choices"][0]
+            texto = escolha["message"]["content"]
         except (KeyError, IndexError, TypeError):
-            raise MalformedResponse(spec.name, "resposta do Groq sem texto")
+            raise MalformedResponse(spec.name, "resposta do Groq sem texto",
+                                    motivo="sem_texto", uso=uso)
+        if isinstance(escolha, dict):
+            uso["fim"] = escolha.get("finish_reason") or "?"
+        return texto, uso
+
+
+def _com_mensagem(prefixo: str, resp) -> str:
+    mensagem = _mensagem_do_provedor(resp)
+    return f"{prefixo}: {mensagem}" if mensagem else prefixo
+
+
+def _uso_gemini(data) -> dict:
+    meta = data.get("usageMetadata") if isinstance(data, dict) else None
+    if not isinstance(meta, dict):
+        return {}
+    return {"entrada": _inteiro(meta.get("promptTokenCount")),
+            "saida": _inteiro(meta.get("candidatesTokenCount")),
+            "pensamento": _inteiro(meta.get("thoughtsTokenCount"))}
+
+
+def _uso_groq(data) -> dict:
+    meta = data.get("usage") if isinstance(data, dict) else None
+    if not isinstance(meta, dict):
+        return {}
+    return {"entrada": _inteiro(meta.get("prompt_tokens")),
+            "saida": _inteiro(meta.get("completion_tokens"))}
 
 
 def pool_efetivo(sf, cfg: Config | None = None, **kw) -> ProviderPool:
