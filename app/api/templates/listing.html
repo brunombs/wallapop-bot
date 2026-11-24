@@ -1,57 +1,99 @@
 {% extends "base.html" %}
+{% block titulo %}{{ l.title }}{% endblock %}
 {% block content %}
-<p><a href="/listings">voltar</a></p>
+<p><a href="/listings">← voltar para Anúncios</a></p>
 <div class="grid">
 <div>
-{% if l.image_url %}<img src="{{ l.image_url }}" style="max-width:100%;border-radius:8px">{% endif %}
-<h1>{{ l.title }}</h1>
-<p><strong>{{ "%.0f"|format(l.price) }}€</strong>
-   <span class="badge">{{ l.status }}</span>
-   {% if l.reserved %}<span class="badge">reservado</span>{% endif %}
-   {% if l.shipping %}<span class="badge">envio</span>{% endif %}
-   {% if l.refurbished %}<span class="badge">recondicionado</span>{% endif %}</p>
-<p>Buscas: {{ searches|join(", ", attribute="name") if searches else "nenhuma" }} | {{ l.city or "cidade nao informada" }} | {{ l.views }} views, {{ l.favorites }} favs</p>
-<p><a href="{{ l.web_url }}" target="_blank" rel="noopener">Abrir no Wallapop</a></p>
-{% if not l.discarded %}
-<form method="post" action="/listings/{{ l.id }}/discard" onsubmit="return confirm('Descartar? Nunca mais notifica este anuncio.')"><button>Descartar</button></form>
-{% else %}<p><span class="badge">descartado</span></p>{% endif %}
-{% if attrs %}<h2>Atributos do vendedor</h2>
-<table>{% for k, v in attrs.items() %}<tr><th>{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}</table>{% endif %}
-<h2>Descricao</h2>
-<pre class="desc">{{ l.description or "sem descricao" }}</pre>
+  <div class="card">
+    {% if l.image_url %}<img class="foto" src="{{ l.image_url }}" alt="" style="margin-bottom:14px">{% endif %}
+    <h1>{{ l.title }}</h1>
+    <div class="acoes" style="margin:10px 0">
+      <span class="preco">{{ "%.0f"|format(l.price) }}€</span>
+      <span class="badge {{ 'ok' if l.status == 'active' }}">{{ l.status }}</span>
+      {% if l.reserved %}<span class="badge warn">reservado</span>{% endif %}
+      {% if l.shipping %}<span class="badge">envio</span>{% endif %}
+      {% if l.refurbished %}<span class="badge">recondicionado</span>{% endif %}
+      {% if l.discarded %}<span class="badge">descartado</span>{% endif %}
+    </div>
+    <div class="meta">
+      <span>Buscas <b>{{ searches|join(", ", attribute="name") if searches else "nenhuma" }}</b></span>
+      <span>Cidade <b>{{ l.city or "cidade nao informada" }}</b></span>
+      <span><b>{{ l.views }}</b> views</span>
+      <span><b>{{ l.favorites }}</b> favs</span>
+      <span>Visto em <b>{{ l.first_seen_at.strftime("%d/%m %H:%M") }}</b></span>
+      <span>ID <b class="mono">{{ l.id }}</b></span>
+    </div>
+    <div class="rodape-form">
+      <a class="btn primario" href="{{ l.web_url }}" target="_blank" rel="noopener">Abrir no Wallapop ↗</a>
+      {% if not l.discarded %}
+      <form class="inline" method="post" action="/listings/{{ l.id }}/discard" onsubmit="return confirm('Descartar? Nunca mais notifica este anuncio.')"><button class="perigo">Descartar</button></form>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Descrição</h2>
+    <pre class="desc">{{ l.description or "sem descricao" }}</pre>
+  </div>
+
+  {% if attrs %}
+  <div class="card">
+    <h2>Atributos do vendedor</h2>
+    <table class="kv">{% for k, v in attrs.items() %}<tr><th>{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}</table>
+  </div>
+  {% endif %}
 </div>
+
 <div>
-<h2>Historico de preco</h2>
-{% if chart %}{{ chart|safe }}{% else %}<p>um unico preco registrado</p>{% endif %}
-<h2>Analises da IA</h2>
-{% if evaluation %}
-<fieldset>
-<legend>Avaliacao humana</legend>
-{% if evaluation.human_verdict %}
-<p>Atual: <span class="badge">{{ evaluation.human_verdict }}</span>
-{% if evaluation.evaluated_at %} em {{ evaluation.evaluated_at.strftime("%d/%m %H:%M") }}{% endif %}</p>
-{% endif %}
-<form method="post" action="/listings/{{ l.id }}/evaluate">
-<p><input type="text" name="observacao" value="{{ evaluation.human_note or '' }}" placeholder="Observacao opcional" aria-label="Observacao da avaliacao"></p>
-<button type="submit" name="veredito" value="boa">Boa</button>
-<button type="submit" name="veredito" value="ruim">Ruim</button>
-</form>
-</fieldset>
-{% endif %}
-{% for item in analyses %}
-<fieldset>
-<legend><span class="score {{ 'hot' if item.a.score and item.a.score >= 85 else ('good' if item.a.score and item.a.score >= 70 else 'meh') }}">{{ item.a.score if item.a.score is not none else "?" }}</span>
- {{ item.a.trigger }} | {{ item.a.status }}{% if item.a.deal_confirmed %} | confirmado{% endif %}</legend>
-<p>{{ item.a.verdict }}</p>
-{% if item.defects %}<p>Defeitos: {{ item.defects|join("; ") }}</p>{% endif %}
-{% if item.red_flags %}<p>Alertas: {{ item.red_flags|join("; ") }}</p>{% endif %}
-{% if item.a.ref_price %}<p>Referencia: {{ "%.0f"|format(item.a.ref_price) }}€ ({{ item.a.ref_kind }}, n={{ item.a.ref_count }})</p>{% endif %}
-{% if item.a.variant_key %}<p>Variante: {{ item.a.variant_key }}</p>{% endif %}
-<p><span class="badge">{{ item.a.provider or "" }} {{ item.a.analyzed_at.strftime("%d/%m %H:%M") if item.a.analyzed_at else "" }}</span></p>
-</fieldset>
-{% else %}
-<p>nenhuma analise (item da baseline ou aguardando fila)</p>
-{% endfor %}
+  <div class="card">
+    <h2>Histórico de preço</h2>
+    {% if chart %}{{ chart|safe }}{% else %}<p class="vazio-msg">um unico preco registrado</p>{% endif %}
+  </div>
+
+  {% if evaluation %}
+  <div class="card">
+    <h2>Avaliação humana {{ dica("avaliacao_humana") }}</h2>
+    {% if evaluation.human_verdict %}
+    <p>Atual: <span class="badge {{ 'ok' if evaluation.human_verdict == 'boa' else 'bad' }}">{{ evaluation.human_verdict }}</span>
+    {% if evaluation.evaluated_at %} em {{ evaluation.evaluated_at.strftime("%d/%m %H:%M") }}{% endif %}</p>
+    {% endif %}
+    <form method="post" action="/listings/{{ l.id }}/evaluate">
+      <div class="campo"><input type="text" name="observacao" value="{{ evaluation.human_note or '' }}" placeholder="Observacao opcional" aria-label="Observacao da avaliacao"></div>
+      <div class="acoes">
+        <button type="submit" name="veredito" value="boa">Boa</button>
+        <button type="submit" name="veredito" value="ruim">Ruim</button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h2>Análises da IA {{ dica("score") }}</h2>
+    {% for item in analyses %}
+    <div class="item" style="margin-bottom:12px">
+      <div class="item-topo">
+        <div class="acoes">
+          <span class="score {{ 'hot' if item.a.score and item.a.score >= 85 else ('good' if item.a.score and item.a.score >= 70 else 'meh') }}">{{ item.a.score if item.a.score is not none else "?" }}</span>
+          <span class="badge">{{ item.a.trigger }}</span>
+          <span class="badge {{ 'ok' if item.a.status == 'done' else ('bad' if item.a.status == 'failed' else 'warn') }}">{{ item.a.status }}</span>
+          {% if item.a.deal_confirmed %}<span class="badge ok">confirmado</span>{% elif item.a.deal_confirmed is sameas false %}<span class="badge bad">vetado</span>{% endif %}
+        </div>
+        <span class="meta">{{ item.a.provider or "" }} {{ item.a.analyzed_at.strftime("%d/%m %H:%M") if item.a.analyzed_at else "" }}</span>
+      </div>
+      {% if item.a.verdict %}<p style="margin:0">{{ item.a.verdict }}</p>{% endif %}
+      <div class="meta">
+        {% if item.a.ref_price %}<span>Referência {{ dica("referencia") }} <b>{{ "%.0f"|format(item.a.ref_price) }}€</b> ({{ item.a.ref_kind }}, n={{ item.a.ref_count }})</span>{% endif %}
+        {% if item.a.variant_key %}<span>Variante {{ dica("variante") }} <b class="mono">{{ item.a.variant_key }}</b></span>{% endif %}
+        {% if item.a.confirm_reason %}<span>Juiz <b>{{ item.a.confirm_reason }}</b></span>{% endif %}
+      </div>
+      {% if item.defects %}<p style="margin:0">Defeitos: {{ item.defects|join("; ") }}</p>{% endif %}
+      {% if item.red_flags %}<p style="margin:0" class="alerta-txt">Alertas: {{ item.red_flags|join("; ") }}</p>{% endif %}
+      {% if item.a.error %}<p style="margin:0" class="erro-txt">Erro: {{ item.a.error }}</p>{% endif %}
+    </div>
+    {% else %}
+    <p class="vazio-msg">nenhuma analise (item da baseline ou aguardando fila)</p>
+    {% endfor %}
+  </div>
 </div>
 </div>
 {% endblock %}

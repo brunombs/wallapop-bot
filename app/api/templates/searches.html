@@ -1,101 +1,159 @@
 {% extends "base.html" %}
+{% block titulo %}Buscas{% endblock %}
+{% macro nome_perfil(key) -%}
+{% for p in perfis if p.key == key %}{{ p.display_name }}{% else %}{{ key }}{% endfor %}
+{%- endmacro %}
 {% block content %}
-<h1>Buscas</h1>
-<fieldset>
-<legend>Nova busca</legend>
-<form method="post" action="/searches">
-  <p><input name="name" placeholder="nome (ex: iPhone 13 Pro)" required size="30">
-     <input name="url" placeholder="cole a URL da busca do es.wallapop.com" required size="60"></p>
-  <p><input name="chat_id" placeholder="chat id proprio (vazio = forum global)" size="30">
-     score minimo <input name="min_score" type="number" value="70" min="0" max="100" style="width:70px">
-     teto € <input name="teto_eur" type="number" min="0" placeholder="sem teto"
-                   style="width:90px">
-     margem % <input name="margem_pct" type="number" value="25" min="0" max="100"
-                     style="width:70px"></p>
-  <p>variantes permitidas
-     <input name="variantes_permitidas" size="60"
-            placeholder="ex: iphone_12_pro*, iphone_12_pro_max*  (vazio = todas; ! nega)"></p>
-  <p>
-     intervalo (min) <input name="interval_minutes" type="number" value="5" min="1" style="width:70px">
-     queda (%) <input name="price_drop_pct" type="number" value="10" min="1" style="width:70px"></p>
-  <p>tipo de produto
-     <select name="profile_key">
-       {% for p in perfis %}
-       <option value="{{ p.key }}" {{ "selected" if p.key == "generico" else "" }}>{{ p.display_name }}</option>
-       {% endfor %}
-     </select></p>
-  <p><label><input type="checkbox" name="bloquear_vendedor_suspeito"> calar vendedor suspeito ⚠️ (conta com menos de 30 dias e nenhuma venda)</label></p>
-  <p><label><input type="checkbox" name="sensor"> sensor 🛰️ (varre e alimenta a mediana, nunca notifica)</label>
-     <label><input type="checkbox" name="notify_backlog"> notificar acervo (alerta tambem o que a baseline encontrar)</label>
-     <span class="badge">(sem efeito ate o fluxo de acervo existir)</span>
-     <button type="submit">Criar e validar</button></p>
-</form>
-</fieldset>
-<table>
-<tr><th>Nome</th><th>Estado</th><th>Baseline</th><th>Ultima varredura</th><th>Score min</th><th>Teto</th><th>Grupo</th><th>Topico</th><th>Papel</th><th>Acoes</th></tr>
-{% for s in searches %}
-<tr>
-  <td><a href="/listings?search_id={{ s.id }}">{{ s.name }}</a></td>
-  <td>{{ "ativa" if s.active else "pausada" }}</td>
-  <td>{{ "feita" if s.baseline_done else "pendente" }}</td>
-  <td>{{ s.last_incremental_at.strftime("%d/%m %H:%M") if s.last_incremental_at else "nunca" }}</td>
-  <td>{{ s.min_score }}</td>
-  <td>{{ "—" if s.teto_eur is none else s.teto_eur ~ "€" }}</td>
-  <td>{{ s.chat_id }}</td>
-  <td>{% if s.telegram_topic_id is none %}herda o global
-        {% if s.notify_enabled %}
-        <form class="inline" method="post" action="/searches/{{ s.id }}/topico"><button>criar</button></form>
-        {% endif %}
-      {% elif s.telegram_topic_id == 0 %}raiz do grupo
-      {% else %}{{ s.telegram_topic_id }}
-      {% endif %}</td>
-  <td>{{ "sensor 🛰️" if not s.notify_enabled else ("acervo" if s.notify_backlog else "alerta") }}</td>
-  <td>
-    <form class="inline" method="post" action="/searches/{{ s.id }}/toggle"><button>{{ "pausar" if s.active else "retomar" }}</button></form>
-    <form class="inline" method="post" action="/searches/{{ s.id }}/rebaseline"><button>refazer baseline</button></form>
-    <form class="inline" method="post" action="/searches/{{ s.id }}/archive"
-          onsubmit="return confirm('Arquivar esta busca?')">
-      <select name="topico">
-        <option value="arquivar">arquivar o topico</option>
-        <option value="manter">manter o topico aberto</option>
-        <option value="apagar">apagar o topico (perde o historico)</option>
-      </select>
-      <button>arquivar busca</button>
-    </form>
+<div class="page-head">
+  <div>
+    <h1>Buscas</h1>
+    <p class="sub">{{ searches|length }} busca(s). Clique em "detalhes" para ver a configuração, editar ou arquivar.</p>
+  </div>
+  <div class="acoes">
+    {% if searches|length > 4 %}<input type="search" placeholder="filtrar…" data-filtro="#lista-buscas" style="width:180px">{% endif %}
+    <button type="button" class="primario" data-alterna="nova-busca">+ Nova busca</button>
+  </div>
+</div>
+
+<div class="card" id="nova-busca" {{ "hidden" if searches }}>
+  <h2>Nova busca</h2>
+  <form method="post" action="/searches" data-secao="Nova busca">
+    <div class="grid">
+      <div class="campo"><label for="nb-nome">Nome</label>
+        <input id="nb-nome" name="name" placeholder="ex: iPhone 13 Pro" required></div>
+      <div class="campo"><label for="nb-url">URL da busca {{ dica("url_busca") }}</label>
+        <input id="nb-url" name="url" placeholder="cole a URL da busca do es.wallapop.com" required></div>
+    </div>
+    <div class="campos">
+      <div class="campo"><label for="nb-perfil">Tipo de produto {{ dica("perfil") }}</label>
+        <select id="nb-perfil" name="profile_key">
+          {% for p in perfis %}
+          <option value="{{ p.key }}" {{ "selected" if p.key == "generico" else "" }}>{{ p.display_name }}</option>
+          {% endfor %}
+        </select></div>
+      <div class="campo"><label for="nb-score">Nota mínima {{ dica("score_min") }}</label>
+        <input id="nb-score" name="min_score" type="number" value="70" min="0" max="100"></div>
+      <div class="campo"><label for="nb-teto">Teto € {{ dica("teto") }}</label>
+        <input id="nb-teto" name="teto_eur" type="number" min="0" placeholder="sem teto"></div>
+      <div class="campo"><label for="nb-margem">Margem % {{ dica("margem") }}</label>
+        <input id="nb-margem" name="margem_pct" type="number" value="25" min="0" max="100"></div>
+    </div>
+    <p class="hint">Obs.: desde 24/11 a aba Perfis saiu. Para criar ou remover um tipo de produto, mude o código.</p>
     <details>
-      <summary>editar</summary>
-      <form method="post" action="/searches/{{ s.id }}/update">
-        <p><input name="name" value="{{ s.name }}" size="24">
-           <input name="chat_id" value="{{ s.chat_id }}" size="18"></p>
-        <p>topico <input name="telegram_topic_id" size="8"
-                         value="{{ '' if s.telegram_topic_id is none else s.telegram_topic_id }}">
-           <span class="badge">vazio = herda o topico global · 0 = fala na raiz do grupo · N = topico numero N</span></p>
-        <p>score <input name="min_score" type="number" value="{{ s.min_score }}" style="width:70px">
-           intervalo <input name="interval_minutes" type="number" value="{{ s.interval_minutes }}" style="width:70px">
-           queda % <input name="price_drop_pct" type="number" value="{{ s.price_drop_pct }}" style="width:70px"></p>
-        <p>teto € <input name="teto_eur" type="number" min="0"
-                         value="{{ '' if s.teto_eur is none else s.teto_eur }}"
-                         style="width:90px">
-           margem % <input name="margem_pct" type="number" value="{{ s.margem_pct }}"
-                           min="0" max="100" style="width:70px"></p>
-        <p>variantes <input name="variantes_permitidas" size="60"
-                            value="{{ s.variantes_permitidas }}"></p>
-        <p>tipo de produto
-           <select name="profile_key">
-             {% for p in perfis %}
-             <option value="{{ p.key }}" {{ "selected" if p.key == s.profile_key else "" }}>{{ p.display_name }}</option>
-             {% endfor %}
-           </select></p>
-        <p><label><input type="checkbox" name="bloquear_vendedor_suspeito" {{ "checked" if s.bloquear_vendedor_suspeito else "" }}> calar vendedor suspeito ⚠️</label></p>
-        <p><label><input type="checkbox" name="sensor" {{ "checked" if not s.notify_enabled else "" }}> sensor 🛰️</label>
-           <label><input type="checkbox" name="notify_backlog" {{ "checked" if s.notify_backlog else "" }}> notificar acervo</label>
-           <span class="badge">(sem efeito ate o fluxo de acervo existir)</span>
-           <button>salvar</button></p>
-      </form>
+      <summary>mais opções</summary>
+      <div class="campos" style="margin-top:10px">
+        <div class="campo"><label for="nb-int">Intervalo (min) {{ dica("intervalo") }}</label>
+          <input id="nb-int" name="interval_minutes" type="number" value="5" min="1"></div>
+        <div class="campo"><label for="nb-queda">Queda % {{ dica("queda") }}</label>
+          <input id="nb-queda" name="price_drop_pct" type="number" value="10" min="1"></div>
+        <div class="campo"><label for="nb-chat">Grupo próprio {{ dica("grupo") }}</label>
+          <input id="nb-chat" name="chat_id" placeholder="vazio = fórum global"></div>
+      </div>
+      <div class="campo"><label for="nb-var">Variantes permitidas {{ dica("variantes") }}</label>
+        <input id="nb-var" name="variantes_permitidas" placeholder="ex: iphone_12_pro*, !*mini*"></div>
+      <label class="check"><input type="checkbox" name="bloquear_vendedor_suspeito"> Calar vendedor suspeito {{ dica("vendedor_suspeito") }}</label>
+      <label class="check"><input type="checkbox" name="sensor"> Sensor (nunca alerta) {{ dica("sensor") }}</label>
+      <label class="check"><input type="checkbox" name="notify_backlog"> Notificar acervo {{ dica("acervo") }} <span class="ajuda">sem efeito ate o fluxo de acervo existir</span></label>
     </details>
-  </td>
-</tr>
+    <div class="rodape-form">
+      <button type="submit" class="primario">Criar e validar</button>
+      <span class="o-que">faz uma prévia no Wallapop antes de gravar</span>
+    </div>
+  </form>
+</div>
+
+<div class="buscas" id="lista-buscas">
+{% for s in searches %}
+  {% set estado = "pausada" if not s.active else ("pendente" if not s.baseline_done else ("sensor" if not s.notify_enabled else "ativa")) %}
+  <div class="busca e-{{ estado }}" data-busca="{{ s.name }}">
+    <div class="busca-linha">
+      <div style="min-width:0">
+        <a class="busca-nome" href="/listings?search_id={{ s.id }}">{{ s.name }}</a>
+        <div class="busca-resumo">
+          {% if estado == "pausada" %}<span class="badge">pausada</span>
+          {% elif estado == "pendente" %}<span class="badge warn">baseline pendente {{ dica("baseline") }}</span>
+          {% elif estado == "sensor" %}<span class="badge info">sensor {{ dica("sensor") }}</span>
+          {% else %}<span class="badge ok">alertando</span>{% endif %}
+          <span>{{ nome_perfil(s.profile_key) }}</span>
+          <span>{% if s.teto_eur is not none %}até {{ s.teto_eur }}€{% else %}nota ≥ {{ s.min_score }}{% endif %}</span>
+        </div>
+      </div>
+      <span class="busca-quando" title="{{ s.last_incremental_at.strftime('%d/%m %H:%M') if s.last_incremental_at else '' }}">{{ s.last_incremental_at|ha }}</span>
+      <button type="button" class="pequeno" data-alterna="busca-{{ s.id }}" data-texto-aberto="fechar" data-texto-fechado="detalhes">detalhes</button>
+    </div>
+
+    <div class="busca-detalhe" id="busca-{{ s.id }}" hidden>
+      <div class="config">
+        <div><div class="rot">Nota mínima {{ dica("score_min") }}</div><div class="val">{{ s.min_score }}</div></div>
+        <div><div class="rot">Teto {{ dica("teto") }}</div><div class="val">{{ "sem teto" if s.teto_eur is none else s.teto_eur ~ "€" }}</div></div>
+        <div><div class="rot">Margem {{ dica("margem") }}</div><div class="val">{{ s.margem_pct }}%{% if s.teto_eur is none %} <span class="ajuda">(sem efeito)</span>{% endif %}</div></div>
+        <div><div class="rot">Intervalo {{ dica("intervalo") }}</div><div class="val">{{ s.interval_minutes }} min</div></div>
+        <div><div class="rot">Queda {{ dica("queda") }}</div><div class="val">{{ s.price_drop_pct }}%</div></div>
+        <div><div class="rot">Variantes {{ dica("variantes") }}</div><div class="val">{{ s.variantes_permitidas or "todas" }}</div></div>
+        <div><div class="rot">Vendedor suspeito {{ dica("vendedor_suspeito") }}</div><div class="val">{{ "calado" if s.bloquear_vendedor_suspeito else "avisa com selo" }}</div></div>
+        <div><div class="rot">Baseline {{ dica("baseline") }}</div><div class="val">{{ "feita" if s.baseline_done else "pendente" }}</div></div>
+        <div><div class="rot">Grupo {{ dica("grupo") }}</div><div class="val">{{ s.chat_id or "fórum global" }}</div></div>
+        <div><div class="rot">Tópico {{ dica("topico") }}</div><div class="val">{% if s.telegram_topic_id is none %}herda o global{% elif s.telegram_topic_id == 0 %}raiz do grupo{% else %}{{ s.telegram_topic_id }}{% endif %}
+          {% if s.telegram_topic_id is none and s.notify_enabled %}
+          <form class="inline" method="post" action="/searches/{{ s.id }}/topico"><button class="link">criar tópico</button></form>
+          {% endif %}</div></div>
+      </div>
+
+      <div class="acoes" style="margin-bottom:12px">
+        <form class="inline" method="post" action="/searches/{{ s.id }}/toggle"><button class="pequeno">{{ "Pausar" if s.active else "Retomar" }}</button></form>
+        <form class="inline" method="post" action="/searches/{{ s.id }}/rebaseline"><button class="pequeno">Refazer baseline</button></form>
+        {{ dica("refazer_baseline") }}
+        <a class="btn pequeno" href="/listings?search_id={{ s.id }}" style="padding:3px 9px;font-size:12px">ver anúncios</a>
+      </div>
+
+      <details>
+        <summary>editar</summary>
+        <div class="painel">
+          <form method="post" action="/searches/{{ s.id }}/update" data-secao="Editar {{ s.name }}">
+            <div class="grid">
+              <div class="campo"><label for="e{{ s.id }}-nome">Nome</label><input id="e{{ s.id }}-nome" name="name" value="{{ s.name }}"></div>
+              <div class="campo"><label for="e{{ s.id }}-perfil">Tipo de produto {{ dica("perfil") }}</label>
+                <select id="e{{ s.id }}-perfil" name="profile_key">
+                  {% for p in perfis %}
+                  <option value="{{ p.key }}" {{ "selected" if p.key == s.profile_key else "" }}>{{ p.display_name }}</option>
+                  {% endfor %}
+                </select></div>
+            </div>
+            <div class="campos">
+              <div class="campo"><label for="e{{ s.id }}-score">Nota mínima</label><input id="e{{ s.id }}-score" name="min_score" type="number" value="{{ s.min_score }}"></div>
+              <div class="campo"><label for="e{{ s.id }}-teto">Teto €</label><input id="e{{ s.id }}-teto" name="teto_eur" type="number" min="0" value="{{ '' if s.teto_eur is none else s.teto_eur }}" placeholder="sem teto"></div>
+              <div class="campo"><label for="e{{ s.id }}-margem">Margem %</label><input id="e{{ s.id }}-margem" name="margem_pct" type="number" value="{{ s.margem_pct }}" min="0" max="100"></div>
+              <div class="campo"><label for="e{{ s.id }}-int">Intervalo (min)</label><input id="e{{ s.id }}-int" name="interval_minutes" type="number" value="{{ s.interval_minutes }}"></div>
+              <div class="campo"><label for="e{{ s.id }}-queda">Queda %</label><input id="e{{ s.id }}-queda" name="price_drop_pct" type="number" value="{{ s.price_drop_pct }}"></div>
+            </div>
+            <div class="campos">
+              <div class="campo"><label for="e{{ s.id }}-chat">Grupo</label><input id="e{{ s.id }}-chat" name="chat_id" value="{{ s.chat_id }}" placeholder="vazio = fórum global"></div>
+              <div class="campo"><label for="e{{ s.id }}-top">Tópico {{ dica("topico") }}</label>
+                <input id="e{{ s.id }}-top" name="telegram_topic_id" value="{{ '' if s.telegram_topic_id is none else s.telegram_topic_id }}"></div>
+            </div>
+            <div class="campo"><label for="e{{ s.id }}-var">Variantes {{ dica("variantes") }}</label><input id="e{{ s.id }}-var" name="variantes_permitidas" value="{{ s.variantes_permitidas }}"></div>
+            <label class="check"><input type="checkbox" name="bloquear_vendedor_suspeito" {{ "checked" if s.bloquear_vendedor_suspeito else "" }}> Calar vendedor suspeito</label>
+            <label class="check"><input type="checkbox" name="sensor" {{ "checked" if not s.notify_enabled else "" }}> Sensor (nunca alerta)</label>
+            <label class="check"><input type="checkbox" name="notify_backlog" {{ "checked" if s.notify_backlog else "" }}> Notificar acervo <span class="ajuda">sem efeito ate o fluxo de acervo existir</span></label>
+            <div class="rodape-form">
+              <button class="primario">Salvar esta busca</button>
+              <span class="pendente-aviso">alterações não salvas</span>
+            </div>
+          </form>
+          <form method="post" action="/searches/{{ s.id }}/archive" onsubmit="return confirm('Arquivar esta busca?')" class="rodape-form">
+            <select name="topico" style="width:auto">
+              <option value="arquivar">arquivar o tópico</option>
+              <option value="manter">manter o tópico aberto</option>
+              <option value="apagar">apagar o tópico (perde o histórico)</option>
+            </select>
+            <button class="perigo">Arquivar busca</button>
+          </form>
+        </div>
+      </details>
+    </div>
+  </div><!-- fim da busca -->
+{% else %}
+  <p class="vazio-msg" style="padding:16px">Nenhuma busca ainda. Use "+ Nova busca".</p>
 {% endfor %}
-</table>
-<p class="badge">A URL guarda os filtros (preco, envio, palavras). Para mudar filtros, arquive e crie de novo com a URL nova.</p>
+</div>
 {% endblock %}

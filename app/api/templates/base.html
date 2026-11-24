@@ -3,20 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wallapop Bot</title>
+<title>{% block titulo %}Painel{% endblock %} · Wallapop Bot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
 </head>
 <body>
-<nav>
-  <strong>Wallapop Bot</strong>
-  <a href="/searches">Buscas</a>
-  <a href="/listings">Anuncios</a>
-  <a href="/listings/review">Avaliar</a>
-  <a href="/system">Sistema</a>
-  <a href="/status">Status</a>
-  <a href="/profiles">Perfis</a>
-</nav>
-{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% set caminho = request.url.path %}
+<header class="topbar">
+  <a class="brand" href="/searches"><span class="dot"></span>Wallapop Bot</a>
+  <nav class="tabs">
+    <a href="/searches" class="{{ 'ativo' if caminho.startswith('/searches') }}">Buscas</a>
+    <a href="/listings" class="{{ 'ativo' if caminho.startswith('/listings') and not caminho.startswith('/listings/review') }}">Anúncios</a>
+    <a href="/listings/review" class="{{ 'ativo' if caminho.startswith('/listings/review') }}">Avaliar</a>
+    <a href="/system" class="{{ 'ativo' if caminho.startswith('/system') }}">Sistema</a>
+    <a href="/status" class="{{ 'ativo' if caminho.startswith('/status') }}">Status</a>
+  </nav>
+</header>
+{% if msg %}<div class="flash-wrap"><div role="status" data-tipo="{{ 'erro' if msg.startswith('Erro') or 'falhou' in msg or 'Nao deu' in msg else 'ok' }}" class="flash"><span>{{ msg }}</span><button type="button" class="fechar" aria-label="Fechar aviso">×</button></div></div>{% endif %}
 <main>{% block content %}{% endblock %}</main>
 </body>
 </html>

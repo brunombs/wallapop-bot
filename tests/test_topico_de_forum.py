@@ -1321,7 +1321,7 @@ class TestBotaoCriarSomeParaSensor:
             make_search(s, name="Busca Sensor X", notify_enabled=False)
             s.commit()
         pagina = client.get("/searches").text
-        linha = pagina.split("Busca Sensor X")[1].split("</tr>")[0]
+        linha = pagina.split('data-busca="Busca Sensor X"')[1].split("<!-- fim da busca -->")[0]
         assert "criar" not in linha
 
     def test_lista_mostra_criar_para_busca_normal_sem_topico(self, web):
@@ -1330,7 +1330,7 @@ class TestBotaoCriarSomeParaSensor:
             make_search(s, name="Busca Normal Y")
             s.commit()
         pagina = client.get("/searches").text
-        linha = pagina.split("Busca Normal Y")[1].split("</tr>")[0]
+        linha = pagina.split('data-busca="Busca Normal Y"')[1].split("<!-- fim da busca -->")[0]
         assert "criar" in linha
 
 

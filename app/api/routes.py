@@ -10,30 +10,28 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
 from sqlalchemy import delete, func, select, update
 
 from app import espaco, limites
-from app.ai.extract import SEM_MOTIVO_DECLARADO, sanitize_for_prompt
+from app.ai.extract import SEM_MOTIVO_DECLARADO
 from app.ai.portao import no_alvo
-from app.config_dinamica import config_efetiva, origens
+from app.api.glossario import dica, ha
+from app.config_dinamica import ENV_DE_CAMPO, config_efetiva, origens
 from app.db import utcnow
 from app.models import (
     Analysis,
-    CustomProfile,
     Listing,
     ListingSearch,
     Notification,
     PricePoint,
-    ProfileOverride,
+    ProviderState,
     Search,
 )
-from app.products import all_profiles, get_profile, perfis_de_codigo
+from app.products import all_profiles, get_profile
 from app.products import overrides
-from app.products.declarativo import key_invalida, mapa_de_sinonimos, tokens
 from app.settings_store import get_setting, set_setting, set_settings
 from app.telegram import (
     _topico_de_setting,
@@ -48,6 +46,9 @@ from app.worker import run_backup, watchdog_stale
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+# icone "?" com explicacao e "ha 3 min" disponiveis em todo template
+templates.env.globals["dica"] = dica
+templates.env.filters["ha"] = ha
 
 log = logging.getLogger(__name__)
 
@@ -531,21 +532,30 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
 
 
 def price_svg(points: list[tuple[datetime, float]],
-              width: int = 600, height: int = 120) -> str:
+              width: int = 600, height: int = 140) -> str:
     if len(points) < 2:
         return ""
     prices = [price for _dt, price in points]
     low, high = min(prices), max(prices)
     span = (high - low) or 1.0
-    step = width / (len(points) - 1)
+    margem_x, margem_y = 12, 22
+    step = (width - 2 * margem_x) / (len(points) - 1)
     coords = []
     for index, (_dt, price) in enumerate(points):
-        x = index * step
-        y = height - 10 - (price - low) / span * (height - 20)
-        coords.append(f"{x:.0f},{y:.0f}")
+        x = margem_x + index * step
+        y = height - margem_y - (price - low) / span * (height - 2 * margem_y)
+        coords.append((x, y, price))
+    pontos = " ".join(f"{x:.0f},{y:.0f}" for x, y, _p in coords)
+    # bolinha em cada observacao e o preco escrito na primeira e na ultima
+    bolinhas = "".join(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="3.5" fill="currentColor"/>'
+                       for x, y, _p in coords)
+    (x0, y0, p0), (x1, y1, p1) = coords[0], coords[-1]
+    rotulos = (f'<text x="{x0:.0f}" y="{y0 - 8:.0f}" font-size="12">{p0:.0f}€</text>'
+               f'<text x="{x1:.0f}" y="{y1 - 8:.0f}" font-size="12" '
+               f'text-anchor="end">{p1:.0f}€</text>')
     return (f'<svg class="chart" viewBox="0 0 {width} {height}" '
             f'width="100%" height="{height}">'
-            f'<polyline points="{" ".join(coords)}"/></svg>')
+            f'<polyline points="{pontos}"/>{bolinhas}{rotulos}</svg>')
 
 
 @router.get("/listings")
@@ -721,12 +731,79 @@ def evaluate_listing(request: Request, listing_id: str,
     return _redirect(f"/listings/{listing_id}", "Avaliacao registrada.")
 
 
+# Campos do Telegram editaveis no painel, com o nome que a mensagem de
+# "salvo" usa. Moram so na tabela `settings` (nao ha .env para eles).
+CAMPOS_TELEGRAM = {
+    "telegram_token": "token do bot",
+    "telegram_chat_id": "chat do forum principal",
+    "telegram_topic_id": "topico global",
+    "error_chat_id": "chat de ops",
+    "error_topic_id": "topico de alarmes",
+    "rotina_topic_id": "topico de rotina",
+}
+
+# Nome de cada campo de IA na mensagem de "salvo".
+ROTULOS_IA = {
+    "gemini_api_key": "chave do Gemini",
+    "gemini_analyze_models": "cadeia de analise",
+    "gemini_confirm_models": "cadeia de confirmacao",
+    "groq_api_key": "chave do Groq",
+    "groq_model": "modelo do Groq",
+    "groq_daily_budget": "orcamento diario do Groq",
+    "groq_min_interval": "intervalo minimo do Groq",
+    "center_lat": "latitude do centro",
+    "center_lon": "longitude do centro",
+}
+
+# Espaco em disco: so leitura no painel (vem do banco ou do env).
+CAMPOS_ESPACO = {
+    "teto_banco_mb": "Teto do banco (MB)",
+    "alerta_banco_mb": "Alerta do banco (MB)",
+    "retencao_dias": "Retencao (dias)",
+    "poda_payload_dias": "Poda de payload (dias)",
+}
+
+
+def _cotas_das_cadeias(session, cfg) -> tuple[list[dict], str | None]:
+    """Uso de hoje SO dos modelos das cadeias que valem agora.
+
+    Le a config efetiva (banco por cima do .env), e nao o pool do worker: o
+    worker so reconstroi o pool no ciclo seguinte, que pode demorar minutos, e
+    a tabela continuava mostrando modelos que ninguem mais chama logo depois
+    de o dono trocar a cadeia. Modelo que so sobrou em `provider_state` nunca
+    aparece. Devolve (linhas, erro); erro e a cadeia torta gravada no banco.
+    """
+    from app.ai.providers import ProviderPool, dia_da_cota
+
+    pool = ProviderPool(cfg, None)
+    try:
+        cadeias = (("analise", pool.chain_analyze),
+                   ("confirmacao", pool.chain_confirm))
+    except ValueError as exc:
+        return [], str(exc)
+    linhas: dict[str, dict] = {}
+    for rotulo, chain in cadeias:
+        for spec in chain:
+            linha = linhas.setdefault(spec.name, {
+                "model": spec.name, "provider": spec.provider, "rpd": spec.rpd,
+                "interval_s": spec.interval_s, "pensamento": spec.pensamento,
+                "cadeias": [], "dia": dia_da_cota(spec.provider), "used": 0})
+            if rotulo not in linha["cadeias"]:
+                linha["cadeias"].append(rotulo)
+    for linha in linhas.values():
+        state = session.get(ProviderState, linha["model"])
+        if state is not None and state.day == linha["dia"]:
+            linha["used"] = state.used
+    return list(linhas.values()), None
+
+
 @router.get("/system")
 def system_page(request: Request, msg: str = ""):
     with _sf(request)() as s:
         cfg = config_efetiva(s, request.app.state.cfg)
+        origem_bruta = origens(s, request.app.state.cfg)
         origem_ia = {campo: ROTULOS_ORIGEM[valor]
-                    for campo, valor in origens(s, request.app.state.cfg).items()}
+                    for campo, valor in origem_bruta.items()}
         backlog = s.execute(select(func.count()).select_from(Analysis)
                             .where(Analysis.status == "pending")).scalar()
         failed = s.execute(select(func.count()).select_from(Analysis)
@@ -757,15 +834,20 @@ def system_page(request: Request, msg: str = ""):
         if seller_limit > 0:
             seller_limit = limites.teto(s, limites.CHAVE_VENDEDORES_DIA)
             seller_usage = max(0, seller_limit - limites.resta_vendedores(s))
-        token_set = bool(get_setting(s, "telegram_token"))
-        error_chat = get_setting(s, "error_chat_id")
-        telegram_chat_id = get_setting(s, "telegram_chat_id")
-        telegram_topic_id = get_setting(s, "telegram_topic_id")
-        error_topic_id = get_setting(s, "error_topic_id")
-        rotina_topic_id = get_setting(s, "rotina_topic_id")
-        gemini_key_set = bool(get_setting(s, "gemini_api_key"))
-        groq_key_set = bool(get_setting(s, "groq_api_key"))
-    quotas = _pool_atual(request, cfg).quotas_today()
+        # Nada oculto (fase de desenvolvimento, painel atras do Tailscale): o
+        # valor que vale aparece inteiro, com a procedencia ao lado.
+        telegram = {}
+        for campo in CAMPOS_TELEGRAM:
+            valor = get_setting(s, campo)
+            telegram[campo] = {
+                "valor": valor,
+                "origem": ROTULOS_ORIGEM["painel" if valor.strip() else None]}
+        espaco_cfg = [{"rotulo": rotulo, "valor": getattr(cfg, campo),
+                       "origem": origem_ia[campo],
+                       "bruto": origem_bruta[campo],
+                       "env": ENV_DE_CAMPO[campo]}
+                      for campo, rotulo in CAMPOS_ESPACO.items()]
+        quotas, erro_cadeia = _cotas_das_cadeias(s, cfg)
     backups = sorted(Path(cfg.backup_dir).glob("wallapop-*.db"), reverse=True)
     return templates.TemplateResponse(
         request=request, name="system.html",
@@ -776,13 +858,10 @@ def system_page(request: Request, msg: str = ""):
                  "pending_oldest_seconds": pending_oldest_seconds,
                  "seller_usage": seller_usage, "seller_limit": seller_limit,
                  "seller_reserved": limites.VENDEDORES_RESERVA_ALERTAS,
-                 "quotas": quotas, "token_set": token_set,
-                 "error_chat": error_chat, "telegram_chat_id": telegram_chat_id,
-                 "telegram_topic_id": telegram_topic_id,
-                 "error_topic_id": error_topic_id,
-                 "rotina_topic_id": rotina_topic_id, "backups": backups,
+                 "quotas": quotas, "erro_cadeia": erro_cadeia,
+                 "telegram": telegram, "backups": backups,
                  "cfg": cfg, "origem_ia": origem_ia,
-                 "gemini_key_set": gemini_key_set, "groq_key_set": groq_key_set})
+                 "origem_bruta": origem_bruta, "espaco_cfg": espaco_cfg})
 
 
 @router.post("/system/notifications/{notification_id}/resolve")
@@ -819,24 +898,6 @@ def _extraido(bruto: str | None) -> dict:
     except (TypeError, ValueError):
         return {}
     return dados if isinstance(dados, dict) else {}
-
-
-def _quotas_com_dia(pool) -> list[dict]:
-    """`quotas_today()` (T1.3) com o dia vigente no fuso de cada provedor, para
-    a barra do dia saber quando ela vira sem o painel repetir o fuso."""
-    from app.ai.providers import dia_da_cota
-
-    especificacoes = {}
-    for spec in list(getattr(pool, "chain_analyze", None) or []) + \
-                list(getattr(pool, "chain_confirm", None) or []):
-        nome = getattr(spec, "name", None)
-        if nome and nome not in especificacoes:
-            especificacoes[nome] = spec
-    saida = []
-    for quota in pool.quotas_today():
-        provider = getattr(especificacoes.get(quota["model"]), "provider", "gemini")
-        saida.append({**quota, "dia": dia_da_cota(provider)})
-    return saida
 
 
 def _incrementais_vazias(request: Request) -> dict[int, int]:
@@ -967,7 +1028,8 @@ def status_page(request: Request, msg: str = ""):
         fora_catalogo, sem_chave = _fora_do_catalogo_e_sem_chave(s)
         vetos = _vetos_premium(s)
         juiz = _alertas_por_juiz(s)
-    quotas = _quotas_com_dia(_pool_atual(request, cfg))
+        quotas, erro_cadeia = _cotas_das_cadeias(s, cfg)
+        perfis = _perfis_com_saude(s)
     worker = request.app.state.worker
     heartbeat_idade_s = None
     if worker is not None and worker.last_loop_at is not None:
@@ -978,28 +1040,63 @@ def status_page(request: Request, msg: str = ""):
                  "banco": banco, "recusas": recusas,
                  "fora_catalogo": fora_catalogo, "sem_chave": sem_chave,
                  "vetos": vetos, "juiz": juiz, "quotas": quotas,
+                 "erro_cadeia": erro_cadeia, "perfis": perfis,
                  "heartbeat_idade_s": heartbeat_idade_s,
                  "worker_vivo": bool(worker is not None and worker.is_alive())})
 
 
+async def _formulario(request: Request) -> dict[str, str]:
+    """O POST inteiro como dict de texto.
+
+    Cada secao do /system tem o proprio formulario e o proprio Salvar. Campo
+    ausente no POST e de outra secao: nunca vira "apague". Os `orig_<campo>`
+    escondidos trazem o valor que a pagina mostrou ao abrir (ver `_intocado`).
+    """
+    form = await request.form()
+    return {chave: valor for chave, valor in form.items()
+            if isinstance(valor, str)}
+
+
+def _intocado(form: dict[str, str], campo: str, valor: str,
+              normalizar=lambda v: v.strip()) -> bool:
+    """O dono nao mexeu no campo: o valor enviado e o que a pagina mostrou.
+
+    Caso real (23/11/2026): uma aba aberta havia horas regravou os topicos de
+    ops com valores velhos por cima dos novos, porque o Salvar mandava a secao
+    inteira. Campo que o dono nao tocou nao e gravado, mesmo que o banco tenha
+    mudado depois de a pagina abrir. Sem `orig_*` (cliente antigo, teste), o
+    campo conta como alterado.
+    """
+    orig = form.get(f"orig_{campo}")
+    return orig is not None and normalizar(orig) == valor
+
+
+def _lista_do_que_salvou(rotulos: list[str]) -> str:
+    return ", ".join(rotulos[:-1]) + " e " + rotulos[-1] if len(rotulos) > 1 \
+        else rotulos[0]
+
+
 @router.post("/system/telegram")
-def save_telegram(request: Request, telegram_token: str = Form(""),
-                  error_chat_id: str = Form(""),
-                  telegram_chat_id: str = Form(""),
-                  telegram_topic_id: str = Form(""),
-                  error_topic_id: str = Form(""),
-                  rotina_topic_id: str = Form("")):
+def save_telegram(request: Request, form: dict = Depends(_formulario)):
+    salvos = []
     with _sf(request)() as s:
-        if telegram_token.strip():
-            set_setting(s, "telegram_token", telegram_token.strip())
-        for chave, valor in (("error_chat_id", error_chat_id),
-                             ("telegram_chat_id", telegram_chat_id),
-                             ("telegram_topic_id", telegram_topic_id),
-                             ("error_topic_id", error_topic_id),
-                             ("rotina_topic_id", rotina_topic_id)):
-            set_setting(s, chave, valor.strip())
+        for campo, rotulo in CAMPOS_TELEGRAM.items():
+            if campo not in form:
+                continue  # campo de outra secao
+            valor = form[campo].strip()
+            if _intocado(form, campo, valor):
+                continue
+            if campo == "telegram_token" and not valor:
+                continue  # token em branco nunca apaga o salvo
+            if valor == get_setting(s, campo).strip():
+                continue
+            set_setting(s, campo, valor)
+            salvos.append(rotulo)
         s.commit()
-    return _redirect("/system", "Configuracao do Telegram salva.")
+    if not salvos:
+        return _redirect("/system", "Nada mudou no Telegram: nenhum campo "
+                                    "desta secao foi alterado.")
+    return _redirect("/system", f"Salvo no Telegram: {_lista_do_que_salvou(salvos)}.")
 
 
 @router.post("/system/telegram/topico")
@@ -1074,7 +1171,8 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
             groq_daily_budget: str | None = Form(None),
             groq_min_interval: str | None = Form(None),
             center_lat: str | None = Form(None),
-            center_lon: str | None = Form(None)):
+            center_lon: str | None = Form(None),
+            form: dict = Depends(_formulario)):
     from app.ai.providers import parse_chain
     from app.config_dinamica import valores_no_banco
 
@@ -1095,9 +1193,15 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
     # sempre, separado por virgula e sem espacos.
     for campo in ("gemini_analyze_models", "gemini_confirm_models"):
         if campo in enviados:
-            enviados[campo] = ",".join(
-                parte.strip() for parte in re.split(r"[,\n]", enviados[campo])
-                if parte.strip())
+            enviados[campo] = _cadeia_normalizada(enviados[campo])
+    # campo que o dono nao tocou nao e gravado nem validado: uma pagina
+    # desatualizada nao regrava valor velho, e um campo torto de outra secao
+    # nao trava o Salvar desta
+    enviados = {
+        campo: valor for campo, valor in enviados.items()
+        if not _intocado(form, campo, valor,
+                         _cadeia_normalizada if campo.endswith("_models")
+                         else (lambda v: v.strip()))}
     try:
         for campo in ("gemini_analyze_models", "gemini_confirm_models"):
             if enviados.get(campo):
@@ -1118,14 +1222,14 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
         return _redirect("/system", f"Erro: {exc}")
     # segredo em branco nunca sobrescreve o que ja esta salvo (mesmo padrao do
     # token do Telegram); so o checkbox dedicado apaga de proposito
-    if limpar_gemini_api_key:
-        enviados["gemini_api_key"] = ""
-    elif (gemini_api_key or "").strip():
-        enviados["gemini_api_key"] = gemini_api_key.strip()
-    if limpar_groq_api_key:
-        enviados["groq_api_key"] = ""
-    elif (groq_api_key or "").strip():
-        enviados["groq_api_key"] = groq_api_key.strip()
+    for campo, bruto, limpar in (("gemini_api_key", gemini_api_key,
+                                  limpar_gemini_api_key),
+                                 ("groq_api_key", groq_api_key,
+                                  limpar_groq_api_key)):
+        if limpar:
+            enviados[campo] = ""
+        elif (bruto or "").strip() and not _intocado(form, campo, bruto.strip()):
+            enviados[campo] = bruto.strip()
     with _sf(request)() as s:
         efetiva = config_efetiva(s, request.app.state.cfg)
         guardados = valores_no_banco(s)
@@ -1140,9 +1244,18 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
                 continue  # nada salvo aqui: nao ha o que apagar
             valores[campo] = bruto
         if not valores:
-            return _redirect("/system", "Nada mudou na configuracao de IA.")
+            return _redirect("/system", "Nada mudou na configuracao de IA: "
+                                        "nenhum campo desta secao foi alterado.")
         set_settings(s, valores)
-    return _redirect("/system", "Configuracao de IA salva.")
+    salvos = [ROTULOS_IA[campo] + (" (apagada)" if not valores[campo] else "")
+              for campo in ROTULOS_IA if campo in valores]
+    return _redirect("/system", f"Salvo na IA: {_lista_do_que_salvou(salvos)}.")
+
+
+def _cadeia_normalizada(texto: str) -> str:
+    """Cadeia como o banco guarda: `a:1:2,b:3:4`, sem espacos nem linhas."""
+    return ",".join(parte.strip() for parte in re.split(r"[,\n]", texto)
+                    if parte.strip())
 
 
 @router.post("/system/ia/test")
@@ -1205,492 +1318,42 @@ def manual_backup(request: Request):
     return _redirect("/system", f"Backup criado: {dest.name}")
 
 
-# ---------------------------------------------- geracao assistida de perfil
+# ------------------------------------------------------- saude dos perfis
 #
-# T1.20: dois caminhos para o MESMO rascunho de formulario (`_normalizar_sugestao`).
-# Ver notas da tarefa 1.20 e app/products/declarativo.py.
-#
-# Caminho 1 (`POST /profiles/sugestao`): o bot pede ao proprio pool de IA.
-# Caminho 2 (`POST /profiles/sugestao/colar`): o dono pede o texto pronto
-# (`GET /profiles/sugestao/pedido`), cola em outra IA pela web (Gemini, etc.) e
-# traz a resposta de volta, para o dia em que a cota do bot tiver acabado. Sem
-# LLM nenhum aqui, entao sem cota e sem cooldown.
-#
-# Regra longa nao custa cota (a cota do bot e por REQUISICAO por dia, e as
-# regras vao uma vez por lote de 15-20 anuncios). Custa ATENCAO: quem atende o
-# volume e um modelo pequeno, e afogar a regra que separa um modelo do outro em
-# quatrocentas linhas degrada a extracao de tudo.
-MAX_PROMPT_RULES = 6000
-
-# Cooldown POR PROCESSO (`request.app.state.sugestao_last`, inicializado em
-# app/api/main.py): este bot nao tem sessao de usuario, entao um escalar basta
-# (ao contrario do dict por usuario da OLX). Mora no estado do app, e nao numa
-# variavel de modulo, para cada teste (`web`, que sobe um app novo) comecar
-# zerado, sem um teste vazar cooldown para o proximo.
-SUGESTAO_COOLDOWN_SECONDS = 20.0
-
-SUGESTAO_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "display_name": {"type": "string"},
-        "display_name_plural": {"type": "string"},
-        "noun": {"type": "string"},
-        "prompt_rules": {"type": "string"},
-        "ruido": {"type": "array", "items": {"type": "string"}},
-        "acompanha": {"type": "array", "items": {"type": "string"}},
-        "sinonimos": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {"de": {"type": "string"}, "para": {"type": "string"}},
-                "required": ["de", "para"],
-            },
-        },
-    },
-    "required": ["display_name", "prompt_rules"],
-}
+# A aba Perfis saiu em 24/11/2026: criar, mudar ou remover um perfil agora e
+# trabalho de codigo, com teste (um arquivo em app/products/, como iphone.py).
+# No banco de producao a sobreposicao nunca foi usada e o unico perfil criado
+# (veiculo) veio de script (scripts/configura_busca_veiculo.py). O que a aba
+# tinha de util, a saude de cada perfil, mora agora na aba Status.
 
 
-class SugestaoIn(BaseModel):
-    produto: str
+def _perfis_com_saude(s) -> list[dict]:
+    """Uma linha por perfil efetivo, na ordem do `<select>` de busca.
 
-
-class ColarIn(BaseModel):
-    texto: str
-
-
-class PerfilNovoIn(BaseModel):
-    """Um perfil criado pelo painel. Tudo dado, nada executavel."""
-
-    key: str
-    display_name: str
-    display_name_plural: str | None = None
-    noun: str | None = None
-    prompt_rules: str | None = None
-    sinonimos: dict[str, str] | None = None
-    ruido: list[str] | None = None
-    acompanha: list[str] | None = None
-    ref_price_floor_eur: int | None = None
-    example_url: str | None = None
-
-
-# Uma resposta de perfil nao passa de alguns milhares de caracteres. O teto
-# esta aqui para o caso de colar a pagina inteira por engano, e nao como
-# validacao de conteudo.
-MAX_TEXTO_COLADO = 40_000
-
-
-def _normalizar_sugestao(saida: dict) -> dict:
-    """Resposta de IA -> os campos do formulario de perfil novo.
-
-    UMA funcao, dois consumidores: a sugestao pedida ao pool e a resposta
-    colada de outra IA tem que chegar ao formulario do mesmo jeito. Duas
-    versoes divergiriam, e o dia em que a colada produzisse um formato
-    diferente seria um dia perdido procurando o erro no lugar errado.
-
-    O que sai daqui e RASCUNHO de formulario, nao configuracao gravada: o
-    truncamento existe para caber nos limites que `criar_profile` cobra
-    depois. A normalizacao do vocabulario e a mesma da porta de escrita
-    (`tokens`, `mapa_de_sinonimos`), para o dono ver no formulario exatamente o
-    que seria gravado.
+    Perfil sem busca e sem anuncio nenhum (ex.: iPad hoje) aparece igual,
+    zerado: some da lista so quando sai do codigo.
     """
-    sinonimos = mapa_de_sinonimos({
-        str(par.get("de", "")): str(par.get("para", ""))
-        for par in (saida.get("sinonimos") or [])
-        if isinstance(par, dict) and par.get("de") and par.get("para")
-    })
-    return {
-        "display_name": str(saida.get("display_name") or "")[:80],
-        "display_name_plural": str(saida.get("display_name_plural") or "")[:80],
-        "noun": str(saida.get("noun") or "")[:40],
-        "prompt_rules": str(saida.get("prompt_rules") or "")[:MAX_PROMPT_RULES],
-        "ruido": tokens(saida.get("ruido"))[:40],
-        "acompanha": tokens(saida.get("acompanha"))[:40],
-        "sinonimos": dict(list(sinonimos.items())[:40]),
-    }
-
-
-def _pedido_de_sugestao(produto: str) -> str:
-    """O texto que descreve o perfil a ser escrito.
-
-    UMA funcao, dois consumidores: a rota que chama o pool de IA e a que
-    devolve o mesmo texto para o dono colar em outra IA quando a cota daqui
-    acabar. Duas versoes divergiriam, e o dia em que a colada produzisse um
-    formato diferente do que o bot espera seria um dia perdido procurando o
-    erro no lugar errado.
-
-    O perfil generico entra como MOLDE, e nao como texto a copiar: `prompt_rules`
-    dele e o que ja prova funcionar sem catalogo (T1.6), e mostrar o formato
-    certo vale mais que qualquer instrucao sobre formato.
-    """
-    modelo = get_profile("generico")
-    return (
-        "Voce configura um robo que garimpa oportunidades de revenda no "
-        "Wallapop, Espanha.\n"
-        "Ele agrupa anuncios do MESMO produto para calcular um preco mediano "
-        "de referencia, e o erro mais caro e o mesmo produto virar dois "
-        "grupos por causa de grafia diferente.\n\n"
-        f"Produto a configurar: {sanitize_for_prompt(produto, 80)}\n\n"
-        "Responda em JSON, com exatamente estas chaves:\n"
-        "- `display_name`: o nome do produto, como aparece na tela.\n"
-        "- `display_name_plural`: o mesmo nome no plural.\n"
-        "- `noun`: como chamar este produto numa frase (ex.: relogio, teclado).\n"
-        "- `prompt_rules`: as regras que o extrator vai ler. Diga o que e `modelo` "
-        "(o produto comercial COM a geracao ou a versao) e o que e `variante` (SO a "
-        "configuracao que muda o preco dentro do mesmo modelo). Use o exemplo do "
-        "fim como MOLDE de formato e de tom.\n"
-        "- `ruido`: lista de palavras que aparecem no anuncio deste produto e NAO "
-        "ajudam a identifica-lo (acessorio, condicao, propaganda). Nao repita as "
-        "obvias de qualquer anuncio (nuevo, usado, precintado), que o robo ja "
-        "conhece. UMA PALAVRA por item: escreva \"sin\" e \"lector\" em itens "
-        "separados, nunca \"sin lector\".\n"
-        "- `acompanha`: lista do que vem JUNTO na venda e nao e o produto (caja, "
-        "cargador, factura). Uma palavra por item, pela mesma regra: \"cable\" "
-        "e \"usb\", nunca \"cable usb-c\".\n"
-        "- `sinonimos`: lista de objetos {\"de\": ..., \"para\": ...} com grafias "
-        "diferentes do mesmo nome. Aqui cada lado PODE ter mais de uma palavra "
-        "(\"iwatch\" -> \"apple watch\"), e o lado `de` tem que cobrir a frase "
-        "inteira que ele normaliza: \"reloj apple\" deixaria o \"watch\" de "
-        "\"reloj apple watch\" sobrando e duplicado.\n\n"
-        "Exemplo de `prompt_rules` de um perfil que funciona:\n"
-        f"{modelo.prompt_rules}\n"
-    )
-
-
-@router.get("/profiles/sugestao/pedido")
-def pedido_de_sugestao(produto: str = ""):
-    """O mesmo pedido, em texto, para colar em outra IA.
-
-    Existe para o dia em que a cota do bot acabar: o dono copia isto, cola no
-    Gemini pela web e traz a resposta de volta para o formulario. Nao gasta
-    requisicao nenhuma, entao nao tem cooldown nem freio de orcamento.
-    """
-    return {"pedido": _pedido_de_sugestao(produto or "ESCREVA AQUI O PRODUTO")}
-
-
-@router.post("/profiles/sugestao")
-def sugerir_profile(request: Request, body: SugestaoIn):
-    """Pede ao pool de IA um rascunho de perfil, para o dono revisar e criar.
-
-    O que volta e DADO validado por schema, que preenche o formulario. Nada e
-    gravado aqui, e nada do que o modelo escreve e executado: o dono confere no
-    fim, olhando o formulario, antes de `POST /profiles`.
-
-    `chain_analyze` (a cadeia de VOLUME, 500 requisicoes/dia) e usada de
-    proposito, e nao `chain_confirm` (20/dia, a cadeia premium que confirma
-    negocio de verdade): gastar uma requisicao escassa num botao de formulario
-    tiraria uma confirmacao de um negocio real. `complete_json` ja tenta cada
-    modelo da cadeia UMA vez e passa para o proximo (nao ha retentativa por
-    modelo nesta base), que e o mesmo efeito do `attempts=1` da OLX.
-    """
-    from app.ai.providers import AllProvidersExhausted, MalformedResponse
-
-    produto = (body.produto or "").strip()
-    if len(produto) < 3:
-        raise HTTPException(400, "Diga que produto e, com pelo menos 3 letras.")
-    if len(produto) > 80:
-        raise HTTPException(400, "Nome de produto longo demais.")
-
-    agora = time.monotonic()
-    ultima = request.app.state.sugestao_last or 0.0
-    if agora - ultima < SUGESTAO_COOLDOWN_SECONDS:
-        faltam = int(SUGESTAO_COOLDOWN_SECONDS - (agora - ultima)) + 1
-        raise HTTPException(
-            429, f"Aguarde {faltam}s antes de pedir outra sugestao.")
-
-    pool = _pool_atual(request)
-    chain = pool.chain_analyze
-    if not chain:
-        raise HTTPException(
-            503, "A IA nao esta configurada. Cadastre a chave em Sistema.")
-
-    prompt = _pedido_de_sugestao(produto)
-    try:
-        saida, _modelo = pool.complete_json(
-            chain,
-            "Voce configura perfis de produto para um robo de garimpo no "
-            "Wallapop. Responda so com o JSON pedido, nada mais.",
-            prompt,
-            response_schema=SUGESTAO_SCHEMA,
-        )
-    except AllProvidersExhausted as exc:
-        raise HTTPException(429, "A cota de IA de hoje acabou. Tente amanha.") from exc
-    except MalformedResponse as exc:
-        raise HTTPException(
-            503, f"A IA nao respondeu no formato esperado ({exc}).") from exc
-
-    if not isinstance(saida, dict):
-        raise HTTPException(503, "A IA respondeu fora do formato esperado.")
-    request.app.state.sugestao_last = agora
-    return _normalizar_sugestao(saida)
-
-
-@router.post("/profiles/sugestao/colar")
-def colar_sugestao(body: ColarIn):
-    """A volta do caminho que `/sugestao/pedido` abriu: o JSON de outra IA.
-
-    O dono copia o pedido, leva a outra IA pela web e traz a resposta. Sem
-    isto ele transcreve varios campos a mao, convertendo a lista de
-    `{de, para}` para linhas e os arrays para texto com virgula, que e
-    justamente onde se erra.
-
-    Nao chama IA nenhuma, nao gasta cota e nao tem cooldown, pelo mesmo motivo
-    de `/sugestao/pedido`: esta rota existe para quando a cota daqui acabou.
-
-    O que sai e o MESMO dicionario de `POST /profiles/sugestao`, pela mesma
-    funcao, e nada e gravado: quem cria continua sendo o dono, olhando o
-    formulario.
-    """
-    texto = (body.texto or "").strip()
-    if not texto:
-        raise HTTPException(400, "Cole a resposta da IA no campo.")
-    if len(texto) > MAX_TEXTO_COLADO:
-        raise HTTPException(
-            400,
-            f"Texto colado grande demais ({len(texto)} caracteres). Cole so o "
-            "JSON da resposta.")
-
-    # A interface web de outra IA entrega o JSON cercado por ```json e as
-    # vezes com uma frase antes ou depois. Recortar do primeiro `{` ao ultimo
-    # `}` e o que atravessa os tres casos sem depender do modelo se comportar.
-    inicio, fim = texto.find("{"), texto.rfind("}")
-    if inicio == -1 or fim <= inicio:
-        raise HTTPException(
-            400,
-            "Nao achei um JSON no que voce colou. Cole a RESPOSTA da IA (o "
-            "texto que comeca com '{'), e nao o pedido.")
-    try:
-        saida = json.loads(texto[inicio:fim + 1])
-    except ValueError as exc:
-        # O erro do parser sozinho manda o dono procurar virgula errada num
-        # texto que talvez nem seja a resposta: o proprio pedido tem chaves
-        # dentro (o exemplo de `sinonimos`), entao cola-lo por engano cai aqui
-        # e nao no teste de campo obrigatorio mais abaixo.
-        raise HTTPException(
-            400,
-            f"O JSON colado esta quebrado ({exc}). Confira se e mesmo a "
-            "RESPOSTA da IA, e nao o pedido que voce copiou para mandar a "
-            "ela.") from exc
-    if not isinstance(saida, dict):
-        raise HTTPException(400, "O JSON colado nao e um objeto com os campos do perfil.")
-    # Sem nenhum dos dois campos obrigatorios, o mais provavel e ter colado
-    # outra coisa (o pedido, um JSON de outra conversa). Dizer isso vale mais
-    # que preencher o formulario com varios campos vazios.
-    if not saida.get("display_name") and not saida.get("prompt_rules"):
-        raise HTTPException(
-            400,
-            "O JSON colado nao tem `display_name` nem `prompt_rules`. Confira "
-            "se e mesmo a resposta ao pedido do perfil.")
-    return _normalizar_sugestao(saida)
-
-
-def _blocos_json_para_texto(bruto_json: str | None) -> str:
-    """A coluna CRUA de `prompt_blocks` (JSON), de volta ao texto do
-    formulario ('gatilho | texto', um por linha).
-
-    Le o JSON direto, e NUNCA por `overrides.compilar_blocos`: aquela funcao
-    tem o efeito colateral de acrescentar a `_erros` a cada chamada (para o
-    painel mostrar o gatilho que nao compilou), e chama-la de novo so para
-    formatar o textarea duplicaria a mesma mensagem de erro a cada carga da
-    pagina.
-    """
-    if not bruto_json:
-        return ""
-    try:
-        itens = json.loads(bruto_json)
-    except (TypeError, ValueError):
-        return ""
-    if not isinstance(itens, list):
-        return ""
-    linhas = [f"{item['gatilho']} | {item['texto']}" for item in itens
-             if isinstance(item, dict) and item.get("gatilho") and item.get("texto")]
-    return "\n".join(linhas)
-
-
-def _parse_blocos(texto: str) -> list[dict]:
-    """Um bloco por linha, 'gatilho | texto'. Linha sem '|' e ignorada.
-
-    O separador e o ULTIMO '|' da linha (`rpartition`, nao `partition`): um
-    gatilho de alternacao regex tem pipe DENTRO dele ("iphone 13|iphone 14"),
-    e cortar no PRIMEIRO truncaria o gatilho ali e arrastaria o resto da
-    alternacao para dentro do texto do bloco, em silencio (o gatilho truncado
-    ainda compila como regex valida, entao nada acusaria o erro). O texto do
-    bloco em si nao costuma ter '|' (e prosa curta para o prompt), entao o
-    ultimo separador e o corte certo na esmagadora maioria dos casos.
-
-    A validacao de verdade (o gatilho compila como regex?) acontece na
-    LEITURA (`app.products.overrides.compilar_blocos`), nunca aqui: um
-    gatilho que nao compila vira erro visivel no painel sem derrubar o
-    perfil, e duplicar a checagem aqui so criaria duas fontes de verdade
-    sobre a mesma pergunta ("isto compila?").
-    """
-    blocos = []
-    for linha in (texto or "").splitlines():
-        if "|" not in linha:
-            continue
-        gatilho, _, corpo = linha.rpartition("|")
-        gatilho, corpo = gatilho.strip(), corpo.strip()
-        if gatilho and corpo:
-            blocos.append({"gatilho": gatilho, "texto": corpo})
-    return blocos
-
-
-def _perfis_de_codigo_com_saude(s, saude: dict, todos_erros: dict) -> list[dict]:
-    """Um item por perfil DE CODIGO, ja achatado para o template: o efetivo,
-    os campos CRUS da sobreposicao (para o formulario mostrar exatamente o
-    que esta gravado, nunca o valor herdado do codigo, senao salvar sem
-    mexer em nada congelaria o valor do codigo como override permanente), a
-    saude e os erros de compilacao.
-    """
-    linhas = {
-        linha.profile_key: linha
-        for linha in s.execute(select(ProfileOverride)).scalars().all()
-    }
-    itens = []
-    for codigo in perfis_de_codigo():
-        linha = linhas.get(codigo.key)
-        itens.append({
-            "key": codigo.key,
-            "efetivo": get_profile(codigo.key),
-            "codigo": codigo,
-            "tem_override": linha is not None,
-            "display_name": (linha.display_name or "") if linha else "",
-            "display_name_plural": (linha.display_name_plural or "") if linha else "",
-            "example_url": (linha.example_url or "") if linha else "",
-            "prompt_rules": (linha.prompt_rules or "") if linha else "",
-            "ref_price_floor_eur": (
-                linha.ref_price_floor_eur
-                if linha is not None and linha.ref_price_floor_eur is not None else ""),
-            "blocos_texto": _blocos_json_para_texto(
-                linha.prompt_blocks) if linha is not None else "",
-            "saude": saude.get(codigo.key, {}),
-            "erros": todos_erros.get(codigo.key, []),
+    saude = overrides.saude(s)
+    erros = overrides.erros()
+    buscas_ativas = dict(s.execute(
+        select(Search.profile_key, func.count(Search.id))
+        .where(Search.active.is_(True), Search.archived.is_(False))
+        .group_by(Search.profile_key)
+    ).all())
+    linhas = []
+    for perfil in all_profiles():
+        item = saude.get(perfil.key, {})
+        linhas.append({
+            "key": perfil.key,
+            "nome": perfil.display_name,
+            "buscas": buscas_ativas.get(perfil.key, 0),
+            "coletados": item.get("coletados", 0),
+            "analisados": item.get("analisados", 0),
+            "com_chave": item.get("com_chave", 0),
+            "com_referencia": item.get("com_referencia", 0),
+            "sem_palavra": item.get("sem_palavra", 0),
+            "repontuando": item.get("repontuando", 0),
+            "mudo": item.get("mudo", False),
+            "erros": erros.get(perfil.key, []),
         })
-    return itens
-
-
-@router.get("/profiles")
-def profiles_page(request: Request, msg: str = ""):
-    with _sf(request)() as s:
-        overrides.talvez_recarregar(s)
-        criados = s.execute(
-            select(CustomProfile).order_by(CustomProfile.key)).scalars().all()
-        saude = overrides.saude(s)
-        todos_erros = overrides.erros()
-        de_codigo = _perfis_de_codigo_com_saude(s, saude, todos_erros)
-    return templates.TemplateResponse(
-        request=request, name="perfis.html",
-        context={"msg": msg, "criados": criados, "de_codigo": de_codigo,
-                 "saude_criados": saude, "erros_criados": todos_erros})
-
-
-@router.post("/profiles/{key}/override")
-def salvar_override(request: Request, key: str,
-                    display_name: str = Form(""),
-                    display_name_plural: str = Form(""),
-                    example_url: str = Form(""),
-                    prompt_rules: str = Form(""),
-                    ref_price_floor_eur: str = Form(""),
-                    prompt_blocks: str = Form("")):
-    """Grava a diferenca de um perfil DE CODIGO. Campo em branco = usa o
-    valor do codigo (`app.products.overrides._sobrepor` ignora nulo/vazio)."""
-    if not _profile_key_valida(key) or key not in {p.key for p in perfis_de_codigo()}:
-        return _redirect("/profiles", f"Perfil de codigo desconhecido: {key}")
-    if prompt_rules and len(prompt_rules) > MAX_PROMPT_RULES:
-        return _redirect(
-            "/profiles",
-            f"As regras tem {len(prompt_rules)} caracteres, e o limite e "
-            f"{MAX_PROMPT_RULES}.")
-    piso = None
-    bruto_piso = ref_price_floor_eur.strip()
-    if bruto_piso:
-        try:
-            piso = int(bruto_piso)
-        except ValueError:
-            return _redirect("/profiles",
-                             "O piso de preco precisa ser um numero inteiro.")
-        if piso < 0:
-            return _redirect("/profiles", "O piso de preco nao pode ser negativo.")
-    blocos = _parse_blocos(prompt_blocks)
-    with _sf(request)() as s:
-        linha = s.get(ProfileOverride, key)
-        if linha is None:
-            linha = ProfileOverride(profile_key=key)
-            s.add(linha)
-        linha.display_name = display_name.strip() or None
-        linha.display_name_plural = display_name_plural.strip() or None
-        linha.example_url = example_url.strip() or None
-        linha.prompt_rules = prompt_rules.strip() or None
-        linha.ref_price_floor_eur = piso
-        linha.prompt_blocks = json.dumps(blocos, ensure_ascii=False) if blocos else None
-        linha.updated_at = utcnow()
-        s.commit()
-        # A propria requisicao ja responde com o perfil novo (o proximo GET
-        # /profiles), em vez de esperar o intervalo de checagem do worker.
-        overrides.limpar_cache()
-        overrides.talvez_recarregar(s)
-    return _redirect("/profiles", f"Perfil '{key}' atualizado.")
-
-
-@router.post("/profiles/{key}/override/apagar")
-def apagar_override(request: Request, key: str):
-    """Apaga a sobreposicao inteira: o perfil volta a ser o do codigo."""
-    with _sf(request)() as s:
-        linha = s.get(ProfileOverride, key)
-        if linha is not None:
-            s.delete(linha)
-            s.commit()
-        overrides.limpar_cache()
-        overrides.talvez_recarregar(s)
-    return _redirect("/profiles", f"Perfil '{key}' voltou ao padrao do codigo.")
-
-
-@router.post("/profiles")
-def criar_profile(request: Request, body: PerfilNovoIn):
-    """Cria um perfil rodando sobre o motor declarativo, sem codigo novo.
-
-    O perfil nasce VAZIO de acervo: o anuncio guarda o `profile_key` de quem o
-    coletou e nunca e reclassificado, entao os anuncios que ja existem em
-    outro perfil nao migram para ca.
-    """
-    key = (body.key or "").strip().lower()
-    motivo = key_invalida(key)
-    if motivo:
-        raise HTTPException(400, f"Identificador invalido: {motivo}")
-    if not (body.display_name or "").strip():
-        raise HTTPException(400, "O perfil precisa de um nome.")
-    if body.prompt_rules and len(body.prompt_rules) > MAX_PROMPT_RULES:
-        raise HTTPException(
-            400,
-            f"As regras tem {len(body.prompt_rules)} caracteres, e o limite e "
-            f"{MAX_PROMPT_RULES}.")
-    if body.ref_price_floor_eur is not None and body.ref_price_floor_eur < 0:
-        raise HTTPException(400, "O piso de preco nao pode ser negativo.")
-
-    with _sf(request)() as s:
-        if s.get(CustomProfile, key) is not None:
-            raise HTTPException(409, f"Ja existe um perfil com o identificador '{key}'.")
-        s.add(CustomProfile(
-            key=key,
-            display_name=body.display_name.strip(),
-            display_name_plural=(body.display_name_plural or "").strip() or None,
-            noun=(body.noun or "").strip() or None,
-            prompt_rules=body.prompt_rules,
-            # Normalizado na ESCRITA, e nao so na leitura, para o painel
-            # mostrar o que de fato vale. `declarativo.montar` normaliza de
-            # novo ao montar o perfil, e e essa segunda passada que cura o que
-            # ja esta gravado torto (nenhuma migracao faz isso).
-            sinonimos=json.dumps(mapa_de_sinonimos(body.sinonimos), ensure_ascii=False),
-            ruido=json.dumps(tokens(body.ruido), ensure_ascii=False),
-            acompanha=json.dumps(tokens(body.acompanha), ensure_ascii=False),
-            ref_price_floor_eur=body.ref_price_floor_eur,
-            example_url=(body.example_url or "").strip() or None,
-        ))
-        s.commit()
-        # Sem isto o perfil so ficaria USAVEL (get_profile resolvendo,
-        # aparecendo no <select> de busca) quando o worker rodasse o proximo
-        # ciclo: a propria requisicao de criacao ja aplica o registro efetivo
-        # (T1.21, mesmo padrao de `salvar_override`/`apagar_override`).
-        overrides.limpar_cache()
-        overrides.talvez_recarregar(s)
-    return {"ok": True, "key": key}
+    return linhas

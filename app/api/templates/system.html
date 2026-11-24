@@ -1,95 +1,208 @@
 {% extends "base.html" %}
+{% block titulo %}Sistema{% endblock %}
+
+{# Etiqueta de procedencia: de onde vem o valor que vale agora. #}
+{% macro origem(rotulo, bruto) -%}
+<span class="badge origem o-{{ bruto or 'nada' }}" title="procedencia do valor que vale agora">{{ rotulo }}</span>
+{%- endmacro %}
+
+{# Campo de texto com o valor que vale, a procedencia e o `orig_` escondido
+   (o servidor so grava o que mudou desde que a pagina abriu). #}
+{% macro campo(nome, rotulo, valor, rot_origem, bruto, ajuda="", segredo=false, tipo="text", chave_dica="") -%}
+<div class="campo">
+  <label for="{{ nome }}">{{ rotulo }} {% if chave_dica %}{{ dica(chave_dica) }} {% endif %}{{ origem(rot_origem, bruto) }}</label>
+  {% if segredo %}
+  <div class="com-botao">
+    <input id="{{ nome }}" name="{{ nome }}" value="{{ valor }}" class="segredo" autocomplete="off" spellcheck="false" placeholder="nao definido">
+    <button type="button" class="pequeno copiar" data-copiar="{{ nome }}">copiar</button>
+  </div>
+  {% else %}
+  <input id="{{ nome }}" name="{{ nome }}" type="{{ tipo }}" value="{{ valor }}" autocomplete="off">
+  {% endif %}
+  <input type="hidden" name="orig_{{ nome }}" value="{{ valor }}">
+  {% if ajuda %}<div class="ajuda">{{ ajuda }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro cadeia(nome, rotulo, valor, ajuda, chave_dica) -%}
+<div class="campo">
+  <label for="{{ nome }}">{{ rotulo }} {{ dica(chave_dica) }} {{ origem(origem_ia[nome], origem_bruta[nome]) }}</label>
+  <textarea id="{{ nome }}" name="{{ nome }}" rows="4" spellcheck="false" placeholder="modelo:req_por_dia:segundos[:raciocinio], um por linha">{{ valor | replace(",", ",\n") }}</textarea>
+  <input type="hidden" name="orig_{{ nome }}" value="{{ valor }}">
+  <div class="ajuda">{{ ajuda }}</div>
+</div>
+{%- endmacro %}
+
+{% macro rodape(botao, grava) -%}
+<div class="rodape-form">
+  <button type="submit" class="primario">{{ botao }}</button>
+  <span class="o-que">grava só: {{ grava }}</span>
+  <span class="pendente-aviso">● alterações não salvas</span>
+</div>
+{%- endmacro %}
+
 {% block content %}
-<h1>Sistema</h1>
+<div class="page-head">
+  <div>
+    <h1>Sistema</h1>
+    <p class="sub">Cada seção tem o próprio botão Salvar, que grava só aquela seção. Os valores mostrados são os que valem agora, com a origem ao lado {{ dica("origem") }}</p>
+  </div>
+</div>
+
+<div class="kpis">
+  <div class="kpi {{ 'warn' if backlog > 50 }}"><div class="rot">Fila pendente {{ dica("fila_ia") }}</div><div class="val">{{ backlog }}</div></div>
+  <div class="kpi {{ 'bad' if failed }}"><div class="rot">Falhas definitivas {{ dica("falhas_ia") }}</div><div class="val">{{ failed }}</div></div>
+  <div class="kpi"><div class="rot">Cota de vendedores hoje {{ dica("cota_vendedores") }}</div><div class="val">{{ seller_usage }}/{{ seller_limit }}</div></div>
+  <div class="kpi"><div class="rot">Reserva para alertas {{ dica("reserva_alertas") }}</div><div class="val">{{ seller_reserved }}</div></div>
+  <div class="kpi"><div class="rot">Aguardando vendedor {{ dica("aguardando_vendedor") }}</div><div class="val">{{ waiting_seller_count }}</div></div>
+  <div class="kpi"><div class="rot">Pendente mais antigo {{ dica("pendente_antigo") }}</div><div class="val">{% if pending_oldest_seconds is none %}nenhum{% else %}{{ pending_oldest_seconds // 60 }} min{% endif %}</div></div>
+  <div class="kpi {{ 'warn' if unknown_count }}"><div class="rot">Envios incertos {{ dica("envios_incertos") }}</div><div class="val">{{ unknown_count }}</div></div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h2>Uso de IA hoje {{ dica("uso_ia") }}</h2>
+    <form method="post" action="/system/ia/test" class="inline">
+      <button title="gasta 1 chamada da cadeia de analise">Testar IA de verdade</button>
+    </form>
+  </div>
+  <p class="hint">Só os modelos das cadeias em uso (análise e confirmação; o Groq entra na análise quando tem chave).</p>
+  {% include "_cotas.html" %}
+</div>
+
+<h3>Inteligência artificial</h3>
 <div class="grid">
-<div>
-<h2>IA</h2>
-<p>Fila pendente: <strong>{{ backlog }}</strong> | Falhas definitivas: {{ failed }}</p>
-<p>Cota de vendedores hoje: {{ seller_usage }}/{{ seller_limit }}<br>
-   Reserva para alertas: {{ seller_reserved }}<br>
-   Aguardando vendedor: {{ waiting_seller_count }}<br>
-   Pendente mais antigo: {% if pending_oldest_seconds is none %}nenhum{% else %}{{ pending_oldest_seconds // 60 }} min{% endif %}<br>
-   Envios incertos: {{ unknown_count }}</p>
-<table><tr><th>Modelo</th><th>Uso hoje</th></tr>
-{% for q in quotas %}<tr><td>{{ q.model }}</td><td>{{ q.used }}/{{ q.rpd }}</td></tr>
-{% else %}<tr><td colspan="2">nenhuma chave de IA configurada no .env</td></tr>{% endfor %}</table>
-<h2>Backups</h2>
-<form method="post" action="/system/backup"><button>Fazer backup agora</button></form>
-<ul>{% for b in backups %}<li>{{ b.name }}</li>{% endfor %}</ul>
-</div>
-<div>
-<h2>Configuracao de IA</h2>
-<form method="post" action="/system/ia">
-  <p><input name="gemini_api_key" placeholder="{{ 'chave configurada (deixe vazio para manter)' if gemini_key_set else 'chave da API do Gemini' }}" size="42">
-     <span class="badge">{{ origem_ia.gemini_api_key }}</span></p>
-  {% if gemini_key_set %}<p><label><input type="checkbox" name="limpar_gemini_api_key"> remover chave salva do Gemini</label></p>{% endif %}
-  <p><textarea name="gemini_analyze_models" rows="4" cols="70" placeholder="modelo:req_por_dia:segundos[:raciocinio], um por linha">{{ cfg.gemini_analyze_models | replace(",", ",\n") }}</textarea>
-     <span class="badge">{{ origem_ia.gemini_analyze_models }}</span><br>
-     <small>cadeia de analise (triagem): um modelo por linha, no formato modelo:req_por_dia:segundos_entre_chamadas[:raciocinio]. Raciocinio e opcional: minimal, low, medium ou high</small></p>
-  <p><textarea name="gemini_confirm_models" rows="4" cols="70" placeholder="modelo:req_por_dia:segundos[:raciocinio], um por linha">{{ cfg.gemini_confirm_models | replace(",", ",\n") }}</textarea>
-     <span class="badge">{{ origem_ia.gemini_confirm_models }}</span><br>
-     <small>cadeia de confirmacao (juiz premium), no mesmo formato. O Groq nao entra aqui</small></p>
-  <p><input name="groq_api_key" placeholder="{{ 'chave configurada (deixe vazio para manter)' if groq_key_set else 'chave da API do Groq' }}" size="42">
-     <span class="badge">{{ origem_ia.groq_api_key }}</span></p>
-  {% if groq_key_set %}<p><label><input type="checkbox" name="limpar_groq_api_key"> remover chave salva do Groq</label></p>{% endif %}
-  <p><input name="groq_model" value="{{ cfg.groq_model }}" placeholder="modelo do Groq" size="24">
-     <span class="badge">{{ origem_ia.groq_model }}</span></p>
-  <p><input name="groq_daily_budget" value="{{ cfg.groq_daily_budget }}" placeholder="orcamento diario" size="10">
-     <span class="badge">{{ origem_ia.groq_daily_budget }}</span>
-     <input name="groq_min_interval" value="{{ cfg.groq_min_interval }}" placeholder="intervalo minimo (s)" size="10">
-     <span class="badge">{{ origem_ia.groq_min_interval }}</span></p>
-  <p><input name="center_lat" value="{{ cfg.center_lat }}" placeholder="latitude do centro regional" size="16">
-     <span class="badge">{{ origem_ia.center_lat }}</span>
-     <input name="center_lon" value="{{ cfg.center_lon }}" placeholder="longitude do centro regional" size="16">
-     <span class="badge">{{ origem_ia.center_lon }}</span></p>
-  <p><button>Salvar</button></p>
-</form>
-<form method="post" action="/system/ia/test">
-  <p><button>Testar IA de verdade</button></p>
-</form>
-<h2>Telegram</h2>
-<form method="post" action="/system/telegram">
-  <p><label for="telegram_token">Token do bot</label><br>
-     <input id="telegram_token" name="telegram_token" placeholder="{{ 'token configurado (deixe vazio para manter)' if token_set else 'token do bot (crie no BotFather)' }}" size="42"></p>
-  <p><label for="telegram_chat_id">Chat do forum principal</label><br>
-     <input id="telegram_chat_id" name="telegram_chat_id" value="{{ telegram_chat_id }}" placeholder="chat id do forum principal" size="24"></p>
-  <p><label for="telegram_topic_id">Topico global</label><br>
-     <input id="telegram_topic_id" name="telegram_topic_id" value="{{ telegram_topic_id }}" placeholder="topico global" size="10"><br>
-     <span class="badge">vazio = raiz do grupo · destino de quem nao escolheu tópico proprio</span></p>
-  <p><label for="error_chat_id">Chat de ops (erros)</label><br>
-     <input id="error_chat_id" name="error_chat_id" value="{{ error_chat }}" placeholder="chat id do grupo de ERROS" size="24"></p>
-  <p><label for="error_topic_id">Topico de alarmes</label><br>
-     <input id="error_topic_id" name="error_topic_id" value="{{ error_topic_id }}" placeholder="topico de alarmes" size="10"><br>
-     <span class="badge">onde caem os avisos de erro/bloqueio</span></p>
-  <p><label for="rotina_topic_id">Topico de rotina</label><br>
-     <input id="rotina_topic_id" name="rotina_topic_id" value="{{ rotina_topic_id }}" placeholder="topico de rotina" size="10"><br>
-     <span class="badge">onde caem faxina de espaco e backlog de IA</span></p>
-  <p><button>Salvar</button></p>
-</form>
-<form method="post" action="/system/telegram/topico">
-  <p><button name="qual" value="error_topic_id">Criar topico de alarmes</button>
-     <button name="qual" value="rotina_topic_id">Criar topico de rotina</button>
-     <span class="badge">precisa do token e do chat de ops ja salvos, e do chat em modo forum</span></p>
-</form>
-<form method="post" action="/system/telegram/test">
-  <p><input name="chat_id" placeholder="chat id (vazio = grupo de erros)" size="24">
-     <button>Enviar mensagem de teste</button></p>
-</form>
-<h2>Envios incertos</h2>
-<table>{% for n in uncertain_notifications %}<tr><td>{{ n.created_at.strftime("%d/%m %H:%M") }}</td><td>{{ n.chat_id }}</td><td>{{ n.text }}</td><td>
-  <form method="post" action="/system/notifications/{{ n.id }}/resolve">
-    <button name="action" value="mark_sent">Marcar como enviado</button>
+  <form class="card" method="post" action="/system/ia" data-secao="Gemini">
+    <h2>Gemini</h2>
+    {{ campo("gemini_api_key", "Chave da API do Gemini", cfg.gemini_api_key, origem_ia.gemini_api_key, origem_bruta.gemini_api_key, segredo=true) }}
+    {% if origem_bruta.gemini_api_key == "painel" %}
+    <label class="check"><input type="checkbox" name="limpar_gemini_api_key"> apagar a chave gravada no painel (volta a valer a do .env, se houver)</label>
+    {% endif %}
+    {{ cadeia("gemini_analyze_models", "Cadeia de análise (triagem)", cfg.gemini_analyze_models,
+              "Um modelo por linha: modelo:req_por_dia:segundos_entre_chamadas[:raciocinio]. Raciocinio e opcional: minimal, low, medium ou high.", "cadeia_analise") }}
+    {{ cadeia("gemini_confirm_models", "Cadeia de confirmação (juiz premium)", cfg.gemini_confirm_models,
+              "Mesmo formato. O Groq nao entra aqui.", "cadeia_confirmacao") }}
+    {{ rodape("Salvar Gemini", "chave do Gemini e as duas cadeias") }}
   </form>
-  <form method="post" action="/system/notifications/{{ n.id }}/resolve">
-    <button name="action" value="retry">Tentar enviar novamente</button>
-  </form>
-</td></tr>
-{% else %}<tr><td>nenhum envio incerto</td></tr>{% endfor %}</table>
-<h2>Ultimos avisos operacionais</h2>
-<table>{% for n in ops %}<tr><td>{{ n.created_at.strftime("%d/%m %H:%M") }}</td><td>
-{# n.text ja chega escapado pelos escritores em app/telegram.py (contrato de pre-escape), por isso o safe #}
-{{ n.text | safe }}</td><td><span class="badge">{{ n.status }}</span></td></tr>
-{% else %}<tr><td>nenhum aviso</td></tr>{% endfor %}</table>
+
+  <div>
+    <form class="card" method="post" action="/system/ia" data-secao="Groq">
+      <h2>Groq {{ dica("groq") }}</h2>
+      {{ campo("groq_api_key", "Chave da API do Groq", cfg.groq_api_key, origem_ia.groq_api_key, origem_bruta.groq_api_key, segredo=true) }}
+      {% if origem_bruta.groq_api_key == "painel" %}
+      <label class="check"><input type="checkbox" name="limpar_groq_api_key"> apagar a chave gravada no painel</label>
+      {% endif %}
+      {{ campo("groq_model", "Modelo", cfg.groq_model, origem_ia.groq_model, origem_bruta.groq_model) }}
+      <div class="campos">
+        {{ campo("groq_daily_budget", "Orçamento diário", cfg.groq_daily_budget, origem_ia.groq_daily_budget, origem_bruta.groq_daily_budget) }}
+        {{ campo("groq_min_interval", "Intervalo mínimo (s)", cfg.groq_min_interval, origem_ia.groq_min_interval, origem_bruta.groq_min_interval) }}
+      </div>
+      {{ rodape("Salvar Groq", "chave, modelo, orçamento e intervalo do Groq") }}
+    </form>
+
+    <form class="card" method="post" action="/system/ia" data-secao="Centro regional">
+      <h2>Centro regional {{ dica("centro") }}</h2>
+      <div class="campos">
+        {{ campo("center_lat", "Latitude", cfg.center_lat, origem_ia.center_lat, origem_bruta.center_lat) }}
+        {{ campo("center_lon", "Longitude", cfg.center_lon, origem_ia.center_lon, origem_bruta.center_lon) }}
+      </div>
+      {{ rodape("Salvar centro", "latitude e longitude") }}
+    </form>
+  </div>
 </div>
+
+<h3>Telegram</h3>
+<div class="grid">
+  <form class="card" method="post" action="/system/telegram" data-secao="Telegram: bot e grupo principal">
+    <h2>Bot e grupo principal</h2>
+    {% set t = telegram %}
+    {{ campo("telegram_token", "Token do bot", t.telegram_token.valor, t.telegram_token.origem, "painel" if t.telegram_token.valor else none, ajuda="Em branco nao apaga o token salvo.", segredo=true, chave_dica="token_bot") }}
+    {{ campo("telegram_chat_id", "Chat do forum principal", t.telegram_chat_id.valor, t.telegram_chat_id.origem, "painel" if t.telegram_chat_id.valor else none, chave_dica="chat_principal") }}
+    {{ campo("telegram_topic_id", "Topico global", t.telegram_topic_id.valor, t.telegram_topic_id.origem, "painel" if t.telegram_topic_id.valor else none, chave_dica="topico_global") }}
+    {{ rodape("Salvar bot e grupo", "token, chat principal e tópico global") }}
+  </form>
+
+  <div>
+    <form class="card" method="post" action="/system/telegram" data-secao="Telegram: chat de ops">
+      <h2>Chat de ops {{ dica("chat_ops") }}</h2>
+      {{ campo("error_chat_id", "Chat de ops (erros)", t.error_chat_id.valor, t.error_chat_id.origem, "painel" if t.error_chat_id.valor else none) }}
+      <div class="campos">
+        {{ campo("error_topic_id", "Topico de alarmes", t.error_topic_id.valor, t.error_topic_id.origem, "painel" if t.error_topic_id.valor else none, chave_dica="topico_alarmes") }}
+        {{ campo("rotina_topic_id", "Topico de rotina", t.rotina_topic_id.valor, t.rotina_topic_id.origem, "painel" if t.rotina_topic_id.valor else none, chave_dica="topico_rotina") }}
+      </div>
+      {{ rodape("Salvar chat de ops", "chat de ops e os dois tópicos") }}
+    </form>
+
+    <div class="card">
+      <h2>Ações do Telegram</h2>
+      <form method="post" action="/system/telegram/topico" class="acoes">
+        <button name="qual" value="error_topic_id">Criar topico de alarmes</button>
+        <button name="qual" value="rotina_topic_id">Criar topico de rotina</button>
+      </form>
+      <p class="ajuda">Precisa do token e do chat de ops já salvos, e do chat em modo fórum.</p>
+      <form method="post" action="/system/telegram/test" class="com-botao" style="margin-top:12px">
+        <input name="chat_id" placeholder="chat id (vazio = grupo de erros)">
+        <button>Enviar mensagem de teste</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<h3>Operação</h3>
+<div class="grid">
+  <div class="card">
+    <div class="card-head"><h2>Envios incertos {{ dica("envios_incertos") }}</h2><span class="badge {{ 'warn' if uncertain_notifications }}">{{ uncertain_notifications|length }}</span></div>
+    <div class="table-wrap">
+    <table><tbody>
+    {% for n in uncertain_notifications %}<tr>
+      <td class="mono">{{ n.created_at.strftime("%d/%m %H:%M") }}</td>
+      <td class="mono">{{ n.chat_id }}</td>
+      <td>{{ n.text }}</td>
+      <td><div class="acoes">
+        <form method="post" action="/system/notifications/{{ n.id }}/resolve">
+          <button class="pequeno" name="action" value="mark_sent">Marcar como enviado</button>
+        </form>
+        <form method="post" action="/system/notifications/{{ n.id }}/resolve">
+          <button class="pequeno" name="action" value="retry">Tentar enviar novamente</button>
+        </form>
+      </div></td>
+    </tr>
+    {% else %}<tr><td class="vazio">nenhum envio incerto</td></tr>{% endfor %}
+    </tbody></table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Ultimos avisos operacionais {{ dica("avisos_ops") }}</h2>
+    <div class="table-wrap">
+    <table><tbody>
+    {% for n in ops %}<tr>
+      <td class="mono" style="white-space:nowrap">{{ n.created_at.strftime("%d/%m %H:%M") }}</td>
+      <td>{# n.text ja chega escapado pelos escritores em app/telegram.py (contrato de pre-escape), por isso o safe #}
+      {{ n.text | safe }}</td>
+      <td><span class="badge {{ 'ok' if n.status == 'sent' else ('bad' if n.status in ('failed', 'delivery_unknown') else '') }}">{{ n.status }}</span></td>
+    </tr>
+    {% else %}<tr><td class="vazio">nenhum aviso</td></tr>{% endfor %}
+    </tbody></table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Espaço em disco {{ dica("espaco") }}</h2>
+    <p class="hint">Só leitura aqui: muda pelo banco ou pelo ambiente do contêiner.</p>
+    <table class="kv"><tbody>
+    {% for e in espaco_cfg %}
+    <tr><th>{{ e.rotulo }}</th><td class="num">{{ e.valor }}</td><td>{{ origem(e.origem, e.bruto) }} <span class="meta mono">{{ e.env }}</span></td></tr>
+    {% endfor %}
+    </tbody></table>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>Backups {{ dica("backups") }}</h2>
+      <form method="post" action="/system/backup" class="inline"><button>Fazer backup agora</button></form>
+    </div>
+    <ul class="limpa">{% for b in backups %}<li>{{ b.name }}</li>{% else %}<li class="vazio-msg">nenhum backup ainda</li>{% endfor %}</ul>
+  </div>
 </div>
 {% endblock %}

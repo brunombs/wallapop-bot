@@ -1,37 +1,63 @@
 {% extends "base.html" %}
+{% block titulo %}Anúncios{% endblock %}
+{% macro score_badge(a) -%}
+{% if a and a.score is not none %}<span class="score {{ 'hot' if a.score >= 85 else ('good' if a.score >= 70 else 'meh') }}">{{ a.score }}</span>
+{%- else %}<span class="badge">sem analise</span>{% endif %}
+{%- endmacro %}
 {% block content %}
-<h1>Anuncios</h1>
-<form method="get" action="/listings">
-  <select name="search_id">
-    <option value="0">todas as buscas</option>
-    {% for s in searches %}<option value="{{ s.id }}" {% if s.id == search_id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
-  </select>
-  <select name="status">
-    <option value="">qualquer status</option>
-    <option value="active" {% if status == "active" %}selected{% endif %}>ativos</option>
-    <option value="gone" {% if status == "gone" %}selected{% endif %}>vendidos/removidos</option>
-  </select>
-  score minimo <input name="min_score" type="number" value="{{ min_score or '' }}" style="width:70px">
-  <input name="q" placeholder="filtrar por titulo" value="{{ q }}">
-  <button>Filtrar</button>
+<div class="page-head">
+  <div>
+    <h1>Anúncios</h1>
+    <p class="sub">{{ rows|length }} resultado(s){{ " (mostrando os 200 mais recentes)" if rows|length >= 200 }}.</p>
+  </div>
+</div>
+
+<form method="get" action="/listings" class="card filtros">
+  <div class="campo"><label for="f-busca">Busca</label>
+    <select id="f-busca" name="search_id">
+      <option value="0">todas as buscas</option>
+      {% for s in searches %}<option value="{{ s.id }}" {% if s.id == search_id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select></div>
+  <div class="campo"><label for="f-status">Status</label>
+    <select id="f-status" name="status">
+      <option value="">qualquer status</option>
+      <option value="active" {% if status == "active" %}selected{% endif %}>ativos</option>
+      <option value="gone" {% if status == "gone" %}selected{% endif %}>vendidos/removidos</option>
+    </select></div>
+  <div class="campo curto"><label for="f-score">Score mín.</label>
+    <input id="f-score" name="min_score" type="number" value="{{ min_score or '' }}"></div>
+  <div class="campo"><label for="f-q">Título</label>
+    <input id="f-q" name="q" placeholder="filtrar por título" value="{{ q }}"></div>
+  <button class="primario">Filtrar</button>
+  {% if search_id or status or min_score or q %}<a class="btn" href="/listings">Limpar</a>{% endif %}
 </form>
+
+<div class="card" style="padding:6px 8px">
+<div class="table-wrap">
 <table>
-<tr><th></th><th>Titulo</th><th>Preco</th><th>Score</th><th>Status</th><th>Visto em</th></tr>
+<thead><tr><th></th><th>Título</th><th class="num">Preço</th><th>Score {{ dica("score") }}</th><th>Status</th><th>Visto em</th></tr></thead>
+<tbody>
 {% for listing, analysis in rows %}
 <tr>
-  <td>{% if listing.image_url %}<img class="thumb" src="{{ listing.image_url }}" loading="lazy">{% endif %}</td>
-  <td><a href="/listings/{{ listing.id }}">{{ listing.title }}</a>
-      {% if listing.reserved %}<span class="badge">reservado</span>{% endif %}
+  <td style="width:68px">{% if listing.image_url %}<img class="thumb" src="{{ listing.image_url }}" loading="lazy" alt="">{% else %}<div class="thumb-vazia"></div>{% endif %}</td>
+  <td><a href="/listings/{{ listing.id }}"><strong>{{ listing.title }}</strong></a>
+      <div class="meta" style="margin-top:4px">
+      {% if listing.reserved %}<span class="badge warn">reservado</span>{% endif %}
       {% if listing.discarded %}<span class="badge">descartado</span>{% endif %}
-      {% if listing.id in dropped %}<span class="badge">queda de preco</span>{% endif %}</td>
-  <td>{{ "%.0f"|format(listing.price) }}€</td>
-  <td>{% if analysis and analysis.score is not none %}
-        <span class="score {{ 'hot' if analysis.score >= 85 else ('good' if analysis.score >= 70 else 'meh') }}">{{ analysis.score }}</span>
-        {% if not analysis.deal_confirmed %}<span class="badge">nao conf.</span>{% endif %}
-      {% else %}<span class="badge">sem analise</span>{% endif %}</td>
-  <td>{{ listing.status }}</td>
-  <td>{{ listing.first_seen_at.strftime("%d/%m %H:%M") }}</td>
+      {% if listing.id in dropped %}<span class="badge info">queda de preco {{ dica("queda_preco") }}</span>{% endif %}
+      {% if listing.city %}<span>{{ listing.city }}</span>{% endif %}
+      </div></td>
+  <td class="num"><strong>{{ "%.0f"|format(listing.price) }}€</strong></td>
+  <td>{{ score_badge(analysis) }}
+      {% if analysis and analysis.score is not none and not analysis.deal_confirmed %}<span class="badge">nao conf. {{ dica("nao_conf") }}</span>{% endif %}</td>
+  <td>{% if listing.status == "active" %}<span class="badge ok">ativo</span>{% else %}<span class="badge">{{ listing.status }}</span>{% endif %}</td>
+  <td class="mono">{{ listing.first_seen_at.strftime("%d/%m %H:%M") }}</td>
 </tr>
+{% else %}
+<tr><td colspan="6" class="vazio">Nenhum anúncio com esses filtros.</td></tr>
 {% endfor %}
+</tbody>
 </table>
+</div>
+</div>
 {% endblock %}

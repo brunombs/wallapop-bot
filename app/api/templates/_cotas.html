@@ -1,0 +1,22 @@
+{# Tabela de uso de IA hoje. Espera `quotas` (lista de dicts de _cotas_das_cadeias)
+   e, opcionalmente, `erro_cadeia`. Compartilhada por /system e /status. #}
+{% if erro_cadeia %}<p class="erro-txt">Cadeia invalida no banco: {{ erro_cadeia }}</p>{% endif %}
+<div class="table-wrap">
+<table>
+<thead><tr><th>Modelo</th><th>Cadeia {{ dica("cadeia") }}</th><th class="num">Uso hoje</th><th style="width:30%">Barra</th><th>Dia vigente (fuso do provedor)</th></tr></thead>
+<tbody>
+{% for q in quotas %}
+{% set pct = ((100 * q.used / q.rpd) | round(0) | int) if q.rpd else 0 %}
+<tr>
+  <td><span class="mono">{{ q.model }}</span>
+    <div class="meta">{{ q.provider }} · {{ q.interval_s|round(1) }}s entre chamadas{% if q.pensamento %} · raciocinio {{ q.pensamento }}{% endif %}</div></td>
+  <td>{% for c in q.cadeias %}<span class="badge {{ 'info' if c == 'analise' else ('warn' if c == 'confirmacao' else '') }}">{{ c }}</span> {% endfor %}</td>
+  <td class="num">{{ q.used }}/{{ q.rpd }}</td>
+  <td><div class="barra {{ 'bad' if pct >= 100 else ('warn' if pct >= 80) }}" title="{{ pct }}%"><span style="width:{{ [pct, 100]|min }}%"></span></div>
+      <div class="meta">{{ pct }}%</div></td>
+  <td class="mono">{{ q.dia }}</td>
+</tr>
+{% else %}<tr><td colspan="5" class="vazio">nenhuma chave de IA configurada</td></tr>{% endfor %}
+</tbody>
+</table>
+</div>

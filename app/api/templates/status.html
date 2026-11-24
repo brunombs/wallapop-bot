@@ -1,98 +1,153 @@
 {% extends "base.html" %}
+{% block titulo %}Status{% endblock %}
+{% macro contagem(titulo, dados, vazio, rotulo="Motivo", chave_dica="") -%}
+<div class="card">
+  <div class="card-head"><h2>{{ titulo }} {% if chave_dica %}{{ dica(chave_dica) }}{% endif %}</h2><span class="badge">Total: <strong>{{ dados.total }}</strong></span></div>
+  <table><thead><tr><th>{{ rotulo }}</th><th class="num">Quantos</th></tr></thead><tbody>
+  {% for motivo, quantos in dados.top %}<tr><td>{{ motivo }}</td><td class="num">{{ quantos }}</td></tr>
+  {% else %}<tr><td colspan="2" class="vazio">{{ vazio }}</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{%- endmacro %}
 {% block content %}
-<h1>Status</h1>
+<div class="page-head">
+  <div>
+    <h1>Status</h1>
+    <p class="sub">Só leitura: o que o worker, as filas, as cotas e o banco estão fazendo agora.</p>
+  </div>
+</div>
 
-<h2>Worker</h2>
-<p>Heartbeat:
-{% if heartbeat_idade_s is not none %}ha {{ heartbeat_idade_s }}s{% else %}nunca rodou{% endif %}
-| processo {{ "vivo" if worker_vivo else "sem worker (rotas em modo teste ou processo parado)" }}</p>
-<table>
-<tr><th>Fila</th><th>Pendentes</th><th>Mais velho</th></tr>
-<tr><td>IA</td><td>{{ fila.ia_pendentes }}</td>
-    <td>{{ fila.ia_mais_velha.strftime("%d/%m %H:%M") if fila.ia_mais_velha else "-" }}</td></tr>
-<tr><td>Telegram</td><td>{{ fila.tg_pendentes }}</td>
-    <td>{{ fila.tg_mais_velha.strftime("%d/%m %H:%M") if fila.tg_mais_velha else "-" }}</td></tr>
-</table>
+<div class="kpis">
+  <div class="kpi {{ 'bad' if heartbeat_idade_s is none or heartbeat_idade_s > 120 }}">
+    <div class="rot">Heartbeat {{ dica("heartbeat") }}</div>
+    <div class="val">{% if heartbeat_idade_s is not none %}ha {{ heartbeat_idade_s }}s{% else %}nunca rodou{% endif %}</div>
+  </div>
+  <div class="kpi {{ 'bad' if not worker_vivo }}">
+    <div class="rot">Worker {{ dica("worker") }}</div>
+    <div class="val" style="font-size:15px">{{ "vivo" if worker_vivo else "sem worker (rotas em modo teste ou processo parado)" }}</div>
+  </div>
+  <div class="kpi {{ 'warn' if fila.ia_pendentes > 50 }}">
+    <div class="rot">Fila de IA {{ dica("fila_ia") }}</div>
+    <div class="val">{{ fila.ia_pendentes }} <small>{{ "desde " ~ fila.ia_mais_velha.strftime("%d/%m %H:%M") if fila.ia_mais_velha else "" }}</small></div>
+  </div>
+  <div class="kpi {{ 'warn' if fila.tg_pendentes > 10 }}">
+    <div class="rot">Fila do Telegram {{ dica("fila_telegram") }}</div>
+    <div class="val">{{ fila.tg_pendentes }} <small>{{ "desde " ~ fila.tg_mais_velha.strftime("%d/%m %H:%M") if fila.tg_mais_velha else "" }}</small></div>
+  </div>
+  <div class="kpi {{ 'bad' if freio.critico else ('warn' if freio.ativo) }}">
+    <div class="rot">Autofreio {{ dica("autofreio") }}</div>
+    <div class="val">{{ freio.fator }}% <small>{{ ("critico" if freio.critico else "ativo") if freio.ativo else "sem freio" }}</small></div>
+  </div>
+</div>
 
-<h2>Buscas</h2>
-<table>
-<tr><th>Nome</th><th>Ultima incremental</th><th>Ultima completa</th>
-    <th>Bloqueio</th><th>Total remoto</th><th>Retomada</th><th>Vazias seguidas</th></tr>
-{% for b in buscas %}
-<tr>
-  <td>{{ b.nome }}{{ "" if b.ativa else " (pausada)" }}</td>
-  <td>{{ b.ultima_incremental.strftime("%d/%m %H:%M") if b.ultima_incremental else "nunca" }}</td>
-  <td>{{ b.ultima_completa.strftime("%d/%m %H:%M") if b.ultima_completa else "nunca" }}</td>
-  <td>{% if b.bloqueada %}<span class="badge">bloqueada, nivel {{ b.block_level }}, ate {{ b.blocked_until.strftime("%d/%m %H:%M") }}</span>
-      {% elif b.block_level %}nivel {{ b.block_level }} (liberada){% else %}livre{% endif %}</td>
-  <td>{{ b.total_remoto if b.total_remoto is not none else "?" }}</td>
-  <td>{{ "parcial em retomada" if b.retomada_parcial else "-" }}</td>
-  <td>{{ b.vazias_seguidas }}</td>
-</tr>
-{% else %}<tr><td colspan="7">nenhuma busca cadastrada</td></tr>{% endfor %}
-</table>
+<div class="card">
+  <h2>Buscas</h2>
+  <div class="table-wrap">
+  <table>
+  <thead><tr><th>Nome</th><th>Ultima incremental {{ dica("ultima_incremental") }}</th><th>Ultima completa {{ dica("ultima_completa") }}</th>
+      <th>Bloqueio {{ dica("bloqueio") }}</th><th class="num">Total remoto {{ dica("total_remoto") }}</th><th>Retomada {{ dica("retomada") }}</th><th class="num">Vazias seguidas {{ dica("vazias_seguidas") }}</th></tr></thead>
+  <tbody>
+  {% for b in buscas %}
+  <tr>
+    <td>{{ b.nome }}{% if not b.ativa %} <span class="badge warn">pausada</span>{% endif %}</td>
+    <td class="mono">{{ b.ultima_incremental.strftime("%d/%m %H:%M") if b.ultima_incremental else "nunca" }}</td>
+    <td class="mono">{{ b.ultima_completa.strftime("%d/%m %H:%M") if b.ultima_completa else "nunca" }}</td>
+    <td>{% if b.bloqueada %}<span class="badge bad">bloqueada, nivel {{ b.block_level }}, ate {{ b.blocked_until.strftime("%d/%m %H:%M") }}</span>
+        {% elif b.block_level %}<span class="badge warn">nivel {{ b.block_level }} (liberada)</span>{% else %}<span class="badge ok">livre</span>{% endif %}</td>
+    <td class="num">{{ b.total_remoto if b.total_remoto is not none else "?" }}</td>
+    <td>{{ "parcial em retomada" if b.retomada_parcial else "-" }}</td>
+    <td class="num {{ 'alerta-txt' if b.vazias_seguidas >= 3 }}">{{ b.vazias_seguidas }}</td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="vazio">nenhuma busca cadastrada</td></tr>{% endfor %}
+  </tbody>
+  </table>
+  </div>
+</div>
 
-<h2>Cotas de IA</h2>
-<table>
-<tr><th>Modelo</th><th>Uso hoje</th><th>Barra</th><th>Dia vigente (fuso do provedor)</th></tr>
-{% for q in quotas %}
-<tr>
-  <td>{{ q.model }}</td>
-  <td>{{ q.used }}/{{ q.rpd }}</td>
-  <td>{{ ((100 * q.used / q.rpd) | round(0) | int) if q.rpd else 0 }}%</td>
-  <td>{{ q.dia }}</td>
-</tr>
-{% else %}<tr><td colspan="4">nenhuma chave de IA configurada</td></tr>{% endfor %}
-</table>
+<div class="card">
+  <h2>Perfis {{ dica("saude_perfil") }}</h2>
+  <p class="hint">Obs.: desde 24/11 a aba Perfis saiu e a saúde de cada perfil fica aqui. Para criar ou remover um perfil, mude o código (vira código, com testes).</p>
+  <div class="table-wrap">
+  <table>
+  <thead><tr><th>Perfil</th><th class="num">Buscas ativas</th><th class="num">Coletados</th><th class="num">Analisados</th>
+      <th class="num">Com chave</th><th class="num">Com referência</th><th class="num">Cortados pelo título</th></tr></thead>
+  <tbody>
+  {% for p in perfis %}
+  <tr>
+    <td>{{ p.nome }}{% if p.mudo %} <span class="badge bad">mudo</span>{% endif %}
+      {% for erro in p.erros %}<br><span class="erro-txt">{{ erro }}</span>{% endfor %}</td>
+    <td class="num">{{ p.buscas }}</td>
+    <td class="num">{{ p.coletados }}</td>
+    <td class="num">{{ p.analisados }}</td>
+    <td class="num">{{ p.com_chave }}</td>
+    <td class="num">{{ p.com_referencia }}</td>
+    <td class="num">{{ p.sem_palavra }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+  </table>
+  </div>
+</div>
 
-<h2>Autofreio</h2>
-<p>Fator atual: <strong>{{ freio.fator }}%</strong>
-{% if freio.ativo %}<span class="badge">{{ "critico" if freio.critico else "ativo" }}</span>{% else %}<span class="badge">sem freio</span>{% endif %}
-| desde {{ freio.desde or "-" }}</p>
-<table>
-<tr><th>Teto</th><th>Configurado</th><th>Efetivo</th></tr>
-<tr><td>Paginas/dia</td><td>{{ freio.teto_paginas_dia_configurado }}</td><td>{{ freio.teto_paginas_dia_efetivo }}</td></tr>
-<tr><td>Paginas/hora</td><td>{{ freio.teto_paginas_hora_configurado }}</td><td>{{ freio.teto_paginas_hora_efetivo }}</td></tr>
-<tr><td>Detalhes/dia</td><td>{{ freio.teto_detalhes_dia_configurado }}</td><td>{{ freio.teto_detalhes_dia_efetivo }}</td></tr>
-</table>
+<div class="card">
+  <h2>Cotas de IA {{ dica("uso_ia") }}</h2>
+  <p class="hint">Só os modelos das cadeias em uso agora.</p>
+  {% include "_cotas.html" %}
+</div>
 
-<h2>Silencio contavel (ADR 0024/0029)</h2>
+<div class="card" style="max-width:620px">
+  <h2>Autofreio {{ dica("autofreio") }}</h2>
+  <p class="hint">Fator atual: <strong>{{ freio.fator }}%</strong> · desde {{ freio.desde or "-" }}</p>
+  <table>
+  <thead><tr><th>Teto</th><th class="num">Configurado</th><th class="num">Efetivo</th></tr></thead>
+  <tbody>
+  <tr><td>Paginas/dia</td><td class="num">{{ freio.teto_paginas_dia_configurado }}</td><td class="num">{{ freio.teto_paginas_dia_efetivo }}</td></tr>
+  <tr><td>Paginas/hora</td><td class="num">{{ freio.teto_paginas_hora_configurado }}</td><td class="num">{{ freio.teto_paginas_hora_efetivo }}</td></tr>
+  <tr><td>Detalhes/dia</td><td class="num">{{ freio.teto_detalhes_dia_configurado }}</td><td class="num">{{ freio.teto_detalhes_dia_efetivo }}</td></tr>
+  </tbody>
+  </table>
+</div>
 
-<h3>Recusas por motivo</h3>
-<p>Total: <strong>{{ recusas.total }}</strong></p>
-<table><tr><th>Motivo</th><th>Quantos</th></tr>
-{% for motivo, quantos in recusas.top %}<tr><td>{{ motivo }}</td><td>{{ quantos }}</td></tr>
-{% else %}<tr><td colspan="2">nenhuma recusa registrada</td></tr>{% endfor %}</table>
+<h3>Silencio contavel {{ dica("silencio") }}</h3>
+<div class="grid">
+  {{ contagem("Recusas por motivo", recusas, "nenhuma recusa registrada", chave_dica="recusas") }}
+  {{ contagem("Fora de catalogo (unknown por valor)", fora_catalogo, "nenhum", "Valor", "fora_catalogo") }}
+  <div class="card">
+    <h2>Anuncios sem chave, por perfil {{ dica("sem_chave") }}</h2>
+    <table><thead><tr><th>Perfil</th><th class="num">Quantos</th></tr></thead><tbody>
+    {% for linha in sem_chave %}<tr><td>{{ linha.perfil }}</td><td class="num">{{ linha.quantos }}</td></tr>
+    {% else %}<tr><td colspan="2" class="vazio">nenhum</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  <div class="card">
+    <h2>Alertas entregues: com/sem juiz premium {{ dica("juiz") }}</h2>
+    <div class="kpis" style="margin:0">
+      <div class="kpi"><div class="rot">Com juiz (premium)</div><div class="val">{{ juiz.premium }}</div></div>
+      <div class="kpi {{ 'warn' if juiz.sem_juiz }}"><div class="rot">Sem juiz (fail-open)</div><div class="val">{{ juiz.sem_juiz }}</div></div>
+      <div class="kpi"><div class="rot">Nao registrado</div><div class="val">{{ juiz.nao_registrado }}</div></div>
+    </div>
+  </div>
+  {{ contagem("Vetos premium por motivo", vetos, "nenhum veto registrado", chave_dica="vetos") }}
+</div>
 
-<h3>Fora de catalogo (unknown por valor)</h3>
-<p>Total: <strong>{{ fora_catalogo.total }}</strong></p>
-<table><tr><th>Valor</th><th>Quantos</th></tr>
-{% for valor, quantos in fora_catalogo.top %}<tr><td>{{ valor }}</td><td>{{ quantos }}</td></tr>
-{% else %}<tr><td colspan="2">nenhum</td></tr>{% endfor %}</table>
-
-<h3>Anuncios sem chave, por perfil</h3>
-<table><tr><th>Perfil</th><th>Quantos</th></tr>
-{% for linha in sem_chave %}<tr><td>{{ linha.perfil }}</td><td>{{ linha.quantos }}</td></tr>
-{% else %}<tr><td colspan="2">nenhum</td></tr>{% endfor %}</table>
-
-<h3>Alertas entregues: com/sem juiz premium</h3>
-<table><tr><th>Com juiz (premium)</th><th>Sem juiz (fail-open)</th><th>Nao registrado</th></tr>
-<tr><td>{{ juiz.premium }}</td><td>{{ juiz.sem_juiz }}</td><td>{{ juiz.nao_registrado }}</td></tr>
-</table>
-
-<h3>Vetos premium por motivo</h3>
-<p>Total: <strong>{{ vetos.total }}</strong></p>
-<table><tr><th>Motivo</th><th>Quantos</th></tr>
-{% for motivo, quantos in vetos.top %}<tr><td>{{ motivo }}</td><td>{{ quantos }}</td></tr>
-{% else %}<tr><td colspan="2">nenhum veto registrado</td></tr>{% endfor %}</table>
-
-<h2>Banco</h2>
-<p>Medido em {{ banco.medido_em }} | faixa <span class="badge">{{ banco.faixa }}</span>
-| {{ (banco.banco_bytes / 1048576) | round(1) }} MB de {{ (banco.teto_bytes / 1048576) | round(0) | int }} MB</p>
-<p>Ultima poda: {{ banco.ultima_poda or "nunca" }}
-| ultima retencao: {{ banco.ultima_retencao or "nunca" }}
-| ultima passagem do teto: {{ banco.ultima_passagem_do_teto or "nunca" }}</p>
-<table><tr><th>Tabela</th><th>MB</th><th>Linhas</th></tr>
-{% for t in banco.tabelas %}<tr><td>{{ t.tabela }}</td><td>{{ (t.bytes / 1048576) | round(2) }}</td><td>{{ t.linhas }}</td></tr>
-{% else %}<tr><td colspan="3">quebra por tabela indisponivel (dbstat ausente)</td></tr>{% endfor %}</table>
+<div class="card">
+  <div class="card-head">
+    <h2>Banco {{ dica("banco") }}</h2>
+    <span class="badge {{ 'ok' if banco.faixa == 'ok' else ('bad' if banco.faixa == 'alerta' else 'warn') }}">{{ banco.faixa }}</span>
+  </div>
+  {% set pct_banco = ((100 * banco.banco_bytes / banco.teto_bytes) | round(0) | int) if banco.teto_bytes else 0 %}
+  <p>{{ (banco.banco_bytes / 1048576) | round(1) }} MB de {{ (banco.teto_bytes / 1048576) | round(0) | int }} MB · medido em {{ banco.medido_em }}</p>
+  <div class="barra {{ 'bad' if pct_banco >= 90 else ('warn' if pct_banco >= 75) }}" style="margin-bottom:12px"><span style="width:{{ [pct_banco, 100]|min }}%"></span></div>
+  <div class="meta" style="margin-bottom:12px">
+    <span>Ultima poda <b>{{ banco.ultima_poda or "nunca" }}</b></span>
+    <span>ultima retencao <b>{{ banco.ultima_retencao or "nunca" }}</b></span>
+    <span>ultima passagem do teto <b>{{ banco.ultima_passagem_do_teto or "nunca" }}</b></span>
+  </div>
+  <div class="table-wrap">
+  <table><thead><tr><th>Tabela</th><th class="num">MB</th><th class="num">Linhas</th></tr></thead><tbody>
+  {% for t in banco.tabelas %}<tr><td class="mono">{{ t.tabela }}</td><td class="num">{{ (t.bytes / 1048576) | round(2) }}</td><td class="num">{{ t.linhas }}</td></tr>
+  {% else %}<tr><td colspan="3" class="vazio">quebra por tabela indisponivel (dbstat ausente)</td></tr>{% endfor %}
+  </tbody></table>
+  </div>
+</div>
 {% endblock %}
