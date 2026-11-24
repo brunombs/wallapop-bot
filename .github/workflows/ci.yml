@@ -15,11 +15,13 @@ concurrency:
 jobs:
   testes:
     name: Testes
-    # amd64, e nao outra arquitetura: curl_cffi (que o Wallapop tambem usa,
-    # igual ao OLX) embrulha uma libcurl compilada POR ARQUITETURA. Rodar em
-    # aarch64 e servir em x86_64 exercitaria codigo de maquina que a
-    # producao nunca executa.
-    runs-on: [self-hosted, amd64]
+    # arm64, porque e a arquitetura da producao (VPS arm64, desde
+    # 04/09/2026): curl_cffi embrulha uma libcurl compilada POR ARQUITETURA,
+    # entao testar em outra exercitaria codigo de maquina que a producao
+    # nunca executa. Ate 24/11/2026 isto pedia amd64 (a servidor-amd64), que
+    # ficou desligada e deixava o CI na fila para sempre. Se a producao
+    # voltar para o servidor amd64, esta linha volta junto.
+    runs-on: [self-hosted, arm64]
     steps:
       - uses: actions/checkout@v4
 

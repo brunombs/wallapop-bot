@@ -4,6 +4,17 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  # Botao "Run workflow" na aba Actions: publica UMA arquitetura sob demanda.
+  # Existe para o -amd64 (ver o comentario da matriz). Ele constroi o commit
+  # na PONTA do ramo ou da etiqueta escolhida; para um commit antigo, crie
+  # antes um ramo apontando para ele.
+  workflow_dispatch:
+    inputs:
+      arquitetura:
+        description: "Arquitetura a publicar"
+        type: choice
+        options: [amd64, arm64]
+        default: amd64
 
 env:
   REGISTRY: ghcr.io
@@ -26,13 +37,20 @@ jobs:
     # FICA - o apelido da maquina: `arm64`, e nao `vps`. E a decisao 4 da
     # spec da Fase 7a, e ela e o que faz a matriz caber aqui sem reescrever
     # nada: bastou trocar o valor fixo pela variavel.
+    #
+    # Desde 24/11/2026 o push publica SO o arm64. O -amd64 de todo commit
+    # dependia do runner da servidor-amd64, que ficou desligada: o trabalho
+    # amd64 passava 24 h na fila e o run inteiro terminava "cancelado",
+    # mesmo com o arm64 publicado. O amd64 agora sai pelo botao manual
+    # (workflow_dispatch acima). Voltar para o servidor amd64 ja exige o servidor amd64 ligada,
+    # e com ela ligada o build e um clique - o que se perdeu foi so ter a
+    # imagem pronta antes.
     strategy:
-      # Uma arquitetura que falha nao cancela a outra: com fail-fast, um erro
-      # so de dependencia no arm64 apagaria tambem o amd64 que ja ia sair, e
-      # a apolice de reversao (ver o comentario do sufixo) morreria junto.
+      # Uma arquitetura que falha nao cancela a outra, caso a matriz volte a
+      # ter duas.
       fail-fast: false
       matrix:
-        arch: [amd64, arm64]
+        arch: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.arquitetura) || '["arm64"]') }}
 
     runs-on: [self-hosted, "${{ matrix.arch }}"]
 
@@ -69,13 +87,9 @@ jobs:
           # maquinas, porque cada uma completa a etiqueta com a arquitetura
           # que os fatos do Ansible dizem que ela tem.
           #
-          # O -amd64 CONTINUA sendo publicado mesmo com o bot rodando so na
-          # VPS, e isso e deliberado: e a apolice de reversao da Fase 11. Se
-          # for preciso trazer o bot de volta para a servidor-amd64, a etiqueta
-          # -amd64 DAQUELE MESMO commit ja existe no GHCR, e a volta e trocar
-          # linhas de arquivo - nao construir uma imagem nova, sob pressao, no
-          # pior momento possivel. O custo medido dessa apolice na Fase 7a foi
-          # cerca de 30 s com cache quente.
+          # O -amd64 era publicado em todo push como apolice de reversao da
+          # Fase 11. Desde 24/11/2026 ele sai so pelo botao manual (ver o
+          # comentario da matriz).
           flavor: |
             suffix=-${{ matrix.arch }}
           # Sem "latest" de proposito: a regra 3 do projeto e versao fixa.
