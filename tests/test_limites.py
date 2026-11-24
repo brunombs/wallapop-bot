@@ -302,6 +302,22 @@ def test_espacamento_sorteado_na_faixa_configurada():
     assert relogio.dormidas == [4.0]
 
 
+def test_gate_soma_a_espera_so_da_thread_que_esperou():
+    """O worker desconta do log de etapa lenta a espera DELE na fila; a da
+    thread do painel nao entra na conta do worker."""
+    relogio = _Relogio()
+    gate = _gate(relogio)
+    gate.wait()
+    gate.wait()
+    gate.wait()
+    assert gate.espera_acumulada() == 4.0
+    da_outra = []
+    t = threading.Thread(target=lambda: da_outra.append(gate.espera_acumulada()))
+    t.start()
+    t.join(timeout=5)
+    assert da_outra == [0.0]
+
+
 def test_gate_serializa_worker_e_dashboard():
     """A fila e UNICA: duas threads nunca estao dentro do espacamento juntas."""
     inicio = threading.Barrier(5)

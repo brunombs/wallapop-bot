@@ -1,4 +1,5 @@
 """Migracoes. Banco pre-Alembic (create_all puro) e carimbado, nunca recriado."""
+from contextlib import closing
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -43,7 +44,7 @@ def _carimbo_do_banco_sem_versao(insp) -> str:
 
 
 def _verify_backup(path: Path) -> None:
-    with sqlite3.connect(path) as con:
+    with closing(sqlite3.connect(path)) as con:
         result = con.execute("PRAGMA quick_check").fetchone()
     if result != ("ok",):
         raise RuntimeError(f"Backup SQLite invalido: {path}")
@@ -57,8 +58,15 @@ def create_pre_migration_backup(db_path: str, backup_dir: str) -> Path:
     temporary = directory / f".pre-migration-{token}.tmp"
     final = directory / f"pre-migration-wallapop-{stamp}-{token}.db"
     try:
-        with sqlite3.connect(db_path) as source, sqlite3.connect(temporary) as target:
+        # `closing`, e nao o `with` da conexao: o do sqlite3 so faz commit e
+        # deixa a conexao aberta. O banco de producao e WAL e a copia herda o
+        # modo; aberta, ela mantinha `.tmp-wal`/`.tmp-shm` ao lado e eles
+        # sobravam na pasta depois do rename. Voltar a copia para DELETE
+        # (checkpoint e apaga os dois) faz do backup um arquivo so.
+        with closing(sqlite3.connect(db_path)) as source, \
+                closing(sqlite3.connect(temporary)) as target:
             source.backup(target)
+            target.execute("PRAGMA journal_mode=DELETE")
         _verify_backup(temporary)
         os.replace(temporary, final)
         backups = sorted(directory.glob("pre-migration-wallapop-*.db"))
@@ -66,7 +74,9 @@ def create_pre_migration_backup(db_path: str, backup_dir: str) -> Path:
             old.unlink()
         return final
     except Exception:
-        temporary.unlink(missing_ok=True)
+        for resto in (temporary, Path(f"{temporary}-wal"),
+                      Path(f"{temporary}-shm")):
+            resto.unlink(missing_ok=True)
         raise
 
 

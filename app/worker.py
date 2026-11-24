@@ -49,6 +49,8 @@ PAGINAS_POR_TURNO = 1
 
 # Etapa do ciclo que passa disto vai para o log (INFO). A partir da metade do
 # limite do watchdog vira WARNING: e o aviso antes de ele matar o processo.
+# Conta so o TRABALHO: a pausa anti-ban da fila (2-4 s por requisicao) e o
+# ritmo combinado, nao lentidao, e sozinha levava as varreduras a 30-50 s.
 ETAPA_LENTA_S = 30.0
 ETAPA_MUITO_LENTA_S = 300.0
 
@@ -203,7 +205,7 @@ def _pool_padrao(cfg: Config, sf):
 
 class Worker(threading.Thread):
     def __init__(self, sf, cfg: Config, client, pool, stop_event=None,
-                 clock=time.monotonic, pool_factory=None):
+                 clock=time.monotonic, pool_factory=None, gate=None):
         super().__init__(daemon=True, name="worker")
         self._sf = sf
         self._cfg = cfg
@@ -222,6 +224,9 @@ class Worker(threading.Thread):
         # so existe no banco
         self._assinatura = assinatura_de_config(getattr(pool, "cfg", cfg))
         self._clock = clock
+        # A fila unica do processo, so para descontar as pausas dela do log de
+        # etapa lenta. Sem ela (testes, scripts) nada e descontado.
+        self._gate = gate
         self.stop_event = stop_event or threading.Event()
         # Desde quando TODAS as buscas ativas estao bloqueadas (relogio
         # monotonico). O bloqueio de uma busca so e rotina; o de todas e o sinal
@@ -312,15 +317,21 @@ class Worker(threading.Thread):
         antes de cada morte, sem dizer qual etapa segurava o ciclo.
         """
         inicio = self._clock()
+        fila_antes = self._espera_na_fila()
         try:
             yield
         finally:
             duracao = self._clock() - inicio
-            if duracao >= ETAPA_LENTA_S:
-                nivel = (logging.WARNING if duracao >= ETAPA_MUITO_LENTA_S
+            pausa = self._espera_na_fila() - fila_antes
+            trabalho = duracao - pausa
+            if trabalho >= ETAPA_LENTA_S:
+                nivel = (logging.WARNING if trabalho >= ETAPA_MUITO_LENTA_S
                          else logging.INFO)
-                log.log(nivel, "etapa lenta do ciclo: %s levou %.1f s",
-                        nome, duracao)
+                log.log(nivel, "etapa lenta do ciclo: %s levou %.1f s "
+                        "(%.1f s de pausa da fila)", nome, duracao, pausa)
+
+    def _espera_na_fila(self) -> float:
+        return self._gate.espera_acumulada() if self._gate is not None else 0.0
 
     def loop_once(self) -> None:
         self._heartbeat()

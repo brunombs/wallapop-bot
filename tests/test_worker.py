@@ -178,13 +178,14 @@ def test_run_backup_verifica_temporario_antes_de_trocar_e_podar(
     assert not antigo.exists()
 
 
-def _worker(sf, cfg, client=None, pool=None, **cfg_over):
+def _worker(sf, cfg, client=None, pool=None, gate_de=None, **cfg_over):
     from dataclasses import replace
     fake_time = [1000.0]
     worker = Worker(sf, replace(cfg, full_sweep_hour=0, **cfg_over),
                     client=client or FakeWallapopClient(pages=[[]]),
                     pool=pool or FakePool([]),
-                    clock=lambda: fake_time[0])
+                    clock=lambda: fake_time[0],
+                    gate=gate_de(fake_time) if gate_de else None)
     return worker, fake_time
 
 
@@ -1419,6 +1420,56 @@ def test_ciclo_rapido_nao_gera_log_de_etapa(sf, cfg, caplog, monkeypatch):
         worker.loop_once()
 
     assert not [r for r in caplog.records if "etapa lenta" in r.getMessage()]
+
+
+def _gate_no_relogio(fake_time):
+    """Fila de 3 s fixos que dorme no MESMO relogio falso do worker."""
+    def _dorme(segundos):
+        fake_time[0] += segundos
+    return limites_mod.RequestGate(3.0, 3.0, clock=lambda: fake_time[0],
+                                   sleep=_dorme, ruido=lambda a, _b: a)
+
+
+def test_pausas_da_fila_nao_contam_como_etapa_lenta(sf, cfg, caplog,
+                                                     monkeypatch):
+    """Regressao 24/11/2026: as varreduras levavam 30-50 s quase so de pausa
+    anti-ban (2-4 s entre requisicoes) e enchiam o log de "etapa lenta". Aqui:
+    15 requisicoes, 42 s de pausa e 7,5 s de trabalho de verdade."""
+    worker, fake_time = _worker(sf, cfg, gate_de=_gate_no_relogio)
+
+    def _varredura_com_pausas():
+        for _ in range(15):
+            worker._gate.wait()
+            fake_time[0] += 0.5
+    monkeypatch.setattr(worker, "_run_sweeps", _varredura_com_pausas)
+
+    with caplog.at_level(logging.INFO, logger="app.worker"):
+        worker.loop_once()
+
+    assert not [r for r in caplog.records if "etapa lenta" in r.getMessage()]
+
+
+def test_trabalho_lento_entre_pausas_ainda_aparece_no_log(sf, cfg, caplog,
+                                                          monkeypatch):
+    """Descontar a fila nao pode esconder a etapa lenta de verdade: 35 s de
+    trabalho travado somados a 7,5 s de pausa, e o log diz quanto foi pausa."""
+    worker, fake_time = _worker(sf, cfg, gate_de=_gate_no_relogio)
+
+    def _varredura_lenta():
+        for _ in range(4):
+            worker._gate.wait()
+            fake_time[0] += 0.5
+        fake_time[0] += 35.0
+    monkeypatch.setattr(worker, "_run_sweeps", _varredura_lenta)
+
+    with caplog.at_level(logging.INFO, logger="app.worker"):
+        worker.loop_once()
+
+    lentas = [r for r in caplog.records if "etapa lenta" in r.getMessage()]
+    assert len(lentas) == 1
+    assert lentas[0].levelno == logging.INFO
+    assert "varreduras levou 44.5 s" in lentas[0].getMessage()
+    assert "7.5 s de pausa da fila" in lentas[0].getMessage()
 
 
 def test_completa_nao_encosta_na_reserva_de_detalhes(sf, cfg):

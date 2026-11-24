@@ -472,8 +472,13 @@ class RequestGate:
         self._ruido = ruido
         self._lock = threading.Lock()
         self._proxima = 0.0
+        # Quanto cada thread ja passou parada aqui (vez de outra thread mais o
+        # espacamento). Por thread porque o worker desconta do log de "etapa
+        # lenta" so a espera DELE, nunca a do painel.
+        self._por_thread = threading.local()
 
     def wait(self) -> None:
+        chegada = self._clock()
         with self._lock:
             agora = self._clock()
             espera = self._proxima - agora
@@ -481,3 +486,8 @@ class RequestGate:
                 self._sleep(espera)
                 agora = self._proxima
             self._proxima = agora + self._ruido(self._minimo, self._maximo)
+        self._por_thread.espera = self.espera_acumulada() + (agora - chegada)
+
+    def espera_acumulada(self) -> float:
+        """Segundos que a thread que chama ja passou esperando na fila."""
+        return getattr(self._por_thread, "espera", 0.0)

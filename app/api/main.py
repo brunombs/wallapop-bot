@@ -57,7 +57,8 @@ def create_app(cfg: Config | None = None,
             # o pool nasce com as chaves do painel, se houver: sem isto o bot
             # subiria batendo com a chave do .env ate a primeira mudanca
             pool = pool_efetivo(sf, cfg)
-            worker = Worker(sf, cfg, client, pool, stop_event=stop)
+            worker = Worker(sf, cfg, client, pool, stop_event=stop,
+                            gate=app.state.gate)
             sender = TelegramSender(sf, stop_event=stop)
             # `worker.pool` e nao `pool`: o worker recompoe o pool quando as
             # chaves mudam no painel, e o status do Telegram tem que falar da

@@ -571,3 +571,33 @@ def test_023_liga_a_trava_do_suspeito_e_muda_o_padrao(tmp_path):
             f"VALUES ({', '.join('?' * len(linha))})", list(linha.values()))
         assert con.execute("SELECT bloquear_vendedor_suspeito FROM searches "
                            "WHERE id = 2").fetchone() == (1,)
+
+
+def test_backup_pre_migracao_de_banco_wal_nao_deixa_resto(tmp_path):
+    """Regressao 24/11/2026: o banco de producao e WAL, e o backup copiava o
+    modo junto e deixava as conexoes abertas (`with sqlite3.connect` so faz
+    commit, nao fecha). Sobravam `.pre-migration-*.tmp-shm` e `-wal` vazios
+    na pasta de backups a cada boot com migracao."""
+    import gc
+
+    db = str(tmp_path / "origem.db")
+    con = sqlite3.connect(db)
+    con.execute("pragma journal_mode=wal")
+    con.execute("create table exemplo (id integer primary key)")
+    con.execute("insert into exemplo default values")
+    con.commit()
+    con.close()
+
+    backup_dir = tmp_path / "backups"
+    final = migrate_module.create_pre_migration_backup(db, str(backup_dir))
+    gc.collect()  # conexao esquecida aberta so fecha (e apaga) aqui, tarde
+
+    assert sorted(p.name for p in backup_dir.iterdir()) == [final.name]
+    # O backup e um arquivo so, que abre sozinho sem -wal ao lado.
+    leitura = sqlite3.connect(final)
+    try:
+        assert leitura.execute("pragma journal_mode").fetchone() == ("delete",)
+        assert leitura.execute("select count(*) from exemplo").fetchone() == (1,)
+    finally:
+        leitura.close()
+    assert sorted(p.name for p in backup_dir.iterdir()) == [final.name]
