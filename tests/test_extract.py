@@ -322,7 +322,7 @@ def test_resposta_incompleta_nao_vira_recusa_e_usa_o_proximo_modelo(sf, cfg):
             ]
             self.calls = []
 
-        def post(self, url, json=None, headers=None):
+        def post(self, url, json=None, headers=None, timeout=None):
             self.calls.append(url)
             return self.responses.pop(0)
 
@@ -357,7 +357,7 @@ def test_todos_os_modelos_invalidos_mantem_anuncio_pendente(sf, cfg):
         def __init__(self):
             self.calls = []
 
-        def post(self, url, json=None, headers=None):
+        def post(self, url, json=None, headers=None, timeout=None):
             self.calls.append(url)
             return _Resposta()
 

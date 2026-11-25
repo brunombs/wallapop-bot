@@ -20,7 +20,7 @@
   <td><div class="barra {{ 'bad' if pct >= 100 else ('warn' if pct >= 80) }}" title="{{ pct }}%"><span style="width:{{ [pct, 100]|min }}%"></span></div>
       <div class="meta">{{ pct }}%</div></td>
   <td>{% if u and (u.ok or u.falhas) %}
-      <span class="badge {{ 'bad' if not u.ok else '' }}">{{ u.ok }} ok</span>{% if u.segundos_ok is not none %} <span class="meta">~{{ u.segundos_ok|round(0)|int }} s</span>{% endif %}
+      <span class="badge {{ 'bad' if not u.ok else '' }}">{{ u.ok }} ok</span>{% if u.segundos_ok is not none %} <span class="meta" title="tempo médio · a resposta mais demorada de hoje">~{{ u.segundos_ok|round(0)|int }} s{% if u.segundos_max_ok %} · máx {{ u.segundos_max_ok|round(0)|int }} s{% endif %}</span>{% endif %}
       {% for motivo, n in u.falhas|dictsort %}<span class="badge warn">{{ n }} {{ rotulo_falha.get(motivo, motivo.replace("http_", "HTTP ")) }}</span> {% endfor %}
       {% if u.ultimo_detalhe %}<div class="meta" title="{{ u.ultimo_detalhe }}">última falha {{ u.ultimo_em|ha }}: {{ u.ultimo_detalhe[:90] }}</div>{% endif %}
     {% else %}<span class="meta">-</span>{% endif %}</td>

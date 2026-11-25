@@ -104,7 +104,7 @@ DICAS: dict[str, str] = {
               "(requisições por dia). A cota do Gemini vira à meia-noite da "
               "Califórnia.",
     "uso_resultado": "O que as requisições de hoje renderam: quantas "
-                     "responderam (ok, com o tempo médio) e por que as outras "
+                     "responderam (ok, com o tempo médio e o máximo) e por que as outras "
                      "falharam. Tempo esgotado = o bot desistiu de esperar, mas "
                      "o Google conta a requisição igual. A última falha mostra "
                      "a mensagem do provedor.",

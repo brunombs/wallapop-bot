@@ -29,6 +29,13 @@ GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
 
 logger = logging.getLogger(__name__)
 
+# Tempo limite do JUIZ (cadeia "confirm"), menor que os 90 s do cliente.
+# Medido em 25/11/2026 (`ai_uso`): quando o juiz responde, leva 4-17 s; os
+# timeouts de 90 s eram chamadas presas, que o Google cobra igual e que
+# seguravam o ciclo inteiro do bot. A analise continua com os 90 s.
+# Conferir o maximo de quem responde (`ai_uso.segundos_max`) antes de mexer.
+_TIMEOUT_JUIZ_S = 45.0
+
 # Em 03/09/2026, 60s e valor de arbitrio, nao uma medicao. A frequencia real
 # do castigo e desconhecida: _disabled_until vive na memoria do processo,
 # zera a cada restart e nao houve uma linha de 429 nos logs das ultimas 24h.
@@ -177,7 +184,8 @@ def _gravar_uso(sf, *, dia: str, modelo: str, cadeia: str, resultado: str,
         tokens_entrada=_inteiro(uso.get("entrada")),
         tokens_saida=_inteiro(uso.get("saida")),
         tokens_pensamento=_inteiro(uso.get("pensamento")),
-        segundos=max(0.0, float(segundos)), ultimo_detalhe=detalhe,
+        segundos=max(0.0, float(segundos)),
+        segundos_max=max(0.0, float(segundos)), ultimo_detalhe=detalhe,
         ultimo_em=agora)
     novo = stmt.excluded
     stmt = stmt.on_conflict_do_update(
@@ -189,6 +197,7 @@ def _gravar_uso(sf, *, dia: str, modelo: str, cadeia: str, resultado: str,
             "tokens_pensamento": (AiUso.tokens_pensamento
                                   + novo.tokens_pensamento),
             "segundos": AiUso.segundos + novo.segundos,
+            "segundos_max": func.max(AiUso.segundos_max, novo.segundos_max),
             "ultimo_detalhe": func.coalesce(novo.ultimo_detalhe,
                                             AiUso.ultimo_detalhe),
             "ultimo_em": novo.ultimo_em,
@@ -211,7 +220,8 @@ def uso_de_ia_hoje(session, provedores: dict[str, str]) -> dict[str, dict]:
         ).scalars().all()
         resumo = {"ok": 0, "falhas": {}, "tokens_entrada": 0,
                   "tokens_saida": 0, "tokens_pensamento": 0,
-                  "segundos_ok": None, "ultimo_motivo": None,
+                  "segundos_ok": None, "segundos_max_ok": None,
+                  "ultimo_motivo": None,
                   "ultimo_detalhe": None, "ultimo_em": None}
         segundos_ok = 0.0
         for linha in linhas:
@@ -221,6 +231,8 @@ def uso_de_ia_hoje(session, provedores: dict[str, str]) -> dict[str, dict]:
             if linha.resultado == "ok":
                 resumo["ok"] += linha.n
                 segundos_ok += linha.segundos
+                resumo["segundos_max_ok"] = max(resumo["segundos_max_ok"] or 0.0,
+                                                linha.segundos_max)
                 continue
             resumo["falhas"][linha.resultado] = (
                 resumo["falhas"].get(linha.resultado, 0) + linha.n)
@@ -654,7 +666,9 @@ class ProviderPool:
             body["generationConfig"]["responseSchema"] = schema
         url = GEMINI_URL.format(model=spec.name, key=self._cfg.gemini_api_key)
         try:
-            resp = self._client().post(url, json=body)
+            extra = ({"timeout": _TIMEOUT_JUIZ_S}
+                     if spec.chain_id == "confirm" else {})
+            resp = self._client().post(url, json=body, **extra)
         except httpx.HTTPError as exc:
             raise _erro_de_rede(exc)
         if resp.status_code == 429:

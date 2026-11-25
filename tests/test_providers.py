@@ -40,7 +40,7 @@ class _FakeHttp:
         self.responses = list(responses)
         self.calls = []
 
-    def post(self, url, json=None, headers=None):
+    def post(self, url, json=None, headers=None, timeout=None):
         self.calls.append({"url": url, "json": json, "headers": headers or {}})
         return self.responses.pop(0)
 
@@ -157,7 +157,7 @@ def test_so_levanta_malformed_depois_de_todos_os_modelos_invalidos(cfg, sf):
 ])
 def test_erro_http_ou_timeout_tenta_o_proximo_modelo(cfg, sf, falha):
     class _HttpQuePodeFalhar(_FakeHttp):
-        def post(self, url, json=None, headers=None):
+        def post(self, url, json=None, headers=None, timeout=None):
             self.calls.append({"url": url, "json": json,
                                "headers": headers or {}})
             result = self.responses.pop(0)
@@ -315,7 +315,7 @@ def test_erro_de_rede_rotaciona_para_o_proximo(cfg, sf):
         Exception: nesse caso post() a levanta em vez de retorna-la (simula
         ConnectError/ReadTimeout do httpx, que antes escapavam sem rotacao)."""
 
-        def post(self, url, json=None, headers=None):
+        def post(self, url, json=None, headers=None, timeout=None):
             self.calls.append({"url": url, "json": json, "headers": headers or {}})
             result = self.responses.pop(0)
             if isinstance(result, Exception):

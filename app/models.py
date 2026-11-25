@@ -454,6 +454,9 @@ class AiUso(Base):
     tokens_saida: Mapped[int] = mapped_column(default=0)
     tokens_pensamento: Mapped[int] = mapped_column(default=0)
     segundos: Mapped[float] = mapped_column(default=0.0)
+    # a chamada mais demorada do grupo: e o pior caso, e nao a media, que
+    # decide o tempo limite sem cortar resposta (26/11/2026)
+    segundos_max: Mapped[float] = mapped_column(default=0.0)
     ultimo_detalhe: Mapped[str | None] = mapped_column(default=None)
     ultimo_em: Mapped[datetime | None] = mapped_column(default=None)
 
