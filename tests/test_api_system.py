@@ -210,7 +210,7 @@ def test_pagina_sistema_mostra_procedencia_dos_campos_de_ia(web):
     client, app = web
     with app.state.sf() as s:
         set_settings(s, {"gemini_api_key": "chave-no-painel"})
-    with mock.patch.dict(os.environ, {"GROQ_API_KEY": "do-env"}, clear=True):
+    with mock.patch.dict(os.environ, {"CENTER_LON": "-3.7"}, clear=True):
         page = client.get("/system")
     assert page.status_code == 200
     assert "salvo aqui" in page.text
@@ -238,10 +238,6 @@ def test_salvar_ia_grava_em_commit_unico(web):
             "gemini_api_key": "chave-gemini",
             "gemini_analyze_models": "gemini-3.5-flash-lite:500:4",
             "gemini_confirm_models": "gemini-3.6-flash:20:12",
-            "groq_api_key": "chave-groq",
-            "groq_model": "openai/gpt-oss-120b",
-            "groq_daily_budget": "900",
-            "groq_min_interval": "2.5",
             "center_lat": "41.3874",
             "center_lon": "2.1686",
         }, follow_redirects=False)
@@ -252,10 +248,7 @@ def test_salvar_ia_grava_em_commit_unico(web):
         assert get_setting(s, "gemini_api_key") == "chave-gemini"
         assert get_setting(s, "gemini_analyze_models") == "gemini-3.5-flash-lite:500:4"
         assert get_setting(s, "center_lat") == "41.3874"
-        # "900" e "openai/gpt-oss-120b" sao os valores que ja valiam: gravar
-        # promoveria o campo a "salvo aqui" sem ninguem ter mudado nada
-        assert get_setting(s, "groq_daily_budget") == ""
-        assert get_setting(s, "groq_model") == ""
+        assert get_setting(s, "center_lon") == "2.1686"
 
 
 def test_salvar_ia_chave_em_branco_nao_apaga_valor_salvo(web):
@@ -306,24 +299,23 @@ def test_painel_mostra_a_cadeia_um_modelo_por_linha(web):
 
 def test_salvar_ia_rejeita_numero_invalido(web):
     client, app = web
-    resp = client.post("/system/ia", data={"groq_daily_budget": "muitos"},
+    resp = client.post("/system/ia", data={"center_lat": "muitos"},
                        follow_redirects=False)
     assert "Erro" in resp.headers["location"]
     with app.state.sf() as s:
-        assert get_setting(s, "groq_daily_budget") == ""
+        assert get_setting(s, "center_lat") == ""
 
 
 def test_salvar_ia_rejeita_coordenada_invalida(web):
     client, app = web
     for campo, valor in (("center_lat", "abc"), ("center_lat", "120"),
-                         ("center_lon", "-200"), ("groq_min_interval", "x")):
+                         ("center_lon", "-200")):
         resp = client.post("/system/ia", data={campo: valor},
                            follow_redirects=False)
         assert "Erro" in resp.headers["location"], (campo, valor)
     with app.state.sf() as s:
         assert get_setting(s, "center_lat") == ""
         assert get_setting(s, "center_lon") == ""
-        assert get_setting(s, "groq_min_interval") == ""
 
 
 def test_salvar_ia_so_grava_o_que_mudou(web):
@@ -334,16 +326,13 @@ def test_salvar_ia_so_grava_o_que_mudou(web):
     client.post("/system/ia", data={
         "gemini_analyze_models": cfg.gemini_analyze_models,
         "gemini_confirm_models": cfg.gemini_confirm_models,
-        "groq_model": cfg.groq_model,
-        "groq_daily_budget": str(cfg.groq_daily_budget),
-        "groq_min_interval": str(cfg.groq_min_interval),
         "center_lat": "41.3874",
         "center_lon": cfg.center_lon,
     }, follow_redirects=False)
     with app.state.sf() as s:
         assert get_setting(s, "center_lat") == "41.3874"
         assert get_setting(s, "gemini_analyze_models") == ""
-        assert get_setting(s, "groq_model") == ""
+        assert get_setting(s, "gemini_confirm_models") == ""
     with mock.patch.dict(os.environ, {}, clear=True):
         page = client.get("/system")
     assert page.text.count("salvo aqui") == 1
@@ -351,10 +340,10 @@ def test_salvar_ia_so_grava_o_que_mudou(web):
 
 def test_salvar_ia_campo_ausente_nao_apaga_o_salvo(web):
     client, app = web
-    client.post("/system/ia", data={"groq_model": "modelo-escolhido"})
-    client.post("/system/ia", data={"center_lat": "41.3874"})  # sem groq_model
+    client.post("/system/ia", data={"gemini_confirm_models": "juiz-x:20:12"})
+    client.post("/system/ia", data={"center_lat": "41.3874"})  # sem a cadeia
     with app.state.sf() as s:
-        assert get_setting(s, "groq_model") == "modelo-escolhido"
+        assert get_setting(s, "gemini_confirm_models") == "juiz-x:20:12"
 
 
 class _FakePool:
@@ -449,8 +438,7 @@ def test_system_mostra_as_cadeias_da_config_e_nao_um_pool_velho(web):
 
 
 def test_tabela_de_uso_so_lista_modelos_das_cadeias_em_uso(web):
-    """Modelo que so sobrou em `provider_state` (cadeia antiga) nao aparece;
-    o Groq so entra quando tem chave."""
+    """Modelo que so sobrou em `provider_state` (cadeia antiga) nao aparece."""
     from app.ai.providers import dia_da_cota
     from app.models import ProviderState
 
@@ -458,8 +446,7 @@ def test_tabela_de_uso_so_lista_modelos_das_cadeias_em_uso(web):
     with app.state.sf() as s:
         set_settings(s, {"gemini_api_key": "k",
                          "gemini_analyze_models": "analise-a:500:4",
-                         "gemini_confirm_models": "juiz-b:20:12:high",
-                         "groq_api_key": ""})
+                         "gemini_confirm_models": "juiz-b:20:12:high"})
         s.add(ProviderState(model="modelo-aposentado",
                             day=dia_da_cota("gemini"), used=33))
         s.add(ProviderState(model="analise-a", day=dia_da_cota("gemini"),
@@ -470,12 +457,6 @@ def test_tabela_de_uso_so_lista_modelos_das_cadeias_em_uso(web):
     assert "modelo-aposentado" not in texto
     assert "analise-a" in texto and "120/500" in texto
     assert "juiz-b" in texto and "0/20" in texto
-    assert app.state.cfg.groq_model not in texto
-    with app.state.sf() as s:
-        set_settings(s, {"groq_api_key": "chave-groq"})
-    with mock.patch.dict(os.environ, {}, clear=True):
-        texto = _texto(client.get("/system").text)
-    assert app.state.cfg.groq_model in texto
 
 
 def test_status_usa_a_mesma_tabela_das_cadeias(web):
@@ -500,13 +481,11 @@ def test_pagina_mostra_os_segredos_em_texto(web):
     chave e o token aparecem inteiros, com a procedencia."""
     client, app = web
     with app.state.sf() as s:
-        set_settings(s, {"gemini_api_key": "AIza-chave-visivel",
-                         "groq_api_key": "gsk-chave-visivel"})
+        set_settings(s, {"gemini_api_key": "AIza-chave-visivel"})
         set_setting(s, "telegram_token", "123:token-visivel")
         s.commit()
     page = client.get("/system").text
     assert 'value="AIza-chave-visivel"' in page
-    assert 'value="gsk-chave-visivel"' in page
     assert 'value="123:token-visivel"' in page
     assert "deixe vazio para manter" not in page
 
@@ -568,7 +547,8 @@ def test_salvar_ia_ignora_campo_intocado_e_diz_o_que_salvou(web):
 def test_cada_secao_tem_o_proprio_formulario(web):
     client, _app = web
     page = client.get("/system").text
-    for secao in ("Gemini", "Groq", "Centro regional",
+    assert 'data-secao="Groq"' not in page  # o Groq saiu em 25/11/2026
+    for secao in ("Gemini", "Centro regional",
                   "Telegram: bot e grupo principal", "Telegram: chat de ops"):
         assert f'data-secao="{secao}"' in page
     # o token mora no formulario do bot, os topicos de ops no do chat de ops

@@ -1,4 +1,9 @@
-"""Cadeias de modelos gratuitos com cotas persistidas. Gemini primeiro, Groq na cauda."""
+"""Cadeias de modelos gratuitos do Gemini com cotas persistidas.
+
+O Groq saiu em 25/11/2026: era a reserva da analise e devolvia 39% das
+respostas fora do formato, queimando a tentativa do anuncio (dados de `ai_uso`).
+Quando todo o Gemini falha, o lote volta para a fila sem tentativa gasta.
+"""
 from __future__ import annotations
 
 import json
@@ -21,7 +26,6 @@ from app.models import AiUso, ProviderState
 
 GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
               "{model}:generateContent?key={key}")
-GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +44,6 @@ _BACKOFF_AUTENTICACAO_S = 900.0
 # resetar cedo ou tarde demais, dependendo da epoca do ano
 _FUSO_DA_COTA = {
     "gemini": ZoneInfo("America/Los_Angeles"),
-    "groq": timezone.utc,
 }
 
 
@@ -133,7 +136,7 @@ def _limpar_detalhe(texto, segredos=()) -> str:
 
 
 def _mensagem_do_provedor(resp) -> str:
-    """A frase curta de erro (`error.message`, igual no Gemini e no Groq)."""
+    """A frase curta de erro do provedor (`error.message`)."""
     try:
         dados = resp.json()
     except Exception:  # noqa: BLE001 - corpo de erro pode ser qualquer coisa
@@ -280,14 +283,6 @@ def parse_chain(raw: str, provider: str = "gemini",
     return specs
 
 
-_DURACAO_GROQ_RE = re.compile(
-    r"(?:(?P<h>\d+(?:\.\d+)?)h)?"
-    r"(?:(?P<m>\d+(?:\.\d+)?)m)?"
-    r"(?:(?P<s>\d+(?:\.\d+)?)s)?",
-    re.IGNORECASE,
-)
-
-
 def _headers_normalizados(resp) -> dict[str, str]:
     headers = getattr(resp, "headers", None) or {}
     try:
@@ -326,58 +321,12 @@ def _retry_after_segundos(valor: str | None, agora: datetime) -> float | None:
     return max(0.0, (data - agora).total_seconds())
 
 
-def _duracao_groq_segundos(valor: str | None) -> float | None:
-    if not valor:
-        return None
-    match = _DURACAO_GROQ_RE.fullmatch(valor.strip())
-    if match is None or not any(match.groupdict().values()):
-        return None
-    partes = {nome: float(numero or 0.0)
-              for nome, numero in match.groupdict().items()}
-    segundos = partes["h"] * 3600 + partes["m"] * 60 + partes["s"]
-    return segundos if math.isfinite(segundos) else None
-
-
-def _dica_de_recuo(resp, agora: datetime, *, groq: bool) -> tuple:
+def _dica_de_recuo(resp, agora: datetime) -> tuple:
     headers = _headers_normalizados(resp)
     retry_after = _retry_after_segundos(headers.get("retry-after"), agora)
     if retry_after is not None:
         return retry_after, "Retry-After"
-    if not groq:
-        return None, None
-
-    candidatas = []
-    for nome, valor in headers.items():
-        if not nome.startswith("x-ratelimit-reset-"):
-            continue
-        segundos = _duracao_groq_segundos(valor)
-        if segundos is not None:
-            candidatas.append((segundos, nome))
-    if not candidatas:
-        return None, None
-
-    corpo = str(getattr(resp, "text", "") or "").lower()
-    tokens_esgotados = _numero_nao_negativo(
-        headers.get("x-ratelimit-remaining-tokens")) == 0
-    if tokens_esgotados or "token" in corpo or "tpm" in corpo:
-        for segundos, nome in candidatas:
-            if nome.endswith("-tokens"):
-                return segundos, nome
-    return min(candidatas)
-
-
-def _groq_esgotou_cota_diaria(resp) -> bool:
-    headers = _headers_normalizados(resp)
-    restante = _numero_nao_negativo(
-        headers.get("x-ratelimit-remaining-requests"))
-    if restante == 0:
-        return True
-    corpo = str(getattr(resp, "text", "") or "").lower()
-    compacto = re.sub(r"[\s_-]+", "", corpo)
-    return ("perday" in compacto or "daily" in compacto
-            or "requests/day" in compacto or "request/day" in compacto
-            or "tokens/day" in compacto or "token/day" in compacto
-            or "rpd" in compacto or "tpd" in compacto)
+    return None, None
 
 
 def _tempo_de_recuo(exc: _Transient) -> tuple[float, str]:
@@ -436,10 +385,6 @@ def _extract_json(text: str):
 # que se pediu. A ordem e a da OLX (medida em producao la).
 _CHAVES_DE_EMBRULHO = ("items", "results", "data", "anuncios", "ads")
 
-_INSTRUCAO_DE_EMBRULHO = (
-    '\n\nIMPORTANTE: responda com um UNICO objeto JSON no formato '
-    '{"items": [ ... ]}, onde "items" e a lista pedida.')
-
 
 def _desembrulhar(parsed):
     """A lista pedida, esteja ela nua ou dentro de um objeto.
@@ -464,8 +409,8 @@ def _validar_schema(valor, schema: dict, caminho: str = "$") -> None:
     """Valida o subconjunto de JSON Schema usado pelos contratos do projeto.
 
     O schema enviado ao Gemini ajuda a guiar o modelo, mas nao substitui a
-    validacao local: Gemma e Groq nem aceitam `responseSchema`, e qualquer
-    provedor pode devolver um payload incompleto. Sem esta conferencia, um
+    validacao local: o modelo pode ignorar o schema e devolver um payload
+    incompleto. Sem esta conferencia, um
     campo obrigatorio ausente chega ao dominio como `None`; em `is_target`, por
     exemplo, isso virava `False` e recusava o anuncio silenciosamente.
     """
@@ -502,20 +447,6 @@ def _validar_schema(valor, schema: dict, caminho: str = "$") -> None:
             _validar_schema(item, schema["items"], f"{caminho}[{indice}]")
 
 
-def _aceita_schema(spec: ModelSpec) -> bool:
-    """Todo modelo da API do Gemini aceita `responseSchema`, o Gemma inclusive.
-
-    So o Groq fica de fora: ele roda `json_object` puro (sem schema nenhum), e
-    a lista e pedida por INSTRUCAO no prompt e conferida no desembrulho.
-
-    O Gemma ficava de fora ate 11/2026, e era metade do motivo de ele quase
-    nunca responder (380 acertos em 1.384 tentativas): sem modo JSON, a
-    resposta vinha em prosa ou em markdown. A OLX manda o schema para o Gemma
-    desde o ADR 0014 e ele funciona como reserva la.
-    """
-    return spec.provider != "groq"
-
-
 class ProviderPool:
     def __init__(self, cfg: Config, sf, http=None, sleep=time.sleep,
                  clock=time.monotonic, wall_clock=None):
@@ -544,25 +475,15 @@ class ProviderPool:
         chain = (parse_chain(self._cfg.gemini_analyze_models,
                              chain_id="analyze")
                  if self._cfg.gemini_api_key else [])
-        return chain + self._groq_tail("analyze")
+        return chain
 
     @property
     def chain_confirm(self) -> list[ModelSpec]:
         chain = (parse_chain(self._cfg.gemini_confirm_models,
                              chain_id="confirm")
                  if self._cfg.gemini_api_key else [])
-        # Sem Groq de proposito: ele e reserva da ANALISE, nao do juiz. Foi o
-        # juiz de 873 de 2.707 confirmacoes (out-nov/2026), e a OLX ja o tinha
-        # reprovado como juiz (ADR 0032). Sem juiz Gemini, o alerta sai
-        # marcado "sem confirmacao premium".
+        # Sem juiz Gemini, o alerta sai marcado "sem confirmacao premium".
         return chain
-
-    def _groq_tail(self, chain_id: str) -> list[ModelSpec]:
-        if not self._cfg.groq_api_key:
-            return []
-        return [ModelSpec(self._cfg.groq_model, self._cfg.groq_daily_budget,
-                          self._cfg.groq_min_interval, provider="groq",
-                          chain_id=chain_id)]
 
     def quotas_today(self) -> list[dict]:
         seen: dict[str, ModelSpec] = {}
@@ -636,16 +557,10 @@ class ProviderPool:
                 continue
             self._respect_interval(spec)
             self._count(spec)
-            schema = response_schema if _aceita_schema(spec) else None
-            pedido = user
-            if espera_lista and schema is None:
-                pedido += _INSTRUCAO_DE_EMBRULHO
             t0 = self._clock()
             try:
-                if spec.provider == "groq":
-                    text, uso = self._call_groq(spec, system, pedido)
-                else:
-                    text, uso = self._call_gemini(spec, system, pedido, schema)
+                text, uso = self._call_gemini(spec, system, user,
+                                              response_schema)
             except _QuotaExceeded as exc:
                 self._count(spec, burn_all=True)
                 self._falhou(spec, "cota_dia", t0,
@@ -694,7 +609,7 @@ class ProviderPool:
                                     motivos=motivos)
 
     def _segredos(self) -> tuple[str, ...]:
-        return (self._cfg.gemini_api_key, self._cfg.groq_api_key)
+        return (self._cfg.gemini_api_key,)
 
     def _anotar(self, spec: ModelSpec, resultado: str, t0: float, *,
                 uso: dict | None = None, detalhe: str | None = None) -> None:
@@ -746,7 +661,7 @@ class ProviderPool:
             if "perday" in resp.text.lower().replace(" ", ""):
                 raise _QuotaExceeded(_mensagem_do_provedor(resp))
             espera, origem = _dica_de_recuo(
-                resp, self._wall_clock(), groq=False)
+                resp, self._wall_clock())
             raise _Transient(
                 _com_mensagem("HTTP 429 (limite por minuto)", resp),
                 status_code=429, retry_after_s=espera, retry_source=origem,
@@ -755,7 +670,7 @@ class ProviderPool:
             # 400/401/403 entram aqui: a rotacao segue igual, mas o detalhe vai
             # junto para o painel poder dizer "confira a chave" em vez de "cota"
             espera, origem = _dica_de_recuo(
-                resp, self._wall_clock(), groq=False)
+                resp, self._wall_clock())
             raise _Transient(_com_mensagem(f"HTTP {resp.status_code}", resp),
                              status_code=resp.status_code,
                              retry_after_s=espera, retry_source=origem,
@@ -792,52 +707,6 @@ class ProviderPool:
                 motivo="sem_texto", uso=uso)
         return texto, uso
 
-    def _call_groq(self, spec: ModelSpec, system: str,
-                   user: str) -> tuple[str, dict]:
-        body = {
-            "model": spec.name,
-            "messages": [{"role": "system", "content": system},
-                         {"role": "user", "content": user}],
-            "temperature": 0.2,
-            "response_format": {"type": "json_object"},
-        }
-        try:
-            resp = self._client().post(GROQ_URL, json=body, headers={
-                "Authorization": f"Bearer {self._cfg.groq_api_key}"})
-        except httpx.HTTPError as exc:
-            raise _erro_de_rede(exc)
-        if resp.status_code == 429:
-            if _groq_esgotou_cota_diaria(resp):
-                raise _QuotaExceeded(_mensagem_do_provedor(resp))
-            espera, origem = _dica_de_recuo(
-                resp, self._wall_clock(), groq=True)
-            raise _Transient(
-                _com_mensagem("HTTP 429 (limite temporario)", resp),
-                status_code=429, retry_after_s=espera, retry_source=origem,
-                motivo="http_429_minuto")
-        if resp.status_code != 200:
-            espera, origem = _dica_de_recuo(
-                resp, self._wall_clock(), groq=True)
-            raise _Transient(_com_mensagem(f"HTTP {resp.status_code}", resp),
-                             status_code=resp.status_code,
-                             retry_after_s=espera, retry_source=origem,
-                             motivo=f"http_{resp.status_code}")
-        try:
-            data = resp.json()
-        except ValueError as exc:
-            raise MalformedResponse(spec.name,
-                                    "resposta HTTP do Groq nao e JSON") from exc
-        uso = _uso_groq(data)
-        try:
-            escolha = data["choices"][0]
-            texto = escolha["message"]["content"]
-        except (KeyError, IndexError, TypeError):
-            raise MalformedResponse(spec.name, "resposta do Groq sem texto",
-                                    motivo="sem_texto", uso=uso)
-        if isinstance(escolha, dict):
-            uso["fim"] = escolha.get("finish_reason") or "?"
-        return texto, uso
-
 
 def _com_mensagem(prefixo: str, resp) -> str:
     mensagem = _mensagem_do_provedor(resp)
@@ -851,14 +720,6 @@ def _uso_gemini(data) -> dict:
     return {"entrada": _inteiro(meta.get("promptTokenCount")),
             "saida": _inteiro(meta.get("candidatesTokenCount")),
             "pensamento": _inteiro(meta.get("thoughtsTokenCount"))}
-
-
-def _uso_groq(data) -> dict:
-    meta = data.get("usage") if isinstance(data, dict) else None
-    if not isinstance(meta, dict):
-        return {}
-    return {"entrada": _inteiro(meta.get("prompt_tokens")),
-            "saida": _inteiro(meta.get("completion_tokens"))}
 
 
 def pool_efetivo(sf, cfg: Config | None = None, **kw) -> ProviderPool:

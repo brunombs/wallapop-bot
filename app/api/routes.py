@@ -760,10 +760,6 @@ ROTULOS_IA = {
     "gemini_api_key": "chave do Gemini",
     "gemini_analyze_models": "cadeia de analise",
     "gemini_confirm_models": "cadeia de confirmacao",
-    "groq_api_key": "chave do Groq",
-    "groq_model": "modelo do Groq",
-    "groq_daily_budget": "orcamento diario do Groq",
-    "groq_min_interval": "intervalo minimo do Groq",
     "center_lat": "latitude do centro",
     "center_lon": "longitude do centro",
 }
@@ -1182,11 +1178,6 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
             limpar_gemini_api_key: bool = Form(False),
             gemini_analyze_models: str | None = Form(None),
             gemini_confirm_models: str | None = Form(None),
-            groq_api_key: str | None = Form(None),
-            limpar_groq_api_key: bool = Form(False),
-            groq_model: str | None = Form(None),
-            groq_daily_budget: str | None = Form(None),
-            groq_min_interval: str | None = Form(None),
             center_lat: str | None = Form(None),
             center_lon: str | None = Form(None),
             form: dict = Depends(_formulario)):
@@ -1196,9 +1187,6 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
     enviados = {
         "gemini_analyze_models": gemini_analyze_models,
         "gemini_confirm_models": gemini_confirm_models,
-        "groq_model": groq_model,
-        "groq_daily_budget": groq_daily_budget,
-        "groq_min_interval": groq_min_interval,
         "center_lat": center_lat,
         "center_lon": center_lon,
     }
@@ -1223,12 +1211,6 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
         for campo in ("gemini_analyze_models", "gemini_confirm_models"):
             if enviados.get(campo):
                 parse_chain(enviados[campo])
-        if enviados.get("groq_daily_budget"):
-            _numero(enviados["groq_daily_budget"], int, "o orcamento diario do Groq",
-                    minimo=1)
-        if enviados.get("groq_min_interval"):
-            _numero(enviados["groq_min_interval"], float,
-                    "o intervalo minimo do Groq", minimo=0)
         if enviados.get("center_lat"):
             _numero(enviados["center_lat"], float, "a latitude do centro",
                     minimo=-90, maximo=90)
@@ -1240,9 +1222,7 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
     # segredo em branco nunca sobrescreve o que ja esta salvo (mesmo padrao do
     # token do Telegram); so o checkbox dedicado apaga de proposito
     for campo, bruto, limpar in (("gemini_api_key", gemini_api_key,
-                                  limpar_gemini_api_key),
-                                 ("groq_api_key", groq_api_key,
-                                  limpar_groq_api_key)):
+                                  limpar_gemini_api_key),):
         if limpar:
             enviados[campo] = ""
         elif (bruto or "").strip() and not _intocado(form, campo, bruto.strip()):
@@ -1303,7 +1283,7 @@ def test_ia(request: Request):
     chain = pool.chain_analyze
     if not chain:
         return _redirect(
-            "/system", "Configure a chave do Gemini ou a do Groq antes de testar.")
+            "/system", "Configure a chave do Gemini antes de testar.")
     request.app.state.ia_test_last = agora
     try:
         _dados, modelo = pool.complete_json(

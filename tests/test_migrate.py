@@ -573,6 +573,32 @@ def test_023_liga_a_trava_do_suspeito_e_muda_o_padrao(tmp_path):
                            "WHERE id = 2").fetchone() == (1,)
 
 
+def test_025_apaga_o_groq_e_tira_o_38_flash_e_o_gemma_das_cadeias(tmp_path):
+    db = str(tmp_path / "sem_groq.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "024")
+    with sqlite3.connect(db) as con:
+        con.executemany("INSERT INTO settings (key, value) VALUES (?, ?)", [
+            ("groq_api_key", "gsk_segredo"),
+            ("groq_model", "openai/gpt-oss-120b"),
+            ("gemini_confirm_models",
+             "gemini-3.8-flash:20:12:high,gemini-3.6-flash:20:12:high,"
+             "gemini-4-hydrogen:20:12:high"),
+            ("gemini_analyze_models", "gemma-4-31b-it:14400:15"),
+            ("gemini_api_key", "fica"),
+        ])
+    command.upgrade(_cfg(engine), "head")
+    with sqlite3.connect(db) as con:
+        guardado = dict(con.execute("SELECT key, value FROM settings"))
+    assert not any(chave.startswith("groq_") for chave in guardado)
+    # o resto da cadeia fica na ordem que o dono gravou
+    assert guardado["gemini_confirm_models"] == (
+        "gemini-3.6-flash:20:12:high,gemini-4-hydrogen:20:12:high")
+    # cadeia que fica vazia sai do banco: volta a valer o padrao do codigo
+    assert "gemini_analyze_models" not in guardado
+    assert guardado["gemini_api_key"] == "fica"
+
+
 def test_backup_pre_migracao_de_banco_wal_nao_deixa_resto(tmp_path):
     """Regressao 24/11/2026: o banco de producao e WAL, e o backup copiava o
     modo junto e deixava as conexoes abertas (`with sqlite3.connect` so faz

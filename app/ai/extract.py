@@ -331,8 +331,8 @@ _ESCALARES = {"boolean": _para_bool, "number": _para_numero,
 def _normalizar_tipos(data: dict, profile: ProductProfile) -> dict:
     """Poe o payload do LLM nos tipos que o schema pediu, ou tira o campo.
 
-    O `responseSchema` do Gemini e uma trava; o do Groq nao existe. A perna de
-    reserva roda `json_object` puro, sem schema nenhum, entao um campo declarado
+    O `responseSchema` do Gemini e uma trava, mas o modelo pode ignora-la (a
+    antiga perna do Groq nem tinha schema), entao um campo declarado
     `{"type": "string"}` pode chegar como `["air"]`, e a derivacao inteira
     (corroboracao, catalogo, montagem de chave) chama `.strip()`/`.lower()` no
     que ela supoe ser texto. `AttributeError` nao e erro de provedor: escapa do
@@ -874,8 +874,8 @@ def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
                                  "mantida", negado, listing.id)
                 _apply_extraction(listing, analysis, profile, data, model)
             except Exception:  # noqa: BLE001
-                # O payload de UM anuncio pode quebrar a derivacao (a perna do
-                # Groq roda sem schema), e o que quebra nao e erro de provedor:
+                # O payload de UM anuncio pode quebrar a derivacao (o modelo
+                # pode ignorar o schema), e o que quebra nao e erro de provedor:
                 # subiria com a requisicao JA PAGA e derrubaria o lote inteiro. O
                 # pior seria o silencio depois: sem tentativa contada, a selecao
                 # deterministica remontaria o MESMO lote a cada ciclo.

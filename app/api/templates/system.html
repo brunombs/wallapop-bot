@@ -66,7 +66,7 @@
       <button title="gasta 1 chamada da cadeia de analise">Testar IA de verdade</button>
     </form>
   </div>
-  <p class="hint">Só os modelos das cadeias em uso (análise e confirmação; o Groq entra na análise quando tem chave).</p>
+  <p class="hint">Só os modelos das cadeias em uso (análise e confirmação).</p>
   {% include "_cotas.html" %}
 </div>
 
@@ -81,24 +81,11 @@
     {{ cadeia("gemini_analyze_models", "Cadeia de análise (triagem)", cfg.gemini_analyze_models,
               "Um modelo por linha: modelo:req_por_dia:segundos_entre_chamadas[:raciocinio]. Raciocinio e opcional: minimal, low, medium ou high.", "cadeia_analise") }}
     {{ cadeia("gemini_confirm_models", "Cadeia de confirmação (juiz premium)", cfg.gemini_confirm_models,
-              "Mesmo formato. O Groq nao entra aqui.", "cadeia_confirmacao") }}
+              "Mesmo formato.", "cadeia_confirmacao") }}
     {{ rodape("Salvar Gemini", "chave do Gemini e as duas cadeias") }}
   </form>
 
   <div>
-    <form class="card" method="post" action="/system/ia" data-secao="Groq">
-      <h2>Groq {{ dica("groq") }}</h2>
-      {{ campo("groq_api_key", "Chave da API do Groq", cfg.groq_api_key, origem_ia.groq_api_key, origem_bruta.groq_api_key, segredo=true) }}
-      {% if origem_bruta.groq_api_key == "painel" %}
-      <label class="check"><input type="checkbox" name="limpar_groq_api_key"> apagar a chave gravada no painel</label>
-      {% endif %}
-      {{ campo("groq_model", "Modelo", cfg.groq_model, origem_ia.groq_model, origem_bruta.groq_model) }}
-      <div class="campos">
-        {{ campo("groq_daily_budget", "Orçamento diário", cfg.groq_daily_budget, origem_ia.groq_daily_budget, origem_bruta.groq_daily_budget) }}
-        {{ campo("groq_min_interval", "Intervalo mínimo (s)", cfg.groq_min_interval, origem_ia.groq_min_interval, origem_bruta.groq_min_interval) }}
-      </div>
-      {{ rodape("Salvar Groq", "chave, modelo, orçamento e intervalo do Groq") }}
-    </form>
 
     <form class="card" method="post" action="/system/ia" data-secao="Centro regional">
       <h2>Centro regional {{ dica("centro") }}</h2>

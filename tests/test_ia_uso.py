@@ -177,33 +177,6 @@ def test_resposta_malformada_tambem_conta_os_tokens_gastos(cfg, sf):
     assert _linhas(sf)[("m1", "malformada")].tokens_entrada == 700
 
 
-def test_groq_conta_tokens_e_motivo(cfg, sf, caplog):
-    pool = ProviderPool(
-        replace(cfg, gemini_api_key="", groq_api_key="grk", groq_model="g",
-                groq_daily_budget=10, groq_min_interval=0),
-        sf, http=_Http([
-            _R(500, {"error": {"message": "internal"}}, text="internal"),
-            _R(200, {"choices": [{"message": {"content": '{"ok": 1}'}}],
-                     "usage": {"prompt_tokens": 300, "completion_tokens": 20}}),
-        ]), sleep=lambda _s: None, clock=_Relogio())
-    with caplog.at_level(logging.WARNING, logger="app.ai.providers"):
-        with pytest.raises(AllProvidersExhausted):
-            pool.complete_json(pool.chain_analyze, "s", "u")
-    assert "motivo=http_500" in caplog.text
-    pool._disabled_until.clear()
-    pool.complete_json(pool.chain_analyze, "s", "u")
-    ok = _linhas(sf)[("g", "ok")]
-    assert (ok.tokens_entrada, ok.tokens_saida) == (300, 20)
-
-
-class _Relogio:
-    def __init__(self):
-        self.t = 1000.0
-
-    def __call__(self):
-        return self.t
-
-
 def test_contador_quebrado_nao_derruba_a_chamada(cfg, sf, monkeypatch, caplog):
     pool = _pool(cfg, sf, [_gem('{"ok": 1}')])
 

@@ -30,7 +30,7 @@ gerenciar tudo, sem login (feito para rodar atrás de Tailscale).
 
 ## Subir em 5 minutos (local)
 
-    cp .env.example .env       # preencha GEMINI_API_KEY (e GROQ_API_KEY se tiver)
+    cp .env.example .env       # preencha GEMINI_API_KEY
     docker compose up -d --build
     open http://localhost:8000
 
@@ -88,13 +88,13 @@ o dashboard não tem login.
 
 ## IA e cotas
 
-- Chaves gratuitas: Gemini em aistudio.google.com/apikey, Groq em
-  console.groq.com/keys. Use chaves EXCLUSIVAS deste projeto: cota é
-  compartilhada por chave, outro bot na mesma chave rouba a sua.
-- GEMINI_ANALYZE_MODELS: modelos baratos que analisam tudo. O Groq, se
-  tiver chave, entra no fim desta cadeia como última reserva.
+- Chave gratuita do Gemini em aistudio.google.com/apikey. Use uma chave
+  EXCLUSIVA deste projeto: cota é compartilhada por projeto, outro bot no
+  mesmo projeto rouba a sua. (O Groq saiu em 25/11/2026.)
+- GEMINI_ANALYZE_MODELS: modelos baratos que analisam tudo. Se todos
+  falharem, o lote volta para a fila e é refeito no ciclo seguinte.
 - GEMINI_CONFIRM_MODELS: modelos premium que revalidam só os candidatos a
-  alerta antes de notificar. O Groq não entra aqui. Se esgotarem, o alerta
+  alerta antes de notificar. Se esgotarem, o alerta
   sai marcado "sem confirmação premium" (nunca se perde negócio por cota).
 - Formato: modelo:req_por_dia:segundos_entre_chamadas[:raciocinio] (igual ao
   .env.example). Raciocínio é opcional: minimal, low, medium ou high. No

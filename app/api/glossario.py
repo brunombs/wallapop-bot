@@ -118,8 +118,6 @@ DICAS: dict[str, str] = {
                       "modelo:req_por_dia:segundos[:raciocinio].",
     "cadeia_confirmacao": "O juiz premium: modelos melhores que dão a palavra "
                           "final antes de um alerta sair. Mesmo formato.",
-    "groq": "Provedor de reserva para a análise, usado quando o Gemini "
-            "esgota. Não é usado como juiz.",
     "centro": "Ponto de referência (latitude e longitude) usado nas buscas do "
               "Wallapop.",
     "origem": "De onde vem o valor que vale agora: gravado pelo painel (no "

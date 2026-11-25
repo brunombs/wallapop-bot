@@ -11,7 +11,12 @@ def test_defaults():
     assert cfg.request_delay_min == 2.0
     assert cfg.confirm_margin == 10
     assert cfg.gemini_analyze_models.startswith("gemini-3.5-flash-lite:500:4")
-    assert cfg.gemini_confirm_models.startswith("gemini-3.8-flash:20:12")
+    assert cfg.gemini_confirm_models.startswith("gemini-3.6-flash:20:12")
+    # 25/11/2026: sem o 3.8 Flash no juiz e sem o Gemma na analise (0 e 5
+    # respostas em 20 e 47 chamadas, medido em `ai_uso`)
+    assert "gemini-3.8-flash" not in cfg.gemini_confirm_models
+    assert "gemma" not in cfg.gemini_analyze_models
+    assert not hasattr(cfg, "groq_api_key")
     assert cfg.db_path == "data/wallapop.db"
     assert (cfg.center_lat, cfg.center_lon) == ("40.4168", "-3.7038")
     assert cfg.piso_retencao_dias == 90

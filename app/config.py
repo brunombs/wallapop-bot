@@ -51,16 +51,18 @@ class Config:
     # - saem `gemini-3.7-flash` e `gemini-3.5-flash`, que o Google redireciona
     #   para o 3.8 e o 3.6 (e-mails de 10/2026): eram o mesmo modelo duas
     #   vezes, dividindo a mesma cota; sai `gemini-2.5-flash`, que responde 404.
+    #
+    # Revisao de 25/11/2026 (medida pela tabela `ai_uso`, nivel gratuito):
+    # - sai o `gemma-4-31b-it`: 5 respostas em 47 chamadas (41 HTTP 503);
+    # - sai o `gemini-3.8-flash` do juiz: 0 respostas em 20 chamadas (17 HTTP
+    #   503 "high demand", 3 timeouts), e o Google cobra a cota mesmo assim;
+    # - entra o `gemini-4-hydrogen` no padrao do juiz (ja estava no banco);
+    # - o Groq saiu do projeto (39% das respostas fora do formato).
     gemini_analyze_models: str = (
-        "gemini-3.5-flash-lite:500:4:minimal,gemini-3.1-flash-lite:500:4:minimal,"
-        "gemma-4-31b-it:14400:15")
+        "gemini-3.5-flash-lite:500:4:minimal,gemini-3.1-flash-lite:500:4:minimal")
     gemini_confirm_models: str = (
-        "gemini-3.8-flash:20:12:high,gemini-3.6-flash:20:12:high,"
-        "gemini-3-flash-preview:20:12:high")
-    groq_api_key: str = ""
-    groq_model: str = "openai/gpt-oss-120b"
-    groq_daily_budget: int = 900
-    groq_min_interval: float = 2.5
+        "gemini-3.6-flash:20:12:high,gemini-3-flash-preview:20:12:high,"
+        "gemini-4-hydrogen:20:12:high")
     # centro regional das buscas (Madri por padrao); toda requisicao leva
     # latitude e longitude, o Wallapop devolve resultado torto sem elas
     center_lat: str = "40.4168"
@@ -106,10 +108,6 @@ def load_config() -> Config:
             "GEMINI_ANALYZE_MODELS", Config.gemini_analyze_models, str),
         gemini_confirm_models=_get(
             "GEMINI_CONFIRM_MODELS", Config.gemini_confirm_models, str),
-        groq_api_key=_get("GROQ_API_KEY", "", str),
-        groq_model=_get("GROQ_MODEL", "openai/gpt-oss-120b", str),
-        groq_daily_budget=_get("GROQ_DAILY_BUDGET", 900, int),
-        groq_min_interval=_get("GROQ_MIN_INTERVAL", 2.5, float),
         center_lat=_get("CENTER_LAT", "40.4168", str),
         center_lon=_get("CENTER_LON", "-3.7038", str),
         teto_banco_mb=_get("TETO_BANCO_MB", 5000, int),

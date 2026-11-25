@@ -37,10 +37,6 @@ CAMPOS_NO_BANCO: dict[str, tuple[str, type]] = {
     "gemini_api_key": ("gemini_api_key", str),
     "gemini_analyze_models": ("gemini_analyze_models", str),
     "gemini_confirm_models": ("gemini_confirm_models", str),
-    "groq_api_key": ("groq_api_key", str),
-    "groq_model": ("groq_model", str),
-    "groq_daily_budget": ("groq_daily_budget", int),
-    "groq_min_interval": ("groq_min_interval", float),
     "center_lat": ("center_lat", str),
     "center_lon": ("center_lon", str),
     # Espaco em disco: entram os quatro que o dono muda quando o servidor muda.
@@ -62,10 +58,6 @@ CAMPOS_DE_IA = (
     "gemini_api_key",
     "gemini_analyze_models",
     "gemini_confirm_models",
-    "groq_api_key",
-    "groq_model",
-    "groq_daily_budget",
-    "groq_min_interval",
 )
 
 # variavel de ambiente correspondente a cada campo, para a etiqueta de
@@ -74,10 +66,6 @@ ENV_DE_CAMPO: dict[str, str] = {
     "gemini_api_key": "GEMINI_API_KEY",
     "gemini_analyze_models": "GEMINI_ANALYZE_MODELS",
     "gemini_confirm_models": "GEMINI_CONFIRM_MODELS",
-    "groq_api_key": "GROQ_API_KEY",
-    "groq_model": "GROQ_MODEL",
-    "groq_daily_budget": "GROQ_DAILY_BUDGET",
-    "groq_min_interval": "GROQ_MIN_INTERVAL",
     "center_lat": "CENTER_LAT",
     "center_lon": "CENTER_LON",
     "teto_banco_mb": "TETO_BANCO_MB",
