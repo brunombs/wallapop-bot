@@ -13,12 +13,15 @@ O risco que este modulo existe para matar esta registrado na spec: se
 `saiu_sem_juiz` divergir do portao, a mensagem do Telegram MENTE sobre ter tido
 segunda leitura, em silencio, sem erro e sem log.
 
-Este modulo e PURO: nao recebe `Session`, nao consulta banco e nao importa nada
-de `app`. E isso que o torna testavel sem banco e incapaz de virar ciclo.
+Este modulo e PURO: nao recebe `Session`, nao consulta banco e so importa
+`app.preferencias`, que tambem e puro. E isso que o torna testavel sem banco e
+incapaz de virar ciclo.
 """
 from __future__ import annotations
 
 from fnmatch import fnmatchcase
+
+from app.preferencias import avaliar
 
 # Motivos, como constantes e nao literais soltos: o simulador do portao de
 # confianca (`app/simulacao.py`) agrupa por eles, e literal solto vira erro de
@@ -27,6 +30,7 @@ MOTIVO_FORA_DA_VARIANTE = "variante fora da lista da busca"
 MOTIVO_SUCATA = "sucata: score 0"
 MOTIVO_SEM_PRECO = "anuncio sem preco utilizavel"
 MOTIVO_SEM_DADOS = "sem busca, anuncio ou analise"
+MOTIVO_DESCARTADO = "descartado pelas regras da busca"
 MOTIVO_SEM_TETO_ACIMA = "sem teto: score no limiar ou acima"
 MOTIVO_SEM_TETO_ABAIXO = "sem teto: score abaixo do limiar"
 MOTIVO_ABAIXO_DO_TETO = "preco abaixo do teto"
@@ -103,6 +107,12 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
     if search is None or listing is None or analysis is None:
         return False, MOTIVO_SEM_DADOS
 
+    # 0. As regras do dono (`Search.regras`). O veto vem antes de tudo: abaixo
+    #    do teto o preco decide sozinho, entao so aqui um descarte vale.
+    regras = avaliar(search, listing, analysis)
+    if regras is not None and regras.vetos:
+        return False, MOTIVO_DESCARTADO
+
     # 1. E o produto que eu quero?
     if not casa_variante(search.variantes_permitidas,
                          analysis.variant_key, analysis.fallback_key):
@@ -123,8 +133,8 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
     if not listing.price or listing.price <= 0:
         return False, MOTIVO_SEM_PRECO
 
-    limiar_ok = (analysis.score is not None
-                 and analysis.score >= search.min_score)
+    nota = analysis.score if regras is None else regras.nota(analysis.score)
+    limiar_ok = nota is not None and nota >= search.min_score
 
     # 3. Sem teto: exatamente o portao de hoje. NULL nao e zero.
     if search.teto_eur is None:

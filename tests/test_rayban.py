@@ -98,9 +98,9 @@ class TestRegistro:
 
     def test_fecha_o_bloco_de_perfis(self):
         # A ordem do registro e a do `<select>` de tipo de produto e a dos
-        # grupos da aba Modelos. O Ray-Ban e o ultimo perfil da fase 1.
+        # grupos da aba Modelos. O Ray-Ban fecha a fase 1; o veiculo veio depois.
         assert [p.key for p in perfis_de_codigo()] == [
-            "generico", "iphone", "macbook", "ipad", "watch", "rayban",
+            "generico", "iphone", "macbook", "ipad", "watch", "rayban", "veiculo",
         ]
 
     def test_hooks_ligados_no_perfil(self):

@@ -1,8 +1,8 @@
 """O que o painel sobrescreve de um perfil, e como isso chega ao registro efetivo.
 
 Desde 24/11/2026 o painel nao grava mais nada aqui (a aba Perfis saiu: perfil
-novo e codigo, com teste). O modulo continua porque o banco de producao tem um
-perfil criado (`veiculo`, em `custom_profiles`) e porque a saude por perfil
+novo e codigo, com teste). O modulo continua pelas tabelas que ja existem e
+porque a saude por perfil
 (`saude`) alimenta a aba Status. `profile_overrides` esta vazia.
 
 `get_profile` (`app/products/base.py`) e leitura pura de memoria: e chamada por

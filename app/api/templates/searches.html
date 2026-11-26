@@ -51,6 +51,13 @@
       </div>
       <div class="campo"><label for="nb-var">Variantes permitidas {{ dica("variantes") }}</label>
         <input id="nb-var" name="variantes_permitidas" placeholder="ex: iphone_12_pro*, !*mini*"></div>
+      <div class="campo"><label for="nb-regras">Regras do anúncio {{ dica("regras") }}</label>
+        <select id="nb-regras" name="regras">
+          <option value="">nenhuma</option>
+          {% for chave, r in conjuntos_de_regras.items() %}
+          <option value="{{ chave }}">{{ r.nome }}</option>
+          {% endfor %}
+        </select></div>
       <label class="check"><input type="checkbox" name="bloquear_vendedor_suspeito" checked> Calar vendedor suspeito {{ dica("vendedor_suspeito") }}</label>
       <label class="check"><input type="checkbox" name="sensor"> Sensor (nunca alerta) {{ dica("sensor") }}</label>
       <label class="check"><input type="checkbox" name="notify_backlog"> Notificar acervo {{ dica("acervo") }} <span class="ajuda">sem efeito ate o fluxo de acervo existir</span></label>
@@ -90,6 +97,7 @@
         <div><div class="rot">Intervalo {{ dica("intervalo") }}</div><div class="val">{{ s.interval_minutes }} min</div></div>
         <div><div class="rot">Queda {{ dica("queda") }}</div><div class="val">{{ s.price_drop_pct }}%</div></div>
         <div><div class="rot">Variantes {{ dica("variantes") }}</div><div class="val">{{ s.variantes_permitidas or "todas" }}</div></div>
+        <div><div class="rot">Regras {{ dica("regras") }}</div><div class="val">{{ conjuntos_de_regras[s.regras].nome if s.regras in conjuntos_de_regras else "nenhuma" }}</div></div>
         <div><div class="rot">Vendedor suspeito {{ dica("vendedor_suspeito") }}</div><div class="val">{{ "calado" if s.bloquear_vendedor_suspeito else "avisa com selo" }}</div></div>
         <div><div class="rot">Baseline {{ dica("baseline") }}</div><div class="val">{{ "feita" if s.baseline_done else "pendente" }}</div></div>
         <div><div class="rot">Grupo {{ dica("grupo") }}</div><div class="val">{{ s.chat_id or "fórum global" }}</div></div>
@@ -132,6 +140,13 @@
                 <input id="e{{ s.id }}-top" name="telegram_topic_id" value="{{ '' if s.telegram_topic_id is none else s.telegram_topic_id }}"></div>
             </div>
             <div class="campo"><label for="e{{ s.id }}-var">Variantes {{ dica("variantes") }}</label><input id="e{{ s.id }}-var" name="variantes_permitidas" value="{{ s.variantes_permitidas }}"></div>
+            <div class="campo"><label for="e{{ s.id }}-regras">Regras do anúncio</label>
+              <select id="e{{ s.id }}-regras" name="regras">
+                <option value="">nenhuma</option>
+                {% for chave, r in conjuntos_de_regras.items() %}
+                <option value="{{ chave }}" {{ "selected" if chave == s.regras else "" }}>{{ r.nome }}</option>
+                {% endfor %}
+              </select></div>
             <label class="check"><input type="checkbox" name="bloquear_vendedor_suspeito" {{ "checked" if s.bloquear_vendedor_suspeito else "" }}> Calar vendedor suspeito</label>
             <label class="check"><input type="checkbox" name="sensor" {{ "checked" if not s.notify_enabled else "" }}> Sensor (nunca alerta)</label>
             <label class="check"><input type="checkbox" name="notify_backlog" {{ "checked" if s.notify_backlog else "" }}> Notificar acervo <span class="ajuda">sem efeito ate o fluxo de acervo existir</span></label>

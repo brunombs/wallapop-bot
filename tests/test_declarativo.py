@@ -66,9 +66,9 @@ class TestKeyInvalida:
         for reservada in KEYS_RESERVADAS:
             assert key_invalida(reservada) is not None
 
-    def test_reservadas_sao_as_seis_do_brief(self):
+    def test_reservadas_sao_os_perfis_de_codigo(self):
         assert KEYS_RESERVADAS == {
-            "generico", "iphone", "macbook", "ipad", "watch", "rayban"}
+            "generico", "iphone", "macbook", "ipad", "watch", "rayban", "veiculo"}
 
     def test_chave_parecida_com_reservada_nao_sequestra(self):
         # "watch2" nao e "watch": nao pode ser rejeitada so por comecar igual

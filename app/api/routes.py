@@ -30,6 +30,7 @@ from app.models import (
     ProviderState,
     Search,
 )
+from app.preferencias import CONJUNTOS
 from app.products import all_profiles, get_profile
 from app.products import overrides
 from app.settings_store import get_setting, set_setting, set_settings
@@ -48,6 +49,7 @@ router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 # icone "?" com explicacao e "ha 3 min" disponiveis em todo template
 templates.env.globals["dica"] = dica
+templates.env.globals["conjuntos_de_regras"] = CONJUNTOS
 templates.env.filters["ha"] = ha
 
 
@@ -247,10 +249,13 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                   profile_key: str = Form("generico"),
                   teto_eur: str = Form(""), margem_pct: int = Form(25),
                   variantes_permitidas: str = Form(""),
+                  regras: str = Form(""),
                   bloquear_vendedor_suspeito: bool = Form(False),
                   sensor: bool = Form(False), notify_backlog: bool = Form(False)):
     if not _profile_key_valida(profile_key):
         return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
+    if regras and regras not in CONJUNTOS:
+        return _redirect("/searches", f"Conjunto de regras desconhecido: {regras}")
     if not 0 <= margem_pct <= 100:
         return _redirect("/searches",
                          f"Margem invalida: {margem_pct} (use 0 a 100)")
@@ -277,6 +282,7 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                        price_drop_pct=price_drop_pct, profile_key=profile_key,
                        teto_eur=teto, margem_pct=margem_pct,
                        variantes_permitidas=variantes_permitidas.strip(),
+                       regras=regras,
                        bloquear_vendedor_suspeito=bloquear_vendedor_suspeito,
                        notify_enabled=not sensor, notify_backlog=notify_backlog)
         s.add(busca)
@@ -469,11 +475,14 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
                   teto_eur: str | None = Form(None),
                   margem_pct: int | None = Form(None),
                   variantes_permitidas: str | None = Form(None),
+                  regras: str | None = Form(None),
                   bloquear_vendedor_suspeito: bool = Form(False),
                   sensor: bool = Form(False), notify_backlog: bool = Form(False),
                   telegram_topic_id: str = Form("")):
     if not _profile_key_valida(profile_key):
         return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
+    if regras and regras not in CONJUNTOS:
+        return _redirect("/searches", f"Conjunto de regras desconhecido: {regras}")
     if margem_pct is not None and not 0 <= margem_pct <= 100:
         return _redirect("/searches",
                          f"Margem invalida: {margem_pct} (use 0 a 100)")
@@ -504,6 +513,8 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
             search.margem_pct = margem_pct
         if variantes_permitidas is not None:
             search.variantes_permitidas = variantes_permitidas.strip()
+        if regras is not None:
+            search.regras = regras
         # A trava do envio nao e mais campo do formulario: ela vem da URL
         # (`is_shippable` nos parametros, ver `Search.exige_envio`).
         # Caixa comum (`Form(False)`): o formulario da busca sempre manda o
@@ -1319,9 +1330,8 @@ def manual_backup(request: Request):
 #
 # A aba Perfis saiu em 24/11/2026: criar, mudar ou remover um perfil agora e
 # trabalho de codigo, com teste (um arquivo em app/products/, como iphone.py).
-# No banco de producao a sobreposicao nunca foi usada e o unico perfil criado
-# (veiculo) veio de script (scripts/configura_busca_veiculo.py). O que a aba
-# tinha de util, a saude de cada perfil, mora agora na aba Status.
+# No banco de producao a sobreposicao nunca foi usada. O que a aba tinha de
+# util, a saude de cada perfil, mora agora na aba Status.
 
 
 def _perfis_com_saude(s) -> list[dict]:

@@ -300,6 +300,10 @@ class ProductProfile:
     # comparável sequer: `ref_count` fica preso em 0 para sempre, em silêncio,
     # sem erro e sem log.
     ref_price_floor_eur: int = 100
+    # Quantos caracteres da descricao vao ao prompt da extracao. A cota e por
+    # requisicao, entao perfil cujo fato decisivo vem no fim do texto (carro:
+    # pneus, ITV, embreagem) pode pedir mais.
+    limite_descricao: int = 700
 
 
 # O que o CÓDIGO define, preenchido no import de cada módulo de perfil. É a

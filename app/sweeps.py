@@ -81,6 +81,17 @@ def _params_da_busca(search: Search, *, incremental: bool) -> dict[str, str]:
     return params_for_sweep(params, incremental=incremental)
 
 
+_ATTRS_DE_VEICULO = ("ano", "km", "portas", "lat", "lon")
+
+
+def _attrs_gravados(listing: Listing) -> dict:
+    try:
+        dados = json.loads(listing.attrs or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return dados if isinstance(dados, dict) else {}
+
+
 def _posted_at(ms: int | None) -> datetime | None:
     if not ms:
         return None
@@ -323,6 +334,7 @@ def upsert_listing(session: Session, search: Search,
             web_url=(f"https://es.wallapop.com/item/{item['web_slug']}"
                      if item["web_slug"] else ""),
             image_url=item["image_url"],
+            attrs=json.dumps(item.get("veiculo") or {}),
             posted_at=_posted_at(item["posted_at_ms"]),
             # Write-once: a busca devolve o mesmo item a cada varredura, e
             # regravar o payload em toda passagem so gastaria escrita. O que
@@ -340,6 +352,12 @@ def upsert_listing(session: Session, search: Search,
             session.add(PricePoint(listing_id=listing.id, price=item["price"]))
         titulo_mudou = listing.title != item["title"]
         listing.title = item["title"]
+        # Preenche o anuncio de veiculo coletado antes de estes campos serem
+        # guardados; o que so o detalhe traz (portas) e preservado.
+        if item.get("veiculo"):
+            juntos = {**_attrs_gravados(listing), **item["veiculo"]}
+            if juntos != _attrs_gravados(listing):
+                listing.attrs = json.dumps(juntos, ensure_ascii=False)
         listing.reserved = item["reserved"]
         # Envio e reavaliado a cada varredura (o vendedor pode liga-lo ou
         # desliga-lo depois de publicar, e valores gravados por leitura antiga
@@ -402,7 +420,10 @@ def apply_detail(listing: Listing, detail: dict) -> float | None:
         listing.price = float(preco)
     if detail.get("description"):
         listing.description = detail["description"]
-    listing.attrs = json.dumps(detail["attrs"], ensure_ascii=False)
+    veiculo = {k: v for k, v in _attrs_gravados(listing).items()
+               if k in _ATTRS_DE_VEICULO}
+    listing.attrs = json.dumps({**veiculo, **detail["attrs"]},
+                               ensure_ascii=False)
     listing.shipping = _envio(listing.shipping, detail.get("shipping"))
     listing.condition = detail["attrs"].get("condition") or listing.condition
     listing.views = detail["views"]

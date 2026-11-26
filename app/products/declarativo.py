@@ -43,7 +43,8 @@ KEY_RX = re.compile(r"^[a-z][a-z0-9_]{1,%d}$" % (MAX_KEY - 1))
 # As chaves que o codigo ja usa. Um perfil do painel nao pode toma-las: os
 # anuncios ja coletados apontam para elas, e o registro (`app/products/base.py`)
 # e um dicionario, entao uma chave repetida sequestraria o perfil de codigo.
-KEYS_RESERVADAS = frozenset({"generico", "iphone", "macbook", "ipad", "watch", "rayban"})
+KEYS_RESERVADAS = frozenset(
+    {"generico", "iphone", "macbook", "ipad", "watch", "rayban", "veiculo"})
 
 
 def key_invalida(key: str) -> str | None:

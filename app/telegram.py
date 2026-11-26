@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
 from app import limites
+from app.preferencias import Avaliacao, avaliar
 from app.ai.confirm import AVISO_SEM_JUIZ, juiz_no_envio, saiu_sem_juiz
 from app.db import today_madrid, utcnow
 from app.ai.vendedor import (DESCONHECIDO, SUSPEITO, avalia_vendedor,
@@ -258,20 +259,40 @@ def linha_do_vendedor(seller: Seller | None,
     return f"{prefixo}: " + ", ".join(partes)
 
 
+def _linhas_das_regras(score: int | None, regras: Avaliacao) -> list[str]:
+    """Como a nota da busca foi montada, mais km rodados e distancia."""
+    partes = ", ".join(f"{rotulo} {pontos:+d}" for rotulo, pontos in regras.itens)
+    ajuste = f"suas regras {regras.ajuste:+d}"
+    conta = ajuste if score is None else f"preço {score} · {ajuste}"
+    linhas = [html.escape(f"{conta}: {partes}" if partes else conta)]
+    fatos = []
+    if regras.km_rodados is not None:
+        fatos.append(f"{regras.km_rodados:,} km rodados".replace(",", "."))
+    if regras.distancia_km is not None:
+        fatos.append(f"a {regras.distancia_km} km de você")
+    if fatos:
+        linhas.append(" · ".join(fatos))
+    return linhas
+
+
 def render_alert(listing: Listing, analysis: Analysis, reason: str,
                  search: Search, prev_price: float | None = None,
                  realert: bool = False, seller: Seller | None = None,
                  seller_error_kind: str | None = None) -> str:
     title = html.escape(listing.title)
+    regras = avaliar(search, listing, analysis)
+    nota = analysis.score if regras is None else regras.nota(analysis.score)
     lines = []
     if realert:
         # So quem JA recebeu o anuncio ve este cabecalho (T1.16): reabrir uma
         # linha falhada (`reason="price_drop"` sem `realert`) e um envio
         # normal que so por acaso menciona a queda, nao uma REpeticao.
         lines.append("🔻 PRECO CAIU")
-    lines.append(f"{_emoji(analysis.score)} <b>{analysis.score}/100</b> "
+    lines.append(f"{_emoji(nota)} <b>{nota}/100</b> "
                  f"<a href=\"{html.escape(listing.web_url, quote=True)}\">{title}</a>")
     lines.append(_linha_de_preco(listing, analysis))
+    if regras is not None:
+        lines.extend(_linhas_das_regras(analysis.score, regras))
     if reason == "price_drop":
         if prev_price:
             lines.append(f"Queda de preco: {prev_price:.0f}€ para {listing.price:.0f}€")
@@ -371,7 +392,9 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     existing.reason = reason
     existing.text = text
     existing.photo_url = listing.image_url
-    existing.score = analysis.score
+    regras = avaliar(search, listing, analysis)
+    existing.score = (analysis.score if regras is None
+                      else regras.nota(analysis.score))
     existing.price_at = listing.price
     existing.juiz_no_envio = juiz_no_envio(analysis)
     existing.status = "waiting_seller" if espera else "pending"

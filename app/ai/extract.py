@@ -145,9 +145,12 @@ def _valor_do_attr(valor) -> str:
 # chaves porque o normalizador guarda as duas (ver `normalize_detail`), e
 # filtrar so uma deixaria a outra entregando "Lo ha dado todo" ao modelo.
 _CAMPOS_DE_ESTADO = ("condition", "condition_value")
+# Coordenadas servem so ao calculo de distancia (app/preferencias.py): no
+# prompt sao ruido, e no texto fraco um numero solto casaria com spec.
+_CAMPOS_DE_COORDENADA = ("lat", "lon")
 
 
-def _ad_block(listing: Listing) -> str:
+def _ad_block(listing: Listing, limite_descricao: int = 700) -> str:
     """O bloco de UM anuncio no prompt do lote.
 
     O menu de estado do Wallapop (`type_attributes.condition`) NAO entra aqui, e
@@ -162,9 +165,10 @@ def _ad_block(listing: Listing) -> str:
         f"{sanitize_for_prompt(str(chave), 60)}="
         f"{sanitize_for_prompt(_valor_do_attr(valor), 120)}"
         for chave, valor in _attrs(listing).items()
-        if chave not in _CAMPOS_DE_ESTADO and _valor_do_attr(valor)
+        if chave not in _CAMPOS_DE_ESTADO + _CAMPOS_DE_COORDENADA
+        and _valor_do_attr(valor)
     )
-    desc = sanitize_for_prompt(listing.description)
+    desc = sanitize_for_prompt(listing.description, limite_descricao)
     return (
         f"### id={listing.id}\n"
         f"Titulo: {sanitize_for_prompt(listing.title, 200)}\n"
@@ -260,7 +264,8 @@ def build_extraction_prompt(profile: ProductProfile, listings: list[Listing],
         f"{afirmacao}\n"
         f"Anuncios:\n"
     )
-    return header + "\n".join(_ad_block(lst) for lst in listings)
+    return header + "\n".join(
+        _ad_block(lst, profile.limite_descricao) for lst in listings)
 
 
 # --- derivacao ---------------------------------------------------------------
@@ -469,7 +474,9 @@ def _weak_text(listing: Listing) -> str:
     procura SPEC (chip, capacidade, geracao) e nunca conservacao. Filtrar aqui
     nao mudaria nada e custaria uma segunda regua para manter em dia.
     """
-    return " ".join(_valor_do_attr(v) for v in _attrs(listing).values()).lower()
+    return " ".join(
+        _valor_do_attr(v) for k, v in _attrs(listing).items()
+        if k not in _CAMPOS_DE_COORDENADA).lower()
 
 
 # Recusa que nao declarou motivo. Literal e contavel de proposito: o silencio

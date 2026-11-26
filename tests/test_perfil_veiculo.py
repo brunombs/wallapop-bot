@@ -1,10 +1,6 @@
-"""Perfil declarativo de veiculo sobre casos reais da busca 18."""
-import importlib
-import importlib.util
-import json
+"""Perfil de veiculo sobre casos reais da busca 18."""
 from dataclasses import replace
 from itertools import product
-from types import SimpleNamespace
 
 import pytest
 
@@ -12,8 +8,8 @@ from app.ai.analyze import process_pending
 from app.ai.extract import build_extraction_prompt
 from app.ai.score import compute_reference
 from app.models import Analysis, Listing
-from app.products.base import aplicar_efetivos
-from app.products.declarativo import montar
+from app.products import veiculo
+from app.products.base import aplicar_efetivos, get_profile
 from tests.factories import make_comparaveis, make_listing, make_search
 from tests.fakes import FakePool
 
@@ -38,25 +34,23 @@ PECA_REAL = {
 }
 
 
-def _script():
-    nome = "scripts.configura_busca_veiculo"
-    assert importlib.util.find_spec(nome) is not None, (
-        "falta o script versionado do perfil veiculo"
-    )
-    return importlib.import_module(nome)
-
-
 def _perfil():
-    campos = _script().PERFIL_VEICULO
-    linha = SimpleNamespace(
-        **{
-            **campos,
-            "sinonimos": json.dumps(campos["sinonimos"], ensure_ascii=False),
-            "ruido": json.dumps(campos["ruido"], ensure_ascii=False),
-            "acompanha": json.dumps(campos["acompanha"], ensure_ascii=False),
-        }
-    )
-    return montar(linha)
+    return get_profile("veiculo")
+
+
+# As chaves que o perfil do banco produzia antes de virar codigo: mudar uma
+# delas separa o acervo ja coletado dos comparaveis novos.
+@pytest.mark.parametrize("dados, esperado", [
+    ({"marca": "BMW", "modelo": "Serie 1 F20", "variante": "118i 2018 gris"},
+     ("veiculo_bmw_serie_1_118i_2018", "veiculo_bmw_serie_1")),
+    ({"marca": "BMW", "modelo": "serie1", "variante": "116 d 5 puertas 2013"},
+     ("veiculo_bmw_serie_1_116d_2013_5", "veiculo_bmw_serie_1")),
+    ({"marca": "Yamaha", "modelo": "MT 07", "variante": "2015"},
+     ("veiculo_yamaha_mt_07_2015", "veiculo_yamaha_mt_07")),
+    ({"modelo": "serie 1"}, (None, "veiculo_serie_1")),
+])
+def test_chaves_do_acervo_nao_mudam(dados, esperado):
+    assert _perfil().build_keys(dados)[:2] == esperado
 
 
 def _ativar_perfil():
@@ -100,8 +94,7 @@ def test_duas_grafias_do_mesmo_bmw_convergem_em_motor_e_ano():
 
 def test_sinonimos_nao_repetem_tokens_ao_encontrar_frase_maior_ou_valor():
     perfil = _perfil()
-    script = _script()
-    sinonimos = script.SINONIMOS
+    sinonimos = veiculo._SINONIMOS
     casos = {
         (f"valor antes de {origem}", f"{destino} {origem}")
         for origem, destino in sinonimos.items()
@@ -121,7 +114,7 @@ def test_sinonimos_nao_repetem_tokens_ao_encontrar_frase_maior_ou_valor():
             f"{destino} {ruido} {origem}",
         )
         for origem, destino in sinonimos.items()
-        for ruido in script.RUIDO
+        for ruido in sorted(veiculo._RUIDO)
     )
     casos.update(
         (
@@ -129,7 +122,7 @@ def test_sinonimos_nao_repetem_tokens_ao_encontrar_frase_maior_ou_valor():
             f"{origem} {ruido} {destino}",
         )
         for origem, destino in sinonimos.items()
-        for ruido in script.RUIDO
+        for ruido in sorted(veiculo._RUIDO)
     )
 
     falhas = []

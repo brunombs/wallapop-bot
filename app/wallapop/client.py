@@ -77,6 +77,39 @@ def _shipping_tri(shipping: dict | None) -> bool | None:
     return None
 
 
+def atributos_de_veiculo(raw: dict[str, Any]) -> dict[str, Any]:
+    """Ano, km, portas e coordenadas de um anuncio de carro ou moto.
+
+    Viram parte de `listings.attrs` porque `raw` e `detail_raw` sao zerados
+    pela faxina em poucos dias. Serve a busca (valor solto) e ao detalhe
+    (`{"value": ...}`); a busca nao traz `doors`. Item sem `year` nem `km` nao
+    e veiculo e nao ganha chave nenhuma.
+    """
+    tipo = raw.get("type_attributes") or {}
+
+    def inteiro(chave: str) -> int | None:
+        valor = tipo.get(chave)
+        if isinstance(valor, dict):
+            valor = valor.get("value")
+        try:
+            return int(float(valor))
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    saida: dict[str, Any] = {}
+    for destino, origem in (("ano", "year"), ("km", "km"), ("portas", "doors")):
+        valor = inteiro(origem)
+        if valor is not None:
+            saida[destino] = valor
+    if "ano" not in saida and "km" not in saida:
+        return {}
+    local = raw.get("location") or {}
+    lat, lon = local.get("latitude"), local.get("longitude")
+    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+        saida["lat"], saida["lon"] = lat, lon
+    return saida
+
+
 def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
     if "id" not in raw or "title" not in raw or "price" not in raw:
         raise WallapopSchemaError("item de busca sem id, titulo ou preco")
@@ -102,6 +135,7 @@ def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
         "user_id": raw.get("user_id"),
         "city": (raw.get("location") or {}).get("city"),
         "image_url": urls.get("medium") or urls.get("small"),
+        "veiculo": atributos_de_veiculo(raw),
         # O payload CRU segue junto para ser guardado: a normalizacao de hoje
         # descarta campos que uma regra de amanha vai querer (taxonomia,
         # contadores, bandeiras novas da API), e sem o cru so um re-scrape os
@@ -175,6 +209,7 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
     # a escolher entre um painel ilegivel e uma porta morta.
     if valor_de_maquina("condition"):
         attrs["condition_value"] = str(valor_de_maquina("condition"))
+    attrs.update(atributos_de_veiculo(raw))
     try:
         views = int(counters.get("views") or 0)
         favorites = int(counters.get("favorites") or 0)

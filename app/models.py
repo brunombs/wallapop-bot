@@ -80,6 +80,10 @@ class Search(Base):
     # no perfil generico a chave e montada pela IA e varia de anuncio para
     # anuncio: lista fechada nasceria velha.
     variantes_permitidas: Mapped[str] = mapped_column(Text, default="")
+    # Conjunto de regras do dono para o anuncio (`app/preferencias.py`): vetos e
+    # pontos por fato, km rodados e distancia. Vazio = sem regras.
+    regras: Mapped[str] = mapped_column(String(30), default="",
+                                        server_default="")
     # A trava do envio e da BUSCA, e nao global (migracao 018): para carro ela
     # e absurda, nenhum carro tem envio. Desde a migracao 022 ela nao e mais
     # coluna: e lida do filtro `is_shippable=true` dos parametros, que vem da
