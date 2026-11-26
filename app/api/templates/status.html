@@ -95,6 +95,24 @@
   {% include "_cotas.html" %}
 </div>
 
+<div class="card">
+  <div class="card-head"><h2>Segunda olhada (sombra) {{ dica("segunda_olhada") }}</h2>
+    <span class="badge">Hoje: <strong>{{ olhadas.hoje }}</strong> de {{ olhadas.teto }}</span></div>
+  <p class="hint">Olha fotos e texto dos candidatos e só anota o que teria vetado. Prontas: <strong>{{ olhadas.ok }}</strong> · sem resposta: <strong>{{ olhadas.falhou }}</strong>.</p>
+  <div class="table-wrap">
+  <table>
+  <thead><tr><th>Grupo</th><th class="num">Olhados</th><th class="num">Com prazo vencido</th><th class="num">Sumiu em 72 h</th><th class="num">Reservado</th></tr></thead>
+  <tbody>
+  {% for g in olhadas.grupos %}
+  <tr><td class="mono">{{ g.grupo }}</td><td class="num">{{ g.olhados }}</td><td class="num">{{ g.medidos }}</td>
+      <td class="num">{{ "-" if g.sumiu_pct is none else g.sumiu_pct ~ "%" }}</td>
+      <td class="num">{{ "-" if g.reservado_pct is none else g.reservado_pct ~ "%" }}</td></tr>
+  {% endfor %}
+  </tbody>
+  </table>
+  </div>
+</div>
+
 <div class="card" style="max-width:620px">
   <h2>Autofreio {{ dica("autofreio") }}</h2>
   <p class="hint">Fator atual: <strong>{{ freio.fator }}%</strong> · desde {{ freio.desde or "-" }}</p>

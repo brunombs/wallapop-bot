@@ -140,6 +140,8 @@ class FakePool:
         self.calls = []
         self.chain_analyze = ["fake-analyze"]
         self.chain_confirm = ["fake-confirm"]
+        # vazia por padrao: so quem testa a segunda olhada a liga
+        self.chain_olhada = []
         # cota por modelo, so para quem testa a espera adaptativa da
         # confirmacao premium (T1.14): lista de {"model", "used", "rpd"},
         # mesmo formato de ProviderPool.quotas_today. Vazio por padrao, que e
@@ -147,9 +149,10 @@ class FakePool:
         self._quotas = quotas or []
 
     def complete_json(self, chain, system, user, exclude=frozenset(),
-                      response_schema=None):
+                      response_schema=None, imagens=(), reserva=0):
         self.calls.append({"chain": list(chain), "exclude": set(exclude),
                            "user": user, "schema": response_schema,
+                           "imagens": list(imagens), "reserva": reserva,
                            "ids": re.findall(r"### id=(\S+)", user)})
         result = self.responses.pop(0)
         if isinstance(result, Exception):

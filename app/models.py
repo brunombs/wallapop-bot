@@ -470,6 +470,34 @@ class AiUso(Base):
     ultimo_em: Mapped[datetime | None] = mapped_column(default=None)
 
 
+class SegundaOlhada(Base):
+    """A segunda olhada de um candidato a alerta (`app/ai/olhada.py`).
+
+    Modo sombra: nada no funil le esta tabela. `motivos` e o veto que TERIA
+    saido (vazio = passou) e e o que o Status compara com o sumico do anuncio.
+    Uma linha por analise; `status` e "ok" ou "falhou" (volta ate o teto de
+    `tentativas`). `analysis_id` sem FK de proposito: a purga apaga os
+    satelites de `listings` em qualquer ordem.
+    """
+    __tablename__ = "segunda_olhada"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    listing_id: Mapped[str] = mapped_column(ForeignKey("listings.id"))
+    analysis_id: Mapped[int]
+    status: Mapped[str] = mapped_column(String(8))
+    tentativas: Mapped[int] = mapped_column(default=0)
+    modelo: Mapped[str | None] = mapped_column(default=None)
+    fotos: Mapped[int] = mapped_column(default=0)
+    achados: Mapped[str] = mapped_column(Text, default="[]")  # JSON
+    motivos: Mapped[str] = mapped_column(default="")
+    resumo: Mapped[str] = mapped_column(Text, default="")
+    olhado_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+Index("ix_segunda_olhada_analysis_id", SegundaOlhada.analysis_id, unique=True)
+Index("ix_segunda_olhada_listing_id", SegundaOlhada.listing_id)
+
+
 class Setting(Base):
     __tablename__ = "settings"
 

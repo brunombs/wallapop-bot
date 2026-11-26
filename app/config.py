@@ -63,6 +63,10 @@ class Config:
     # - o Groq saiu do projeto (39% das respostas fora do formato).
     gemini_analyze_models: str = (
         "gemini-3.5-flash-lite:500:4:minimal,gemini-3.1-flash-lite:500:4:minimal")
+    # Segunda olhada (modo sombra, app/ai/olhada.py): comeca no 3.1 porque a
+    # cota dele quase nao e usada pela extracao.
+    gemini_olhada_models: str = (
+        "gemini-3.1-flash-lite:500:4:low,gemini-3.5-flash-lite:500:4:low")
     gemini_confirm_models: str = (
         "gemini-3.6-flash:20:12:high,gemini-3-flash-preview:20:12:high,"
         "gemini-4-hydrogen:20:12:high,gemini-3.8-flash:20:12:high")
@@ -109,6 +113,8 @@ def load_config() -> Config:
         gemini_api_key=_get("GEMINI_API_KEY", "", str),
         gemini_analyze_models=_get(
             "GEMINI_ANALYZE_MODELS", Config.gemini_analyze_models, str),
+        gemini_olhada_models=_get(
+            "GEMINI_OLHADA_MODELS", Config.gemini_olhada_models, str),
         gemini_confirm_models=_get(
             "GEMINI_CONFIRM_MODELS", Config.gemini_confirm_models, str),
         center_lat=_get("CENTER_LAT", "40.4168", str),

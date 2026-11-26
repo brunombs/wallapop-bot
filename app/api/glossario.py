@@ -179,6 +179,10 @@ DICAS: dict[str, str] = {
             "saiu sem confirmação porque o juiz estava indisponível.",
     "vetos": "Vezes em que o juiz premium disse que não era bom negócio, por "
              "motivo.",
+    "segunda_olhada": "Teste em modo sombra: nada muda nos alertas. Compara "
+                      "os alertados que ela teria vetado com os que passaram. "
+                      "Um motivo só vira veto com 40 casos medidos ou mais e "
+                      "sumiço em 72 h pelo menos 20 pontos abaixo de passou.",
     "banco": "Tamanho do banco de dados contra o teto. Faixa: ok, atenção "
              "(passou do aviso) ou alerta (passou do teto, o bot faz faxina).",
     # ------------------------------------------------------------- perfis

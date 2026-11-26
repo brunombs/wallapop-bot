@@ -52,7 +52,7 @@ from app import espaco
 from app.config import Config
 from app.db import devolver_paginas, utcnow
 from app.models import (Analysis, Listing, ListingSearch, Notification,
-                        PricePoint)
+                        PricePoint, SegundaOlhada)
 from app.settings_store import set_setting
 from app.telegram import notify_ops
 
@@ -179,7 +179,7 @@ def podar_payloads(session: Session, cfg: Config,
 # `tests/test_retencao.py` compara este conjunto com as FKs que o proprio
 # SQLite declara apontar para `listings`, entao uma tabela nova que referencie
 # anuncio quebra o teste ate alguem vir aqui e decidir o que fazer com ela.
-SATELITES = (PricePoint, Analysis, Notification, ListingSearch)
+SATELITES = (PricePoint, Analysis, Notification, ListingSearch, SegundaOlhada)
 
 
 def apagar_anuncios(session: Session, alvo) -> int:

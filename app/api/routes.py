@@ -16,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import delete, func, select, update
 
 from app import busca_local, espaco, limites
+from app.ai import olhada
 from app.ai.extract import SEM_MOTIVO_DECLARADO
 from app.ai.portao import no_alvo
 from app.api.glossario import dica, ha
@@ -929,7 +930,8 @@ def _cotas_das_cadeias(session, cfg) -> tuple[list[dict], str | None]:
     pool = ProviderPool(cfg, None)
     try:
         cadeias = (("analise", pool.chain_analyze),
-                   ("confirmacao", pool.chain_confirm))
+                   ("confirmacao", pool.chain_confirm),
+                   ("segunda olhada", pool.chain_olhada))
     except ValueError as exc:
         return [], str(exc)
     linhas: dict[str, dict] = {}
@@ -1185,6 +1187,7 @@ def status_page(request: Request, msg: str = ""):
         juiz = _alertas_por_juiz(s)
         quotas, erro_cadeia = _cotas_das_cadeias(s, cfg)
         perfis = _perfis_com_saude(s)
+        olhadas = olhada.resumo(s)
     worker = request.app.state.worker
     heartbeat_idade_s = None
     _laco, batida = _batida_mais_velha(request.app)
@@ -1197,6 +1200,7 @@ def status_page(request: Request, msg: str = ""):
                  "fora_catalogo": fora_catalogo, "sem_chave": sem_chave,
                  "vetos": vetos, "juiz": juiz, "quotas": quotas,
                  "erro_cadeia": erro_cadeia, "perfis": perfis,
+                 "olhadas": olhadas,
                  "heartbeat_idade_s": heartbeat_idade_s,
                  "worker_vivo": bool(worker is not None and worker.is_alive())})
 

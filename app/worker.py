@@ -17,6 +17,7 @@ from uuid import uuid4
 from sqlalchemy import func, select
 
 from app import limites, retencao
+from app.ai.olhada import olhar_pendentes
 from app.ai.analyze import process_pending, repontuar_pendentes
 from app.config import Config
 from app.config_dinamica import assinatura_de_config, config_efetiva
@@ -298,7 +299,8 @@ class Worker(threading.Thread):
         self.loop_once(ia=not self.ia_separada)
 
     def volta_de_ia(self, heartbeat) -> None:
-        """Uma volta do laco de IA: fila, repontuacao e aviso de backlog.
+        """Uma volta do laco de IA: fila, repontuacao, segunda olhada e aviso
+        de backlog.
 
         `self.cfg_efetiva` e `self.pool` sao relidos a cada passo, e quem os
         atualiza e o laco do Wallapop (`_sync_config`): uma troca de chave no
@@ -311,6 +313,11 @@ class Worker(threading.Thread):
         heartbeat()
         with self._etapa("repontuacao"):
             self._repontuar(heartbeat)
+        heartbeat()
+        # Modo sombra e por ultimo: nunca na frente de quem alerta.
+        with self._etapa("segunda olhada"):
+            olhar_pendentes(self._sf, self.pool, self.cfg_efetiva,
+                            heartbeat=heartbeat)
         heartbeat()
         self._check_backlog()
 
