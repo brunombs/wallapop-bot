@@ -31,8 +31,9 @@ DICAS: dict[str, str] = {
               "de mais anúncios e deixar a mediana (o preço de referência) "
               "mais confiável para as buscas que alertam.",
     "acervo": "Normalmente o que já estava à venda quando a busca nasceu fica "
-              "calado. Marcado, isso também vira alerta. Ainda sem efeito: o "
-              "fluxo de acervo não existe.",
+              "calado. Marcado, esses anúncios também são analisados e podem "
+              "alertar. Ligar depois de a primeira leitura terminar não tem "
+              "efeito sem refazer baseline.",
     "perfil": "O tipo de produto (iPhone, MacBook, genérico...). Define o que "
               "a IA extrai do anúncio (modelo, capacidade, estado) e como a "
               "variante é montada para comparar preços.",

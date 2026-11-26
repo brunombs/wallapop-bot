@@ -1,3 +1,9 @@
+import re
+from urllib.parse import unquote_plus
+
+import pytest
+
+from app.api.glossario import DICAS
 from app.models import Search
 from tests.factories import make_search
 from tests.fakes import FakeWallapopClient, item
@@ -9,8 +15,11 @@ def _create(client, app, url=URL, name="iphone 13 pro", **extra):
     app.state.client_factory = lambda: FakeWallapopClient(
         pages=[[item("x1"), item("x2"), item("x3")]])
     dados = {"name": name, "url": url, "chat_id": "-100555",
-             "min_score": "70", "interval_minutes": "5", "price_drop_pct": "10"}
+             "min_score": "70", "interval_minutes": "5", "price_drop_pct": "10",
+             "profile_key": "iphone"}
     dados.update(extra)
+    # None em `extra` quer dizer "campo ausente do POST"
+    dados = {k: v for k, v in dados.items() if v is not None}
     return client.post("/searches", data=dados, follow_redirects=False)
 
 
@@ -100,6 +109,7 @@ def test_criar_busca_trava_intervalo_fora_da_faixa_segura(web):
     client.post("/searches", data={
         "name": "intervalo ruim", "url": URL, "chat_id": "",
         "min_score": "70", "interval_minutes": "0", "price_drop_pct": "10",
+        "profile_key": "iphone",
     })
 
     with app.state.sf() as s:
@@ -113,6 +123,7 @@ def test_criar_busca_trava_score_na_escala_de_zero_a_cem(web):
     client.post("/searches", data={
         "name": "score ruim", "url": URL, "chat_id": "",
         "min_score": "-1", "interval_minutes": "5", "price_drop_pct": "10",
+        "profile_key": "iphone",
     })
 
     with app.state.sf() as s:
@@ -242,10 +253,49 @@ def test_pagina_de_buscas_mostra_o_seletor_de_perfil(web):
     assert 'value="macbook"' in page.text
 
 
-def test_pagina_de_buscas_avisa_que_notificar_acervo_ainda_nao_tem_efeito(web):
+def test_pagina_de_buscas_explica_o_que_notificar_acervo_faz(web):
+    client, app = web
+    _create(client, app)  # o formulario de edicao tambem tem a caixa
+    page = client.get("/searches").text
+    assert "sem efeito ate o fluxo de acervo existir" not in page
+    assert page.count("alerta também o que já está à venda") == 2
+    assert "refazer baseline" in DICAS["acervo"]
+    assert "Ainda sem efeito" not in DICAS["acervo"]
+
+
+def test_formulario_novo_nao_pre_seleciona_o_tipo_de_produto(web):
     client, _app = web
-    page = client.get("/searches")
-    assert "sem efeito ate o fluxo de acervo existir" in page.text
+    page = client.get("/searches").text
+    seletor = re.search(r'<select id="nb-perfil".*?</select>', page, re.S).group(0)
+    assert "required" in seletor
+    assert '<option value="">escolha…</option>' in seletor
+    assert "selected" not in seletor
+
+
+@pytest.mark.parametrize("extra", [{"profile_key": ""}, {"profile_key": None}])
+def test_criar_busca_sem_tipo_de_produto_recusa_com_erro_claro(web, extra):
+    """26/11: duas buscas de iPhone nasceram "genericas" por causa do padrao e
+    alertaram modelos errados. Sem escolha, nada e gravado."""
+    client, app = web
+    resp = _create(client, app, **extra)
+    assert resp.status_code == 303
+    assert "Escolha o tipo de produto" in unquote_plus(resp.headers["location"])
+    with app.state.sf() as s:
+        assert s.query(Search).count() == 0
+
+
+def test_formulario_avisa_sobre_teto_sem_variantes(web):
+    client, _app = web
+    page = client.get("/searches").text
+    assert 'id="nb-aviso-teto"' in page
+    assert "qualquer modelo abaixo do teto alerta" in page
+
+
+def test_formulario_tem_lugar_para_sugerir_o_tipo_pela_url(web):
+    client, _app = web
+    page = client.get("/searches").text
+    assert 'id="nb-sugestao"' in page
+    assert re.search(r'<option value="iphone" data-sugere="[^"]*iphone', page)
 
 
 def test_criar_busca_com_perfil_grava_profile_key(web):

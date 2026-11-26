@@ -52,17 +52,20 @@ class Config:
     #   para o 3.8 e o 3.6 (e-mails de 10/2026): eram o mesmo modelo duas
     #   vezes, dividindo a mesma cota; sai `gemini-2.5-flash`, que responde 404.
     #
-    # Revisao de 25/11/2026 (medida pela tabela `ai_uso`, nivel gratuito):
+    # Revisao de 26/11/2026 (medida pela tabela `ai_uso`, nivel gratuito):
     # - sai o `gemma-4-31b-it`: 5 respostas em 47 chamadas (41 HTTP 503);
-    # - sai o `gemini-3.8-flash` do juiz: 0 respostas em 20 chamadas (17 HTTP
-    #   503 "high demand", 3 timeouts), e o Google cobra a cota mesmo assim;
+    # - o `gemini-3.8-flash` deu 0 respostas em 20 chamadas ao juiz (17 HTTP
+    #   503 "high demand", 3 timeouts) e saiu em 25/11. Voltou em 26/11 como
+    #   ULTIMO da cadeia: so e chamado se os outros falharem, tem cota propria
+    #   (20 por dia) e, com o limite de 45 s do juiz, o pior caso e esperar
+    #   45 s a mais num alerta que sairia sem juiz;
     # - entra o `gemini-4-hydrogen` no padrao do juiz (ja estava no banco);
     # - o Groq saiu do projeto (39% das respostas fora do formato).
     gemini_analyze_models: str = (
         "gemini-3.5-flash-lite:500:4:minimal,gemini-3.1-flash-lite:500:4:minimal")
     gemini_confirm_models: str = (
         "gemini-3.6-flash:20:12:high,gemini-3-flash-preview:20:12:high,"
-        "gemini-4-hydrogen:20:12:high")
+        "gemini-4-hydrogen:20:12:high,gemini-3.8-flash:20:12:high")
     # centro regional das buscas (Madri por padrao); toda requisicao leva
     # latitude e longitude, o Wallapop devolve resultado torto sem elas
     center_lat: str = "40.4168"

@@ -151,3 +151,51 @@
     });
   });
 })();
+
+// 7. Formulario de busca nova: sugere o tipo de produto pelas palavras da URL
+//    (so sugere; quem escolhe e o dono) e avisa de teto sem variantes.
+(function () {
+  "use strict";
+  var url = document.getElementById("nb-url");
+  var perfil = document.getElementById("nb-perfil");
+  var sugestao = document.getElementById("nb-sugestao");
+  var teto = document.getElementById("nb-teto");
+  var variantes = document.getElementById("nb-var");
+  var aviso = document.getElementById("nb-aviso-teto");
+  if (!url || !perfil) return;
+
+  function textoDaUrl() {
+    try {
+      var q = new URL(url.value.trim()).searchParams;
+      var categoria = q.get("category_id") || q.get("category_ids") || "";
+      return ((q.get("keywords") || "") + " categoria=" + categoria.split(",")[0] + ";")
+        .toLowerCase();
+    } catch (erro) {
+      return "";
+    }
+  }
+
+  function sugerir() {
+    var texto = textoDaUrl();
+    var achada = Array.prototype.find.call(perfil.options, function (opcao) {
+      return opcao.dataset.sugere && opcao.dataset.sugere.split(",").some(function (termo) {
+        return texto.indexOf(termo) !== -1;
+      });
+    });
+    sugestao.hidden = !achada || achada.value === perfil.value;
+    sugestao.textContent = sugestao.hidden ? "" :
+      "Pela URL, parece ser " + achada.text + ". Confira e escolha em Tipo de produto.";
+  }
+
+  function avisar() {
+    aviso.hidden = !(teto.value.trim() && !variantes.value.trim());
+  }
+
+  url.addEventListener("input", sugerir);
+  perfil.addEventListener("change", sugerir);
+  teto.addEventListener("input", avisar);
+  variantes.addEventListener("input", avisar);
+  // o navegador pode devolver os campos preenchidos ao voltar na pagina
+  sugerir();
+  avisar();
+})();

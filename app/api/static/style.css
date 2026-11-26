@@ -66,6 +66,8 @@ main { padding: 22px 24px 60px; max-width: 1200px; margin: 0 auto; }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
 .card-head h2 { margin: 0; }
 .hint, .card .hint { color: var(--suave); font-size: 13px; margin: -4px 0 12px; }
+.card .hint.atencao { color: var(--ambar); }
+.hint[hidden] { display: none; }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .grid > .card, .grid > div > .card:last-child { margin-bottom: 0; }
 .grid > div > .card + .card { margin-top: 16px; }

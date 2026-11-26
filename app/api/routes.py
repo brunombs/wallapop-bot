@@ -257,12 +257,17 @@ def _abrir_topico_da_busca(sf, search_id: int) -> int | None:
 def create_search(request: Request, name: str = Form(...), url: str = Form(...),
                   chat_id: str = Form(...), min_score: int = Form(70),
                   interval_minutes: int = Form(5), price_drop_pct: int = Form(10),
-                  profile_key: str = Form("generico"),
+                  profile_key: str = Form(""),
                   teto_eur: str = Form(""), margem_pct: int = Form(25),
                   variantes_permitidas: str = Form(""),
                   regras: str = Form(""),
                   bloquear_vendedor_suspeito: bool = Form(False),
                   sensor: bool = Form(False), notify_backlog: bool = Form(False)):
+    # Sem padrao de proposito: busca de iPhone que nasce "generica" e sem
+    # variantes alerta qualquer modelo abaixo do teto (26/11/2026).
+    if not profile_key:
+        return _redirect("/searches",
+                         "Escolha o tipo de produto. A busca nao foi criada.")
     if not _profile_key_valida(profile_key):
         return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
     if regras and regras not in CONJUNTOS:

@@ -22,13 +22,19 @@
       <div class="campo"><label for="nb-nome">Nome</label>
         <input id="nb-nome" name="name" placeholder="ex: iPhone 13 Pro" required></div>
       <div class="campo"><label for="nb-url">URL da busca {{ dica("url_busca") }}</label>
-        <input id="nb-url" name="url" placeholder="cole a URL da busca do es.wallapop.com" required></div>
+        <input id="nb-url" name="url" placeholder="cole a URL da busca do es.wallapop.com" required>
+        <span class="ajuda" id="nb-sugestao" aria-live="polite" hidden></span></div>
     </div>
     <div class="campos">
       <div class="campo"><label for="nb-perfil">Tipo de produto {{ dica("perfil") }}</label>
-        <select id="nb-perfil" name="profile_key">
+        <select id="nb-perfil" name="profile_key" required>
+          <option value="">escolha…</option>
+          {# data-sugere: termos da URL que fazem o painel SUGERIR este tipo #}
+          {% set sugere = {"iphone": "iphone", "macbook": "macbook", "ipad": "ipad",
+                           "watch": "apple watch", "rayban": "ray ban,ray-ban,rayban",
+                           "veiculo": "categoria=100;"} %}
           {% for p in perfis %}
-          <option value="{{ p.key }}" {{ "selected" if p.key == "generico" else "" }}>{{ p.display_name }}</option>
+          <option value="{{ p.key }}"{% if p.key in sugere %} data-sugere="{{ sugere[p.key] }}"{% endif %}>{{ p.display_name }}</option>
           {% endfor %}
         </select></div>
       <div class="campo"><label for="nb-score">Nota mínima {{ dica("score_min") }}</label>
@@ -38,6 +44,7 @@
       <div class="campo"><label for="nb-margem">Margem % {{ dica("margem") }}</label>
         <input id="nb-margem" name="margem_pct" type="number" value="25" min="0" max="100"></div>
     </div>
+    <p class="hint atencao" id="nb-aviso-teto" role="status" hidden>Atenção: com teto e sem variantes, qualquer modelo abaixo do teto alerta. Preencha "Variantes permitidas" em "mais opções".</p>
     <p class="hint">Obs.: desde 24/11 a aba Perfis saiu. Para criar ou remover um tipo de produto, mude o código.</p>
     <details>
       <summary>mais opções</summary>
@@ -60,7 +67,7 @@
         </select></div>
       <label class="check"><input type="checkbox" name="bloquear_vendedor_suspeito" checked> Calar vendedor suspeito {{ dica("vendedor_suspeito") }}</label>
       <label class="check"><input type="checkbox" name="sensor"> Sensor (nunca alerta) {{ dica("sensor") }}</label>
-      <label class="check"><input type="checkbox" name="notify_backlog"> Notificar acervo {{ dica("acervo") }} <span class="ajuda">sem efeito ate o fluxo de acervo existir</span></label>
+      <label class="check"><input type="checkbox" name="notify_backlog"> Notificar acervo {{ dica("acervo") }} <span class="ajuda">alerta também o que já está à venda quando a busca nasce</span></label>
     </details>
     <div class="rodape-form">
       <button type="submit" class="primario">Criar e validar</button>
@@ -172,7 +179,7 @@
               </select></div>
             <label class="check"><input type="checkbox" name="bloquear_vendedor_suspeito" {{ "checked" if s.bloquear_vendedor_suspeito else "" }}> Calar vendedor suspeito</label>
             <label class="check"><input type="checkbox" name="sensor" {{ "checked" if not s.notify_enabled else "" }}> Sensor (nunca alerta)</label>
-            <label class="check"><input type="checkbox" name="notify_backlog" {{ "checked" if s.notify_backlog else "" }}> Notificar acervo <span class="ajuda">sem efeito ate o fluxo de acervo existir</span></label>
+            <label class="check"><input type="checkbox" name="notify_backlog" {{ "checked" if s.notify_backlog else "" }}> Notificar acervo <span class="ajuda">alerta também o que já está à venda quando a busca nasce</span></label>
             <div class="rodape-form">
               <button class="primario">Salvar esta busca</button>
               <span class="pendente-aviso">alterações não salvas</span>
