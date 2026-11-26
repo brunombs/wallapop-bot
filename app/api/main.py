@@ -50,24 +50,28 @@ def create_app(cfg: Config | None = None,
             from app.ai.providers import pool_efetivo
             from app.telegram import CommandPoller, TelegramSender
             from app.wallapop.client import WallapopClient
-            from app.worker import Watchdog, Worker
+            from app.worker import LacoIA, Watchdog, Worker
 
             # mesma fila do painel: worker e previa do cadastro espacam JUNTOS
             client = WallapopClient(cfg, gate=app.state.gate)
             # o pool nasce com as chaves do painel, se houver: sem isto o bot
             # subiria batendo com a chave do .env ate a primeira mudanca
             pool = pool_efetivo(sf, cfg)
+            # Onda 9: a IA tem laco proprio, e o worker fica so com o que fala
+            # com o Wallapop (varreduras, vendedores) e com a manutencao.
             worker = Worker(sf, cfg, client, pool, stop_event=stop,
-                            gate=app.state.gate)
+                            gate=app.state.gate, ia_separada=True)
+            laco_ia = LacoIA(worker, stop_event=stop)
             sender = TelegramSender(sf, stop_event=stop)
             # `worker.pool` e nao `pool`: o worker recompoe o pool quando as
             # chaves mudam no painel, e o status do Telegram tem que falar da
             # cadeia em uso, nao da que subiu com o processo
             poller = CommandPoller(sf, quotas_fn=lambda: worker.pool.quotas_today(),
                                    stop_event=stop)
-            watchdog = Watchdog(worker, stop_event=stop)
+            watchdog = Watchdog(worker, stop_event=stop, outros=[laco_ia])
             app.state.worker = worker
-            threads = [worker, sender, poller, watchdog]
+            app.state.laco_ia = laco_ia
+            threads = [worker, laco_ia, sender, poller, watchdog]
             for thread in threads:
                 thread.start()
         yield
@@ -83,6 +87,7 @@ def create_app(cfg: Config | None = None,
     # instancia: duas filas espacando em paralelo nao sao um espacamento.
     app.state.gate = RequestGate(cfg.request_delay_min, cfg.request_delay_max)
     app.state.worker = None
+    app.state.laco_ia = None
     # ponto de injecao para teste; em producao quem manda e `worker.pool`
     app.state.pool = None
     app.state.client_factory = None

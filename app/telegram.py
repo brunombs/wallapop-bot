@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 import httpx
 from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import OperationalError
 
 from app import limites
@@ -436,6 +437,8 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     espera = bool(listing.seller_id) and not pronto
     erro_vendedor = ("missing_id" if not listing.seller_id else
                      "not_found" if fresco and vendedor.situacao == "sumiu" else None)
+    # Os `return` antecipados (irma ja avisou) vem ANTES da reserva abaixo:
+    # depois dela, sair cedo deixaria a linha provisoria do par gravada.
     existing = session.execute(select(Notification).where(
         Notification.listing_id == listing.id,
         Notification.search_id == search.id)).scalars().first()
@@ -447,14 +450,31 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
                         prev_price=prev, realert=realert, seller=vendedor,
                         seller_error_kind=erro_vendedor,
                         origem=origem_do_dono(session))
-    if existing is not None and existing.status in (
+    # Reserva a linha do par ANTES de decidir (onda 9). Com a IA e a varredura
+    # em threads separadas, as duas podem enfileirar o mesmo par juntas: ler
+    # primeiro deixava as duas verem "nao existe", e o INSERT da segunda
+    # estourava o indice unico e levava no rollback o resto do lote dela. O
+    # `INSERT ... ON CONFLICT DO NOTHING` espera a trava de escrita do SQLite;
+    # quando ela chega, a linha da outra ja esta gravada e a releitura abaixo
+    # a encontra. O status provisorio nunca e visto: daqui ate o fim da funcao
+    # nao ha `return` com a linha reservada, e ela sai preenchida.
+    session.flush()
+    reservada = session.execute(
+        sqlite_insert(Notification.__table__)
+        .values(listing_id=listing.id, search_id=search.id, chat_id=chat_id,
+                reason=reason, text=text, status="filtered")
+        .on_conflict_do_nothing(
+            index_elements=["listing_id", "search_id"])).rowcount == 1
+    existing = session.execute(
+        select(Notification).where(
+            Notification.listing_id == listing.id,
+            Notification.search_id == search.id)
+        .execution_options(populate_existing=True)).scalars().first()
+    if not reservada and existing.status in (
             "waiting_seller", "sending", "delivery_unknown"):
         # Repontuar o mesmo anuncio nao pode reiniciar seu prazo de espera.
         # Uma entrega reservada ou ambigua tambem nunca volta para a fila aqui.
         return
-    if existing is None:
-        existing = Notification(listing_id=listing.id, search_id=search.id)
-        session.add(existing)
     existing.chat_id = chat_id
     existing.topic_id = topic_id
     existing.reason = reason

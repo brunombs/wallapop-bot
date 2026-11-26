@@ -10,6 +10,7 @@ import json
 import logging
 import math
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -459,6 +460,21 @@ def _validar_schema(valor, schema: dict, caminho: str = "$") -> None:
             _validar_schema(item, schema["items"], f"{caminho}[{indice}]")
 
 
+# Uma trava por MODELO, do processo inteiro (e nao do pool): a fila de IA e o
+# juiz da queda de preco rodam em threads diferentes desde a onda 9, e o pool
+# e reconstruido quando a chave muda no painel. Sem ela, duas threads liam
+# `_last_call` juntas e saiam juntas (intervalo violado, 429 do provedor), e a
+# conta da cota (`ProviderState.used`: ler, somar, gravar) perdia chamada.
+# RLock porque `_count` tambem trava sozinho e e chamado de dentro do trecho.
+_TRAVAS_POR_MODELO: dict[str, threading.RLock] = {}
+_TRAVA_DAS_TRAVAS = threading.Lock()
+
+
+def _trava_do_modelo(nome: str) -> threading.RLock:
+    with _TRAVA_DAS_TRAVAS:
+        return _TRAVAS_POR_MODELO.setdefault(nome, threading.RLock())
+
+
 class ProviderPool:
     def __init__(self, cfg: Config, sf, http=None, sleep=time.sleep,
                  clock=time.monotonic, wall_clock=None):
@@ -531,7 +547,7 @@ class ProviderPool:
         return available
 
     def _count(self, spec: ModelSpec, burn_all: bool = False) -> None:
-        with self._sf() as s:
+        with _trava_do_modelo(spec.name), self._sf() as s:
             state = self._state_today(s, spec)
             state.used = spec.rpd if burn_all else state.used + 1
             s.commit()
@@ -564,11 +580,15 @@ class ProviderPool:
             if self._disabled_until.get(backoff_key, 0.0) > self._clock():
                 motivos[spec.name] = ("provedor", "em recuo por erro recente")
                 continue
-            if not self._available(spec):
-                motivos[spec.name] = ("cota", "cota do dia esgotada")
-                continue
-            self._respect_interval(spec)
-            self._count(spec)
+            # Conferir a cota, esperar o intervalo e contar e um trecho so por
+            # modelo; a chamada HTTP fica FORA da trava (ate 90 s), para a
+            # outra thread poder usar outro modelo nesse meio tempo.
+            with _trava_do_modelo(spec.name):
+                if not self._available(spec):
+                    motivos[spec.name] = ("cota", "cota do dia esgotada")
+                    continue
+                self._respect_interval(spec)
+                self._count(spec)
             t0 = self._clock()
             try:
                 text, uso = self._call_gemini(spec, system, user,

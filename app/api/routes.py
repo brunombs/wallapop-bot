@@ -99,19 +99,37 @@ def _redirect(url: str, msg: str) -> RedirectResponse:
     return RedirectResponse(f"{url}?msg={quote(msg)}", status_code=303)
 
 
+def _batida_mais_velha(app) -> tuple[str | None, datetime | None]:
+    """O laco com a batida mais antiga (worker ou IA) e quando ela foi.
+
+    Com dois lacos (onda 9), olhar so o worker deixava a IA travada com o
+    painel dizendo "saudavel".
+    """
+    lacos = [("worker", app.state.worker),
+             ("ia", getattr(app.state, "laco_ia", None))]
+    batidas = [(nome, getattr(laco, "last_loop_at", None)
+                if nome == "worker" else laco.last_beat_at)
+               for nome, laco in lacos if laco is not None]
+    batidas = [(nome, quando) for nome, quando in batidas if quando is not None]
+    if not batidas:
+        return None, None
+    return min(batidas, key=lambda par: par[1])
+
+
 @router.get("/health")
 def health(request: Request):
     worker = request.app.state.worker
+    laco_ia = getattr(request.app.state, "laco_ia", None)
     now = utcnow()
-    stale = None
-    if worker is not None and worker.last_loop_at is not None:
-        stale = int((now - worker.last_loop_at).total_seconds())
-    worker_alive = bool(worker is not None and worker.is_alive())
-    worker_stale = bool(worker is not None and
-                        watchdog_stale(worker.last_loop_at, now))
+    nome, batida = _batida_mais_velha(request.app)
+    stale = int((now - batida).total_seconds()) if batida is not None else None
+    worker_alive = bool(worker is not None and worker.is_alive()
+                        and (laco_ia is None or laco_ia.is_alive()))
+    worker_stale = bool(worker is not None and watchdog_stale(batida, now))
     return {"ok": worker_alive and not worker_stale,
             "worker_alive": worker_alive,
-            "seconds_since_last_loop": stale}
+            "seconds_since_last_loop": stale,
+            "laco_mais_atrasado": nome}
 
 
 @router.get("/")
@@ -1169,8 +1187,9 @@ def status_page(request: Request, msg: str = ""):
         perfis = _perfis_com_saude(s)
     worker = request.app.state.worker
     heartbeat_idade_s = None
-    if worker is not None and worker.last_loop_at is not None:
-        heartbeat_idade_s = int((agora - worker.last_loop_at).total_seconds())
+    _laco, batida = _batida_mais_velha(request.app)
+    if batida is not None:
+        heartbeat_idade_s = int((agora - batida).total_seconds())
     return templates.TemplateResponse(
         request=request, name="status.html",
         context={"msg": msg, "buscas": buscas, "fila": fila, "freio": freio,

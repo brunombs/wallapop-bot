@@ -204,9 +204,31 @@ def _pool_padrao(cfg: Config, sf):
 
 
 class Worker(threading.Thread):
+    """O laco do Wallapop: varreduras, vendedores, avisos e manutencao.
+
+    Com `ia_separada=True` (producao, onda 9) a fila de IA e a repontuacao
+    saem daqui e vao para `LacoIA`, numa thread propria: uma chamada de IA
+    presa (Gemini com 503, ate 90 s por modelo) deixava TODAS as varreduras
+    paradas, e uma varredura longa deixava a fila de IA parada. Todo o trafego
+    com o Wallapop continua nesta thread, entao o teto anti-ban, o freio e o
+    `RequestGate` seguem com um dono so.
+
+    `loop_once()` continua sendo a volta inteira, IA incluida: e o que os
+    testes e os scripts chamam.
+    """
+
     def __init__(self, sf, cfg: Config, client, pool, stop_event=None,
-                 clock=time.monotonic, pool_factory=None, gate=None):
+                 clock=time.monotonic, pool_factory=None, gate=None,
+                 ia_separada: bool = False):
         super().__init__(daemon=True, name="worker")
+        self.ia_separada = ia_separada
+        # A varredura avisa o laco de IA que pode haver analise nova, em vez
+        # de ele descobrir so na proxima espera de 5 s.
+        self.acordar_ia = threading.Event()
+        # Marcado depois da primeira leitura da config do banco. O laco de IA
+        # espera por ele: sem isto, a primeira volta dele usaria a config do
+        # `.env`, e em producao quem vale e o banco (lote, teto, cortes).
+        self.config_pronta = threading.Event()
         self._sf = sf
         self._cfg = cfg
         # o que vale no ciclo: o `.env` com o que o painel gravou por cima.
@@ -267,9 +289,30 @@ class Worker(threading.Thread):
             if self.stop_event.wait(delay):
                 return
             try:
-                self.loop_once()
+                self.volta()
             except Exception:
                 log.exception("erro inesperado no loop do worker")
+
+    def volta(self) -> None:
+        """Uma volta do laco desta thread: sem a IA quando ela tem laco proprio."""
+        self.loop_once(ia=not self.ia_separada)
+
+    def volta_de_ia(self, heartbeat) -> None:
+        """Uma volta do laco de IA: fila, repontuacao e aviso de backlog.
+
+        `self.cfg_efetiva` e `self.pool` sao relidos a cada passo, e quem os
+        atualiza e o laco do Wallapop (`_sync_config`): uma troca de chave no
+        painel chega aqui na volta seguinte, sem segundo leitor de config.
+        """
+        with self._etapa("fila de IA"):
+            process_pending(self._sf, self.pool, self.cfg_efetiva,
+                            limit=self.cfg_efetiva.ai_budget_per_cycle,
+                            heartbeat=heartbeat)
+        heartbeat()
+        with self._etapa("repontuacao"):
+            self._repontuar(heartbeat)
+        heartbeat()
+        self._check_backlog()
 
     def _heartbeat(self) -> None:
         self.last_loop_at = utcnow()
@@ -333,18 +376,24 @@ class Worker(threading.Thread):
     def _espera_na_fila(self) -> float:
         return self._gate.espera_acumulada() if self._gate is not None else 0.0
 
-    def loop_once(self) -> None:
+    def loop_once(self, ia: bool = True) -> None:
+        """A volta inteira. `ia=False` e a volta do laco do Wallapop quando a
+        IA tem laco proprio (`LacoIA`)."""
         self._heartbeat()
         self._sync_config()
+        # mesmo com a leitura falhando: a IA segue com a config anterior,
+        # como o proprio worker
+        self.config_pronta.set()
         self._sync_profiles()
         with self._sf() as s:
             limites.relaxar_freio(s)
             s.commit()
-        with self._etapa("fila de IA"):
-            process_pending(self._sf, self._pool, self.cfg_efetiva,
-                            limit=self.cfg_efetiva.ai_budget_per_cycle,
-                            heartbeat=self._heartbeat)
-        self._heartbeat()
+        if ia:
+            with self._etapa("fila de IA"):
+                process_pending(self._sf, self.pool, self.cfg_efetiva,
+                                limit=self.cfg_efetiva.ai_budget_per_cycle,
+                                heartbeat=self._heartbeat)
+            self._heartbeat()
         # Perfil e stats debitam pelo MESMO cliente contado; a consulta pode
         # precisar de duas chamadas e a segunda ainda precisa caber na cota.
         contado = _ClienteContado(self._client, self._sf)
@@ -363,12 +412,16 @@ class Worker(threading.Thread):
                 return
         with self._etapa("varreduras"):
             self._run_sweeps()
+        # O que a varredura enfileirou vai para a IA ja, sem esperar a pausa
+        # de 5 s do laco dela.
+        self.acordar_ia.set()
         self._avisar_uso_das_coletas()
         self._heartbeat()
-        with self._etapa("repontuacao"):
-            self._repontuar()
-        self._heartbeat()
-        self._check_backlog()
+        if ia:
+            with self._etapa("repontuacao"):
+                self._repontuar()
+            self._heartbeat()
+            self._check_backlog()
         with self._etapa("manutencao"):
             self._maybe_backup()
             self._faxina_de_espaco()
@@ -427,6 +480,9 @@ class Worker(threading.Thread):
         # o teto valer N vezes o numero de buscas.
         contado = _ClienteContado(self._client, self._sf)
         cortou = False
+        # bloqueio vindo da consulta de vendedor no meio da volta: o Wallapop
+        # reclamou, entao as varreduras restantes ficam para a proxima volta
+        parar = False
         config_invalida: set[int] = set()
         try:
             for search in searches:
@@ -470,9 +526,14 @@ class Worker(threading.Thread):
                     log.warning("configuracao invalida na busca %s; as demais "
                                 "seguem normalmente: %s", search.id, exc)
                 self._heartbeat()
+                if self._vendedores_vencidos(contado, cortou):
+                    cortou = parar = True
+                    break
             for search in searches:
                 if self.stop_event.is_set():
                     return
+                if parar:
+                    break
                 if search.id in bloqueadas or not full_sweep_due(
                         search, madrid, self.cfg_efetiva.full_sweep_hour):
                     continue
@@ -501,10 +562,40 @@ class Worker(threading.Thread):
                                 "busca %s; as demais seguem normalmente: %s",
                                 search.id, exc)
                 self._heartbeat()
+                if self._vendedores_vencidos(contado, cortou):
+                    cortou = True
+                    break
         finally:
             self._heartbeat()
         self._avaliar_bloqueio_geral(searches, bloqueadas)
         self._avaliar_feed_mudo(searches, bloqueadas | config_invalida)
+
+    def _vendedores_vencidos(self, contado, ja_cortou: bool) -> bool:
+        """Consulta o vendedor de alerta que venceu durante a varredura.
+
+        Entre uma busca e outra, e nao so no inicio da volta: o alerta em
+        `waiting_seller` tem prazo de 120 s, com tentativas aos 0, 20, 60 e
+        90 s, e uma volta inteira de varreduras (a completa da manha) passa
+        disso. Pelo mesmo cliente contado da varredura, entao o teto e o
+        freio continuam com um dono so.
+
+        Devolve True quando o Wallapop bloqueou a consulta (o bloqueio ja foi
+        registrado): quem chama encerra as varreduras desta volta.
+        """
+        try:
+            if segundos_ate_proximo_vendedor(self._sf) != 0:
+                return False
+            processar_fila_vendedores(self._sf, contado)
+        except WallapopBlocked as exc:
+            self._bloquear(None, exc, ja_cortou)
+            return True
+        except Exception:
+            # Falha aqui custa a consulta, nunca as varreduras que faltam: o
+            # inicio da proxima volta tenta de novo.
+            log.exception("fila de vendedores falhou entre as buscas")
+        finally:
+            self._heartbeat()
+        return False
 
     def _avisar_teto_esgotado(self) -> None:
         """Um aviso por episodio, no padrao do bloqueio: fala uma vez e cala.
@@ -705,7 +796,7 @@ class Worker(threading.Thread):
             set_setting(s, key, today_madrid())
             s.commit()
 
-    def _repontuar(self) -> None:
+    def _repontuar(self, heartbeat=None) -> None:
         """Acorda a espera por comparaveis (T1.22, achado F7).
 
         Depois da fila de IA de proposito: o lote deste ciclo acabou de
@@ -720,7 +811,7 @@ class Worker(threading.Thread):
         """
         try:
             repontuar_pendentes(self._sf, self.pool, self.cfg_efetiva,
-                                heartbeat=self._heartbeat)
+                                heartbeat=heartbeat or self._heartbeat)
         except Exception:
             log.exception("repontuacao da espera por comparaveis falhou "
                           "neste ciclo")
@@ -773,6 +864,50 @@ class Worker(threading.Thread):
             log.exception("faxina de espaco falhou neste ciclo")
 
 
+class LacoIA(threading.Thread):
+    """O laco de IA (onda 9): fila de extracao, juiz, repontuacao e backlog.
+
+    Thread propria para que a chamada de IA lenta nao pare as varreduras e a
+    varredura longa nao pare a IA. Nao fala com o Wallapop: o estado que
+    divide com o laco do Wallapop e so o banco e o `ProviderPool`, que tem
+    trava por modelo (`app/ai/providers.py`). A config e o pool sao lidos do
+    `Worker` a cada volta.
+
+    Batida propria (`last_beat_at`), conferida pelo `Watchdog` como a do
+    worker: um laco parado com o outro batendo era um processo "vivo" e
+    meio morto.
+    """
+
+    def __init__(self, worker: Worker, stop_event=None,
+                 intervalo_s: float = 5.0):
+        super().__init__(daemon=True, name="ia")
+        self._worker = worker
+        self._intervalo_s = intervalo_s
+        self.stop_event = stop_event or worker.stop_event
+        self.last_beat_at: datetime | None = None
+
+    def bater(self) -> None:
+        self.last_beat_at = utcnow()
+
+    def run(self) -> None:
+        while not self._worker.config_pronta.wait(1.0):
+            self.bater()
+            if self.stop_event.is_set():
+                return
+        while not self.stop_event.is_set():
+            self.bater()
+            try:
+                self._worker.volta_de_ia(self.bater)
+            except Exception:
+                log.exception("erro inesperado no laco de IA")
+            self.bater()
+            # Acorda antes quando a varredura enfileirou algo; o `clear` vem
+            # depois da espera, entao um aviso dado durante a volta nao se
+            # perde (a proxima espera retorna na hora).
+            self._worker.acordar_ia.wait(self._intervalo_s)
+            self._worker.acordar_ia.clear()
+
+
 WATCHDOG_STALE_S = 600.0
 
 
@@ -791,12 +926,18 @@ class Watchdog(threading.Thread):
 
     Um worker que nunca completou o primeiro loop tambem e coberto (referencia
     = inicio do watchdog).
+
+    `outros` sao os demais lacos com batida propria (`name` e
+    `last_beat_at`; hoje so o `LacoIA`). Qualquer laco parado alem do limite
+    encerra o processo: uma thread presa nao tem como ser morta sozinha em
+    Python, e o restart do Docker e o conserto honesto.
     """
 
     def __init__(self, worker: Worker, exit_fn=None, stop_event=None,
-                 check_every_s: float = 60.0):
+                 check_every_s: float = 60.0, outros=()):
         super().__init__(daemon=True, name="watchdog")
         self._worker = worker
+        self._outros = tuple(outros)
         self._exit_fn = exit_fn or (lambda: os._exit(1))
         self._check_every_s = check_every_s
         self.stop_event = stop_event or threading.Event()
@@ -817,10 +958,14 @@ class Watchdog(threading.Thread):
         if check_gap_s > self._check_every_s * 3:
             return
 
-        reference = self._worker.last_loop_at or self._started_at
-        if watchdog_stale(reference, now):
-            log.critical("worker travado ha mais de %.0fs, encerrando o "
-                         "processo para o Docker reiniciar", WATCHDOG_STALE_S)
+        batidas = [("worker", self._worker.last_loop_at)]
+        batidas += [(laco.name, laco.last_beat_at) for laco in self._outros]
+        parados = [nome for nome, batida in batidas
+                   if watchdog_stale(batida or self._started_at, now)]
+        if parados:
+            log.critical("laco %s travado ha mais de %.0fs, encerrando o "
+                         "processo para o Docker reiniciar",
+                         ", ".join(parados), WATCHDOG_STALE_S)
             # A pilha de cada thread vai para o log do contêiner: e ela que
             # diz ONDE o worker travou, sem precisar reproduzir fora da VPS.
             try:

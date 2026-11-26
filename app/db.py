@@ -45,7 +45,11 @@ def make_engine(db_path: str):
         cur.execute("PRAGMA auto_vacuum=INCREMENTAL")
         cur.execute("PRAGMA journal_mode=WAL")
         cur.execute("PRAGMA synchronous=NORMAL")
-        cur.execute("PRAGMA busy_timeout=5000")
+        # 15 s (era 5 s, e o `timeout: 30` do connect e sobrescrito aqui):
+        # desde a onda 9 o laco do Wallapop e o de IA escrevem ao mesmo tempo,
+        # e a transacao mais longa (lote da purga) nao pode virar
+        # `database is locked` no outro laco.
+        cur.execute("PRAGMA busy_timeout=15000")
         cur.execute("PRAGMA foreign_keys=ON")
         cur.close()
 
