@@ -95,6 +95,7 @@
         <div><div class="rot">Teto {{ dica("teto") }}</div><div class="val">{{ "sem teto" if s.teto_eur is none else s.teto_eur ~ "€" }}</div></div>
         <div><div class="rot">Margem {{ dica("margem") }}</div><div class="val">{{ s.margem_pct }}%{% if s.teto_eur is none %} <span class="ajuda">(sem efeito)</span>{% endif %}</div></div>
         <div><div class="rot">Intervalo {{ dica("intervalo") }}</div><div class="val">{{ s.interval_minutes }} min</div></div>
+        {% if s.origem_id is not none %}<div><div class="rot">Raio {{ dica("raio") }}</div><div class="val">{{ raios[s.id] }} km</div></div>{% endif %}
         <div><div class="rot">Queda {{ dica("queda") }}</div><div class="val">{{ s.price_drop_pct }}%</div></div>
         <div><div class="rot">Variantes {{ dica("variantes") }}</div><div class="val">{{ s.variantes_permitidas or "todas" }}</div></div>
         <div><div class="rot">Regras {{ dica("regras") }}</div><div class="val">{{ conjuntos_de_regras[s.regras].nome if s.regras in conjuntos_de_regras else "nenhuma" }}</div></div>
@@ -113,6 +114,25 @@
         {{ dica("refazer_baseline") }}
         <a class="btn pequeno" href="/listings?search_id={{ s.id }}" style="padding:3px 9px;font-size:12px">ver anúncios</a>
       </div>
+
+      {% if s.origem_id is none and s.id not in com_local %}
+      <details>
+        <summary>Criar versão local {{ dica("busca_local") }}</summary>
+        <div class="painel">
+          <form method="post" action="/searches/{{ s.id }}/local" data-secao="Versão local de {{ s.name }}">
+            <div class="campo"><label for="l{{ s.id }}-nome">Nome</label><input id="l{{ s.id }}-nome" name="name" value="{{ s.name }} · Cáceres" required></div>
+            <div class="campos">
+              <div class="campo"><label for="l{{ s.id }}-raio">Raio (km) {{ dica("raio") }}</label><input id="l{{ s.id }}-raio" name="raio_km" type="number" min="1" max="2000" value="{{ raio_padrao }}" required></div>
+              <div class="campo"><label for="l{{ s.id }}-teto">Teto €</label><input id="l{{ s.id }}-teto" name="teto_eur" type="number" min="0" value="{{ '' if s.teto_eur is none else s.teto_eur }}" placeholder="sem teto"></div>
+              <div class="campo"><label for="l{{ s.id }}-int">Intervalo (min)</label><input id="l{{ s.id }}-int" name="interval_minutes" type="number" min="1" value="{{ intervalo_local }}" required></div>
+            </div>
+            <div class="rodape-form">
+              <button class="primario">Criar versão local</button>
+            </div>
+          </form>
+        </div>
+      </details>
+      {% endif %}
 
       <details>
         <summary>editar</summary>
@@ -133,6 +153,9 @@
               <div class="campo"><label for="e{{ s.id }}-margem">Margem %</label><input id="e{{ s.id }}-margem" name="margem_pct" type="number" value="{{ s.margem_pct }}" min="0" max="100"></div>
               <div class="campo"><label for="e{{ s.id }}-int">Intervalo (min)</label><input id="e{{ s.id }}-int" name="interval_minutes" type="number" value="{{ s.interval_minutes }}"></div>
               <div class="campo"><label for="e{{ s.id }}-queda">Queda %</label><input id="e{{ s.id }}-queda" name="price_drop_pct" type="number" value="{{ s.price_drop_pct }}"></div>
+              {% if s.origem_id is not none %}
+              <div class="campo"><label for="e{{ s.id }}-raio">Raio (km) {{ dica("raio") }}</label><input id="e{{ s.id }}-raio" name="raio_km" type="number" min="1" max="2000" value="{{ raios[s.id] }}"></div>
+              {% endif %}
             </div>
             <div class="campos">
               <div class="campo"><label for="e{{ s.id }}-chat">Grupo</label><input id="e{{ s.id }}-chat" name="chat_id" value="{{ s.chat_id }}" placeholder="vazio = fórum global"></div>

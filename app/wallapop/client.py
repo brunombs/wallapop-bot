@@ -103,11 +103,17 @@ def atributos_de_veiculo(raw: dict[str, Any]) -> dict[str, Any]:
             saida[destino] = valor
     if "ano" not in saida and "km" not in saida:
         return {}
+    saida.update(coordenadas(raw))
+    return saida
+
+
+def coordenadas(raw: dict[str, Any]) -> dict[str, float]:
+    """`{"lat", "lon"}` do anuncio, ou vazio. Servem a distancia no alerta."""
     local = raw.get("location") or {}
     lat, lon = local.get("latitude"), local.get("longitude")
     if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
-        saida["lat"], saida["lon"] = lat, lon
-    return saida
+        return {"lat": lat, "lon": lon}
+    return {}
 
 
 def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
@@ -136,6 +142,7 @@ def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
         "city": (raw.get("location") or {}).get("city"),
         "image_url": urls.get("medium") or urls.get("small"),
         "veiculo": atributos_de_veiculo(raw),
+        "coordenadas": coordenadas(raw),
         # O payload CRU segue junto para ser guardado: a normalizacao de hoje
         # descarta campos que uma regra de amanha vai querer (taxonomia,
         # contadores, bandeiras novas da API), e sem o cru so um re-scrape os
@@ -209,6 +216,7 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
     # a escolher entre um painel ilegivel e uma porta morta.
     if valor_de_maquina("condition"):
         attrs["condition_value"] = str(valor_de_maquina("condition"))
+    attrs.update(coordenadas(raw))
     attrs.update(atributos_de_veiculo(raw))
     try:
         views = int(counters.get("views") or 0)

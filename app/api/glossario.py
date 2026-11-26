@@ -48,6 +48,9 @@ DICAS: dict[str, str] = {
     "margem": "Folga de negociação acima do teto, em %. Entre o teto e "
               "teto + margem o anúncio só alerta se estiver abaixo da mediana. "
               "Só vale quando há teto.",
+    "busca_local": "Cria uma busca irmã só perto de casa, com ou sem envio. "
+                   "O mesmo anúncio avisa uma vez só entre as duas.",
+    "raio": "Distância máxima, em km, a partir do centro regional (Sistema).",
     "intervalo": "De quantos em quantos minutos o bot olha esta busca. Menor = "
                  "alerta mais rápido, mas gasta mais páginas da cota diária.",
     "queda": "Queda mínima de preço, em %, para avisar de novo sobre um "

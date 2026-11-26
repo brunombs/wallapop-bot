@@ -92,6 +92,11 @@ def _attrs_gravados(listing: Listing) -> dict:
     return dados if isinstance(dados, dict) else {}
 
 
+def _attrs_do_item(item: dict) -> dict:
+    """O que o item da BUSCA traz e vale guardar em `listings.attrs`."""
+    return {**(item.get("coordenadas") or {}), **(item.get("veiculo") or {})}
+
+
 def _posted_at(ms: int | None) -> datetime | None:
     if not ms:
         return None
@@ -334,7 +339,7 @@ def upsert_listing(session: Session, search: Search,
             web_url=(f"https://es.wallapop.com/item/{item['web_slug']}"
                      if item["web_slug"] else ""),
             image_url=item["image_url"],
-            attrs=json.dumps(item.get("veiculo") or {}),
+            attrs=json.dumps(_attrs_do_item(item)),
             posted_at=_posted_at(item["posted_at_ms"]),
             # Write-once: a busca devolve o mesmo item a cada varredura, e
             # regravar o payload em toda passagem so gastaria escrita. O que
@@ -352,10 +357,11 @@ def upsert_listing(session: Session, search: Search,
             session.add(PricePoint(listing_id=listing.id, price=item["price"]))
         titulo_mudou = listing.title != item["title"]
         listing.title = item["title"]
-        # Preenche o anuncio de veiculo coletado antes de estes campos serem
-        # guardados; o que so o detalhe traz (portas) e preservado.
-        if item.get("veiculo"):
-            juntos = {**_attrs_gravados(listing), **item["veiculo"]}
+        # Preenche o anuncio coletado antes de estes campos serem guardados;
+        # o que so o detalhe traz (marca, portas) e preservado.
+        novos = _attrs_do_item(item)
+        if novos:
+            juntos = {**_attrs_gravados(listing), **novos}
             if juntos != _attrs_gravados(listing):
                 listing.attrs = json.dumps(juntos, ensure_ascii=False)
         listing.reserved = item["reserved"]
@@ -531,7 +537,9 @@ def run_baseline(sf, client, search_id: int, cfg: Config,
                             vinculos_para_notificar.append(listing.id)
                     else:
                         enfileirar_analise(s, listing, trigger)
-            if not items or not next_page:
+            # Fim e a falta de `next_page`, e nao a pagina vazia: com
+            # `distance_in_km` a API devolve pagina vazia no meio.
+            if not next_page:
                 result.completed = True
                 search.baseline_done = True
                 search.full_sweep_cursor = None
@@ -830,7 +838,9 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
         _notifica_vinculos_existentes(
             sf, search_id, vinculos_para_notificar, pool, cfg)
         with sf() as s:
-            if not items or not next_page:
+            # Pagina vazia com `next_page` NAO e o fim (ver a baseline): fechar
+            # aqui marcaria como vendido o que esta nas paginas seguintes.
+            if not next_page:
                 result.completed = True
             # O cursor e gravado A CADA PAGINA: interrompida no meio (bloqueio,
             # watchdog, restart), a proxima execucao retoma daqui em vez de

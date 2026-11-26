@@ -10,11 +10,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import OperationalError
 
 from app import limites
-from app.preferencias import Avaliacao, avaliar
+from app.preferencias import Avaliacao, avaliar, distancia_km
 from app.ai.confirm import AVISO_SEM_JUIZ, juiz_no_envio, saiu_sem_juiz
 from app.db import today_madrid, utcnow
 from app.ai.vendedor import (DESCONHECIDO, SUSPEITO, avalia_vendedor,
@@ -278,7 +278,8 @@ def _linhas_das_regras(score: int | None, regras: Avaliacao) -> list[str]:
 def render_alert(listing: Listing, analysis: Analysis, reason: str,
                  search: Search, prev_price: float | None = None,
                  realert: bool = False, seller: Seller | None = None,
-                 seller_error_kind: str | None = None) -> str:
+                 seller_error_kind: str | None = None,
+                 origem: tuple[float, float] | None = None) -> str:
     title = html.escape(listing.title)
     regras = avaliar(search, listing, analysis)
     nota = analysis.score if regras is None else regras.nota(analysis.score)
@@ -293,6 +294,11 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
     lines.append(_linha_de_preco(listing, analysis))
     if regras is not None:
         lines.extend(_linhas_das_regras(analysis.score, regras))
+    # A busca com regras ja diz a distancia (na linha delas, acima).
+    if regras is None or regras.distancia_km is None:
+        distancia = _distancia_do_anuncio(listing, origem)
+        if distancia is not None:
+            lines.append(f"📍 a {distancia} km de você")
     if reason == "price_drop":
         if prev_price:
             lines.append(f"Queda de preco: {prev_price:.0f}€ para {listing.price:.0f}€")
@@ -337,6 +343,63 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
     return "\n".join(lines)
 
 
+def origem_do_dono(session) -> tuple[float, float] | None:
+    """O centro regional salvo no painel, ou None: sem ele nao ha distancia."""
+    try:
+        return (float(get_setting(session, "center_lat")),
+                float(get_setting(session, "center_lon")))
+    except (TypeError, ValueError):
+        return None
+
+
+def _distancia_do_anuncio(listing: Listing,
+                          origem: tuple[float, float] | None) -> int | None:
+    if origem is None:
+        return None
+    try:
+        attrs = json.loads(listing.attrs or "{}")
+        ponto = (float(attrs["lat"]), float(attrs["lon"]))
+    except (TypeError, ValueError, KeyError):
+        return None
+    return round(distancia_km(origem, ponto))
+
+
+# Estados em que a linha da irma ja avisou, ou ainda vai avisar. `failed` e
+# `filtered` nao chegaram ao dono e por isso nao seguram ninguem.
+_AVISO_VIVO = ("waiting_seller", "pending", "sending", "sent",
+               "delivery_unknown")
+
+
+def _irma_ja_avisou(session, listing: Listing, search: Search,
+                    propria: Notification | None) -> bool:
+    """Outra busca da mesma familia (origem e locais) e dona deste anuncio?
+
+    Dona e quem avisou por ULTIMO: ela segue realertando a queda de preco e as
+    irmas calam. Dona pausada ou arquivada nao realerta mais, entao a irma
+    assume quando a queda desde aquele aviso chega a `price_drop_pct`.
+    """
+    familia = search.origem_id or search.id
+    linhas = session.execute(
+        select(Notification, Search)
+        .join(Search, Search.id == Notification.search_id)
+        .where(Notification.listing_id == listing.id,
+               Notification.status.in_(_AVISO_VIVO),
+               Search.id != search.id,
+               or_(Search.id == familia, Search.origem_id == familia))).all()
+    for linha, irma in linhas:
+        if (propria is not None and propria.status in _AVISO_VIVO
+                and propria.created_at >= linha.created_at):
+            continue
+        if irma.active and not irma.archived:
+            return True
+        if not linha.price_at:
+            return True
+        queda = 100 * (linha.price_at - listing.price) / linha.price_at
+        if queda < search.price_drop_pct:
+            return True
+    return False
+
+
 def _previous_price(session, listing_id: str) -> float | None:
     rows = session.execute(
         select(PricePoint.price)
@@ -373,12 +436,17 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     espera = bool(listing.seller_id) and not pronto
     erro_vendedor = ("missing_id" if not listing.seller_id else
                      "not_found" if fresco and vendedor.situacao == "sumiu" else None)
-    text = render_alert(listing, analysis, reason, search,
-                        prev_price=prev, realert=realert, seller=vendedor,
-                        seller_error_kind=erro_vendedor)
     existing = session.execute(select(Notification).where(
         Notification.listing_id == listing.id,
         Notification.search_id == search.id)).scalars().first()
+    # Aqui, e nao nos quatro chamadores: e o ponto unico por onde todo alerta
+    # passa.
+    if _irma_ja_avisou(session, listing, search, existing):
+        return
+    text = render_alert(listing, analysis, reason, search,
+                        prev_price=prev, realert=realert, seller=vendedor,
+                        seller_error_kind=erro_vendedor,
+                        origem=origem_do_dono(session))
     if existing is not None and existing.status in (
             "waiting_seller", "sending", "delivery_unknown"):
         # Repontuar o mesmo anuncio nao pode reiniciar seu prazo de espera.

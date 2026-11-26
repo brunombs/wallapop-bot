@@ -15,7 +15,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import delete, func, select, update
 
-from app import espaco, limites
+from app import busca_local, espaco, limites
 from app.ai.extract import SEM_MOTIVO_DECLARADO
 from app.ai.portao import no_alvo
 from app.api.glossario import dica, ha
@@ -42,7 +42,11 @@ from app.telegram import (
 )
 from app.telegram_topicos import chat_e_forum, criar_topico, fechar_topico
 from app.wallapop.client import WallapopClient, WallapopError
-from app.wallapop.urlmap import params_for_sweep, search_url_to_params
+from app.wallapop.urlmap import (
+    centro,
+    params_for_sweep,
+    search_url_to_params,
+)
 from app.worker import run_backup, watchdog_stale
 
 router = APIRouter()
@@ -172,9 +176,16 @@ def searches_page(request: Request, msg: str = ""):
     with _sf(request)() as s:
         searches = s.execute(select(Search).where(Search.archived.is_(False))
                              .order_by(Search.created_at)).scalars().all()
+    # quem ja tem local viva (nao arquivada) nao ganha o botao de novo
+    com_local = {x.origem_id for x in searches if x.origem_id is not None}
+    raios = {x.id: busca_local.raio_de(x.api_params)
+             for x in searches if x.origem_id is not None}
     return templates.TemplateResponse(
         request=request, name="searches.html",
-        context={"msg": msg, "searches": searches, "perfis": all_profiles()})
+        context={"msg": msg, "searches": searches, "perfis": all_profiles(),
+                 "com_local": com_local, "raios": raios,
+                 "raio_padrao": busca_local.RAIO_PADRAO_KM,
+                 "intervalo_local": busca_local.INTERVALO_PADRAO_MIN})
 
 
 def _abrir_topico_da_busca(sf, search_id: int) -> int | None:
@@ -293,6 +304,82 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
     return _redirect("/searches",
                      f"Busca criada, {len(items)} anuncios na primeira pagina. "
                      f"Baseline comeca no proximo ciclo.")
+
+
+@router.post("/searches/{search_id}/local")
+def create_local_search(
+        request: Request, search_id: int, name: str = Form(...),
+        raio_km: str = Form(str(busca_local.RAIO_PADRAO_KM)),
+        teto_eur: str = Form(""),
+        interval_minutes: int = Form(busca_local.INTERVALO_PADRAO_MIN)):
+    """Cria a irma local de uma busca: mesmo produto, preso ao raio de casa.
+
+    E um retrato: editar a origem depois nao muda a local.
+    """
+    raio = busca_local.raio_valido(raio_km)
+    if raio is None:
+        return _redirect("/searches", f"Raio invalido: {raio_km} (km)")
+    try:
+        teto = _teto_do_form(teto_eur)
+    except ValueError:
+        return _redirect("/searches", f"Teto invalido: {teto_eur}")
+    with _sf(request)() as s:
+        origem = s.get(Search, search_id)
+        recusa = _recusa_da_local(s, origem)
+        if recusa:
+            return _redirect("/searches", recusa)
+        lat, lon = centro(config_efetiva(s, request.app.state.cfg))
+        try:
+            params = busca_local.params_locais(
+                json.loads(origem.api_params), raio, lat, lon)
+        except (ValueError, TypeError, AttributeError):
+            return _redirect("/searches",
+                             "Os parametros da busca de origem estao ilegiveis.")
+    try:
+        items, _token = _client(request).search_page(
+            params_for_sweep(params, incremental=True))
+    except (ValueError, WallapopError) as exc:
+        return _redirect("/searches", f"Erro: {exc}")
+    with _sf(request)() as s:
+        origem = s.get(Search, search_id)
+        # de novo: um duplo clique passa pela guarda antes de a primeira gravar
+        recusa = _recusa_da_local(s, origem)
+        if recusa:
+            return _redirect("/searches", recusa)
+        local = Search(
+            origem_id=origem.id, name=name.strip(),
+            url=busca_local.url_com_raio(origem.url, raio),
+            api_params=json.dumps(params, ensure_ascii=False),
+            chat_id=origem.chat_id, min_score=origem.min_score,
+            interval_minutes=min(max(interval_minutes, 1), 525_600),
+            price_drop_pct=origem.price_drop_pct,
+            profile_key=origem.profile_key, teto_eur=teto,
+            margem_pct=origem.margem_pct,
+            variantes_permitidas=origem.variantes_permitidas,
+            regras=origem.regras,
+            bloquear_vendedor_suspeito=origem.bloquear_vendedor_suspeito,
+            # perto de casa sao poucos anuncios: o que ja existe tambem avisa
+            notify_enabled=True, notify_backlog=True)
+        s.add(local)
+        s.commit()
+        local_id = local.id
+    _abrir_topico_da_busca(_sf(request), local_id)
+    return _redirect("/searches",
+                     f"Busca local criada ({raio} km), {len(items)} anuncios "
+                     f"de hoje na previa. Baseline comeca no proximo ciclo.")
+
+
+def _recusa_da_local(session, origem: Search | None) -> str | None:
+    if origem is None or origem.archived:
+        return "Busca nao encontrada."
+    if origem.origem_id is not None:
+        return "Esta busca ja e local."
+    existente = session.execute(select(Search.id).where(
+        Search.origem_id == origem.id,
+        Search.archived.is_(False))).scalars().first()
+    if existente is not None:
+        return "Esta busca ja tem uma versao local."
+    return None
 
 
 @router.post("/searches/{search_id}/topico")
@@ -478,7 +565,8 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
                   regras: str | None = Form(None),
                   bloquear_vendedor_suspeito: bool = Form(False),
                   sensor: bool = Form(False), notify_backlog: bool = Form(False),
-                  telegram_topic_id: str = Form("")):
+                  telegram_topic_id: str = Form(""),
+                  raio_km: str | None = Form(None)):
     if not _profile_key_valida(profile_key):
         return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
     if regras and regras not in CONJUNTOS:
@@ -490,10 +578,18 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         teto = _teto_do_form(teto_eur) if teto_eur is not None else None
     except ValueError:
         return _redirect("/searches", f"Teto invalido: {teto_eur}")
+    raio = None
+    if raio_km is not None:
+        raio = busca_local.raio_valido(raio_km)
+        if raio is None:
+            return _redirect("/searches", f"Raio invalido: {raio_km} (km)")
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
             return _redirect("/searches", "Busca nao encontrada.")
+        if (raio is not None and search.origem_id is not None
+                and busca_local.raio_de(search.api_params)):
+            _muda_o_raio(search, raio)
         era_sensor = not search.notify_enabled
         # O chat ANTIGO, lido antes de qualquer sobrescrita: e ele que decide
         # se o topico digitado ainda vale (ver o `trocou_de_chat` abaixo).
@@ -553,6 +649,18 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         recado += (" Chat trocado: o topico anterior nao vale no chat novo "
                    "e foi limpo.")
     return _redirect("/searches", recado)
+
+
+def _muda_o_raio(search: Search, raio: int) -> None:
+    if busca_local.raio_de(search.api_params) == str(raio):
+        return
+    params = json.loads(search.api_params)
+    params["distance_in_km"] = str(raio)
+    search.api_params = json.dumps(params, ensure_ascii=False)
+    search.url = busca_local.url_com_raio(search.url, raio)
+    # o token de paginacao guardado ainda descreve o raio antigo
+    search.full_sweep_cursor = None
+    search.incremental_sweep_cursor = None
 
 
 def price_svg(points: list[tuple[datetime, float]],

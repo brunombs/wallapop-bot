@@ -416,3 +416,15 @@ def test_wallapop_not_found_e_um_wallapop_error(cfg):
     # derrubar a varredura inteira em vez de ser pulado.
     assert issubclass(WallapopNotFound, WallapopError)
     assert not issubclass(WallapopNotFound, WallapopBlocked)
+
+
+def test_coordenada_sai_na_busca_e_no_detalhe_de_qualquer_anuncio():
+    from app.wallapop.client import normalize_detail, normalize_search_item
+
+    local = {"latitude": 39.49, "longitude": -6.58, "city": "Arroyo de la Luz"}
+    busca = normalize_search_item(
+        {"id": "a", "title": "iPhone", "price": {"amount": 500.0},
+         "location": local})
+    assert busca["coordenadas"] == {"lat": 39.49, "lon": -6.58}
+    attrs = normalize_detail({"id": "a", "location": local})["attrs"]
+    assert (attrs["lat"], attrs["lon"]) == (39.49, -6.58)

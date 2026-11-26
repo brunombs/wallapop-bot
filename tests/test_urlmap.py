@@ -137,3 +137,29 @@ def test_exige_envio_e_lido_dos_parametros(sf):
         assert com.exige_envio is True and sem.exige_envio is False
         dispensam = s.execute(select(Search.id).where(~Search.exige_envio)).scalars().all()
         assert dispensam == [sem.id]
+
+
+BASE = "https://es.wallapop.com/search?keywords=iphone"
+
+
+def test_distance_em_metros_vira_distance_in_km():
+    # a API ignora `distance` em silencio; so `distance_in_km` filtra o raio
+    p = search_url_to_params(BASE + "&distance=20500")
+    assert p["distance_in_km"] == "21"
+    assert "distance" not in p
+
+
+def test_distance_in_km_vence_o_distance():
+    p = search_url_to_params(BASE + "&distance=90000&distance_in_km=25")
+    assert p["distance_in_km"] == "25"
+    assert "distance" not in p
+
+
+@pytest.mark.parametrize("metros, esperado", [
+    ("100", "1"), ("9000000", "2000"), ("abc", None), ("0", None),
+    ("inf", None),
+])
+def test_distance_respeita_os_limites_da_api(metros, esperado):
+    p = search_url_to_params(BASE + f"&distance={metros}")
+    assert p.get("distance_in_km") == esperado
+    assert "distance" not in p

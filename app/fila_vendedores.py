@@ -12,7 +12,7 @@ from app.ai.confirm import juiz_no_envio
 from app.ai.vendedor import DIAS_DE_CONTA_NOVA
 from app.db import utcnow
 from app.models import Analysis, Listing, Notification, Search, Seller
-from app.telegram import _previous_price, render_alert
+from app.telegram import _previous_price, origem_do_dono, render_alert
 from app.vendedores import VALIDADE_DIAS, ResultadoVendedor, consulta_vendedor
 from app.wallapop.client import WallapopBlocked
 
@@ -70,7 +70,8 @@ def _apply_result(sf, notification_id: int, result: ResultadoVendedor,
                 listing, analysis, row.reason, search, seller=seller,
                 prev_price=_previous_price(s, listing.id),
                 realert=row.text.startswith("🔻 PRECO CAIU"),
-                seller_error_kind=row.seller_error_kind)
+                seller_error_kind=row.seller_error_kind,
+                origem=origem_do_dono(s))
             row.price_at = listing.price
             row.score = analysis.score
             row.juiz_no_envio = juiz_no_envio(analysis)

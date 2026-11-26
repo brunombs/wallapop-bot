@@ -80,6 +80,11 @@ class Search(Base):
     # no perfil generico a chave e montada pela IA e varia de anuncio para
     # anuncio: lista fechada nasceria velha.
     variantes_permitidas: Mapped[str] = mapped_column(Text, default="")
+    # A busca de que esta e a versao LOCAL (`app/busca_local.py`); NULL e uma
+    # busca comum. A origem e as locais dela formam uma "familia", e a familia
+    # avisa cada anuncio uma vez so (`app.telegram.enqueue_alert`). Sem chave
+    # estrangeira: busca nunca e apagada, so arquivada.
+    origem_id: Mapped[int | None] = mapped_column(default=None)
     # Conjunto de regras do dono para o anuncio (`app/preferencias.py`): vetos e
     # pontos por fato, km rodados e distancia. Vazio = sem regras.
     regras: Mapped[str] = mapped_column(String(30), default="",

@@ -6,6 +6,7 @@ so veria a ultima semana e marcaria como vendido tudo que e mais antigo.
 from __future__ import annotations
 
 import logging
+import math
 from urllib.parse import parse_qsl, urlparse
 
 from app.config import Config
@@ -14,6 +15,8 @@ DEFAULT_LAT = "40.4168"
 DEFAULT_LON = "-3.7038"
 
 _DROP = {"filters_source"}
+# acima disto a API responde 400
+RAIO_MAXIMO_KM = 2000
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +32,16 @@ def centro(cfg: Config | None = None) -> tuple[str, str]:
     lat = (getattr(cfg, "center_lat", "") or "").strip() or DEFAULT_LAT
     lon = (getattr(cfg, "center_lon", "") or "").strip() or DEFAULT_LON
     return lat, lon
+
+
+def _km(metros: str) -> int | None:
+    try:
+        valor = float(metros)
+    except ValueError:
+        return None
+    if not math.isfinite(valor) or valor <= 0:
+        return None
+    return min(RAIO_MAXIMO_KM, max(1, math.ceil(valor / 1000)))
 
 
 def search_url_to_params(url: str, cfg: Config | None = None) -> dict[str, str]:
@@ -60,6 +73,13 @@ def search_url_to_params(url: str, cfg: Config | None = None) -> dict[str, str]:
     # busca exige envio (`Search.exige_envio`).
     if params.pop("shipping", "").lower() == "true":
         params["is_shippable"] = "true"
+    # `distance` (em metros) e ignorado em silencio pela API: so o
+    # `distance_in_km` filtra o raio. Quem vier em km vence.
+    metros = params.pop("distance", None)
+    if metros is not None and "distance_in_km" not in params:
+        km = _km(metros)
+        if km is not None:
+            params["distance_in_km"] = str(km)
     if not params.get("keywords") and not params.get("category_id"):
         raise ValueError("a busca precisa ter palavras-chave ou categoria")
     params.setdefault("source", "search_box")
