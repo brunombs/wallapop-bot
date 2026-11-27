@@ -39,6 +39,11 @@ def build_headers(device_id: str, mpid: str) -> dict[str, str]:
     }
 
 
+# Medido em 26/11/2026: duas baselines seguiram o `next_page` para esta secao e
+# coletaram ~27 mil acessorios cada, esgotando a cota de IA e o teto de paginas.
+_SECAO_DOS_PARECIDOS = "similar_items_search_results"
+
+
 class WallapopError(Exception):
     pass
 
@@ -352,11 +357,19 @@ class WallapopClient:
             query["next_page"] = next_page
         raw = self._request(API_SEARCH, query)
         try:
-            raw_items = raw["data"]["section"]["payload"]["items"]
+            secao = raw["data"]["section"]
+            raw_items = secao["payload"]["items"]
         except (KeyError, TypeError):
             raise WallapopSchemaError("busca sem data.section.payload.items")
+        # Acabados os resultados, vem os "parecidos": para quem varre, a busca
+        # terminou. So o nome conhecido corta; secao desconhecida segue.
+        if secao.get("type") == _SECAO_DOS_PARECIDOS:
+            return [], None
         items = [normalize_search_item(item) for item in raw_items]
-        token = (raw.get("meta") or {}).get("next_page") or None
+        meta = raw.get("meta") or {}
+        token = meta.get("next_page") or None
+        if meta.get("next_section_type") == _SECAO_DOS_PARECIDOS:
+            token = None
         return items, token
 
     def item_detail(self, item_id: str) -> dict:
