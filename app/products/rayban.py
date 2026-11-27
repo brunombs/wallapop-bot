@@ -124,7 +124,7 @@ def _to_int(v):
         return None
     try:
         return int(float(v))
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return None
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, String, Text, func
+from sqlalchemy import ForeignKey, Index, String, Text, func, text
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -491,6 +491,8 @@ class SegundaOlhada(Base):
     achados: Mapped[str] = mapped_column(Text, default="[]")  # JSON
     motivos: Mapped[str] = mapped_column(default="")
     resumo: Mapped[str] = mapped_column(Text, default="")
+    # qual pergunta gerou a resposta (`olhada.VERSAO`): so a atual entra na medida
+    versao: Mapped[int] = mapped_column(server_default=text("1"))
     olhado_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 

@@ -181,6 +181,8 @@ DICAS: dict[str, str] = {
              "motivo.",
     "segunda_olhada": "Teste em modo sombra: nada muda nos alertas. Compara "
                       "os alertados que ela teria vetado com os que passaram. "
+                      "olhada_perfil (preço 30% ou mais abaixo e conta nova ou sem "
+                      "venda) é contado à parte e não entra em teria vetado. "
                       "Um motivo só vira veto com 40 casos medidos ou mais e "
                       "sumiço em 72 h pelo menos 20 pontos abaixo de passou.",
     "banco": "Tamanho do banco de dados contra o teto. Faixa: ok, atenção "

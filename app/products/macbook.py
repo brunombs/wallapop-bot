@@ -197,7 +197,7 @@ def _to_int(value) -> int | None:
         return None
     try:
         return int(float(value))
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return None
 
 

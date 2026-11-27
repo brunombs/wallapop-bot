@@ -54,9 +54,10 @@ def _pool(*respostas):
     return pool
 
 
-def _achado(tipo="golpe", gravidade="grave", foto=1, evidencia="pede bizum"):
+def _achado(tipo="golpe", gravidade="grave", foto=1, evidencia="pede bizum",
+            base="foto"):
     return {"tipo": tipo, "gravidade": gravidade, "foto": foto,
-            "evidencia": evidencia}
+            "evidencia": evidencia, "base": base}
 
 
 def _linhas(sf):
@@ -95,6 +96,53 @@ def test_motivo_so_nasce_de_achado_grave_com_evidencia(sf, cfg, achados, motivos
     _candidato(sf)
     olhada.olhar_pendentes(sf, _pool({"achados": achados}), cfg)
     assert _linhas(sf)[0].motivos == motivos
+
+
+@pytest.mark.parametrize("base, motivos", [
+    ("foto", "olhada_golpe"),
+    ("texto", "olhada_golpe"),
+    # sinal nao e prova: preco, conta, "cara de replica" e versao de sistema
+    # ficam anotados, mas nao viram veto
+    ("preco", ""),
+    ("vendedor", ""),
+    ("aparencia_do_modelo", ""),
+    ("versao_de_sistema", ""),
+])
+def test_so_prova_na_foto_ou_no_texto_vira_motivo(sf, cfg, base, motivos):
+    _candidato(sf)
+    olhada.olhar_pendentes(
+        sf, _pool({"achados": [_achado(base=base)]}), cfg)
+    (linha,) = _linhas(sf)
+    assert linha.motivos == motivos
+    assert json.loads(linha.achados)[0]["base"] == base
+
+
+@pytest.mark.parametrize("desconto, dias, vendas, motivos", [
+    (0.40, 10, 3, "olhada_perfil"),    # barato demais e conta nova
+    (0.30, 400, 0, "olhada_perfil"),   # barato demais e nunca vendeu
+    (0.29, 10, 0, ""),                 # preco normal para um alerta
+    (0.40, 400, 5, ""),                # conta com historico
+    (0.40, 400, None, ""),             # NULL e "nao perguntei", nao e zero
+    (None, 10, 0, ""),                 # sem mediana nao ha "muito barato"
+])
+def test_perfil_e_preco_muito_baixo_com_conta_fraca(sf, cfg, desconto, dias,
+                                                    vendas, motivos):
+    with sf() as s:
+        s.add(Seller(id="v1", registrado_em=utcnow() - timedelta(days=dias),
+                     vendas=vendas))
+        s.commit()
+    _listing, analysis_id = _candidato(sf, seller_id="v1")
+    with sf() as s:
+        s.get(Analysis, analysis_id).discount_pct = desconto
+        s.commit()
+    olhada.olhar_pendentes(sf, _pool({"achados": []}), cfg)
+    assert _linhas(sf)[0].motivos == motivos
+
+
+def test_linha_nova_leva_a_versao_da_pergunta(sf, cfg):
+    _candidato(sf)
+    olhada.olhar_pendentes(sf, _pool({"achados": []}), cfg)
+    assert _linhas(sf)[0].versao == olhada.VERSAO
 
 
 def test_prompt_leva_descricao_inteira_vendedor_e_no_maximo_seis_fotos(sf, cfg):
@@ -277,7 +325,8 @@ def test_cadeia_padrao_da_olhada_comeca_no_modelo_que_sobra():
 # --- a medida --------------------------------------------------------------
 
 
-def _olhado(sf, motivos, *, dias=5, sumiu_apos_h=None, reservado=False):
+def _olhado(sf, motivos, *, dias=5, sumiu_apos_h=None, reservado=False,
+            versao=olhada.VERSAO):
     listing_id, analysis_id = _candidato(sf, alertado=True, horas=dias * 24,
                                          reserved=reservado)
     enviado = utcnow() - timedelta(days=dias)
@@ -287,7 +336,8 @@ def _olhado(sf, motivos, *, dias=5, sumiu_apos_h=None, reservado=False):
             listing.status = "gone"
             listing.last_seen_at = enviado + timedelta(hours=sumiu_apos_h)
         s.add(SegundaOlhada(listing_id=listing_id, analysis_id=analysis_id,
-                            status="ok", tentativas=1, motivos=motivos))
+                            status="ok", tentativas=1, motivos=motivos,
+                            versao=versao))
         s.commit()
 
 
@@ -339,3 +389,24 @@ def test_status_mostra_a_segunda_olhada(web):
     assert pagina.status_code == 200
     assert "Segunda olhada" in pagina.text
     assert "olhada_golpe" in pagina.text
+
+
+def test_resumo_conta_perfil_a_parte(sf):
+    _olhado(sf, "olhada_perfil")
+    _olhado(sf, "olhada_golpe,olhada_perfil")
+    _olhado(sf, "")
+    with sf() as s:
+        grupos = {g["grupo"]: g["olhados"] for g in olhada.resumo(s)["grupos"]}
+    assert grupos["passou"] == 1
+    assert grupos["teria vetado"] == 1  # so quem tem motivo com prova
+    assert grupos["olhada_perfil"] == 2
+
+
+def test_resumo_ignora_respostas_da_pergunta_antiga(sf):
+    _olhado(sf, "olhada_golpe", versao=olhada.VERSAO - 1)
+    _olhado(sf, "")
+    with sf() as s:
+        resumo = olhada.resumo(s)
+    assert (resumo["ok"], resumo["antigas"]) == (1, 1)
+    assert sum(g["olhados"] for g in resumo["grupos"]
+               if g["grupo"] == "olhada_golpe") == 0

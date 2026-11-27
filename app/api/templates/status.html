@@ -98,7 +98,7 @@
 <div class="card">
   <div class="card-head"><h2>Segunda olhada (sombra) {{ dica("segunda_olhada") }}</h2>
     <span class="badge">Hoje: <strong>{{ olhadas.hoje }}</strong> de {{ olhadas.teto }}</span></div>
-  <p class="hint">Olha fotos e texto dos candidatos e só anota o que teria vetado. Prontas: <strong>{{ olhadas.ok }}</strong> · sem resposta: <strong>{{ olhadas.falhou }}</strong>.</p>
+  <p class="hint">Olha fotos e texto dos candidatos e só anota o que teria vetado. Prontas: <strong>{{ olhadas.ok }}</strong> · sem resposta: <strong>{{ olhadas.falhou }}</strong>.{% if olhadas.antigas %} Fora da conta, por serem da pergunta anterior: {{ olhadas.antigas }}.{% endif %}</p>
   <div class="table-wrap">
   <table>
   <thead><tr><th>Grupo</th><th class="num">Olhados</th><th class="num">Com prazo vencido</th><th class="num">Sumiu em 72 h</th><th class="num">Reservado</th></tr></thead>
