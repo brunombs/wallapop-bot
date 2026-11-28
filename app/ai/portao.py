@@ -14,14 +14,16 @@ O risco que este modulo existe para matar esta registrado na spec: se
 segunda leitura, em silencio, sem erro e sem log.
 
 Este modulo e PURO: nao recebe `Session`, nao consulta banco e so importa
-`app.preferencias`, que tambem e puro. E isso que o torna testavel sem banco e
+`app.preferencias` e `app.tela`, que tambem sao puros. E isso que o torna testavel sem banco e
 incapaz de virar ciclo.
 """
 from __future__ import annotations
 
+import json
 from fnmatch import fnmatchcase
 
 from app.preferencias import avaliar
+from app.tela import PERFIS_COM_TELA, problema_de_tela
 
 # Motivos, como constantes e nao literais soltos: o simulador do portao de
 # confianca (`app/simulacao.py`) agrupa por eles, e literal solto vira erro de
@@ -29,6 +31,8 @@ from app.preferencias import avaliar
 MOTIVO_FORA_DA_VARIANTE = "variante fora da lista da busca"
 MOTIVO_SUCATA = "sucata: score 0"
 MOTIVO_SEM_PRECO = "anuncio sem preco utilizavel"
+MOTIVO_TELA = "tela trincada, com defeito ou trocada"
+MOTIVO_ABAIXO_DO_PISO = "preco simbolico: abaixo de 10% do teto"
 MOTIVO_SEM_DADOS = "sem busca, anuncio ou analise"
 MOTIVO_DESCARTADO = "descartado pelas regras da busca"
 MOTIVO_SEM_TETO_ACIMA = "sem teto: score no limiar ou acima"
@@ -37,6 +41,21 @@ MOTIVO_ABAIXO_DO_TETO = "preco abaixo do teto"
 MOTIVO_BANDA_OK = "na banda de negociacao, score confirmou"
 MOTIVO_BANDA_NAO = "na banda de negociacao, score nao confirmou"
 MOTIVO_ACIMA_DA_BANDA = "preco acima do teto mais a margem"
+
+
+# Fracao do teto abaixo da qual o preco e simbolico ("1 EUR, escreva-me").
+PISO_DO_TETO = 0.10
+
+
+def _defeitos_extraidos(analysis) -> list[str]:
+    """Os `defects` que a IA copiou do anuncio, com a palavra do vendedor."""
+    try:
+        defeitos = json.loads(analysis.extracted or "{}").get("defects")
+    except (AttributeError, TypeError, ValueError):
+        return []
+    if not isinstance(defeitos, list):
+        return []
+    return [d for d in defeitos if isinstance(d, str)]
 
 
 def padroes_de_variante(texto: str | None) -> tuple[list[str], list[str]]:
@@ -113,6 +132,14 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
     if regras is not None and regras.vetos:
         return False, MOTIVO_DESCARTADO
 
+    # Tela da frente com problema ou trocada nao interessa a busca nenhuma de
+    # aparelho com tela, por barato que seja (`app/tela.py`).
+    perfil = analysis.profile_key or search.profile_key
+    if perfil in PERFIS_COM_TELA and problema_de_tela(
+            listing.title, listing.description,
+            *_defeitos_extraidos(analysis)):
+        return False, MOTIVO_TELA
+
     # 1. E o produto que eu quero?
     if not casa_variante(search.variantes_permitidas,
                          analysis.variant_key, analysis.fallback_key):
@@ -132,6 +159,11 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
     # explicita, para o teto nao passar a aprova-lo por engano.)
     if not listing.price or listing.price <= 0:
         return False, MOTIVO_SEM_PRECO
+
+    # Com teto, preco muito abaixo dele nao e pechincha: e anuncio de 1 EUR.
+    if (search.teto_eur is not None
+            and listing.price < search.teto_eur * PISO_DO_TETO):
+        return False, MOTIVO_ABAIXO_DO_PISO
 
     nota = analysis.score if regras is None else regras.nota(analysis.score)
     limiar_ok = nota is not None and nota >= search.min_score

@@ -42,7 +42,8 @@ DICAS: dict[str, str] = {
                  "só a nota decide.",
     "teto": "O máximo que você pagaria, em euros. Anúncio abaixo do teto "
             "alerta mesmo sem nota (vale desde o primeiro dia). Vazio = sem "
-            "teto, só a nota decide.",
+            "teto, só a nota decide. Preço abaixo de 10% do teto é "
+            "tratado como simbólico e não alerta.",
     "regras": "Descartes e pontos aplicados ao anúncio desta busca (carro: "
               "importado, volante à direita, 3 portas, embreagem, ITV, km, "
               "distância). Só soma o que o anúncio afirma.",
