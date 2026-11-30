@@ -10,10 +10,9 @@ import logging
 from dataclasses import replace
 
 import httpx
-import pytest
 from sqlalchemy import select
 
-from app.ai.providers import AllProvidersExhausted, ProviderPool, uso_de_ia_hoje
+from app.ai.providers import ProviderPool, uso_de_ia_hoje
 from app.models import AiUso
 
 
@@ -57,8 +56,7 @@ class _Http:
 
 def _pool(cfg, sf, respostas, **over):
     base = dict(gemini_api_key="SEGREDO123",
-                gemini_analyze_models="m1:9:0,m2:9:0",
-                gemini_confirm_models="c1:9:0")
+                gemini_analyze_models="m1:9:0,m2:9:0")
     base.update(over)
     return ProviderPool(replace(cfg, **base), sf, http=_Http(respostas),
                         sleep=lambda _s: None)
@@ -209,12 +207,12 @@ def test_status_mostra_o_que_cada_modelo_rendeu_hoje(web):
     client, app = web
     with app.state.sf() as s:
         set_settings(s, {"gemini_api_key": "k",
-                         "gemini_confirm_models": "juiz-x:20:12:high"})
+                         "gemini_analyze_models": "modelo-x:20:12:high"})
     dia = dia_da_cota("gemini")
     for resultado, detalhe in (("timeout", "rede: ReadTimeout"),
                                ("timeout", "rede: ReadTimeout"),
                                ("ok", None)):
-        _gravar_uso(app.state.sf, dia=dia, modelo="juiz-x", cadeia="confirm",
+        _gravar_uso(app.state.sf, dia=dia, modelo="modelo-x", cadeia="analyze",
                     resultado=resultado, segundos=19.0,
                     uso={"entrada": 2500, "saida": 300, "pensamento": 1200},
                     detalhe=detalhe)
@@ -227,37 +225,15 @@ def test_status_mostra_o_que_cada_modelo_rendeu_hoje(web):
 
 
 def test_contador_guarda_o_tempo_maximo_de_quem_respondeu(cfg, sf):
-    """Para decidir o tempo limite do juiz (90 s hoje) e preciso o PIOR caso
-    de quem respondeu, nao so a media: cortar abaixo dele perde resposta."""
+    """Para decidir um tempo limite e preciso o PIOR caso de quem respondeu,
+    nao so a media: cortar abaixo dele perde resposta."""
     from app.ai.providers import _gravar_uso, dia_da_cota
 
     dia = dia_da_cota("gemini")
     for segundos in (4.0, 31.5, 8.0):
-        _gravar_uso(sf, dia=dia, modelo="juiz", cadeia="confirm",
+        _gravar_uso(sf, dia=dia, modelo="m", cadeia="analyze",
                     resultado="ok", segundos=segundos, uso=None, detalhe=None)
     with sf() as s:
-        uso = uso_de_ia_hoje(s, {"juiz": "gemini"})["juiz"]
+        uso = uso_de_ia_hoje(s, {"m": "gemini"})["m"]
     assert uso["segundos_max_ok"] == 31.5
     assert round(uso["segundos_ok"], 1) == 14.5
-
-
-class _HttpComTimeout(_Http):
-    def post(self, url, json=None, headers=None, timeout=None):
-        self.calls.append((url, timeout))
-        return self.respostas.pop(0)
-
-
-def test_juiz_espera_no_maximo_45_s_e_a_analise_90(cfg, sf):
-    """26/11/2026: o juiz responde em 4-17 s quando responde; os timeouts de
-    90 s eram chamadas presas, que seguravam o ciclo inteiro do bot. A analise
-    fica nos 90 s do cliente (o dono decidiu mexer so no juiz)."""
-    http = _HttpComTimeout([_gem('{"ok": 1}'), _gem('{"ok": 1}')])
-    pool = ProviderPool(replace(cfg, gemini_api_key="k",
-                                gemini_analyze_models="a:9:0",
-                                gemini_confirm_models="j:9:0"),
-                        sf, http=http, sleep=lambda _s: None)
-    pool.complete_json(pool.chain_confirm, "s", "u")
-    pool.complete_json(pool.chain_analyze, "s", "u")
-    (_url_juiz, timeout_juiz), (_url_analise, timeout_analise) = http.calls
-    assert timeout_juiz == 45.0
-    assert timeout_analise is None  # vale o padrao do cliente (90 s)

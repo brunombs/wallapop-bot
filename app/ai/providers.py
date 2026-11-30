@@ -30,17 +30,6 @@ GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
 
 logger = logging.getLogger(__name__)
 
-# Tempo limite do JUIZ (cadeia "confirm"), menor que os 90 s do cliente.
-# Medido em 25/11/2026 (`ai_uso`): quando o juiz responde, leva 4-17 s; os
-# timeouts de 90 s eram chamadas presas, que o Google cobra igual e que
-# seguravam o ciclo inteiro do bot. A analise continua com os 90 s.
-# Conferir o maximo de quem responde (`ai_uso.segundos_max`) antes de mexer.
-_TIMEOUT_JUIZ_S = 45.0
-# A segunda olhada (modo sombra) nao pode segurar o laco de IA.
-_TIMEOUT_POR_CADEIA = {"confirm": _TIMEOUT_JUIZ_S, "olhada": 45.0}
-# Tokens por foto: ~540 em media contra ~1.100 no padrao (medido em 26/11/2026).
-_RESOLUCAO_DAS_FOTOS = "MEDIA_RESOLUTION_MEDIUM"
-
 # Em 03/09/2026, 60s e valor de arbitrio, nao uma medicao. A frequencia real
 # do castigo e desconhecida: _disabled_until vive na memoria do processo,
 # zera a cada restart e nao houve uma linha de 429 nos logs das ultimas 24h.
@@ -464,8 +453,8 @@ def _validar_schema(valor, schema: dict, caminho: str = "$") -> None:
             _validar_schema(item, schema["items"], f"{caminho}[{indice}]")
 
 
-# Uma trava por MODELO, do processo inteiro (e nao do pool): a fila de IA e o
-# juiz da queda de preco rodam em threads diferentes desde a onda 9, e o pool
+# Uma trava por MODELO, do processo inteiro (e nao do pool): a IA e chamada de
+# threads diferentes (o laco de IA e o teste do painel), e o pool
 # e reconstruido quando a chave muda no painel. Sem ela, duas threads liam
 # `_last_call` juntas e saiam juntas (intervalo violado, 429 do provedor), e a
 # conta da cota (`ProviderState.used`: ler, somar, gravar) perdia chamada.
@@ -509,22 +498,9 @@ class ProviderPool:
                  if self._cfg.gemini_api_key else [])
         return chain
 
-    @property
-    def chain_olhada(self) -> list[ModelSpec]:
-        return (parse_chain(self._cfg.gemini_olhada_models, chain_id="olhada")
-                if self._cfg.gemini_api_key else [])
-
-    @property
-    def chain_confirm(self) -> list[ModelSpec]:
-        chain = (parse_chain(self._cfg.gemini_confirm_models,
-                             chain_id="confirm")
-                 if self._cfg.gemini_api_key else [])
-        # Sem juiz Gemini, o alerta sai marcado "sem confirmacao premium".
-        return chain
-
     def quotas_today(self) -> list[dict]:
         seen: dict[str, ModelSpec] = {}
-        for spec in self.chain_analyze + self.chain_confirm:
+        for spec in self.chain_analyze:
             seen.setdefault(spec.name, spec)
         result = []
         with self._sf() as s:
@@ -546,12 +522,12 @@ class ProviderPool:
             state.used = 0
         return state
 
-    def _available(self, spec: ModelSpec, reserva: int = 0) -> bool:
+    def _available(self, spec: ModelSpec) -> bool:
         """So a cota do dia: o recuo em memoria e conferido por complete_json,
         que precisa separar uma coisa da outra ao relatar a causa."""
         with self._sf() as s:
             state = self._state_today(s, spec)
-            available = state.used < spec.rpd - reserva
+            available = state.used < spec.rpd
             s.commit()
         return available
 
@@ -569,17 +545,13 @@ class ProviderPool:
 
     def complete_json(self, chain: list[ModelSpec], system: str, user: str,
                       exclude=frozenset(),
-                      response_schema: dict | None = None,
-                      imagens=(), reserva: int = 0) -> tuple:
+                      response_schema: dict | None = None) -> tuple:
         """Primeiro modelo da cadeia que responder JSON valido.
 
         `response_schema` e o schema JSON da resposta. Quem o aceita recebe a
         trava de verdade (`responseSchema` do Gemini); quem nao aceita recebe a
         mesma exigencia por instrucao no prompt, e a resposta e desembrulhada
         aqui. Schema de array devolve `list`, e nao `dict`.
-
-        `imagens` sao links publicos de JPEG, que o proprio Gemini baixa.
-        `reserva` sao requisicoes do dia que esta chamada deixa para os outros.
         """
         # por que cada modelo ficou de fora, para quem chama poder distinguir
         # "acabou a cota" de "o provedor recusou a chave"
@@ -597,7 +569,7 @@ class ProviderPool:
             # modelo; a chamada HTTP fica FORA da trava (ate 90 s), para a
             # outra thread poder usar outro modelo nesse meio tempo.
             with _trava_do_modelo(spec.name):
-                if not self._available(spec, reserva):
+                if not self._available(spec):
                     motivos[spec.name] = ("cota", "cota do dia esgotada")
                     continue
                 self._respect_interval(spec)
@@ -605,7 +577,7 @@ class ProviderPool:
             t0 = self._clock()
             try:
                 text, uso = self._call_gemini(spec, system, user,
-                                              response_schema, imagens)
+                                              response_schema)
             except _QuotaExceeded as exc:
                 self._count(spec, burn_all=True)
                 self._falhou(spec, "cota_dia", t0,
@@ -679,22 +651,17 @@ class ProviderPool:
         self._anotar(spec, motivo, t0, uso=uso, detalhe=detalhe)
 
     def _call_gemini(self, spec: ModelSpec, system: str, user: str,
-                     schema: dict | None = None,
-                     imagens=()) -> tuple[str, dict]:
+                     schema: dict | None = None) -> tuple[str, dict]:
         is_gemma = spec.name.startswith("gemma")
         text = f"{system}\n\n{user}" if is_gemma else user
-        fotos = [{"file_data": {"mime_type": "image/jpeg", "file_uri": link}}
-                 for link in imagens]
         body: dict = {
             "contents": [{"role": "user",
-                          "parts": fotos + [{"text": text}]}],
+                          "parts": [{"text": text}]}],
             # Sem `temperature`/`top_p`/`top_k`: desde o 3.6 Flash eles nao
             # tem efeito, e o Google avisou (10/2026) que os proximos modelos
             # devolvem erro com eles.
             "generationConfig": {"responseMimeType": "application/json"},
         }
-        if fotos:
-            body["generationConfig"]["mediaResolution"] = _RESOLUCAO_DAS_FOTOS
         if spec.pensamento:
             body["generationConfig"]["thinkingConfig"] = {
                 "thinkingLevel": spec.pensamento}
@@ -705,9 +672,7 @@ class ProviderPool:
             body["generationConfig"]["responseSchema"] = schema
         url = GEMINI_URL.format(model=spec.name, key=self._cfg.gemini_api_key)
         try:
-            limite = _TIMEOUT_POR_CADEIA.get(spec.chain_id)
-            extra = {"timeout": limite} if limite else {}
-            resp = self._client().post(url, json=body, **extra)
+            resp = self._client().post(url, json=body)
         except httpx.HTTPError as exc:
             raise _erro_de_rede(exc)
         if resp.status_code == 429:

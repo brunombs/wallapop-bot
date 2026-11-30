@@ -359,12 +359,12 @@ class Analysis(Base):
     evaluated_at: Mapped[datetime | None] = mapped_column(default=None)
     evaluation_score: Mapped[int | None] = mapped_column(default=None)
     evaluation_min_score: Mapped[int | None] = mapped_column(default=None)
-    # o portao premium (T1.14): None = nunca julgado, e nao "reprovado"
+    # historico do juiz premium, que saiu em 11/2026: ninguem le nem grava.
+    # As colunas ficam para dar para voltar a imagem anterior sem migracao.
     deal_confirmed: Mapped[bool | None] = mapped_column(default=None)
     confirm_reason: Mapped[str | None] = mapped_column(Text, default=None)
     confirm_model: Mapped[str | None] = mapped_column(default=None)
     confirmed_at: Mapped[datetime | None] = mapped_column(default=None)
-    # conta a vida inteira do anuncio: nunca e zerado pela invalidacao
     confirm_count: Mapped[int] = mapped_column(default=0)
     verdict: Mapped[str] = mapped_column(Text, default="")
     risk_flags: Mapped[str] = mapped_column(Text, default="[]")  # JSON list[str]
@@ -415,10 +415,7 @@ class Notification(Base):
     seller_attempts: Mapped[int] = mapped_column(default=0)
     seller_error_kind: Mapped[str | None] = mapped_column(String(32), default=None)
     telegram_message_id: Mapped[int | None] = mapped_column(default=None)
-    # o carimbo da confirmacao premium (T1.14): "premium" | "sem_juiz" | None
-    # (linhas anteriores a esta coluna, ou avisos de ops sem juiz nenhum).
-    # Fonte unica em app.ai.confirm.juiz_no_envio, para nunca divergir do
-    # aviso que o leitor ve na mensagem (app.ai.confirm.saiu_sem_juiz).
+    # historico do juiz premium (ver `Analysis.deal_confirmed`)
     juiz_no_envio: Mapped[str | None] = mapped_column(String(12), default=None)
 
 
@@ -471,13 +468,12 @@ class AiUso(Base):
 
 
 class SegundaOlhada(Base):
-    """A segunda olhada de um candidato a alerta (`app/ai/olhada.py`).
+    """Historico da segunda olhada, que rodou em modo sombra em 11/2026.
 
-    Modo sombra: nada no funil le esta tabela. `motivos` e o veto que TERIA
-    saido (vazio = passou) e e o que o Status compara com o sumico do anuncio.
-    Uma linha por analise; `status` e "ok" ou "falhou" (volta ate o teto de
-    `tentativas`). `analysis_id` sem FK de proposito: a purga apaga os
-    satelites de `listings` em qualquer ordem.
+    Ninguem grava nem le: a tabela fica para dar para voltar a imagem anterior
+    sem migracao, e a purga ainda apaga as linhas junto com o anuncio.
+    `analysis_id` sem FK de proposito: a purga apaga os satelites de `listings`
+    em qualquer ordem.
     """
     __tablename__ = "segunda_olhada"
 
@@ -491,7 +487,6 @@ class SegundaOlhada(Base):
     achados: Mapped[str] = mapped_column(Text, default="[]")  # JSON
     motivos: Mapped[str] = mapped_column(default="")
     resumo: Mapped[str] = mapped_column(Text, default="")
-    # qual pergunta gerou a resposta (`olhada.VERSAO`): so a atual entra na medida
     versao: Mapped[int] = mapped_column(server_default=text("1"))
     olhado_at: Mapped[datetime] = mapped_column(default=utcnow)
 

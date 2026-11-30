@@ -142,8 +142,8 @@ def podar_payloads(session: Session, cfg: Config,
     culpa foi do Wallapop ou do parser.
 
     `title`, `description` e `attrs` continuam de fora, e isso nao e
-    esquecimento: sao eles que alimentam `derive` a cada rescore e o prompt da
-    confirmacao premium, que roda de novo a cada queda de preco. Zera-los
+    esquecimento: sao eles que alimentam `derive` a cada rescore e as regras do portao
+    (`app/lixo.py`, `app/tela.py`) a cada queda de preco. Zera-los
     degradaria nota em silencio, meses depois.
 
     CADA COLUNA ENVELHECE PELO PROPRIO CARIMBO, e trocar os dois criaria um

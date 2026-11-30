@@ -17,7 +17,6 @@ from uuid import uuid4
 from sqlalchemy import func, select
 
 from app import limites, retencao
-from app.ai.olhada import olhar_pendentes
 from app.ai.analyze import process_pending, repontuar_pendentes
 from app.config import Config
 from app.config_dinamica import assinatura_de_config, config_efetiva
@@ -299,8 +298,7 @@ class Worker(threading.Thread):
         self.loop_once(ia=not self.ia_separada)
 
     def volta_de_ia(self, heartbeat) -> None:
-        """Uma volta do laco de IA: fila, repontuacao, segunda olhada e aviso
-        de backlog.
+        """Uma volta do laco de IA: fila, repontuacao e aviso de backlog.
 
         `self.cfg_efetiva` e `self.pool` sao relidos a cada passo, e quem os
         atualiza e o laco do Wallapop (`_sync_config`): uma troca de chave no
@@ -313,11 +311,6 @@ class Worker(threading.Thread):
         heartbeat()
         with self._etapa("repontuacao"):
             self._repontuar(heartbeat)
-        heartbeat()
-        # Modo sombra e por ultimo: nunca na frente de quem alerta.
-        with self._etapa("segunda olhada"):
-            olhar_pendentes(self._sf, self.pool, self.cfg_efetiva,
-                            heartbeat=heartbeat)
         heartbeat()
         self._check_backlog()
 
@@ -504,12 +497,12 @@ class Worker(threading.Thread):
                 try:
                     if not search.baseline_done:
                         run_baseline(self._sf, contado, search.id, cfg_da_vez,
-                                     heartbeat=self._heartbeat, pool=self.pool)
+                                     heartbeat=self._heartbeat)
                         self._varredura_limpa(search.id)
                     elif incremental_due(search, now):
                         antes = contado.itens
                         run_incremental(self._sf, contado, search.id, cfg_da_vez,
-                                        heartbeat=self._heartbeat, pool=self.pool)
+                                        heartbeat=self._heartbeat)
                         self._registra_incremental(search.id,
                                                    contado.itens - antes)
                         # So quem VARREU limpo zera o nivel: uma busca que nem
@@ -550,7 +543,7 @@ class Worker(threading.Thread):
                     break
                 try:
                     run_full_sweep(self._sf, contado, search.id, cfg_da_vez,
-                                   heartbeat=self._heartbeat, pool=self.pool)
+                                   heartbeat=self._heartbeat)
                     self._varredura_limpa(search.id)
                 except WallapopBlocked as exc:
                     cortou = self._bloquear(search.id, exc, cortou)
@@ -812,12 +805,10 @@ class Worker(threading.Thread):
 
         Guardado como a faxina, e nao cru como `process_pending`: este passo
         nao e urgente e vive de dados velhos, entao uma falha aqui pode custar
-        uma volta, nunca a varredura ou a fila do ciclo. `self.pool` (e nao
-        `self._pool`) para o repontuador usar a cadeia que vale AGORA, com a
-        troca de chave do painel ja aplicada.
+        uma volta, nunca a varredura ou a fila do ciclo.
         """
         try:
-            repontuar_pendentes(self._sf, self.pool, self.cfg_efetiva,
+            repontuar_pendentes(self._sf, self.cfg_efetiva,
                                 heartbeat=heartbeat or self._heartbeat)
         except Exception:
             log.exception("repontuacao da espera por comparaveis falhou "
@@ -872,7 +863,7 @@ class Worker(threading.Thread):
 
 
 class LacoIA(threading.Thread):
-    """O laco de IA (onda 9): fila de extracao, juiz, repontuacao e backlog.
+    """O laco de IA (onda 9): fila de extracao, repontuacao e backlog.
 
     Thread propria para que a chamada de IA lenta nao pare as varreduras e a
     varredura longa nao pare a IA. Nao fala com o Wallapop: o estado que

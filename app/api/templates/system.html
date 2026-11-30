@@ -66,7 +66,7 @@
       <button title="gasta 1 chamada da cadeia de analise">Testar IA de verdade</button>
     </form>
   </div>
-  <p class="hint">Só os modelos das cadeias em uso (análise e confirmação).</p>
+  <p class="hint">Só os modelos da cadeia em uso.</p>
   {% include "_cotas.html" %}
 </div>
 
@@ -80,9 +80,7 @@
     {% endif %}
     {{ cadeia("gemini_analyze_models", "Cadeia de análise (triagem)", cfg.gemini_analyze_models,
               "Um modelo por linha: modelo:req_por_dia:segundos_entre_chamadas[:raciocinio]. Raciocinio e opcional: minimal, low, medium ou high.", "cadeia_analise") }}
-    {{ cadeia("gemini_confirm_models", "Cadeia de confirmação (juiz premium)", cfg.gemini_confirm_models,
-              "Mesmo formato.", "cadeia_confirmacao") }}
-    {{ rodape("Salvar Gemini", "chave do Gemini e as duas cadeias") }}
+    {{ rodape("Salvar Gemini", "chave do Gemini e a cadeia") }}
   </form>
 
   <div>

@@ -237,7 +237,6 @@ def test_salvar_ia_grava_em_commit_unico(web):
         client.post("/system/ia", data={
             "gemini_api_key": "chave-gemini",
             "gemini_analyze_models": "gemini-3.5-flash-lite:500:4",
-            "gemini_confirm_models": "gemini-3.6-flash:20:12",
             "center_lat": "41.3874",
             "center_lon": "2.1686",
         }, follow_redirects=False)
@@ -325,14 +324,12 @@ def test_salvar_ia_so_grava_o_que_mudou(web):
     # alterado: os demais campos nao podem virar "salvo aqui"
     client.post("/system/ia", data={
         "gemini_analyze_models": cfg.gemini_analyze_models,
-        "gemini_confirm_models": cfg.gemini_confirm_models,
         "center_lat": "41.3874",
         "center_lon": cfg.center_lon,
     }, follow_redirects=False)
     with app.state.sf() as s:
         assert get_setting(s, "center_lat") == "41.3874"
         assert get_setting(s, "gemini_analyze_models") == ""
-        assert get_setting(s, "gemini_confirm_models") == ""
     with mock.patch.dict(os.environ, {}, clear=True):
         page = client.get("/system")
     assert page.text.count("salvo aqui") == 1
@@ -340,17 +337,15 @@ def test_salvar_ia_so_grava_o_que_mudou(web):
 
 def test_salvar_ia_campo_ausente_nao_apaga_o_salvo(web):
     client, app = web
-    client.post("/system/ia", data={"gemini_confirm_models": "juiz-x:20:12"})
+    client.post("/system/ia", data={"gemini_analyze_models": "modelo-x:20:12"})
     client.post("/system/ia", data={"center_lat": "41.3874"})  # sem a cadeia
     with app.state.sf() as s:
-        assert get_setting(s, "gemini_confirm_models") == "juiz-x:20:12"
+        assert get_setting(s, "gemini_analyze_models") == "modelo-x:20:12"
 
 
 class _FakePool:
     def __init__(self, chain=None, result=None, error=None):
-        # o teste tem que gastar a cadeia barata (500 rpd), nao a de confirmacao
         self.chain_analyze = [object()] if chain is None else chain
-        self.chain_confirm = [object()]
         self._result = result
         self._error = error
         self.calls = []
@@ -369,8 +364,6 @@ def test_ia_test_endpoint_ok_diz_quem_respondeu(web):
     resp = client.post("/system/ia/test", follow_redirects=False)
     assert resp.status_code == 303
     assert "gemini-3.6-flash" in resp.headers["location"]
-    # cadeia de analise: a de confirmacao tem 20 rpd, e cada clique conta 1 uso
-    # em cada modelo da cadeia mesmo quando o provedor recusa
     assert pool.calls == [pool.chain_analyze]
 
 
@@ -445,8 +438,7 @@ def test_tabela_de_uso_so_lista_modelos_das_cadeias_em_uso(web):
     client, app = web
     with app.state.sf() as s:
         set_settings(s, {"gemini_api_key": "k",
-                         "gemini_analyze_models": "analise-a:500:4",
-                         "gemini_confirm_models": "juiz-b:20:12:high"})
+                         "gemini_analyze_models": "analise-a:500:4"})
         s.add(ProviderState(model="modelo-aposentado",
                             day=dia_da_cota("gemini"), used=33))
         s.add(ProviderState(model="analise-a", day=dia_da_cota("gemini"),
@@ -456,7 +448,6 @@ def test_tabela_de_uso_so_lista_modelos_das_cadeias_em_uso(web):
         texto = _texto(client.get("/system").text)
     assert "modelo-aposentado" not in texto
     assert "analise-a" in texto and "120/500" in texto
-    assert "juiz-b" in texto and "0/20" in texto
 
 
 def test_status_usa_a_mesma_tabela_das_cadeias(web):
@@ -466,13 +457,12 @@ def test_status_usa_a_mesma_tabela_das_cadeias(web):
     client, app = web
     with app.state.sf() as s:
         set_settings(s, {"gemini_api_key": "k",
-                         "gemini_analyze_models": "analise-a:500:4",
-                         "gemini_confirm_models": "juiz-b:20:12"})
+                         "gemini_analyze_models": "analise-a:500:4"})
         s.add(ProviderState(model="modelo-aposentado",
                             day=dia_da_cota("gemini"), used=33))
         s.commit()
     page = client.get("/status").text
-    assert "analise-a" in page and "juiz-b" in page
+    assert "analise-a" in page
     assert "modelo-aposentado" not in page
 
 

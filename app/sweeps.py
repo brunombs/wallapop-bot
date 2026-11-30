@@ -492,7 +492,7 @@ def _fetch_detail_safe(client, listing_id: str) -> dict | None:
 
 
 def run_baseline(sf, client, search_id: int, cfg: Config,
-                 heartbeat=None, pool=None) -> SweepResult:
+                 heartbeat=None) -> SweepResult:
     """Varre o acervo em silencio e SO fecha quando chega ao fim de verdade.
 
     `baseline_done` incondicional era uma armadilha depois que o orcamento
@@ -548,7 +548,7 @@ def run_baseline(sf, client, search_id: int, cfg: Config,
                               lidas_antes + result.pages)
             s.commit()
         _notifica_vinculos_existentes(
-            sf, search_id, vinculos_para_notificar, pool, cfg)
+            sf, search_id, vinculos_para_notificar)
         _bate(heartbeat)
         if result.completed:
             break
@@ -556,17 +556,16 @@ def run_baseline(sf, client, search_id: int, cfg: Config,
 
 
 def _notifica_vinculos_existentes(sf, search_id: int,
-                                  listing_ids: list[str], pool,
-                                  cfg: Config) -> None:
+                                  listing_ids: list[str]) -> None:
     """Enfileira alertas do vinculo; a fila persistida completa o vendedor."""
     if not listing_ids:
         return
     for listing_id in dict.fromkeys(listing_ids):
-        notificar_vinculo_novo(sf, listing_id, search_id, pool=pool, cfg=cfg)
+        notificar_vinculo_novo(sf, listing_id, search_id)
 
 
 def run_incremental(sf, client, search_id: int, cfg: Config,
-                    heartbeat=None, pool=None) -> list[str]:
+                    heartbeat=None) -> list[str]:
     with sf() as s:
         search = s.get(Search, search_id)
         params = _params_da_busca(search, incremental=True)
@@ -637,7 +636,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
                 _grava_cursor_incremental(search, continuation, proxima_origem)
             search.last_incremental_at = utcnow()
             s.commit()
-        finish_price_drops(sf, pool, cfg, works)
+        finish_price_drops(sf, cfg, works)
         fetched: dict[str, dict] = {}
         for listing_id in to_fetch:
             det = _fetch_detail_safe(client, listing_id)
@@ -652,9 +651,9 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
             with sf() as s:
                 _aplica_detalhes(s, cfg, fetched, drop_threshold, works)
                 s.commit()
-            finish_price_drops(sf, pool, cfg, works)
+            finish_price_drops(sf, cfg, works)
         _notifica_vinculos_existentes(
-            sf, search_id, vinculos_para_notificar, pool, cfg)
+            sf, search_id, vinculos_para_notificar)
         _bate(heartbeat)
         if origem == "topo":
             if topo_encerrado and continuation is None:
@@ -761,7 +760,7 @@ def _grava_cursor(search: Search, token: str | None, inicio: datetime,
 
 
 def run_full_sweep(sf, client, search_id: int, cfg: Config,
-                   heartbeat=None, pool=None) -> SweepResult:
+                   heartbeat=None) -> SweepResult:
     agora = utcnow()
     with sf() as s:
         search = s.get(Search, search_id)
@@ -808,8 +807,7 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
                     result.new += 1
                     vinculos_para_notificar.append(listing.id)
                 # Anuncio que JA tem retrato: a queda repontua sem nova
-                # extracao, passa pela confirmacao premium e realerta
-                # reutilizando a linha existente (T1.16). Sem retrato nenhum
+                # extracao e realerta reutilizando a linha existente (T1.16). Sem retrato nenhum
                 # (ex: veio de baseline silencioso), cai no caminho de extracao.
                 result.drops += queda_de_preco(s, cfg, listing, prev_price,
                                                drop_threshold, works)
@@ -818,7 +816,7 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
                 details_left -= 1
                 to_fetch.append(listing_id)
             s.commit()
-        result.drops += finish_price_drops(sf, pool, cfg, works)
+        result.drops += finish_price_drops(sf, cfg, works)
         fetched: dict[str, dict] = {}
         for listing_id in to_fetch:
             det = _fetch_detail_safe(client, listing_id)
@@ -834,9 +832,9 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
                 result.drops += _aplica_detalhes(
                     s, cfg, fetched, drop_threshold, works)
                 s.commit()
-            result.drops += finish_price_drops(sf, pool, cfg, works)
+            result.drops += finish_price_drops(sf, cfg, works)
         _notifica_vinculos_existentes(
-            sf, search_id, vinculos_para_notificar, pool, cfg)
+            sf, search_id, vinculos_para_notificar)
         with sf() as s:
             # Pagina vazia com `next_page` NAO e o fim (ver a baseline): fechar
             # aqui marcaria como vendido o que esta nas paginas seguintes.

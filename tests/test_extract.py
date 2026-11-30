@@ -433,63 +433,19 @@ def test_bloco_da_biblioteca_so_entra_quando_o_titulo_do_lote_o_aciona(sf):
     assert blocos_do_lote(perfil, [mouse, isca]) == ""
 
 
-# --- retrato do juiz ---------------------------------------------------------
+# --- releitura ------------------------------------------------------------------
 
-def test_re_extracao_que_muda_a_identificacao_derruba_o_selo_premium(sf):
-    from app.ai.extract import (
-        invalida_confirmacao_se_o_retrato_mudou,
-        o_que_o_juiz_ve,
-    )
+def test_releitura_apaga_o_motivo_de_um_fechamento_sem_ia(sf):
+    from app.ai.extract import _apply_extraction
+    from app.products.base import VEREDITO_TITULO_NOVO
 
-    analysis = _deriva(sf, "rayban", _extraido("x", geracao=2),
-                       title="Ray-Ban Meta gen 2")
-    analysis.deal_confirmed = True
-    analysis.confirm_reason = "conferido"
-    analysis.confirm_count = 1
-    antes = o_que_o_juiz_ve(analysis)
-
-    invalida_confirmacao_se_o_retrato_mudou(analysis, antes)
-    assert analysis.deal_confirmed is True  # nada mudou, o selo fica
-
-    analysis.variant_key = "rayban_meta_3"
-    invalida_confirmacao_se_o_retrato_mudou(analysis, antes)
-    assert (analysis.deal_confirmed, analysis.confirm_reason) == (None, None)
-    # a contagem da vida inteira do anuncio nunca e zerada
-    assert analysis.confirm_count == 1
-
-
-def test_invalidar_o_selo_apaga_a_PROSA_do_juiz_junto(sf):
-    """O veredito e as red flags caem COM o selo, nunca sobrevivem a ele.
-
-    Sao prosa que o juiz escreveu sobre um retrato que acabou de deixar de
-    valer. Enquanto elas ficavam, o alerta seguinte mostrava a frase e os
-    riscos de uma leitura antiga E o aviso `AVISO_SEM_JUIZ` na mesma mensagem:
-    o leitor via texto assinado por um juiz e, embaixo, a informacao de que
-    juiz nenhum leu o anuncio. E o mesmo defeito que o `app/ai/portao.py`
-    existe para matar (a mensagem afirmando uma segunda leitura que nao houve),
-    so que por outra coluna.
-    """
-    from app.ai.extract import (
-        invalida_confirmacao_se_o_retrato_mudou,
-        o_que_o_juiz_ve,
-    )
-
-    analysis = _deriva(sf, "rayban", _extraido("x", geracao=2),
-                       title="Ray-Ban Meta gen 2")
-    analysis.deal_confirmed = True
-    analysis.verdict = "Ray-Ban Meta gen 2 com caixa e fatura"
-    analysis.risk_flags = '["vendedor_pide_envio_previo_acuerdo"]'
-    antes = o_que_o_juiz_ve(analysis)
-
-    invalida_confirmacao_se_o_retrato_mudou(analysis, antes)
-    assert analysis.verdict == "Ray-Ban Meta gen 2 com caixa e fatura"  # nada mudou
-
-    analysis.variant_key = "rayban_meta_3"
-    invalida_confirmacao_se_o_retrato_mudou(analysis, antes)
-    assert analysis.deal_confirmed is None
-    # NOT NULL neste esquema: o vazio e a string vazia e a lista JSON vazia
+    with sf() as s:
+        listing = make_listing(s, make_search(s), title="Ray-Ban Meta gen 2")
+        analysis = Analysis(listing_id=listing.id, trigger="new",
+                            profile_key="rayban", verdict=VEREDITO_TITULO_NOVO)
+        _apply_extraction(listing, analysis, get_profile("rayban"),
+                          _extraido("x", geracao=2), "m1")
     assert analysis.verdict == ""
-    assert analysis.risk_flags == "[]"
 
 
 # --- o menu de estado, do payload CRU ate a condicao --------------------------

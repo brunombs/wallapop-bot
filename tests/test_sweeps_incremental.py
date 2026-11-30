@@ -106,8 +106,7 @@ def test_vinculo_novo_espera_fila_antes_de_montar_alerta_com_vendedor(sf, cfg):
         listing = make_listing(
             s, primeira, id="compartilhado", seller_id="v1")
         s.add(Analysis(
-            listing_id=listing.id, trigger="new", status="done", score=90,
-            deal_confirmed=True))
+            listing_id=listing.id, trigger="new", status="done", score=90))
         # trava desligada: o teste e da linha do vendedor no alerta, nao da
         # trava (que nasce ligada e calaria a conta nova sem vendas)
         segunda_id = make_search(s, bloquear_vendedor_suspeito=False).id
@@ -147,8 +146,7 @@ def test_trava_ligada_cala_vinculo_novo_de_conta_suspeita(sf, cfg):
         listing = make_listing(
             s, primeira, id="compartilhado", seller_id="v1")
         s.add(Analysis(
-            listing_id=listing.id, trigger="new", status="done", score=90,
-            deal_confirmed=True))
+            listing_id=listing.id, trigger="new", status="done", score=90))
         segunda = make_search(s)
         assert segunda.bloquear_vendedor_suspeito is True
         segunda_id = segunda.id
@@ -182,8 +180,7 @@ def test_bloqueio_do_vendedor_nao_cala_alerta_de_vinculo_novo(sf, cfg):
         listing = make_listing(
             s, primeira, id="compartilhado", seller_id="v1")
         s.add(Analysis(
-            listing_id=listing.id, trigger="new", status="done", score=90,
-            deal_confirmed=True))
+            listing_id=listing.id, trigger="new", status="done", score=90))
         segunda_id = make_search(s).id
         s.commit()
 

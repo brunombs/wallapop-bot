@@ -35,11 +35,11 @@ def _seed(app):
         good = make_listing(s, search, id="bom1", title="iPhone 13 Pro barato",
                             price=200.0, description="impecable con caja")
         s.add(Analysis(listing_id=good.id, trigger="new", status="done",
-                       score=88, deal_confirmed=True, verdict="muito abaixo da mediana"))
+                       score=88, verdict="muito abaixo da mediana"))
         cheap = make_listing(s, search, id="caro1", title="iPhone 13 Pro caro",
                              price=500.0)
         s.add(Analysis(listing_id=cheap.id, trigger="new", status="done",
-                       score=30, deal_confirmed=True, verdict="preco alto"))
+                       score=30, verdict="preco alto"))
         s.add(PricePoint(listing_id=good.id, price=250.0))
         s.add(PricePoint(listing_id=good.id, price=200.0))
         s.commit()

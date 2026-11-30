@@ -275,8 +275,7 @@ def test_completa_monta_alerta_de_vinculo_depois_do_vendedor(sf, cfg):
         listing = make_listing(
             s, primeira, id="compartilhado", seller_id="v1")
         s.add(Analysis(
-            listing_id=listing.id, trigger="new", status="done", score=90,
-            deal_confirmed=True))
+            listing_id=listing.id, trigger="new", status="done", score=90))
         # trava desligada: o teste e da linha do vendedor no alerta, nao da
         # trava (que nasce ligada e calaria a conta nova sem vendas)
         segunda_id = make_search(s, bloquear_vendedor_suspeito=False).id

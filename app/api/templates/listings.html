@@ -48,8 +48,7 @@
       {% if listing.city %}<span>{{ listing.city }}</span>{% endif %}
       </div></td>
   <td class="num"><strong>{{ "%.0f"|format(listing.price) }}€</strong></td>
-  <td>{{ score_badge(analysis) }}
-      {% if analysis and analysis.score is not none and not analysis.deal_confirmed %}<span class="badge">nao conf. {{ dica("nao_conf") }}</span>{% endif %}</td>
+  <td>{{ score_badge(analysis) }}</td>
   <td>{% if listing.status == "active" %}<span class="badge ok">ativo</span>{% else %}<span class="badge">{{ listing.status }}</span>{% endif %}</td>
   <td class="mono">{{ listing.first_seen_at.strftime("%d/%m %H:%M") }}</td>
 </tr>

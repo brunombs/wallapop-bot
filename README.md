@@ -93,12 +93,12 @@ o dashboard não tem login.
   mesmo projeto rouba a sua. (O Groq saiu em 25/11/2026.)
 - GEMINI_ANALYZE_MODELS: modelos baratos que analisam tudo. Se todos
   falharem, o lote volta para a fila e é refeito no ciclo seguinte.
-- GEMINI_CONFIRM_MODELS: modelos premium que revalidam só os candidatos a
-  alerta antes de notificar. Se esgotarem, o alerta
-  sai marcado "sem confirmação premium" (nunca se perde negócio por cota).
 - Formato: modelo:req_por_dia:segundos_entre_chamadas[:raciocinio] (igual ao
   .env.example). Raciocínio é opcional: minimal, low, medium ou high. No
   painel, um modelo por linha.
+- Lixo (para peças, conserto, só foto, quem quer comprar) e tela com
+  problema são barrados por regra de texto (`app/lixo.py`, `app/tela.py`),
+  sem IA. O juiz premium saiu em 11/2026.
 - A página Sistema mostra o uso do dia e a fila pendente.
 
 ## Backup e restauração

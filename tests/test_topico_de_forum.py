@@ -32,8 +32,7 @@ from tests.test_telegram import FakeHttp, _R
 
 
 def _analise(anuncio):
-    return Analysis(listing_id=anuncio.id, trigger="new", score=85,
-                    deal_confirmed=True, verdict="otimo preco",
+    return Analysis(listing_id=anuncio.id, trigger="new", score=85, verdict="otimo preco",
                     extracted=json.dumps({}), risk_flags="[]")
 
 

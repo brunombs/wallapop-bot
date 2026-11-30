@@ -16,7 +16,6 @@ from sqlalchemy.exc import OperationalError
 
 from app import limites
 from app.preferencias import Avaliacao, avaliar, distancia_km
-from app.ai.confirm import AVISO_SEM_JUIZ, juiz_no_envio, saiu_sem_juiz
 from app.db import today_madrid, utcnow
 from app.ai.vendedor import (DESCONHECIDO, SUSPEITO, avalia_vendedor,
                              data_do_anuncio, idade_em_dias, precisa_das_vendas)
@@ -313,9 +312,6 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
     defects = [str(d) for d in (defeitos_extraidos(analysis) or [])]
     if defects:
         lines.append("Defeitos: " + html.escape("; ".join(defects)))
-    red_flags = json.loads(analysis.risk_flags or "[]")
-    if red_flags:
-        lines.append("Alertas: " + html.escape("; ".join(red_flags)))
     extras = []
     if listing.shipping:
         extras.append("envio disponivel")
@@ -334,13 +330,6 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
         vendedor = "⚠️ Vendedor: conta não existe mais"
     if vendedor:
         lines.append(vendedor)
-    if analysis.verdict:
-        lines.append(html.escape(analysis.verdict))
-    # Fonte UNICA do aviso (T1.14, ADR 0029 da OLX): `saiu_sem_juiz` e o mesmo
-    # calculo que decide o carimbo `Notification.juiz_no_envio` em
-    # `enqueue_alert`, para os dois nunca divergirem.
-    if saiu_sem_juiz(analysis, search, listing):
-        lines.append(AVISO_SEM_JUIZ)
     return "\n".join(lines)
 
 
@@ -484,7 +473,6 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     existing.score = (analysis.score if regras is None
                       else regras.nota(analysis.score))
     existing.price_at = listing.price
-    existing.juiz_no_envio = juiz_no_envio(analysis)
     existing.status = "waiting_seller" if espera else "pending"
     existing.created_at = agora
     existing.seller_deadline_at = agora + timedelta(seconds=120) if espera else None
@@ -542,9 +530,7 @@ def build_status_text(session, quotas: list[dict]) -> str:
     lines.append(freio_txt)
     recusas = session.execute(select(func.count()).select_from(Analysis).where(
         Analysis.is_product.is_(False))).scalar()
-    vetos = session.execute(select(func.count()).select_from(Analysis).where(
-        Analysis.deal_confirmed.is_(False))).scalar()
-    lines.append(f"Recusas da IA: {recusas} | Vetos premium: {vetos}")
+    lines.append(f"Recusas da IA: {recusas}")
     return "\n".join(lines)
 
 

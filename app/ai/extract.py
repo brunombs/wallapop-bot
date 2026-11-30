@@ -610,74 +610,8 @@ def derive(listing: Listing, analysis: Analysis,
                         "flags": flags})
 
 
-def o_que_o_juiz_ve(analysis: Analysis) -> tuple:
-    """Os campos da analise que entram no prompt da confirmacao premium (T1.14).
-
-    Serve para responder uma pergunta so: a re-extracao mudou algo que mudaria o
-    julgamento dele?
-
-    A MEDIANA e o desconto ficam de fora, de proposito. O papel do juiz e
-    confirmar que o anuncio E o que a identificacao diz, com o preco ja julgado
-    bom pela estatistica. Regua nova nao e anuncio novo: inclui-la aqui
-    invalidaria a confirmacao a cada volta do mercado, que e justamente o
-    desperdicio que este retrato existe para cortar.
-    """
-    ext = payload(analysis)
-    return (
-        analysis.is_product,
-        analysis.variant_key,
-        analysis.fallback_key,
-        analysis.condition,
-        analysis.confidence,
-        repr(ext.get("defects")),
-        repr(ext.get("positives")),
-        repr(ext.get("inconsistencies")),
-    )
-
-
-def esquecer_o_juiz(analysis: Analysis) -> None:
-    """Apaga TUDO o que veio da confirmacao premium, numa funcao so.
-
-    Fonte unica do "esquecer": os dois caminhos que derrubam o selo (a
-    re-extracao/repontuacao daqui e a queda de preco em `app/ai/analyze.py`)
-    chamam esta funcao, para nunca mais um deles limpar quatro colunas e
-    esquecer as outras duas. `confirm_count` fica de fora de proposito: ele e a
-    unica testemunha de que este anuncio ja custou cota antes.
-    """
-    analysis.deal_confirmed = None
-    analysis.confirm_reason = None
-    analysis.confirm_model = None
-    analysis.confirmed_at = None
-    # Colunas NOT NULL neste esquema: o vazio delas e a string vazia e a lista
-    # JSON vazia, nunca None (mesma convencao de `score_analysis`).
-    analysis.verdict = ""
-    analysis.risk_flags = "[]"
-
-
-def invalida_confirmacao_se_o_retrato_mudou(analysis: Analysis,
-                                            antes: tuple) -> None:
-    """Zera o selo premium quando o que o juiz enxergou deixou de valer.
-
-    Vale para os DOIS caminhos que reescrevem o retrato, e e por isso que mora
-    numa funcao e nao dentro da extracao: a re-extracao (payload novo do LLM) e a
-    repontuacao, que nao gasta cota nenhuma mas re-deriva chave, condicao e
-    confianca sobre o texto que ja esta no banco.
-
-    `verdict` e `risk_flags` caem JUNTO com o selo: sao prosa que o juiz
-    escreveu sobre o retrato que acabou de deixar de valer. Enquanto elas
-    sobreviviam, o alerta seguinte mostrava a frase e os riscos da leitura
-    antiga E o `AVISO_SEM_JUIZ` na mesma mensagem — texto assinado por um juiz
-    logo acima do aviso de que juiz nenhum leu o anuncio.
-
-    `confirm_count` nunca e zerado: ele conta a vida inteira do anuncio.
-    """
-    if o_que_o_juiz_ve(analysis) != antes:
-        esquecer_o_juiz(analysis)
-
-
 def _apply_extraction(listing: Listing, analysis: Analysis,
                       profile: ProductProfile, data: dict, model: str) -> None:
-    antes = o_que_o_juiz_ve(analysis)
     # Normaliza ANTES de ler `is_target`, e nao so dentro de `derive`: sem isto,
     # um `is_target: [false]` (a perna sem schema embrulhando a resposta) seria
     # lido como `bool([False])`, que e True, e o anuncio recusado entraria na
@@ -689,12 +623,8 @@ def _apply_extraction(listing: Listing, analysis: Analysis,
     analysis.error = None
     analysis.analyzed_at = utcnow()
     derive(listing, analysis, profile)
-    # Extracao nova invalida a confirmacao premium SO SE mudou algo que o juiz
-    # enxerga: o backlog re-extrai por varios motivos que nao mexem no resultado
-    # (omissao do modelo no lote, fatiamento por lote grande, repontuacao), e o
-    # anuncio voltava para a fila do juiz identico ao que ele ja tinha aprovado,
-    # ao preco de uma requisicao de uma cota que acaba todo dia.
-    invalida_confirmacao_se_o_retrato_mudou(analysis, antes)
+    # Anuncio relido: o motivo de um fechamento sem IA anterior deixou de valer.
+    analysis.verdict = ""
 
 
 def _index_by_id(results, esperados: set[str]) -> dict[str, dict]:

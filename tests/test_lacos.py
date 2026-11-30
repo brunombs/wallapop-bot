@@ -60,15 +60,14 @@ def test_duas_threads_no_mesmo_modelo_respeitam_o_intervalo_e_somam_a_cota(
         sf, cfg):
     """Sem trava, as duas threads leem `_last_call` juntas e saem juntas.
 
-    E o caso real da onda 9: a fila de IA e o juiz da queda de preco (que roda
+    E o caso real da onda 9: a fila de IA e outra chamada (que roda
     dentro da varredura) chamando o mesmo modelo ao mesmo tempo. Alem do
     intervalo, a conta da cota (`ProviderState.used`, ler-somar-gravar) nao
     pode perder chamada.
     """
     http = _HttpQueAnota()
     pool = ProviderPool(
-        replace(cfg, gemini_api_key="gk", gemini_analyze_models="g:100:0.3",
-                gemini_confirm_models=""), sf, http=http)
+        replace(cfg, gemini_api_key="gk", gemini_analyze_models="g:100:0.3"), sf, http=http)
     largada = threading.Barrier(2)
 
     def chama():

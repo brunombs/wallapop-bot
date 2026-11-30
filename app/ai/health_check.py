@@ -33,11 +33,8 @@ class GeminiModelHealthReport:
 
 
 def _configured_model_names(config: Config) -> tuple[str, ...]:
-    specs = (
-        parse_chain(config.gemini_analyze_models)
-        + parse_chain(config.gemini_confirm_models)
-    )
-    # Um modelo pode participar das duas cadeias; preserve a primeira ordem.
+    specs = parse_chain(config.gemini_analyze_models)
+    # Sem repetir modelo; preserve a primeira ordem.
     return tuple(dict.fromkeys(spec.name for spec in specs))
 
 

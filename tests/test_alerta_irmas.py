@@ -8,7 +8,7 @@ from app.settings_store import set_setting
 from app.sweeps import apply_detail, run_incremental
 from app.telegram import enqueue_alert, render_alert
 from tests.factories import make_listing, make_search
-from tests.fakes import FakePool, FakeWallapopClient, detail, item, nota_fixa
+from tests.fakes import FakeWallapopClient, detail, item, nota_fixa
 from tests.test_telegram import _analysis
 
 CACERES = (39.4765, -6.3722)
@@ -123,7 +123,7 @@ def test_queda_de_preco_realerta_so_pela_dona(sf, cfg):
         anuncio.price = 300.0
         local_id = local.id
         s.commit()
-    finish_price_drops(sf, FakePool([]), cfg,
+    finish_price_drops(sf, cfg,
                        [PriceDropWork(anuncio_id, 500.0)],
                        pontuar=nota_fixa(90))
     with sf() as s:

@@ -1,7 +1,4 @@
-import pytest
-
 from app.ai.analyze import process_pending, repontuar_pendentes
-from app.ai.providers import AllProvidersExhausted
 from app.models import Analysis, Listing, Notification, PricePoint, Search
 from app.sweeps import run_baseline, run_incremental, upsert_listing
 from app.wallapop.client import WallapopBlocked
@@ -136,8 +133,7 @@ def test_notify_backlog_monta_vinculo_depois_de_consultar_vendedor(sf, cfg):
         listing = make_listing(
             s, primeira, id="compartilhado", seller_id="v1")
         s.add(Analysis(
-            listing_id=listing.id, trigger="new", status="done", score=90,
-            deal_confirmed=True))
+            listing_id=listing.id, trigger="new", status="done", score=90))
         # trava desligada: o teste e da linha do vendedor no alerta, nao da
         # trava (que nasce ligada e calaria a conta nova sem vendas)
         backlog_id = make_search(
@@ -334,7 +330,7 @@ def test_vinculo_de_alerta_posterior_usa_analise_do_sensor_ao_repontuar(sf, cfg)
 
     run_incremental(sf, FakeWallapopClient(pages=pagina), alerta_id, cfg)
     repontuar_pendentes(
-        sf, FakePool([AllProvidersExhausted("cota")]), cfg,
+        sf, cfg,
         pontuar=nota_fixa(95),
     )
 

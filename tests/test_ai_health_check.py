@@ -44,8 +44,7 @@ def test_modelos_configurados_listados_nao_geram_alerta(cfg):
     config = replace(
         cfg,
         gemini_api_key="chave-de-teste",
-        gemini_analyze_models="gemini-ok:500:4",
-        gemini_confirm_models="gemini-confirm:20:12",
+        gemini_analyze_models="gemini-ok:500:4,gemini-confirm:20:12",
     )
     http = _FakeHttp([
         _Response(200, {
@@ -80,7 +79,6 @@ def test_modelo_configurado_ausente_aparece_como_defasado(cfg):
         cfg,
         gemini_api_key="chave-de-teste",
         gemini_analyze_models="gemini-ok:500:4,gemini-antigo:500:4",
-        gemini_confirm_models="gemini-ok:20:12",
     )
     http = _FakeHttp([_Response(200, {
         "models": [_listed_model("gemini-ok")],
@@ -96,7 +94,6 @@ def test_erro_http_da_listagem_e_explicito(cfg):
         cfg,
         gemini_api_key="chave-de-teste",
         gemini_analyze_models="gemini-ok:500:4",
-        gemini_confirm_models="",
     )
     http = _FakeHttp([_Response(403, {
         "error": {"code": 403, "message": "API key not valid"},
@@ -111,7 +108,6 @@ def test_erro_de_rede_nao_expoe_a_chave(cfg):
         cfg,
         gemini_api_key="segredo-nao-pode-vazar",
         gemini_analyze_models="gemini-ok:500:4",
-        gemini_confirm_models="",
     )
     http = _FakeHttp([
         httpx.ConnectError("falhou ?key=segredo-nao-pode-vazar"),
@@ -130,7 +126,6 @@ def test_resposta_sem_nome_de_modelo_falha_em_vez_de_gerar_alerta_falso(cfg):
         cfg,
         gemini_api_key="chave-de-teste",
         gemini_analyze_models="gemini-ok:500:4",
-        gemini_confirm_models="",
     )
     http = _FakeHttp([_Response(200, {
         "models": [{"displayName": "sem nome canonico"}],
@@ -145,7 +140,6 @@ def test_token_de_paginacao_repetido_falha_sem_entrar_em_loop(cfg):
         cfg,
         gemini_api_key="chave-de-teste",
         gemini_analyze_models="gemini-ok:500:4",
-        gemini_confirm_models="",
     )
     http = _FakeHttp([
         _Response(200, {"models": [], "nextPageToken": "repetido"}),

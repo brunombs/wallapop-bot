@@ -14,7 +14,7 @@ from app.models import Analysis, Listing, Notification, Search
 from app.sweeps import run_baseline, run_full_sweep
 from app.telegram import enqueue_alert
 from tests.factories import make_listing, make_search
-from tests.fakes import FakePool, FakeWallapopClient, item, nota_fixa
+from tests.fakes import FakeWallapopClient, item, nota_fixa
 
 
 # --- _price_drop_action: maquina de estados pura ----------------------------
@@ -50,9 +50,7 @@ def test_descartado_manual_nunca_reabre_qualquer_que_seja_o_status():
 
 def _analise_pronta(listing, **kw) -> Analysis:
     dados = dict(listing_id=listing.id, trigger="new", status="done",
-                is_product=True, score=80, deal_confirmed=True,
-                confirm_reason="ja confirmado", confirm_model="m1",
-                confirmed_at=utcnow(), profile_key="iphone")
+                is_product=True, score=80, profile_key="iphone")
     dados.update(kw)
     return Analysis(**dados)
 
@@ -68,9 +66,9 @@ def test_sem_analise_pronta_devolve_none_e_nao_mexe_em_nada(sf, cfg):
         assert s.query(Notification).count() == 0
 
 
-def test_queda_invalida_selo_e_repontua_de_graca(sf, cfg):
-    """`deal_confirmed` some (porte literal), e o score novo vem do
-    `pontuar` injetado (a estatistica de verdade nao entra neste teste)."""
+def test_queda_repontua_de_graca(sf, cfg):
+    """O score novo vem do `pontuar` injetado (a estatistica de verdade nao
+    entra neste teste)."""
     with sf() as s:
         search = make_search(s, price_drop_pct=10)
         listing = make_listing(s, search, price=98.0)
@@ -82,37 +80,7 @@ def test_queda_invalida_selo_e_repontua_de_graca(sf, cfg):
         s.commit()
     with sf() as s:
         a = s.query(Analysis).one()
-        assert (a.deal_confirmed, a.confirm_reason, a.confirm_model,
-                a.confirmed_at) == (None, None, None, None)
         assert a.score == 85  # repontuado de graca
-
-
-def test_queda_apaga_a_PROSA_do_juiz_junto_com_o_selo(sf, cfg):
-    """Preco novo, negocio novo: a frase e as red flags do juiz caem tambem.
-
-    Este e o caminho que produzia a mensagem contraditoria em producao: o
-    anuncio ja fora confirmado num preco anterior, o preco caiu, o juiz nao
-    estava disponivel para reler, e o alerta saia mostrando o `verdict` e os
-    `risk_flags` daquela leitura antiga LOGO ACIMA do `AVISO_SEM_JUIZ`. O
-    leitor via prosa assinada por um juiz e, embaixo, o aviso de que juiz
-    nenhum leu o anuncio.
-    """
-    with sf() as s:
-        search = make_search(s, price_drop_pct=10)
-        listing = make_listing(s, search, price=98.0)
-        analysis = _analise_pronta(
-            listing,
-            verdict="iPhone 13 mini impecavel, com caixa e fatura",
-            risk_flags='["vendedor_pide_envio_previo_acuerdo"]')
-        s.add(analysis)
-        s.flush()
-        handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(85))
-        s.commit()
-    with sf() as s:
-        a = s.query(Analysis).one()
-        assert a.deal_confirmed is None
-        assert a.verdict == ""
-        assert a.risk_flags == "[]"
 
 
 def test_queda_de_preco_alerta_abaixo_do_teto_sem_mediana(sf, cfg):
@@ -215,40 +183,13 @@ def test_realerta_nao_apaga_id_de_entrega_incerta_para_auditoria(sf):
                 notification.text) == ("delivery_unknown", 902, "entrega incerta")
 
 
-def test_queda_de_preco_passa_pelo_juiz_antes_de_realertar(sf, cfg):
-    with sf() as s:
-        search = make_search(s, price_drop_pct=10, min_score=70)
-        listing = make_listing(s, search, price=80.0)
-        analysis = _analise_pronta(listing)
-        s.add(analysis)
-        s.add(Notification(listing_id=listing.id, search_id=search.id,
-                           chat_id=search.chat_id, reason="new",
-                           text="texto antigo", score=80, price_at=100.0,
-                           status="sent"))
-        s.flush()
-        pool = FakePool([[{"id": listing.id, "confirmado": False,
-                          "motivo": "preco novo exige veto"}]])
-
-        assert handle_price_drop(
-            s, cfg, listing, 100.0, pontuar=nota_fixa(90), pool=pool) == 0
-        s.commit()
-
-    with sf() as s:
-        assert s.query(Analysis).one().deal_confirmed is False
-        notification = s.query(Notification).one()
-        assert (notification.status, notification.text) == (
-            "sent", "texto antigo")
-
-
 def test_enqueue_quando_par_nunca_foi_notificado(sf, cfg):
     """Par sem linha nenhuma: a queda destrava o alerta normal (sem cabecalho
     de realerta, porque ninguem tinha recebido o anuncio ainda)."""
     with sf() as s:
         search = make_search(s, price_drop_pct=10, min_score=70)
         listing = make_listing(s, search, price=80.0)
-        analysis = _analise_pronta(listing, deal_confirmed=None,
-                                   confirm_reason=None, confirm_model=None,
-                                   confirmed_at=None)
+        analysis = _analise_pronta(listing)
         s.add(analysis)
         s.flush()
         # queda de 1%, mas o "enqueue" nao exige limiar nenhum
@@ -267,7 +208,7 @@ def test_failed_reabre_a_mesma_linha_mesmo_com_queda_pequena(sf, cfg):
     with sf() as s:
         search = make_search(s, price_drop_pct=10, min_score=70)
         listing = make_listing(s, search, price=99.0)
-        analysis = _analise_pronta(listing, deal_confirmed=None)
+        analysis = _analise_pronta(listing)
         s.add(analysis)
         s.flush()
         antiga = Notification(listing_id=listing.id, search_id=search.id,
@@ -312,9 +253,8 @@ def test_descartado_manual_nao_reabre_mas_ainda_repontua(sf, cfg):
     with sf() as s:
         n = s.query(Notification).one()
         assert (n.status, n.text) == ("sent", "texto antigo")  # nunca reabre
-        # mas a repontuacao de graca aconteceu (selo invalidado, score novo)
+        # mas a repontuacao de graca aconteceu (score novo)
         a = s.query(Analysis).one()
-        assert a.deal_confirmed is None
         assert a.score == 95
 
 
@@ -376,7 +316,7 @@ def test_sensor_nunca_realerta(sf, cfg):
         search = make_search(s, price_drop_pct=10, min_score=70,
                              notify_enabled=False)
         listing = make_listing(s, search, price=80.0)
-        analysis = _analise_pronta(listing, deal_confirmed=None)
+        analysis = _analise_pronta(listing)
         s.add(analysis)
         s.flush()
         contagem = handle_price_drop(s, cfg, listing, 100.0,
@@ -447,12 +387,10 @@ def test_run_full_sweep_realerta_com_scorer_real(sf, cfg):
                            profile_key="iphone", is_product=True,
                            variant_key="iphone_13_pro_128", condition="bom",
                            confidence=1.0))
-        # o retrato do alvo, ja com selo premium (a queda vai derrubar)
+        # o retrato do alvo
         alvo = Analysis(listing_id="alvo", trigger="new", status="done",
                         profile_key="iphone", is_product=True,
-                        variant_key="iphone_13_pro_128", condition="bom",
-                        confidence=1.0, deal_confirmed=True,
-                        confirm_reason="ja confirmado antes")
+                        variant_key="iphone_13_pro_128", condition="bom", confidence=1.0)
         s.add(alvo)
         # notificacao ja enviada no preco antigo: e ela que o realerta reusa
         s.add(Notification(listing_id="alvo", search_id=search_id,
@@ -476,7 +414,6 @@ def test_run_full_sweep_realerta_com_scorer_real(sf, cfg):
         assert analysis.discount_pct == 0.2
         assert analysis.score == 84
         assert analysis.score_version == SCORE_VERSION
-        assert analysis.deal_confirmed is None  # selo caiu de verdade
 
         assert s.query(Notification).filter_by(listing_id="alvo").count() == 1
         n = s.query(Notification).filter_by(

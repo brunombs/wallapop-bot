@@ -1,0 +1,66 @@
+"""Regras que entraram no lugar do juiz (`app/lixo.py`).
+
+Os textos sao trechos de anuncios reais que o juiz leu (producao, 08-11/2026).
+O lado que importa mais e o segundo: calar anuncio bom e o erro caro.
+"""
+import pytest
+
+from app.ai.portao import MOTIVO_LIXO, explica_alvo
+from app.lixo import motivo_de_lixo
+from tests.test_tela import _cenario
+
+
+@pytest.mark.parametrize("texto", [
+    "iPhone 16 Pro Max 256GB. Para reparar o piezas no llega a arrancar esta roto",
+    "El problema es el software. Se vende para piezas o reparaciones",
+    "Apple Watch Ultra 1a gen. PARA PIEZAS + 10 correas",
+    "iPhone 12 Pro 128GB roto o para piezas",
+    "iPhone 13 mini 128GB Negro para repuestos",
+    "La consola enciende perfectamente pero la vendo para reparar",
+    "Se vende solo como piezas",
+    "Consola con diseño estilizado. Envio imagem impressa",
+    "Es una foto imprimida",
+    "Incluye mando y caja. Todo en un papel",
+    "Vendo caja vacía de iPhone 15 Pro Max",
+    "Compro iPhone 15 en buen estado",
+    "Caja original.\nBusco Play 5",
+    "Hola. Se busca PS5 a buen precio",
+])
+def test_lixo_e_reconhecido(texto):
+    assert motivo_de_lixo(texto, "") is not None
+    assert motivo_de_lixo("iPhone 15", texto) is not None
+
+
+@pytest.mark.parametrize("texto", [
+    "Ideal para reparar la tapa trasera de forma economica",
+    "Se vende tal cual, ideal para reparar o como segundo movil",
+    "Libre de golpes o piezas cambiadas",
+    "Nada de recalentamientos o piezas cambiadas, todo original",
+    "Incluye mando DualSense (para reparar)",
+    "Bateria para reparar, pequeñas marcas de uso",
+    "La camara no funciona",
+    "Piezas originales, nunca abierto",
+    "No es para piezas, funciona perfecto",
+    "Nunca se vende para reparar, esta impecable",
+    "Funciona perfectamente. Busco cambio por una PS5 Pro",
+    "Se vende porque ya compro otro movil",
+    "Lo compré en MediaMarkt hace un año",
+    "Imagen impecable, caja original",
+    "",
+])
+def test_anuncio_bom_passa(texto):
+    assert motivo_de_lixo("iPhone 15 Pro Max", texto) is None
+
+
+def test_campo_ausente_nao_quebra():
+    assert motivo_de_lixo(None, None) is None
+
+
+@pytest.mark.parametrize("perfil", ["iphone", "generico", "veiculo", "rayban"])
+def test_portao_cala_o_lixo_em_qualquer_perfil_mesmo_abaixo_do_teto(perfil):
+    cenario = _cenario(perfil=perfil, descricao="Se vende para piezas")
+    assert explica_alvo(*cenario) == (False, MOTIVO_LIXO)
+
+
+def test_portao_deixa_passar_o_anuncio_normal():
+    assert explica_alvo(*_cenario(descricao="Funciona perfecto"))[0] is True

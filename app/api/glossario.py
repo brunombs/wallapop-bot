@@ -76,8 +76,6 @@ DICAS: dict[str, str] = {
     "score": "Nota de 0 a 100: o quanto o preço está abaixo da mediana de "
              "anúncios iguais. Desconto exagerado baixa a nota, porque costuma "
              "ser golpe ou defeito.",
-    "nao_conf": "O juiz premium (modelo de IA melhor) ainda não confirmou este "
-                "negócio, ou vetou.",
     "queda_preco": "O preço deste anúncio já mudou desde que o bot o viu pela "
                    "primeira vez.",
     "referencia": "A mediana de preço dos anúncios da mesma variante, que é a "
@@ -124,8 +122,6 @@ DICAS: dict[str, str] = {
     "cadeia_analise": "Modelos baratos que leem o anúncio e extraem os dados "
                       "(modelo, estado, defeitos). Formato de cada linha: "
                       "modelo:req_por_dia:segundos[:raciocinio].",
-    "cadeia_confirmacao": "O juiz premium: modelos melhores que dão a palavra "
-                          "final antes de um alerta sair. Mesmo formato.",
     "centro": "Ponto de referência (latitude e longitude) usado nas buscas do "
               "Wallapop.",
     "origem": "De onde vem o valor que vale agora: gravado pelo painel (no "
@@ -176,16 +172,6 @@ DICAS: dict[str, str] = {
                      "capacidade) que o perfil não conhece.",
     "sem_chave": "A IA reconheceu o produto mas não conseguiu montar a "
                  "variante. Sem variante não há mediana, então não há nota.",
-    "juiz": "Com juiz: o modelo premium confirmou antes de enviar. Sem juiz: "
-            "saiu sem confirmação porque o juiz estava indisponível.",
-    "vetos": "Vezes em que o juiz premium disse que não era bom negócio, por "
-             "motivo.",
-    "segunda_olhada": "Teste em modo sombra: nada muda nos alertas. Compara "
-                      "os alertados que ela teria vetado com os que passaram. "
-                      "olhada_perfil (preço 30% ou mais abaixo e conta nova ou sem "
-                      "venda) é contado à parte e não entra em teria vetado. "
-                      "Um motivo só vira veto com 40 casos medidos ou mais e "
-                      "sumiço em 72 h pelo menos 20 pontos abaixo de passou.",
     "banco": "Tamanho do banco de dados contra o teto. Faixa: ok, atenção "
              "(passou do aviso) ou alerta (passou do teto, o bot faz faxina).",
     # ------------------------------------------------------------- perfis

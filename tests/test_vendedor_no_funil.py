@@ -25,8 +25,7 @@ def _vendedor(s, seller_id, *, dias=None, vendas=None, nota=None,
 
 def _analise(listing, **kw):
     dados = dict(ref_price=400.0, discount_pct=0.25, ref_count=10,
-                 ref_kind="exact", profile_key="iphone", score=85,
-                 deal_confirmed=True, verdict="", condition="bom",
+                 ref_kind="exact", profile_key="iphone", score=85, verdict="", condition="bom",
                  extracted="{}", risk_flags="[]")
     dados.update(kw)
     return Analysis(listing_id=listing.id, trigger="new", **dados)

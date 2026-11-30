@@ -2,8 +2,8 @@
 
 A extracao propriamente dita mora em `app/ai/extract.py`; aqui fica so a
 politica: quem esta pronto para ser analisado, em que ordem, em lotes de que
-tamanho, e o que acontece com o resultado (nota, portao premium, notificacao
-por busca vinculada).
+tamanho, e o que acontece com o resultado (nota, portao e notificacao por busca
+vinculada).
 """
 from __future__ import annotations
 
@@ -14,8 +14,7 @@ from datetime import timedelta
 from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import aliased
 
-from app.ai.confirm import confirm_batch
-from app.ai.extract import esquecer_o_juiz, extract_batch
+from app.ai.extract import extract_batch
 from app.ai.portao import no_alvo
 from app.ai.providers import AllProvidersExhausted
 from app.ai.score import SCORE_VERSION, rescore, score_analysis
@@ -299,10 +298,8 @@ def should_notify(session, listing: Listing, search: Search,
     # chat global; e o topico que so cai para o global junto com o chat), e
     # por isso e ela quem responde.
     #
-    # Import local, e nao no topo: `app.telegram` ja importa de
-    # `app.ai.confirm`, e um import de `app.telegram` no topo deste modulo
-    # arrisca ciclo. Mesmo padrao dos `from app.telegram import enqueue_alert`
-    # locais logo abaixo.
+    # Import local, e nao no topo, para nao arriscar ciclo com `app.telegram`.
+    # Mesmo padrao dos `from app.telegram import enqueue_alert` locais abaixo.
     from app.telegram import resolve_route
 
     if not resolve_route(session, search)[0]:
@@ -426,8 +423,6 @@ def _repontuar_queda(sf, cfg, work, pontuar):
         if (listing is None or analysis is None
                 or listing.price >= work.previous_price):
             return None
-        # Preco novo invalida selo, veto e prosa, mas nao o contador de uso.
-        esquecer_o_juiz(analysis)
         pontuar(s, cfg, listing, analysis)
         candidatos = _candidaturas_da_queda(
             s, listing, analysis, work.previous_price)
@@ -436,9 +431,9 @@ def _repontuar_queda(sf, cfg, work, pontuar):
         return analysis_id if candidatos else None
 
 
-def finish_price_drops(sf, pool, cfg: Config, works: list[PriceDropWork],
+def finish_price_drops(sf, cfg: Config, works: list[PriceDropWork],
                        *, enqueue=None, pontuar=None) -> int:
-    """Repontua, fecha a sessao, confirma e reavalia cada par antes de avisar."""
+    """Repontua, fecha a sessao e reavalia cada par antes de avisar."""
     if enqueue is None:
         from app.telegram import enqueue_alert as enqueue
     if pontuar is None:
@@ -453,17 +448,10 @@ def finish_price_drops(sf, pool, cfg: Config, works: list[PriceDropWork],
         analysis_id = _repontuar_queda(sf, cfg, work, pontuar)
         if analysis_id is None:
             continue
-        try:
-            confirm_batch(sf, pool, cfg, [(work.listing_id, analysis_id)])
-        except Exception as exc:  # noqa: BLE001 - fail-open por decisao
-            logger.warning("Confirmacao premium indisponivel na queda de preco "
-                           "do anuncio %s: %s", work.listing_id,
-                           _porque_faltou_o_juiz(exc))
         with sf() as s:
             listing = s.get(Listing, work.listing_id)
             analysis = _ultima_concluida(s, work.listing_id)
             if (listing is None or analysis is None or analysis.id != analysis_id
-                    or analysis.deal_confirmed is False
                     or listing.price >= work.previous_price):
                 continue
             for search_id, action in _candidaturas_da_queda(
@@ -477,8 +465,8 @@ def finish_price_drops(sf, pool, cfg: Config, works: list[PriceDropWork],
 
 
 def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
-                      enqueue=None, pontuar=None, pool=None) -> int | None:
-    """Adaptador legado: persiste e fecha a coleta antes de confirmar.
+                      enqueue=None, pontuar=None) -> int | None:
+    """Adaptador legado: persiste e fecha a coleta antes de repontuar.
 
     Chamadores que acumulam anuncios devem usar prepare/finish_price_drops.
     Sem retrato pronto continua devolvendo None, para pedir extracao.
@@ -489,16 +477,14 @@ def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
     sf = make_session_factory(session.get_bind())
     session.commit()
     session.close()
-    return finish_price_drops(sf, pool, cfg, [work], enqueue=enqueue, pontuar=pontuar)
+    return finish_price_drops(sf, cfg, [work], enqueue=enqueue, pontuar=pontuar)
 
 
 def notificar_vinculo_novo(sf, listing_id: str, search_id: int,
-                           enqueue=None, pool=None, cfg: Config | None = None) -> bool:
+                           enqueue=None) -> bool:
     """Aplica uma busca nova ao retrato existente, sem repetir a extracao.
 
-    A extracao e por anuncio e ja aconteceu na busca que o viu primeiro. Um
-    selo premium existente e reutilizado; sem selo, apenas a confirmacao roda
-    antes de aplicar o corte desta busca.
+    A extracao e por anuncio e ja aconteceu na busca que o viu primeiro.
 
     O filtro `Analysis.score.is_not(None)` saiu daqui: ele era um portao
     escondido dentro de uma consulta, e desde a spec dos alvos de compra
@@ -507,34 +493,13 @@ def notificar_vinculo_novo(sf, listing_id: str, search_id: int,
     """
     if enqueue is None:
         from app.telegram import enqueue_alert as enqueue
-    with sf() as session:
-        analysis = _ultima_concluida(session, listing_id)
-        listing = session.get(Listing, listing_id)
-        search = session.get(Search, search_id)
-        if (analysis is None or listing is None or search is None
-                or not should_notify(session, listing, search, analysis)):
-            return False
-        analysis_id = analysis.id
-        precisa_confirmar = analysis.deal_confirmed is None
-    # Um selo existente vale para todas as buscas do mesmo anuncio/retrato.
-    # Sem decisao, este novo vinculo e uma candidatura nova e precisa tentar o
-    # juiz antes de entrar na fila. Falha do juiz continua fail-open.
-    if precisa_confirmar:
-        try:
-            confirm_batch(sf, pool, cfg, [(listing_id, analysis_id)])
-        except Exception as exc:  # noqa: BLE001 - fail-open por decisao
-            logger.warning("Confirmacao premium indisponivel no novo vinculo "
-                           "do anuncio %s: %s", listing_id,
-                           _porque_faltou_o_juiz(exc))
     # Para esta busca o anuncio e novidade, qualquer que tenha sido o gatilho da
     # analise que a outra busca ja pagou.
     with sf() as session:
         analysis = _ultima_concluida(session, listing_id)
         listing = session.get(Listing, listing_id)
         search = session.get(Search, search_id)
-        if (analysis is None or analysis.id != analysis_id
-                or listing is None or search is None
-                or analysis.deal_confirmed is False
+        if (analysis is None or listing is None or search is None
                 or not should_notify(session, listing, search, analysis)):
             return False
         enqueue(session, listing, analysis, reason="new", search=search)
@@ -623,61 +588,10 @@ def _lotes(analises: list[Analysis], tamanho: int) -> list[list[str]]:
     return lotes
 
 
-def _porque_faltou_o_juiz(exc: Exception) -> str:
-    """A causa REAL da falta do juiz, em uma linha, para o log.
-
-    O aviso que vai ao Telegram (`AVISO_SEM_JUIZ`) nao nomeia causa nenhuma, de
-    proposito: quem monta a mensagem nao sabe por que o juiz faltou. Aqui,
-    sabe. `AllProvidersExhausted` ja carrega o motivo de CADA modelo da cadeia
-    ("cota" x "provedor", com o detalhe), justamente para separar "acabou a
-    cota de hoje" de "a chave foi recusada" ou "o modelo respondeu 404" — e
-    essa distincao e o que decide se o dono espera amanha ou vai mexer na
-    configuracao agora.
-    """
-    if isinstance(exc, AllProvidersExhausted):
-        if not exc.motivos:
-            return "nenhum modelo disponivel (sem detalhe)"
-        return "; ".join(f"{modelo}: {causa} ({detalhe})"
-                         for modelo, (causa, detalhe) in exc.motivos.items())
-    return f"{type(exc).__name__}: {exc}"
-
-
-def _candidatos_a_confirmar(session, analises: list[Analysis]) -> list[tuple[Listing, Analysis]]:
-    """As analises que estao prestes a alertar ALGUEM e ainda nao tem decisao
-    do juiz (T1.14). So estas pagam a chamada premium: a mesma restricao do
-    `_deal_decision`/`should_notify`, pontuada aqui de novo porque a decisao
-    do juiz precisa saber quem esta de fato prestes a sair."""
-    candidatos: list[tuple[Listing, Analysis]] = []
-    for analysis in analises:
-        # `score is None` NAO exclui mais: desde os alvos de compra ele
-        # significa "sem mediana", e o anuncio abaixo do teto vai alertar do
-        # mesmo jeito. Quem vai alertar paga o juiz — essa e a regra.
-        if analysis.deal_confirmed is not None:
-            continue
-        listing = session.get(Listing, analysis.listing_id)
-        if listing is None:
-            continue
-        for search in buscas_vinculadas(session, listing.id):
-            if not _analise_pode_notificar_busca(session, analysis, search):
-                continue
-            if should_notify(session, listing, search, analysis):
-                candidatos.append((listing, analysis))
-                break
-    return candidatos
-
-
-def _resolver(sf, pool, cfg: Config, ids: list[int], enqueue, pontuar,
+def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar,
               heartbeat=None) -> None:
-    """Pontua, confirma (o portao premium da T1.14) e notifica o que o lote
-    acabou de extrair.
-
-    A confirmacao roda ENTRE a pontuacao e o enfileiramento, so para quem vai
-    de fato ser notificado (ADR 0026 da OLX): veta o ENVIO, nunca o numero (o
-    score de `pontuar` ja esta gravado e nao muda aqui), e um juiz
-    indisponivel nunca impede o alerta (fail-open, T1.14).
-    """
+    """Pontua e notifica o que o lote acabou de extrair."""
     ids = sorted(set(ids))
-    candidatos_ids: list[int] = []
     for analysis_id in ids:
         if heartbeat is not None:
             heartbeat()
@@ -692,25 +606,6 @@ def _resolver(sf, pool, cfg: Config, ids: list[int], enqueue, pontuar,
                 continue
             pontuar(s, cfg, listing, analysis)
             s.commit()
-            if analysis.status == "done" and _candidatos_a_confirmar(s, [analysis]):
-                candidatos_ids.append(analysis_id)
-
-    if candidatos_ids:
-        # Somente ids sobrevivem entre etapas; a confirmacao recebe um
-        # retrato recarregado e nenhuma sessao externa permanece aberta.
-        with sf() as s:
-            candidatos = list(s.execute(
-                select(Listing.id, Analysis.id)
-                .join(Analysis, Analysis.listing_id == Listing.id)
-                .where(Analysis.id.in_(candidatos_ids), Analysis.status == "done")
-                .order_by(Analysis.id)).all())
-        try:
-            confirm_batch(sf, pool, cfg, candidatos)
-        except Exception as exc:  # noqa: BLE001 - fail-open por decisao (o juiz
-            # veta o envio, nunca o numero): erro de LLM aqui nao pode bloquear
-            # a fila, so deixar os candidatos sem decisao (None).
-            logger.warning("Confirmacao premium indisponivel para %d candidato(s): %s",
-                           len(candidatos), _porque_faltou_o_juiz(exc))
 
     tamanho = max(1, cfg.ai_batch_size)
     for inicio in range(0, len(ids), tamanho):
@@ -722,10 +617,6 @@ def _resolver(sf, pool, cfg: Config, ids: list[int], enqueue, pontuar,
             for analysis in analises:
                 if heartbeat is not None:
                     heartbeat()
-                # Sem nota, o teto ainda pode liberar. So o veto explicito
-                # cala; juiz indisponivel continua fail-open (None).
-                if analysis.deal_confirmed is False:
-                    continue
                 listing = s.get(Listing, analysis.listing_id)
                 if listing is None:
                     continue
@@ -740,7 +631,7 @@ def _resolver(sf, pool, cfg: Config, ids: list[int], enqueue, pontuar,
             s.commit()
 
 
-def repontuar_pendentes(sf, pool, cfg: Config,
+def repontuar_pendentes(sf, cfg: Config,
                         limite: int = REPONTUACAO_POR_CICLO, enqueue=None,
                         pontuar=None, heartbeat=None) -> int:
     """Acorda a "espera por comparaveis" quando a base cresce (T1.22, F7).
@@ -788,12 +679,11 @@ def repontuar_pendentes(sf, pool, cfg: Config,
             .limit(limite)).scalars().all())
     if not ids:
         return 0
-    # O MESMO funil da extracao: pontua, passa pelo portao premium e so entao
-    # notifica. Uma nota que nasce aqui tem de valer exatamente o que vale uma
-    # que nasce no lote.
+    # O MESMO funil da extracao: pontua e so entao notifica. Uma nota que nasce
+    # aqui tem de valer exatamente o que vale uma que nasce no lote.
     # Com heartbeat, como a fila de IA: sem ele, 50 repontuacoes lentas
     # somadas passavam dos 600 s do watchdog (ciclo de reinicios de 11/2026).
-    _resolver(sf, pool, cfg, ids, enqueue, pontuar, heartbeat=heartbeat)
+    _resolver(sf, cfg, ids, enqueue, pontuar, heartbeat=heartbeat)
     return len(ids)
 
 
@@ -838,6 +728,6 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
             # Ninguem atendeu: a fila fica intacta, sem tentativa queimada, e o
             # proximo ciclo remonta o mesmo lote quando a cota renovar.
             break
-        _resolver(sf, pool, cfg, analysis_ids, enqueue, pontuar,
+        _resolver(sf, cfg, analysis_ids, enqueue, pontuar,
                   heartbeat=heartbeat)
     return feitos

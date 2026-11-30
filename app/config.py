@@ -47,29 +47,18 @@ class Config:
     #   simples (todos os modelos concordaram em 99-100% no "e o produto?",
     #   23 mil pares), e raciocinar menos gasta menos token e responde antes;
     # - sai o `gemma-4-26b-a4b-it`: ele deixava anuncio de fora do lote;
-    # - juiz com `high`: e a decisao mais cara (a OLX faz igual, ADR 0027);
     # - saem `gemini-3.7-flash` e `gemini-3.5-flash`, que o Google redireciona
     #   para o 3.8 e o 3.6 (e-mails de 10/2026): eram o mesmo modelo duas
     #   vezes, dividindo a mesma cota; sai `gemini-2.5-flash`, que responde 404.
     #
     # Revisao de 26/11/2026 (medida pela tabela `ai_uso`, nivel gratuito):
     # - sai o `gemma-4-31b-it`: 5 respostas em 47 chamadas (41 HTTP 503);
-    # - o `gemini-3.8-flash` deu 0 respostas em 20 chamadas ao juiz (17 HTTP
-    #   503 "high demand", 3 timeouts) e saiu em 25/11. Voltou em 26/11 como
-    #   ULTIMO da cadeia: so e chamado se os outros falharem, tem cota propria
-    #   (20 por dia) e, com o limite de 45 s do juiz, o pior caso e esperar
-    #   45 s a mais num alerta que sairia sem juiz;
-    # - entra o `gemini-4-hydrogen` no padrao do juiz (ja estava no banco);
     # - o Groq saiu do projeto (39% das respostas fora do formato).
     gemini_analyze_models: str = (
         "gemini-3.5-flash-lite:500:4:minimal,gemini-3.1-flash-lite:500:4:minimal")
-    # Segunda olhada (modo sombra, app/ai/olhada.py): comeca no 3.1 porque a
-    # cota dele quase nao e usada pela extracao.
-    gemini_olhada_models: str = (
-        "gemini-3.1-flash-lite:500:4:low,gemini-3.5-flash-lite:500:4:low")
-    gemini_confirm_models: str = (
-        "gemini-3.6-flash:20:12:high,gemini-3-flash-preview:20:12:high,"
-        "gemini-4-hydrogen:20:12:high,gemini-3.8-flash:20:12:high")
+    # O juiz premium e a segunda olhada sairam em 11/2026: o juiz vetava cerca
+    # de 2% do que lia e metade das chamadas falhava. No lugar dele, regras de
+    # texto no portao (`app/lixo.py`, `app/tela.py`).
     # centro regional das buscas (Madri por padrao); toda requisicao leva
     # latitude e longitude, o Wallapop devolve resultado torto sem elas
     center_lat: str = "40.4168"
@@ -113,10 +102,6 @@ def load_config() -> Config:
         gemini_api_key=_get("GEMINI_API_KEY", "", str),
         gemini_analyze_models=_get(
             "GEMINI_ANALYZE_MODELS", Config.gemini_analyze_models, str),
-        gemini_olhada_models=_get(
-            "GEMINI_OLHADA_MODELS", Config.gemini_olhada_models, str),
-        gemini_confirm_models=_get(
-            "GEMINI_CONFIRM_MODELS", Config.gemini_confirm_models, str),
         center_lat=_get("CENTER_LAT", "40.4168", str),
         center_lon=_get("CENTER_LON", "-3.7038", str),
         teto_banco_mb=_get("TETO_BANCO_MB", 5000, int),

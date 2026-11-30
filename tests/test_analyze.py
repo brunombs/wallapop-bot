@@ -14,7 +14,6 @@ from app.ai.analyze import (
     repontuar_pendentes,
     should_notify,
 )
-from app.ai.confirm import AVISO_SEM_JUIZ
 from app.ai.extract import MAX_ATTEMPTS, payload
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
 from app.ai.score import SCORE_VERSION
@@ -87,13 +86,12 @@ def test_process_pending_respeita_ids_selecionados_sem_reabrir_irma_done(sf, cfg
         selecionada = pendente.id
         irma = Analysis(listing_id=listing_id, trigger="new", status="done",
                        profile_key="iphone", score=30, score_version=SCORE_VERSION,
-                       scored_at=utcnow(), deal_confirmed=True)
+                       scored_at=utcnow())
         s.add(irma)
         s.commit()
         irma_id = irma.id
     recorder = EnqueueRecorder()
-    pool = FakePool([[_extraido(listing_id)],
-                     [{"id": listing_id, "confirmado": True}]])
+    pool = FakePool([[_extraido(listing_id)]])
 
     assert process_pending(sf, pool, cfg, limit=1, enqueue=recorder,
                            pontuar=nota_fixa(90)) == 1
@@ -139,26 +137,6 @@ def test_fila_fecha_sem_ia_a_repeticao_de_quem_ja_tem_veredito(sf, cfg):
         assert (ultima.status, ultima.verdict) == ("skipped", MOTIVO_REPETICAO)
 
 
-def test_cota_do_juiz_apertada_nao_manda_alerta_sem_juiz(sf, cfg):
-    """Com a cota do juiz apertada, `_esperar_para_juntar` mandava "esperar",
-    a confirmacao voltava sem chamar ninguem e `_resolver` enfileirava o
-    alerta do mesmo jeito, SEM juiz e sem nada que o segurasse para depois.
-    A espera nunca segurou nada: so tirou o juiz de quem tinha cota para ele.
-    """
-    _sid, listing_id = _pendente(sf)
-    recorder = EnqueueRecorder()
-    pool = FakePool([[_extraido(listing_id)],
-                     [{"id": listing_id, "confirmado": True}]],
-                    quotas=[{"model": "fake-confirm", "used": 75, "rpd": 100}])
-
-    process_pending(sf, pool, cfg, enqueue=recorder, pontuar=nota_fixa(90))
-
-    assert [c["chain"] for c in pool.calls][-1] == ["fake-confirm"]
-    with sf() as s:
-        assert s.query(Analysis).one().deal_confirmed is True
-    assert [c["listing"] for c in recorder.calls] == [listing_id]
-
-
 def test_sem_nota_ninguem_e_notificado(sf, cfg):
     """A extracao nao produz nota neste desenho: ela vem da estatistica (T1.13)."""
     _pendente(sf)
@@ -190,10 +168,7 @@ def test_process_pending_enfileira_abaixo_do_teto_sem_mediana(sf):
 def test_com_nota_acima_do_corte_a_busca_vinculada_e_avisada(sf, cfg):
     _sid, listing_id = _pendente(sf)
     recorder = EnqueueRecorder()
-    # 2a resposta: a confirmacao premium (T1.14), que roda antes do
-    # enfileiramento para quem vai ser notificado. Cota esgotada e fail-open:
-    # nao muda o score nem impede o aviso.
-    pool = FakePool([[_extraido(listing_id)], AllProvidersExhausted("cota")])
+    pool = FakePool([[_extraido(listing_id)]])
     process_pending(sf, pool, cfg, enqueue=recorder, pontuar=nota_fixa(88))
     assert recorder.calls == [{"listing": listing_id, "score": 88,
                                "reason": "new"}]
@@ -510,7 +485,7 @@ def test_vinculo_novo_alerta_sem_gastar_ia(sf):
         primeira = make_search(s, profile_key="iphone")
         listing = make_listing(s, primeira)
         s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
-                       score=90, profile_key="iphone", deal_confirmed=True))
+                       score=90, profile_key="iphone"))
         segunda = make_search(s, profile_key="iphone")
         s.flush()
         s.commit()
@@ -527,50 +502,10 @@ def test_vinculo_novo_alerta_abaixo_do_teto_sem_mediana(sf):
         search = make_search(s, teto_eur=120, min_score=70)
         listing = make_listing(s, search, price=100.0)
         s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
-                       score=None, variant_key="iphone_12_pro_128",
-                       deal_confirmed=True))
+                       score=None, variant_key="iphone_12_pro_128"))
         s.commit()
         assert notificar_vinculo_novo(sf, listing.id, search.id,
                                       enqueue=EnqueueRecorder()) is True
-
-
-def test_vinculo_novo_sem_decisao_passa_pelo_juiz_antes_de_alertar(sf, cfg):
-    recorder = EnqueueRecorder()
-    with sf() as s:
-        primeira = make_search(s, profile_key="iphone")
-        listing = make_listing(s, primeira)
-        s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
-                       score=90, profile_key="iphone", deal_confirmed=None,
-                       extracted="{}"))
-        segunda = make_search(s, profile_key="iphone")
-        s.flush()
-        pool = FakePool([[{"id": listing.id, "confirmado": False,
-                          "motivo": "retrato inconsistente"}]])
-
-        s.commit()
-        assert notificar_vinculo_novo(
-            sf, listing.id, segunda.id, enqueue=recorder, pool=pool, cfg=cfg) is False
-        saved = s.query(Analysis).filter_by(listing_id=listing.id).one()
-        assert saved.deal_confirmed is False
-
-    assert recorder.calls == []
-
-
-def test_vinculo_novo_respeita_veto_do_juiz(sf):
-    """A confirmacao premium veta o ENVIO (T1.14): o veto vale para toda busca
-    que vincular o anuncio depois, nao so para a primeira."""
-    recorder = EnqueueRecorder()
-    with sf() as s:
-        primeira = make_search(s, profile_key="iphone")
-        listing = make_listing(s, primeira)
-        s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
-                       score=90, profile_key="iphone", deal_confirmed=False))
-        segunda = make_search(s, profile_key="iphone")
-        s.flush()
-        s.commit()
-        assert notificar_vinculo_novo(sf, listing.id, segunda.id,
-                                      enqueue=recorder) is False
-    assert recorder.calls == []
 
 
 # --- sensor vs alerta (T1.15): o gate mora so no enfileiramento ------------
@@ -625,61 +560,6 @@ def test_notify_backlog_silencia_o_acervo_da_baseline_e_libera_depois(sf):
         # notify_backlog (ele so cobre o acervo ANTERIOR ao fim da baseline).
         assert should_notify(s, listing, search, analysis) is True
 
-
-# --- confirmacao premium (T1.14): o portao antes de enfileirar --------------
-
-def test_candidato_a_confirmar_inclui_quem_alerta_pelo_teto(sf):
-    """O anúncio abaixo do teto VAI sair; então ele tem de passar pelo juiz
-    como qualquer outro candidato. Hoje `score is None` o exclui da lista, e
-    ele sairia sem nunca ter sido oferecido à segunda leitura."""
-    from app.ai.analyze import _candidatos_a_confirmar
-    with sf() as s:
-        search = make_search(s, teto_eur=120, min_score=70)
-        listing = make_listing(s, search, price=100.0)
-        analysis = Analysis(listing_id=listing.id, trigger="new",
-                            status="done", score=None,
-                            variant_key="iphone_12_pro_128")
-        s.add(analysis)
-        s.commit()
-        assert _candidatos_a_confirmar(s, [analysis]) == [(listing, analysis)]
-
-
-def test_juiz_veta_e_tira_o_anuncio_da_fila(sf, cfg):
-    _sid, listing_id = _pendente(sf)
-    pool = FakePool([[_extraido(listing_id)],
-                     [{"id": listing_id, "confirmado": False,
-                       "motivo": "texto diz M1, identificado M4"}]])
-    process_pending(sf, pool, cfg, pontuar=nota_fixa(90))
-    with sf() as s:
-        assert s.query(Notification).count() == 0
-        analysis = s.query(Analysis).one()
-        assert analysis.deal_confirmed is False
-        assert analysis.confirm_reason == "texto diz M1, identificado M4"
-        assert analysis.score == 90  # o veto nunca muda o numero
-
-
-def test_juiz_confirma_e_a_mensagem_leva_o_verdict(sf, cfg):
-    _sid, listing_id = _pendente(sf)
-    pool = FakePool([[_extraido(listing_id)],
-                     [{"id": listing_id, "confirmado": True,
-                       "verdict": "estado impecavel, sem defeitos"}]])
-    process_pending(sf, pool, cfg, pontuar=nota_fixa(90))
-    with sf() as s:
-        n = s.query(Notification).one()
-        assert n.juiz_no_envio == "premium"
-        assert "estado impecavel" in n.text
-        assert AVISO_SEM_JUIZ not in n.text
-
-
-def test_cota_esgotada_envia_com_aviso_e_carimbo_sem_juiz(sf, cfg):
-    _sid, listing_id = _pendente(sf)
-    pool = FakePool([[_extraido(listing_id)], AllProvidersExhausted("cota")])
-    process_pending(sf, pool, cfg, pontuar=nota_fixa(90))
-    with sf() as s:
-        n = s.query(Notification).one()
-        assert n.juiz_no_envio == "sem_juiz"
-        assert AVISO_SEM_JUIZ in n.text
-        assert s.query(Analysis).one().score == 90  # fail-open nunca muda o numero
 
 
 # --- repontuador da espera por comparaveis (T1.22, achado F7) ---------------
@@ -745,7 +625,7 @@ def test_repontuacao_respeita_seis_horas(sf, cfg, ref_kind, idade, esperado, mon
         sf, ref_kind=ref_kind, scored_at=agora - idade if idade else None)
 
     assert repontuar_pendentes(
-        sf, FakePool([]), cfg, pontuar=nota_fixa(30)) == esperado
+        sf, cfg, pontuar=nota_fixa(30)) == esperado
 
     with sf() as s:
         assert s.get(Analysis, analysis_id).score == (30 if esperado else None)
@@ -757,7 +637,7 @@ def test_repontuacao_versao_nova_nao_espera_cooldown(sf, cfg, score):
         sf, scored_at=utcnow(), ref_kind="ambiguous",
         version=SCORE_VERSION - 1, score=score)
 
-    assert repontuar_pendentes(sf, FakePool([]), cfg) == 1
+    assert repontuar_pendentes(sf, cfg) == 1
     with sf() as s:
         assert s.get(Analysis, analysis_id).score_version == SCORE_VERSION
 
@@ -768,7 +648,7 @@ def test_repontuacao_versao_nula_trata_analise_legada_como_antiga(sf, cfg):
         sf, scored_at=utcnow(), ref_kind="ambiguous", version=None, score=30)
 
     assert repontuar_pendentes(
-        sf, FakePool([]), cfg, pontuar=nota_fixa(55)) == 1
+        sf, cfg, pontuar=nota_fixa(55)) == 1
 
     with sf() as s:
         analysis = s.get(Analysis, analysis_id)
@@ -779,7 +659,7 @@ def test_repontuacao_so_processa_analise_selecionada_do_anuncio(sf, cfg):
     antigo, listing_id = _repontuavel(sf, scored_at=utcnow() - timedelta(days=1))
     recente, _ = _repontuavel(sf, listing_id=listing_id, scored_at=utcnow())
 
-    assert repontuar_pendentes(sf, FakePool([]), cfg, limite=1,
+    assert repontuar_pendentes(sf, cfg, limite=1,
                                pontuar=nota_fixa(30)) == 1
     with sf() as s:
         assert s.get(Analysis, antigo).score == 30
@@ -802,11 +682,11 @@ def test_repontuacao_commit_por_analise_antes_da_proxima(sf, cfg):
         analysis.score = 30
         pontuadas.append(analysis.id)
 
-    assert repontuar_pendentes(sf, FakePool([]), cfg, pontuar=pontuar) == 3
+    assert repontuar_pendentes(sf, cfg, pontuar=pontuar) == 3
     assert pontuadas == ids
 
 
-def test_resolver_fecha_sessao_antes_de_confirmar_e_enfileira_lotes_curtos(sf, cfg, monkeypatch):
+def test_resolver_enfileira_em_lotes_curtos(sf, cfg):
     from app.ai.analyze import _resolver
 
     criadas = [_repontuavel(sf) for _ in range(3)]
@@ -817,7 +697,6 @@ def test_resolver_fecha_sessao_antes_de_confirmar_e_enfileira_lotes_curtos(sf, c
         segunda.connection()
     abertas = []
     sessoes_de_envio = []
-    confirmacoes = []
     pulsos = []
 
     @contextmanager
@@ -829,16 +708,7 @@ def test_resolver_fecha_sessao_antes_de_confirmar_e_enfileira_lotes_curtos(sf, c
             finally:
                 abertas.remove(session)
 
-    def confirmar(factory, pool, config, candidatos):
-        assert not abertas
-        confirmacoes.extend(analysis_id for _listing_id, analysis_id in candidatos)
-        with factory() as session:
-            for _listing_id, analysis_id in candidatos:
-                session.get(Analysis, analysis_id).deal_confirmed = True
-            session.commit()
-
     def enfileirar(session, listing, analysis, reason, search):
-        assert analysis.deal_confirmed is True
         sessoes_de_envio.append(session)
         # O lote anterior ja esta visivel antes de iniciar o proximo.
         if analysis.id == ids[-1]:
@@ -846,11 +716,9 @@ def test_resolver_fecha_sessao_antes_de_confirmar_e_enfileira_lotes_curtos(sf, c
                 assert leitura.get(Analysis, ids[0]).verdict == "enfileirado"
         analysis.verdict = "enfileirado"
 
-    monkeypatch.setattr("app.ai.analyze.confirm_batch", confirmar)
-    _resolver(acompanhada, FakePool([]), cfg, list(reversed(ids)),
+    _resolver(acompanhada, cfg, list(reversed(ids)),
               enfileirar, nota_fixa(90), heartbeat=lambda: pulsos.append(1))
 
-    assert confirmacoes == ids
     assert len(pulsos) == 6
     assert len(sessoes_de_envio) == 3
     assert sessoes_de_envio[0] is sessoes_de_envio[1]
@@ -875,7 +743,7 @@ def test_repontuacao_acorda_analise_ambigua_quando_a_versao_do_score_sobe(sf):
                        ref_kind="ambiguous", score_version=SCORE_VERSION - 1,
                        extracted=PAYLOAD_IPHONE))
         s.commit()
-    assert repontuar_pendentes(sf, FakePool([]), Config()) == 1
+    assert repontuar_pendentes(sf, Config()) == 1
 
 
 def test_repontuador_resolve_a_espera_quando_a_base_cresce(sf, cfg):
@@ -895,16 +763,13 @@ def test_repontuador_resolve_a_espera_quando_a_base_cresce(sf, cfg):
         s.commit()
 
     recorder = EnqueueRecorder()
-    pool = FakePool([[{"id": listing_id, "confirmado": True,
-                       "verdict": "estado impecavel"}]])
-    assert repontuar_pendentes(sf, pool, cfg, enqueue=recorder) == 1
+    assert repontuar_pendentes(sf, cfg, enqueue=recorder) == 1
 
     with sf() as s:
         analysis = s.query(Analysis).filter_by(listing_id=listing_id).one()
         assert analysis.ref_kind == "exact"
         assert analysis.ref_price == 400.0
         assert analysis.score == 84  # mediana 400, anuncio a 320: 20% off
-        assert analysis.deal_confirmed is True  # passou pelo portao premium
     assert [(c["listing"], c["score"]) for c in recorder.calls] == [
         (listing_id, 84)]
 
@@ -916,7 +781,7 @@ def test_repontuador_nao_toca_em_quem_ja_tem_nota(sf, cfg):
     process_pending(sf, FakePool([[_extraido(listing_id)]]), cfg,
                     enqueue=EnqueueRecorder(), pontuar=nota_fixa(90))
     recorder = EnqueueRecorder()
-    assert repontuar_pendentes(sf, FakePool([]), cfg, enqueue=recorder) == 0
+    assert repontuar_pendentes(sf, cfg, enqueue=recorder) == 0
     assert recorder.calls == []
 
 
@@ -938,7 +803,7 @@ def test_repontuador_tem_teto_por_ciclo_e_comeca_pelos_mais_antigos(sf, cfg):
         antigos = {a.listing_id for a in s.query(Analysis)
                    .order_by(Analysis.scored_at).limit(2)}
 
-    assert repontuar_pendentes(sf, FakePool([]), cfg, limite=2,
+    assert repontuar_pendentes(sf, cfg, limite=2,
                                enqueue=EnqueueRecorder()) == 2
 
     with sf() as s:
@@ -951,50 +816,6 @@ def test_repontuador_tem_teto_por_ciclo_e_comeca_pelos_mais_antigos(sf, cfg):
         assert all(a.score is None and a.ref_kind in ("none", "carona")
                    for a in s.query(Analysis).all())
 
-
-# --- a causa real da falta do juiz (o aviso do Telegram nao a inventa) --------
-
-def test_aviso_de_fail_open_nao_afirma_causa_nenhuma():
-    """A frase que vai ao Telegram nao pode nomear "cota".
-
-    O mesmo caminho de fail-open atende cota esgotada, provedor fora do ar,
-    chave recusada, resposta malformada e omissao na resposta. Enquanto a
-    frase dizia "(cota esgotada)" para todos eles, ela mandava o dono
-    investigar cota quando o problema era outro — e foi o que aconteceu em
-    producao, com a cadeia de confirmacao caindo por 404 e por castigo de
-    provedor enquanto a mensagem falava de cota.
-    """
-    from app.ai.confirm import AVISO_SEM_JUIZ
-
-    assert "cota" not in AVISO_SEM_JUIZ.lower()
-    assert "sem confirmação premium" in AVISO_SEM_JUIZ
-
-
-def test_log_de_fail_open_nomeia_o_motivo_de_cada_modelo():
-    """O que o aviso nao diz, o log diz — com causa POR MODELO.
-
-    `AllProvidersExhausted.motivos` ja separa "cota" de "provedor" justamente
-    para o dono saber se espera amanha ou se vai mexer na configuracao agora.
-    Antes desta linha o `except` jogava a excecao fora e logava so a contagem
-    de candidatos, entao a distincao existia no codigo e nunca chegava a
-    ninguem.
-    """
-    from app.ai.analyze import _porque_faltou_o_juiz
-
-    exc = AllProvidersExhausted(motivos={
-        "gemini-3.5-flash": ("cota", "cota do dia esgotada"),
-        "gemini-2.5-flash": ("provedor", "HTTP 404"),
-    })
-    texto = _porque_faltou_o_juiz(exc)
-    assert "gemini-3.5-flash: cota (cota do dia esgotada)" in texto
-    assert "gemini-2.5-flash: provedor (HTTP 404)" in texto
-
-
-def test_causa_de_erro_que_nao_e_da_cadeia_tambem_aparece():
-    """Falha fora do pool (bug, timeout, banco) nao pode virar log mudo."""
-    from app.ai.analyze import _porque_faltou_o_juiz
-
-    assert _porque_faltou_o_juiz(ValueError("json torto")) == "ValueError: json torto"
 
 
 # --- a trava do envio no FUNIL INTEIRO, nao so no enfileiramento -------------

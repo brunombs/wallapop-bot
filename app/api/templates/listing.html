@@ -76,7 +76,6 @@
           <span class="score {{ 'hot' if item.a.score and item.a.score >= 85 else ('good' if item.a.score and item.a.score >= 70 else 'meh') }}">{{ item.a.score if item.a.score is not none else "?" }}</span>
           <span class="badge">{{ item.a.trigger }}</span>
           <span class="badge {{ 'ok' if item.a.status == 'done' else ('bad' if item.a.status == 'failed' else 'warn') }}">{{ item.a.status }}</span>
-          {% if item.a.deal_confirmed %}<span class="badge ok">confirmado</span>{% elif item.a.deal_confirmed is sameas false %}<span class="badge bad">vetado</span>{% endif %}
         </div>
         <span class="meta">{{ item.a.provider or "" }} {{ item.a.analyzed_at.strftime("%d/%m %H:%M") if item.a.analyzed_at else "" }}</span>
       </div>
@@ -84,10 +83,8 @@
       <div class="meta">
         {% if item.a.ref_price %}<span>Referência {{ dica("referencia") }} <b>{{ "%.0f"|format(item.a.ref_price) }}€</b> ({{ item.a.ref_kind }}, n={{ item.a.ref_count }})</span>{% endif %}
         {% if item.a.variant_key %}<span>Variante {{ dica("variante") }} <b class="mono">{{ item.a.variant_key }}</b></span>{% endif %}
-        {% if item.a.confirm_reason %}<span>Juiz <b>{{ item.a.confirm_reason }}</b></span>{% endif %}
       </div>
       {% if item.defects %}<p style="margin:0">Defeitos: {{ item.defects|join("; ") }}</p>{% endif %}
-      {% if item.red_flags %}<p style="margin:0" class="alerta-txt">Alertas: {{ item.red_flags|join("; ") }}</p>{% endif %}
       {% if item.a.error %}<p style="margin:0" class="erro-txt">Erro: {{ item.a.error }}</p>{% endif %}
     </div>
     {% else %}

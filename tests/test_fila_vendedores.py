@@ -18,7 +18,7 @@ def waiting_notification(sf, now, *, seller_id="seller-1", block=False):
         search = make_search(s, bloquear_vendedor_suspeito=block)
         listing = make_listing(s, search, seller_id=seller_id)
         analysis = Analysis(listing_id=listing.id, trigger="new", status="done",
-                            score=90, deal_confirmed=True)
+                            score=90)
         s.add(analysis)
         s.flush()
         enqueue_alert(s, listing, analysis, "new", search)

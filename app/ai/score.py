@@ -18,12 +18,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.ai.extract import (
-    derive,
-    invalida_confirmacao_se_o_retrato_mudou,
-    o_que_o_juiz_ve,
-    payload,
-)
+from app.ai.extract import derive, payload
 from app.config import Config
 from app.db import utcnow
 from app.ai.vendedor import SUSPEITO
@@ -428,8 +423,7 @@ def compute_pre_score(analysis: Analysis, listing: Listing) -> None:
     """Score estatistico 0-100 a partir do desconto vs. referencia.
 
     Escreve direto em `analysis.score`: aqui nao ha as duas colunas da OLX
-    (pre_score e score), porque nada move o numero depois. A confirmacao premium
-    da T1.14 e binaria sobre o ENVIO, nunca sobre a nota.
+    (pre_score e score), porque nada move o numero depois.
     """
     analysis.score = None
     analysis.discount_pct = None
@@ -546,13 +540,6 @@ def rescore(session: Session, cfg: Config, listing: Listing,
     e texto que ja estao no banco, entao melhorar a regra corrige todo o
     historico de graca (chave, condicao reconciliada e confianca).
 
-    E e justamente por re-derivar que ele tambem precisa desfazer a confirmacao
-    premium quando o retrato julgado muda: o selo e sobre a identificacao que o
-    juiz leu, e uma regua nova pode transformar o 13 Pro de 256GB que ele
-    aprovou num de 128 comparado com outra mediana. Sem isto, o alerta pendente
-    sairia com selo premium de outro aparelho.
     """
-    antes = o_que_o_juiz_ve(analysis)
     derive(listing, analysis, get_profile(analysis.profile_key))
-    invalida_confirmacao_se_o_retrato_mudou(analysis, antes)
     score_analysis(session, cfg, listing, analysis)

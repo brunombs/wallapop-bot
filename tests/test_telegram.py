@@ -6,7 +6,6 @@ import pytest
 import httpx
 from sqlalchemy.exc import OperationalError
 
-from app.ai.confirm import AVISO_SEM_JUIZ
 from app.models import Analysis, Notification, PricePoint
 from app.settings_store import get_setting, set_setting
 from app.telegram import (
@@ -40,8 +39,7 @@ class FakeHttp:
         return self.responses.pop(0)
 
 
-def _analysis(listing, score=85, confirmed=True, defects=None, flags=None,
-              **kw):
+def _analysis(listing, score=85, defects=None, **kw):
     # Os defeitos vem do payload da extracao (`extracted`), nao de coluna
     # propria: e o que o LLM disse, e o bruto e o unico lugar onde isso nao se
     # mistura com o que o codigo derivou depois.
@@ -54,10 +52,8 @@ def _analysis(listing, score=85, confirmed=True, defects=None, flags=None,
                  profile_key="iphone")
     dados.update(kw)
     return Analysis(listing_id=listing.id, trigger="new", score=score,
-                    deal_confirmed=confirmed, verdict="otimo preco",
                     condition="Bom estado",
-                    extracted=json.dumps({"defects": defects or []}),
-                    risk_flags=json.dumps(flags or []), **dados)
+                    extracted=json.dumps({"defects": defects or []}), **dados)
 
 
 def test_render_alert_completo(sf):
@@ -71,7 +67,6 @@ def test_render_alert_completo(sf):
     assert "200€" in text and "mediana 285€" in text and "30% abaixo" in text
     assert "iPhone 13 Pro 128GB" in text and "amostra 41" in text
     assert "bateria 84%" in text
-    assert AVISO_SEM_JUIZ not in text
 
 
 def test_render_alert_sem_mediana_so_mostra_o_preco(sf):
@@ -117,28 +112,13 @@ def test_render_alert_omite_envio_quando_desconhecido(sf):
     assert "envio disponivel" not in textos[2]
 
 
-def test_render_alert_queda_e_sem_juiz_mostra_aviso(sf):
-    """`confirmed=None` (T1.14): a confirmacao premium nunca decidiu (fail-open,
-    cota esgotada ou similar). `False` seria VETO, que nem chega a `render_alert`
-    porque `analyze.py` tira o anuncio da fila antes de enfileirar."""
+def test_render_alert_queda_mostra_os_dois_precos(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=240.0)
-        text = render_alert(listing, _analysis(listing, confirmed=None),
+        text = render_alert(listing, _analysis(listing),
                             "price_drop", search, prev_price=300.0)
     assert "300€ para 240€" in text
-    assert AVISO_SEM_JUIZ in text
-
-
-def test_render_alert_vetado_nao_mostra_aviso_de_sem_juiz(sf):
-    """Veto explicito (`deal_confirmed=False`) nao e "sem juiz": o juiz rodou e
-    decidiu. `saiu_sem_juiz` so vale para `None` (T1.14)."""
-    with sf() as s:
-        search = make_search(s)
-        listing = make_listing(s, search, price=240.0)
-        text = render_alert(listing, _analysis(listing, confirmed=False), "new",
-                            search)
-    assert AVISO_SEM_JUIZ not in text
 
 
 def test_enqueue_alert_grava_notification_com_preco_anterior(sf):
@@ -545,22 +525,17 @@ def test_status_e_command_poller(sf):
 
 def test_status_do_telegram_resume_freio_e_silencio_contavel(sf):
     """T1.19: o /status do Telegram ganha um resumo curto das mesmas fontes da
-    aba web (autofreio, recusas da IA, vetos premium), sem virar tabela."""
+    aba web (autofreio, recusas da IA), sem virar tabela."""
     with sf() as s:
         search = make_search(s)
         recusado = make_listing(s, search, id="recusado-tg")
         s.add(Analysis(listing_id=recusado.id, trigger="new", status="skipped",
                        is_product=False,
                        extracted=json.dumps({"refused_reason": "sem motivo declarado"})))
-        vetado = make_listing(s, search, id="vetado-tg")
-        s.add(Analysis(listing_id=vetado.id, trigger="new", status="done",
-                       is_product=True, score=90, deal_confirmed=False,
-                       confirm_reason="texto contradiz o modelo"))
         s.commit()
         status = build_status_text(s, [])
     assert "Autofreio: 100%" in status
     assert "Recusas da IA: 1" in status
-    assert "Vetos premium: 1" in status
 
 
 def test_render_alert_escapa_url_com_ampersand(sf):

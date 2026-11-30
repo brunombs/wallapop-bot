@@ -36,7 +36,6 @@ log = logging.getLogger(__name__)
 CAMPOS_NO_BANCO: dict[str, tuple[str, type]] = {
     "gemini_api_key": ("gemini_api_key", str),
     "gemini_analyze_models": ("gemini_analyze_models", str),
-    "gemini_confirm_models": ("gemini_confirm_models", str),
     "center_lat": ("center_lat", str),
     "center_lon": ("center_lon", str),
     # Espaco em disco: entram os quatro que o dono muda quando o servidor muda.
@@ -57,7 +56,6 @@ CAMPOS_NO_BANCO: dict[str, tuple[str, type]] = {
 CAMPOS_DE_IA = (
     "gemini_api_key",
     "gemini_analyze_models",
-    "gemini_confirm_models",
 )
 
 # variavel de ambiente correspondente a cada campo, para a etiqueta de
@@ -65,7 +63,6 @@ CAMPOS_DE_IA = (
 ENV_DE_CAMPO: dict[str, str] = {
     "gemini_api_key": "GEMINI_API_KEY",
     "gemini_analyze_models": "GEMINI_ANALYZE_MODELS",
-    "gemini_confirm_models": "GEMINI_CONFIRM_MODELS",
     "center_lat": "CENTER_LAT",
     "center_lon": "CENTER_LON",
     "teto_banco_mb": "TETO_BANCO_MB",

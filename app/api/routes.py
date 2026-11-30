@@ -16,7 +16,6 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import delete, func, select, update
 
 from app import busca_local, espaco, limites
-from app.ai import olhada
 from app.ai.extract import SEM_MOTIVO_DECLARADO
 from app.ai.portao import no_alvo
 from app.api.glossario import dica, ha
@@ -820,9 +819,7 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
     evaluation = next((a for a in analyses if a.status == "done"), None)
     chart = price_svg([(p.observed_at, p.price) for p in points])
     attrs = json.loads(listing.attrs or "{}")
-    analyses_view = [{"a": a,
-                      "defects": defeitos_extraidos(a),
-                      "red_flags": json.loads(a.risk_flags or "[]")}
+    analyses_view = [{"a": a, "defects": defeitos_extraidos(a)}
                      for a in analyses]
     return templates.TemplateResponse(
         request=request, name="listing.html",
@@ -902,7 +899,6 @@ CAMPOS_TELEGRAM = {
 ROTULOS_IA = {
     "gemini_api_key": "chave do Gemini",
     "gemini_analyze_models": "cadeia de analise",
-    "gemini_confirm_models": "cadeia de confirmacao",
     "center_lat": "latitude do centro",
     "center_lon": "longitude do centro",
 }
@@ -929,9 +925,7 @@ def _cotas_das_cadeias(session, cfg) -> tuple[list[dict], str | None]:
 
     pool = ProviderPool(cfg, None)
     try:
-        cadeias = (("analise", pool.chain_analyze),
-                   ("confirmacao", pool.chain_confirm),
-                   ("segunda olhada", pool.chain_olhada))
+        cadeias = (("analise", pool.chain_analyze),)
     except ValueError as exc:
         return [], str(exc)
     linhas: dict[str, dict] = {}
@@ -1143,35 +1137,6 @@ def _fora_do_catalogo_e_sem_chave(session, limite: int = 10) -> tuple[dict, list
     return fora_catalogo, sem_chave
 
 
-def _vetos_premium(session, limite: int = 10) -> dict:
-    """Vetos do juiz premium por motivo (T1.14: `deal_confirmed=False`)."""
-    linhas = session.execute(
-        select(Analysis.confirm_reason, func.count())
-        .where(Analysis.deal_confirmed.is_(False))
-        .group_by(Analysis.confirm_reason)
-    ).all()
-    contagem: Counter = Counter()
-    for motivo, quantos in linhas:
-        contagem[motivo or SEM_MOTIVO_DECLARADO] += quantos
-    return {"top": contagem.most_common(limite), "total": sum(contagem.values())}
-
-
-def _alertas_por_juiz(session) -> dict:
-    """Alertas ENVIADOS, com/sem a confirmacao premium (ADR 0024/0029, T1.14):
-    fonte unica `Notification.juiz_no_envio`, o mesmo carimbo que o aviso
-    `AVISO_SEM_JUIZ` na mensagem."""
-    linhas = session.execute(
-        select(Notification.juiz_no_envio, func.count())
-        .where(Notification.status == "sent")
-        .group_by(Notification.juiz_no_envio)
-    ).all()
-    saida = {"premium": 0, "sem_juiz": 0, "nao_registrado": 0}
-    for valor, quantos in linhas:
-        chave = valor if valor in ("premium", "sem_juiz") else "nao_registrado"
-        saida[chave] += quantos
-    return saida
-
-
 @router.get("/status")
 def status_page(request: Request, msg: str = ""):
     agora = utcnow()
@@ -1183,11 +1148,8 @@ def status_page(request: Request, msg: str = ""):
         banco = espaco.retrato(s, cfg)
         recusas = _recusas(s)
         fora_catalogo, sem_chave = _fora_do_catalogo_e_sem_chave(s)
-        vetos = _vetos_premium(s)
-        juiz = _alertas_por_juiz(s)
         quotas, erro_cadeia = _cotas_das_cadeias(s, cfg)
         perfis = _perfis_com_saude(s)
-        olhadas = olhada.resumo(s)
     worker = request.app.state.worker
     heartbeat_idade_s = None
     _laco, batida = _batida_mais_velha(request.app)
@@ -1198,9 +1160,8 @@ def status_page(request: Request, msg: str = ""):
         context={"msg": msg, "buscas": buscas, "fila": fila, "freio": freio,
                  "banco": banco, "recusas": recusas,
                  "fora_catalogo": fora_catalogo, "sem_chave": sem_chave,
-                 "vetos": vetos, "juiz": juiz, "quotas": quotas,
+                 "quotas": quotas,
                  "erro_cadeia": erro_cadeia, "perfis": perfis,
-                 "olhadas": olhadas,
                  "heartbeat_idade_s": heartbeat_idade_s,
                  "worker_vivo": bool(worker is not None and worker.is_alive())})
 
@@ -1324,7 +1285,6 @@ def _numero(bruto: str, conversor, rotulo: str,
 def save_ia(request: Request, gemini_api_key: str | None = Form(None),
             limpar_gemini_api_key: bool = Form(False),
             gemini_analyze_models: str | None = Form(None),
-            gemini_confirm_models: str | None = Form(None),
             center_lat: str | None = Form(None),
             center_lon: str | None = Form(None),
             form: dict = Depends(_formulario)):
@@ -1333,7 +1293,6 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
 
     enviados = {
         "gemini_analyze_models": gemini_analyze_models,
-        "gemini_confirm_models": gemini_confirm_models,
         "center_lat": center_lat,
         "center_lon": center_lon,
     }
@@ -1343,7 +1302,7 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
                 if bruto is not None}
     # A caixa da cadeia aceita um modelo por linha; grava no formato de
     # sempre, separado por virgula e sem espacos.
-    for campo in ("gemini_analyze_models", "gemini_confirm_models"):
+    for campo in ("gemini_analyze_models",):
         if campo in enviados:
             enviados[campo] = _cadeia_normalizada(enviados[campo])
     # campo que o dono nao tocou nao e gravado nem validado: uma pagina
@@ -1355,7 +1314,7 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
                          _cadeia_normalizada if campo.endswith("_models")
                          else (lambda v: v.strip()))}
     try:
-        for campo in ("gemini_analyze_models", "gemini_confirm_models"):
+        for campo in ("gemini_analyze_models",):
             if enviados.get(campo):
                 parse_chain(enviados[campo])
         if enviados.get("center_lat"):
@@ -1425,8 +1384,6 @@ def test_ia(request: Request):
     pool_fn = request.app.state.ia_pool_fn or (
         lambda: pool_efetivo(_sf(request), request.app.state.cfg))
     pool = pool_fn()
-    # cadeia de analise, nao a de confirmacao: os modelos dela tem 500 chamadas
-    # por dia contra 20, entao o teste sai da parte barata do orcamento
     chain = pool.chain_analyze
     if not chain:
         return _redirect(

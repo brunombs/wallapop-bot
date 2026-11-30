@@ -11,14 +11,7 @@ def test_defaults():
     assert cfg.request_delay_min == 2.0
     assert cfg.confirm_margin == 10
     assert cfg.gemini_analyze_models.startswith("gemini-3.5-flash-lite:500:4")
-    assert cfg.gemini_confirm_models.startswith("gemini-3.6-flash:20:12")
-    # 26/11/2026: o 3.8 Flash volta ao juiz, mas por ULTIMO (so e chamado se
-    # os outros falharem). O Gemma segue fora da analise (5 respostas em 47
-    # chamadas, medido em `ai_uso`)
-    assert [m.split(":")[0] for m in cfg.gemini_confirm_models.split(",")] == [
-        "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-4-hydrogen",
-        "gemini-3.8-flash"]
-    assert cfg.gemini_confirm_models.endswith("gemini-3.8-flash:20:12:high")
+    # o Gemma segue fora da analise (5 respostas em 47 chamadas, `ai_uso`)
     assert "gemma" not in cfg.gemini_analyze_models
     assert not hasattr(cfg, "groq_api_key")
     assert cfg.db_path == "data/wallapop.db"
@@ -66,6 +59,6 @@ def test_cadeias_padrao_nao_citam_modelo_que_nao_existe():
     # redirecionados pelo Google para o 3.6 e o 3.8 (mesma cota duas vezes)
     mortos = ("gemini-3-flash:", "gemma-4-26b-it:", "gemini-2.5-flash:",
               "gemini-3.5-flash:", "gemini-3.7-flash:")
-    cadeias = f"{Config.gemini_analyze_models},{Config.gemini_confirm_models},"
+    cadeias = f"{Config.gemini_analyze_models},"
     for nome in mortos:
         assert nome not in cadeias, f"{nome} nao existe na API do Gemini"

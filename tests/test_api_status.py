@@ -4,7 +4,7 @@ import json
 from datetime import timedelta
 
 from app.db import utcnow
-from app.models import Analysis, Notification
+from app.models import Analysis
 from tests.factories import make_listing, make_search
 
 
@@ -58,27 +58,6 @@ def test_recusa_semeada_aparece_por_motivo_e_no_total(web):
     assert "nao e o produto do perfil" in page.text
 
 
-def test_alerta_fail_open_conta_como_sem_juiz(web):
-    """Notification enviada com juiz_no_envio='sem_juiz' (T1.14/ADR 0029) conta
-    a parte dos alertas confirmados pelo juiz premium."""
-    client, app = web
-    with app.state.sf() as s:
-        search = make_search(s)
-        listing = make_listing(s, search, id="semjuiz-1", title="algo")
-        analysis = Analysis(listing_id=listing.id, trigger="new", status="done",
-                            is_product=True, score=80)
-        s.add(analysis)
-        s.flush()
-        s.add(Notification(listing_id=listing.id, search_id=search.id,
-                           chat_id="-1", reason="new", text="x", status="sent",
-                           juiz_no_envio="sem_juiz"))
-        s.commit()
-    page = client.get("/status")
-    assert page.status_code == 200
-    assert "sem_juiz" in page.text or "sem juiz" in page.text.lower()
-    assert "1" in page.text
-
-
 def test_busca_bloqueada_mostra_nivel_e_cooldown(web):
     """Uma busca com blocked_until/block_level (T1.17) aparece na tabela por
     busca com o nivel do bloqueio."""
@@ -92,22 +71,6 @@ def test_busca_bloqueada_mostra_nivel_e_cooldown(web):
     assert page.status_code == 200
     assert "busca bloqueada agora" in page.text
     assert "2" in page.text
-
-
-def test_veto_premium_conta_por_motivo(web):
-    """Analysis com deal_confirmed=False e confirm_reason (T1.14) conta nos
-    vetos premium por motivo."""
-    client, app = web
-    with app.state.sf() as s:
-        search = make_search(s)
-        listing = make_listing(s, search, id="vetado-1", title="algo")
-        s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
-                       is_product=True, score=90, deal_confirmed=False,
-                       confirm_reason="texto contradiz o modelo identificado"))
-        s.commit()
-    page = client.get("/status")
-    assert page.status_code == 200
-    assert "texto contradiz o modelo identificado" in page.text
 
 
 def test_fora_do_catalogo_mostra_geracao_nao_declarada(web):

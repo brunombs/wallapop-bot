@@ -940,9 +940,8 @@ class TestScoreAnalysis:
 
 
 class TestRescore:
-    def test_repontua_sem_gastar_ia_e_derruba_o_selo(self, sf, cfg):
-        """A regua nova vale para o acervo, de graca, e o selo premium cai
-        junto quando o retrato que o juiz leu deixa de valer."""
+    def test_repontua_sem_gastar_ia(self, sf, cfg):
+        """A regua nova vale para o acervo, de graca."""
         with sf() as s:
             busca = make_search(s, profile_key="iphone")
             listing = make_listing(s, busca, title="iPhone 13 Pro 256GB",
@@ -953,10 +952,6 @@ class TestRescore:
                 extracted={"is_target": True, "model": "iPhone 13 Pro",
                            "storage_gb": 256, "condition": "bom",
                            "confidence": 1.0})
-            analysis.deal_confirmed = True
-            analysis.confirm_model = "gemini-3.6-flash"
-            analysis.confirmed_at = utcnow()
-            analysis.confirm_count = 1
             for i in range(5):
                 _comparavel(s, busca, price=400.0, dias=i,
                             variant_key="iphone_13_pro_256")
@@ -966,30 +961,6 @@ class TestRescore:
         assert analysis.variant_key == "iphone_13_pro_256"
         assert analysis.ref_kind == "exact"
         assert analysis.score == 84
-        # o juiz aprovou outro aparelho: o selo cai, o contador nao
-        assert analysis.deal_confirmed is None
-        assert analysis.confirmed_at is None
-        assert analysis.confirm_count == 1
-
-    def test_retrato_intacto_preserva_o_selo(self, sf, cfg):
-        with sf() as s:
-            busca = make_search(s, profile_key="iphone")
-            listing = make_listing(s, busca, title="iPhone 13 Pro 256GB",
-                                   description="iphone 13 pro 256gb impecable",
-                                   price=320.0)
-            analysis = _analise(
-                s, listing, variant_key="iphone_13_pro_256",
-                fallback_key="iphone_13_pro", confidence=1.0,
-                extracted={"is_target": True, "model": "iPhone 13 Pro",
-                           "storage_gb": 256, "condition": "bom",
-                           "confidence": 1.0})
-            analysis.deal_confirmed = True
-            analysis.confirmed_at = utcnow()
-            rescore(s, cfg, listing, analysis)
-            s.commit()
-        assert analysis.variant_key == "iphone_13_pro_256"
-        assert analysis.deal_confirmed is True
-
 
 # --- plano de consulta da regua -----------------------------------------------
 

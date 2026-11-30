@@ -8,7 +8,6 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import aliased
 
 from app.ai.analyze import should_notify
-from app.ai.confirm import juiz_no_envio
 from app.ai.vendedor import DIAS_DE_CONTA_NOVA
 from app.db import utcnow
 from app.models import Analysis, Listing, Notification, Search, Seller
@@ -74,7 +73,6 @@ def _apply_result(sf, notification_id: int, result: ResultadoVendedor,
                 origem=origem_do_dono(s))
             row.price_at = listing.price
             row.score = analysis.score
-            row.juiz_no_envio = juiz_no_envio(analysis)
             row.status = "pending"
         s.commit()
         _log_notification_transition(row, result.estado)

@@ -55,8 +55,7 @@ class _Clock:
 
 def _pool(cfg, sf, responses, **cfg_over):
     over = dict(gemini_api_key="gk",
-                gemini_analyze_models="m1:2:0,m2:2:0",
-                gemini_confirm_models="c1:2:0")
+                gemini_analyze_models="m1:2:0,m2:2:0")
     over.update(cfg_over)
     pool = ProviderPool(replace(cfg, **over), sf, http=_FakeHttp(responses),
                         sleep=lambda _s: None)
@@ -71,8 +70,7 @@ def _um_modelo(cfg, sf, responses, *, clock=None, wall_clock=None):
     if wall_clock is not None:
         kw["wall_clock"] = wall_clock
     return ProviderPool(
-        replace(cfg, gemini_api_key="gk", gemini_analyze_models="g:10:0",
-                gemini_confirm_models=""),
+        replace(cfg, gemini_api_key="gk", gemini_analyze_models="g:10:0"),
         sf, **kw,
     )
 
@@ -168,8 +166,7 @@ def test_erro_http_ou_timeout_tenta_o_proximo_modelo(cfg, sf, falha):
     http = _HttpQuePodeFalhar([falha, _gem('{"ok": 1}')])
     pool = ProviderPool(
         replace(cfg, gemini_api_key="gk",
-                gemini_analyze_models="m1:2:0,m2:2:0",
-                gemini_confirm_models="c1:2:0"),
+                gemini_analyze_models="m1:2:0,m2:2:0"),
         sf, http=http, sleep=lambda _s: None,
     )
     data, model = pool.complete_json(pool.chain_analyze, "s", "u")
@@ -238,10 +235,9 @@ def test_nivel_de_raciocinio_vai_como_thinking_level(cfg, sf):
     Extrair atributos e tarefa simples: `minimal` gasta menos token e responde
     mais rapido. Sem nivel na cadeia, vale o padrao do modelo."""
     pool = _pool(cfg, sf, [_gem('{"ok": 1}'), _gem('{"ok": 1}')],
-                 gemini_analyze_models="m1:2:0:minimal",
-                 gemini_confirm_models="m2:2:0")
+                 gemini_analyze_models="m1:2:0:minimal,m2:2:0")
     pool.complete_json(pool.chain_analyze, "s", "u")
-    pool.complete_json(pool.chain_confirm, "s", "u")
+    pool.complete_json(pool.chain_analyze, "s", "u", exclude={"m1"})
     com, sem = (c["json"]["generationConfig"] for c in pool._http.calls)
     assert com["thinkingConfig"] == {"thinkingLevel": "minimal"}
     assert "thinkingConfig" not in sem
@@ -324,8 +320,7 @@ def test_erro_de_rede_rotaciona_para_o_proximo(cfg, sf):
 
     http = _FakeHttpComErro([httpx.ConnectError("boom"), _gem('{"ok": 1}')])
     pool = ProviderPool(replace(cfg, gemini_api_key="gk",
-                                gemini_analyze_models="m1:2:0,m2:2:0",
-                                gemini_confirm_models="c1:2:0"),
+                                gemini_analyze_models="m1:2:0,m2:2:0"),
                         sf, http=http, sleep=lambda _s: None)
     data, model = pool.complete_json(pool.chain_analyze, "s", "u")
     assert (data, model) == ({"ok": 1}, "m2")

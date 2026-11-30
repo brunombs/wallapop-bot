@@ -1,27 +1,18 @@
 """O portao de alerta: "este anuncio interessa a ESTA busca?"
 
 FONTE UNICA da pergunta. Mora num modulo proprio, e nao dentro de
-`app/ai/analyze.py` como a spec escreveu, por uma razao mecanica: `analyze.py`
-ja importa `app.ai.confirm` no topo (`confirm_batch`, `confirm_in_session`), e
-o `saiu_sem_juiz` do `confirm.py` precisa da MESMA regra. Regra dentro do
-`analyze.py` obrigaria o `confirm.py` a importar de volta — ciclo de import,
-que so se resolve escondendo o import no corpo da funcao. Um arquivo neutro que
-os dois leem elimina o ciclo em vez de esconde-lo, e deixa "fonte unica"
-literal: um arquivo, um teste.
-
-O risco que este modulo existe para matar esta registrado na spec: se
-`saiu_sem_juiz` divergir do portao, a mensagem do Telegram MENTE sobre ter tido
-segunda leitura, em silencio, sem erro e sem log.
+`app/ai/analyze.py`, para a regra ter um arquivo e um teste.
 
 Este modulo e PURO: nao recebe `Session`, nao consulta banco e so importa
-`app.preferencias` e `app.tela`, que tambem sao puros. E isso que o torna testavel sem banco e
-incapaz de virar ciclo.
+`app.preferencias`, `app.tela` e `app.lixo`, que tambem sao puros. E isso que o
+torna testavel sem banco e incapaz de virar ciclo.
 """
 from __future__ import annotations
 
 import json
 from fnmatch import fnmatchcase
 
+from app.lixo import motivo_de_lixo
 from app.preferencias import avaliar
 from app.tela import PERFIS_COM_TELA, problema_de_tela
 
@@ -32,6 +23,7 @@ MOTIVO_FORA_DA_VARIANTE = "variante fora da lista da busca"
 MOTIVO_SUCATA = "sucata: score 0"
 MOTIVO_SEM_PRECO = "anuncio sem preco utilizavel"
 MOTIVO_TELA = "tela trincada, com defeito ou trocada"
+MOTIVO_LIXO = "pecas, conserto, so foto ou procura"
 MOTIVO_ABAIXO_DO_PISO = "preco simbolico: abaixo de 10% do teto"
 MOTIVO_SEM_DADOS = "sem busca, anuncio ou analise"
 MOTIVO_DESCARTADO = "descartado pelas regras da busca"
@@ -139,6 +131,11 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
             listing.title, listing.description,
             *_defeitos_extraidos(analysis)):
         return False, MOTIVO_TELA
+
+    # Venda para pecas ou conserto, so a foto, ou alguem querendo comprar
+    # (`app/lixo.py`). Mesmo motivo da tela: o preco baixo nao salva.
+    if motivo_de_lixo(listing.title, listing.description):
+        return False, MOTIVO_LIXO
 
     # 1. E o produto que eu quero?
     if not casa_variante(search.variantes_permitidas,
