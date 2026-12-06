@@ -110,6 +110,8 @@ class TestCatalogo:
         assert _SERIES == {
             10: (2024, (42, 46), ("aluminio", "titanio")),
             11: (2025, (42, 46), ("aluminio", "titanio")),
+            # Lancado em 09/2026 (22 anuncios no acervo em 12/2026).
+            12: (2026, (42, 46), ("aluminio", "titanio")),
         }
 
     def test_ultra_do_brief(self):
@@ -330,9 +332,22 @@ class TestCorroboracaoDoModelo:
         assert ev.get("confidence_cap") == 0.4
         assert eff.get("linha") == "series"
 
-    def test_geracao_de_outro_numero_nao_prova(self):
+    def test_geracao_de_outro_numero_nao_prova_a_da_ia(self):
+        # A IA leu 11 e o vendedor escreveu 10, uma geracao so: vale o texto,
+        # como o titulo vence a IA no iPhone. Caso real (12/2026): "NUEVO Apple
+        # Watch Series 11 (Leer Descripcion)" lido como Series 10.
         vk, _assumed, ev = _chave(_series(11), "apple watch series 10 impecable")
+        assert ev.get("model") == "text"
+        assert vk == "watch_series_10_42_aluminio_gps"
+
+    def test_texto_com_duas_geracoes_nao_corrige_a_ia(self):
+        vk, _assumed, ev = _chave(
+            _series(11), "apple watch series 10. cambio por series 9")
         assert ev.get("model") == "none"
+        assert vk is None
+
+    def test_texto_que_nomeia_series_antigo_sai_calado(self):
+        vk, _assumed, _ev = _chave(_series(11), "apple watch series 8 45mm")
         assert vk is None
 
     @pytest.mark.parametrize(
@@ -821,7 +836,7 @@ class TestPrompt:
         # Escrita a mao, ela so protegeria o modelo que alguem lembrou de
         # citar (a licao do Neo, ADR 0018 da OLX).
         assert _frase_modelos_reais() == (
-            "Series 10 (2024), Series 11 (2025), Ultra (2022), "
+            "Series 10 (2024), Series 11 (2025), Series 12 (2026), Ultra (2022), "
             "Ultra 2 (2023), Ultra 3 (2025)"
         )
 
@@ -1053,3 +1068,81 @@ class TestTabelaCompartilhada:
         # Face ID nao existe no Watch: a flag do iPhone nao pode vazar para ca.
         assert "face_id_inoperante" not in _FLAGS
         assert "face_id_inoperante" not in _text_flags("sin face id")
+
+
+class TestGeracaoOmitidaPelaIA:
+    """A IA deixa `geracao` (ou a linha) em branco num anuncio que a escreve.
+
+    Medido em 12/2026: 605 anuncios do acervo com titulo "Series 1x" ou "Ultra"
+    ficaram sem chave por isso, e sem chave a busca cala o anuncio. O texto do
+    vendedor preenche o buraco quando nomeia UM modelo.
+    """
+
+    @pytest.mark.parametrize(
+        "linha,texto,esperado",
+        [
+            # Frases reais do banco de producao.
+            ("series", "Apple Watch Series 10 (GPS). En buen estado, fotos "
+             "reales al final. Bateria al 98%.",
+             "watch_series_10_42_aluminio_gps"),
+            ("series", "Apple Watch Series 10 46mm. Apple Watch Series 10 con "
+             "caja de 46 mm.", "watch_series_10_42_aluminio_gps"),
+            (None, "Apple Watch Series 11 46mm gps gris espacial",
+             "watch_series_11_42_aluminio_gps"),
+            ("series", "Apple Watch Series 12 GPS 46mm. Reloj apple watch "
+             "series 12 gps de 46mm.", "watch_series_12_42_aluminio_gps"),
+            ("series", "Apple Watch S10 46mm", "watch_series_10_42_aluminio_gps"),
+            (None, "Apple Watch Ultra 1 impecable 23/9/23", "watch_ultra_1"),
+            (None, "Apple Watch Ultra 2 49mm", "watch_ultra_2"),
+            ("ultra", "Apple Watch Ultra 2", "watch_ultra_2"),
+            (None, "Apple Watch Ultra 1.ª Generación", "watch_ultra_1"),
+            (None, "Apple Watch Ultra 49mm", "watch_ultra_1"),
+        ],
+    )
+    def test_texto_preenche_a_geracao(self, linha, texto, esperado):
+        # Sem `caixa_mm` da IA a caixa cai para a base (42mm): so a geracao e
+        # lida do texto, os eixos seguem a regua de sempre.
+        vk, _assumed, ev = _chave({"linha": linha}, texto.lower())
+        assert vk == esperado
+        assert ev.get("model") == "text"
+
+    def test_caixa_da_ia_continua_valendo_com_a_geracao_do_texto(self):
+        vk, _assumed, _ev = _chave(
+            {"linha": "series", "caixa_mm": 46},
+            "apple watch series 10 46mm. apple watch series 10 con caja de 46 mm.")
+        assert vk == "watch_series_10_46_aluminio_gps"
+
+    @pytest.mark.parametrize(
+        "linha,texto",
+        [
+            # SE nao e inferido: fica fora de escopo, calado.
+            (None, "apple watch se 2 40mm"),
+            ("se", "apple watch serie 10 se caja de 40 mm"),
+            # Dois modelos no texto: ambiguo, segue sem chave como antes.
+            ("series", "apple watch series 11. reloj inteligente apple watch "
+             "series 7 en color negro"),
+            (None, "apple watch series 9 ultra"),
+            # Numero que nao e geracao.
+            (None, "apple watch 2 correas de regalo"),
+            (None, "apple watch 46mm negro"),
+            # So os campos do formulario dizem: nao vale.
+            (None, "reloj apple impecable"),
+        ],
+    )
+    def test_sem_modelo_unico_no_texto_continua_sem_chave(self, linha, texto):
+        vk, _assumed, _ev = _chave({"linha": linha}, texto, "apple watch series 10")
+        assert vk is None
+
+    def test_series_antigo_nomeado_sai_calado(self):
+        eff, _ev = _corroborate({"linha": "series"}, "apple watch series 8 45mm", "")
+        assert WATCH.build_keys(eff)[0] is None
+        # Calado, e nao "catalogo incompleto" no painel.
+        assert WATCH.unknown_spec(eff) is None
+
+    def test_ultra_inferido_le_a_geracao_com_as_guardas_do_ultra(self):
+        # "Ultra, 2 correas" nao e Ultra 2 (a pausa de frase segura).
+        vk, _assumed, _ev = _chave({"linha": None}, "apple watch ultra, 2 correas")
+        assert vk == "watch_ultra_1"
+
+    def test_prompt_manda_preencher_a_geracao_escrita(self):
+        assert "PREENCHA" in _PROMPT_RULES

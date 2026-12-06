@@ -50,6 +50,8 @@ from app.products.base import ProductProfile, register
 _SERIES: dict[int, tuple[int, tuple[int, ...], tuple[str, ...]]] = {
     10: (2024, (42, 46), ("aluminio", "titanio")),
     11: (2025, (42, 46), ("aluminio", "titanio")),
+    # Lancado em 09/2026: 22 anuncios no acervo em 12/2026, 42/46mm aluminio.
+    12: (2026, (42, 46), ("aluminio", "titanio")),
 }
 # Ultra: sempre 49mm titânio cellular, uma configuração por geração.
 _ULTRA: dict[int, int] = {1: 2022, 2: 2023, 3: 2025}
@@ -60,7 +62,7 @@ _ULTRA_MAX_CONHECIDO = max(_ULTRA)
 _CAIXA_BASE = 42                         # a menor e a mais barata
 _MATERIAL_BASE = "aluminio"
 # Geração acima da conhecida herda este ano e a configuração da última conhecida.
-_ANO_FUTURO = 2026
+_ANO_FUTURO = 2027
 
 _PREFIXO = "watch"
 _SERIE = "series"
@@ -334,7 +336,9 @@ recuse. NUNCA registre em `inconsistencies` que um deles nao existe.
 - `is_target`: false para correas vendidas sozinhas, cargadores, clones \
 (smartwatch generico) e outros smartwatches.
 - `linha`: "series", "ultra" ou "se". `geracao`: o numero (10, 11, 2, 3...). \
-Se o anuncio disser so "Apple Watch" sem serie nem ano, OMITA os dois.
+Quando o titulo ou a descricao disser "Series 10", "Ultra 2" etc., PREENCHA \
+`geracao` sempre. Se o anuncio disser so "Apple Watch" sem serie nem ano, OMITA \
+os dois.
 - ESCOPO: Series 10 em diante e todo Ultra. SE e Series 9 ou anterior: preencha \
 com o que o anuncio diz e siga, o sistema decide.
 - `caixa_mm`: 42, 46 ou 49, SO se o vendedor disser. `material`: "aluminio" ou \
@@ -586,6 +590,43 @@ def _tem_celular(texto: str) -> bool:
     return not _celular_negado(texto) and bool(_CELULAR_RX.search(texto))
 
 
+# A geracao do Series ESCRITA pelo vendedor: "series 10", "serie 11", "watch
+# s10", "watch 10". Le o texto com as pausas de frase (`_texto_pausado`), para
+# o numero da frase seguinte nao colar no modelo, e com a lista de ruido, para
+# "apple watch 2 correas" nao virar Series 2. "46mm" nao casa: o `\b` depois do
+# numero exige que ele termine ali.
+_SERIES_NO_TEXTO_RX = re.compile(
+    rf"\b(?:series?|watch\s*s?)\s*(\d{{1,2}})\b(?!\s*mm){_RUIDO_APOS_NUMERO}"
+)
+_SE_NO_TEXTO_RX = re.compile(r"\bwatch\s*se\b")
+
+
+def _modelo_do_texto(linha, texto: str) -> tuple[str, int | None] | None:
+    """(linha, geracao) que o TEXTO do vendedor nomeia, quando a IA omitiu.
+
+    So o texto forte (titulo e descricao), nunca os campos do formulario, e so
+    com UM modelo nomeado: "Series 10, cambio por Series 11" e "Series 10 o
+    Ultra" seguem sem chave, como antes. A linha SE nao e inferida (sai calada
+    pelo escopo), e uma linha que a IA disse e o texto contradiz tambem nao.
+
+    O Ultra volta sem geracao: quem a le do texto e `_corroborate`, logo
+    depois, com as guardas dele (e sem numero e o Ultra 1, o mais barato).
+    """
+    nome = _linha_de(linha)
+    if nome == "se" or _SE_NO_TEXTO_RX.search(texto):
+        return None
+    series = {
+        int(g) for g in _SERIES_NO_TEXTO_RX.findall(texto)
+        if 1 <= int(g) <= _GERACAO_MAX_CONHECIDA + 1
+    }
+    ultra = bool(_LINHA_ULTRA_RX.search(texto))
+    if len(series) == 1 and not ultra and nome in (None, _SERIE):
+        return _SERIE, series.pop()
+    if ultra and not series and nome in (None, _ULTRA_NOME):
+        return _ULTRA_NOME, None
+    return None
+
+
 def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     eff = dict(data)
     ev: dict = {}
@@ -599,7 +640,18 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     tudo = strong + " " + weak
     model = _normalize_model(data.get("linha"), data.get("geracao"))
     if model is None:
-        return eff, ev
+        # A IA leu o relogio e deixou a geracao (ou a linha) em branco num
+        # anuncio que a ESCREVE ("Apple Watch Series 10 46mm"). Era o maior
+        # buraco do perfil: 605 anuncios do acervo (12/2026) sem chave, e sem
+        # chave a busca cala o anuncio e a mediana perde o comparavel.
+        inferido = _modelo_do_texto(data.get("linha"), strong_pausado)
+        if inferido is None:
+            return eff, ev
+        eff["linha"], eff["geracao"] = inferido
+        ev["geracao_do_texto"] = True
+        model = _normalize_model(*inferido)
+        if model is None:   # o texto nomeia um Series 9 ou anterior
+            return eff, ev
 
     # A GERAÇÃO DO ULTRA vem do texto quando o texto a nomeia, e vem ANTES do
     # eco da alegação por dois motivos que custam dinheiro:
@@ -649,9 +701,20 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
             eff["geracao"] = None
             ev["geracao"] = "none"
         else:
-            eff["linha"] = None   # sem eco não há chave: fica sem comparável
-            ev["model"] = "none"
-            return eff, ev
+            # A IA disse uma geracao e o vendedor escreveu OUTRA, uma so
+            # ("Series 11" lido como 10): vale o texto, como o titulo vence a
+            # IA no iPhone. Sem modelo unico no texto, fica sem chave.
+            inferido = (None if _e_ultra(model)
+                        else _modelo_do_texto(eff.get("linha"), strong_pausado))
+            if inferido is None:
+                eff["linha"] = None   # sem eco não há chave: fica sem comparável
+                ev["model"] = "none"
+                return eff, ev
+            eff["linha"], eff["geracao"] = inferido
+            ev["model"] = "text"
+            ev["geracao_do_texto"] = True
+            if _normalize_model(*inferido) is None:   # Series 9 ou anterior
+                return eff, ev
     if ev.get("model") == "props":
         ev["confidence_cap"] = 0.4
 
