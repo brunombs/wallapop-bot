@@ -75,6 +75,16 @@ COM_PROBLEMA = [
     "en la esquina salen unos puntos blanco, apenas se notan",
     "la pantalla delantera esta partida",
     "tiene un pixel muerto",
+    # 06/12/2026 (tarde): vazaram para o Telegram
+    "solo tiene una manchita en el lado derecho de la pantalla",
+    "-raja pequeña que no se nota abajo a la izquierda de la pantalla",
+    "iPhone 15 Pro Max en color gris, con un pequeño lunar en la pantalla",
+    "Pequeño defecto en la pantalla, no afecta en nada más que está ahí",
+    "- iphone reacondicionado pantalla, tapa y batería cambiada",
+    "Tiene la parte trasera nueva, la batería y la pantalla Es de Soft To LED 120 Hz",
+    "condizioni estetiche non perfette ma display nuovo compatibile immacolato",
+    "- pantalla de 5.4 pulgadas compatible recién cambiada",
+    "Tiene una raja que no afecta a la pantalla, solo cristal",
 ]
 
 SEM_PROBLEMA = [
@@ -116,6 +126,15 @@ SEM_PROBLEMA = [
     "la cámara tiene una pequeña mancha",
     "la caja tiene una mancha en la parte de abajo",
     "cámara integrada de 12 megapíxeles",
+    "la raja no esta en la pantalla",
+    "la raja de la pantalla es el cristal de protección",
+    "la manchita de la pantalla es una burbuja de aire del protector",
+    "la cámara del 0,5 tiene una manchita blanca a causa de una grieta",
+    "Pantalla táctil de 12,3\" compatible con lápiz",
+    "solo defectos meramente estéticos en la pantalla y la carcasa",
+    "tiene pequeños defectos de arañazos en la pantalla",
+    "No tiene ni un solo arañazo, golpe ni defecto estético en pantalla, bordes",
+    "pantalla perfecta y el único defecto es la batería",
     "",
 ]
 

@@ -17,6 +17,7 @@ from sqlalchemy.exc import OperationalError
 from app import limites
 from app.preferencias import Avaliacao, avaliar, distancia_km
 from app.db import today_madrid, utcnow
+from app.ai.portao import teto_e_margem, traseira_trincada
 from app.ai.vendedor import (DESCONHECIDO, SUSPEITO, avalia_vendedor,
                              data_do_anuncio, idade_em_dias, precisa_das_vendas)
 from app.models import Analysis, Listing, Notification, PricePoint, Search, Seller
@@ -196,19 +197,19 @@ def _emoji(score: int | None) -> str:
 DESCONTO_SUSPEITO = 0.40
 
 
-def linha_de_negociacao(preco: float | None, teto: float | None) -> str | None:
-    """Quanto falta para o preco caber no que o dono paga (o teto da busca).
+def linha_da_traseira(search: Search, listing: Listing,
+                      analysis: Analysis) -> str | None:
+    """iPhone com a traseira trincada: o teto que vale para ele.
 
-    O desconto que da para pedir e proporcional ao preco (06/12/2026): por
-    isso a linha diz o valor E a porcentagem, e quem decide e o dono.
+    Substitui o "Pedir X EUR para chegar ao teto" (06/12/2026): o dono achou
+    a conta dispensavel. O que muda a decisao e saber que, com o defeito, ele
+    paga menos.
     """
-    if not preco or preco <= 0 or teto is None:
+    if search.teto_eur is None or not traseira_trincada(search, listing,
+                                                        analysis):
         return None
-    if preco <= teto:
-        return f"✅ Cabe no seu teto ({teto:.0f}€)"
-    falta = preco - teto
-    return (f"💬 Pedir {falta:.0f}€ ({falta / preco:.0%}) "
-            f"para chegar a {teto:.0f}€")
+    teto, _margem = teto_e_margem(search, listing, analysis)
+    return f"⚠️ Traseira trincada: seu teto cai para {teto:.0f}€"
 
 
 def _linha_da_ficha(analysis: Analysis) -> str | None:
@@ -354,9 +355,9 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
         lines.append(modelo)
     if reason == "price_drop" and prev_price:
         lines.append(f"Baixou de {prev_price:.0f}€ para {listing.price:.0f}€")
-    negociacao = linha_de_negociacao(listing.price, search.teto_eur)
-    if negociacao and not negociacao.startswith("✅"):
-        lines.append(negociacao)
+    traseira = linha_da_traseira(search, listing, analysis)
+    if traseira:
+        lines.append(traseira)
     if (analysis.discount_pct is not None
             and analysis.discount_pct >= DESCONTO_SUSPEITO):
         lines.append("⚠️ Muito abaixo do mercado: confira defeito escondido "

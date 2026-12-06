@@ -19,7 +19,9 @@ import re
 PERFIS_COM_TELA = frozenset({"iphone", "ipad", "watch", "macbook"})
 
 # Fim de frase. Virgula tambem separa: "pantalla perfecta, bateria cambiada".
-_FRASES = re.compile(r"[.!?;,()\n\r•|*]+|\s[-–—]\s|✅|⚠️|📱|📌")
+# Ponto e virgula entre digitos nao: "la camara del 0,5 tiene una manchita".
+_FRASES = re.compile(r"(?:(?<!\d)[.,]|[.,](?!\d)|[!?;()\n\r•|*])+"
+                     r"|\s[-–—]\s|✅|⚠️|📱|📌")
 
 _TELA = (r"(?:pantall?a|display|screen|ecr[ãa]|cristal\s+(?:frontal|delantero|superior"
          r"|de\s+delante))")
@@ -35,14 +37,17 @@ _LISTA = (r"(?:\s+y\s+(?:la\s+)?(?:bater[íi]a|c[áa]mara|(?:tapa|parte)"
           r"(?:\s+trasera)?))*(?:\s+(?:delantera|frontal)\s+y\s+(?:la\s+)?"
           r"trasera)?")
 
-_DANO = (r"(?:\brot[oa]s?\b|rotura|rajad|agrietad|grieta|estallad|quebrad"
-         r"|fisura|\bpartid[oa]|trencad|da[ñn]ad|averiad|despegad|\bgolpe|l[íi]neas?\b|franja"
-         r"|ra[yl]+a\s+(?:verde|rosa|blanca|vertical|horizontal)|mancha"
+_DANO = (r"(?:\brot[oa]s?\b|rotura|rajad|\braj(?:a|ita)s?\b|agrietad|grieta|estallad"
+         r"|quebrad|fisura|\bpartid[oa]|trencad|da[ñn]ad|averiad|despegad|\bgolpe"
+         r"|l[íi]neas?\b|franja"
+         r"|ra[yl]+a\s+(?:verde|rosa|blanca|vertical|horizontal)|manch(?:a|ita)"
+         r"|\blunar(?:es|cito)?\b"
          r"|punt(?:o|ito)s?\s+(?:negr|oscur|muert|blanc)|p[íi]xel(?:es)?\s+"
          r"(?:muert|oscur|quemad|negr|blanc|verde|encendid|fij)|en\s+negro|parpade"
          r"|no\s+(?:va\b|funciona|responde|enciende|se\s+ve))")
-_TROCA = (r"(?:(?:se\s+tiene\s+que|hay\s+que|para)\s+cambiar|cambiad|cambi[óée]\b|sustituid|reemplazad|reparad|compatible"
-          r"|gen[ée]ric|incell|(?:hard|soft)[\s-]*oled|de\s+copia"
+_TROCA = (r"(?:(?:se\s+tiene\s+que|hay\s+que|para)\s+cambiar|cambiad|cambi[óée]\b|sustituid|reemplazad|reparad|compatib(?:le|ile)"
+          r"(?!\s+(?:con|with)\s+(?:el\s+|la\s+)?(?:l[áa]piz|apple\s+pencil|pencil|stylus|surface|s[\s-]*pen))"
+          r"|gen[ée]ric|incell|(?:hard|soft)[\s-]*(?:to[\s-]*)?o?led|de\s+copia"
           r"|no\s+(?:es\s+|son\s+)?(?:la\s+)?original)")
 
 # Frase que fala de camera, capa ou caixa: o pixel/mancha e dela, nao da tela.
@@ -57,17 +62,26 @@ _REGRAS = tuple(re.compile(p) for p in (
     # "pantalla ... cambiada"; "cambiada la bateria" fala de outra peca
     rf"{_TELA}{_LISTA}{_VAO}{_TROCA}(?!\w*\s+(?:la|el)\s+(?:{_OUTRA_PECA}))",
     # "grieta en la esquina de la pantalla"
-    rf"(?:rot[oa]\b|rotura|grieta|fisura|\bgolpe|mancha|l[íi]nea|franja"
+    rf"(?:rot[oa]\b|rotura|grieta|fisura|\bgolpe|manch(?:a|ita)|\braj(?:a|ita)\b"
+    rf"|\blunar(?:es|cito)?\b|l[íi]nea|franja"
     rf"|punt(?:o|ito)s?\s+(?:negr|oscur|muert|blanc)\w*|p[íi]xel(?:es)?\s+"
     rf"(?:muert|oscur|quemad|negr|blanc|verde|fij)\w*|da[ñn][oó]\b|da[ñn]ad[oa]\s+en)"
-    rf"(?:(?!{_OUTRA_PECA}|\sy\s)[^\n]){{0,60}}?{_TELA}",
+    # "la raja no esta en la pantalla" diz o contrario
+    rf"(?:(?!{_OUTRA_PECA}|\sy\s|\bno\s+(?:est[áa]\s+en|es\s+(?:en|de))\b)"
+    rf"[^\n]){{0,60}}?{_TELA}",
     # "cambio de pantalla", "le cambie la pantalla", "hay que cambiarle la..."
     rf"(?:(?:re)?cambio\s+de\s+|(?:cambi(?:ad[oa]|ar(?:le)?|[óée]|e)|sustituir"
     rf"|reemplazar|reparar){_ARTIGO}){_TELA}",
     # "pantalla nueva" e peca trocada; "pantalla como nueva" e conservacao
-    rf"{_TELA}\s+(?:es\s+|est[áa]\s+)?(?:nueva|reci[ée]n\s+(?:puesta|"
+    rf"{_TELA}\s+(?:es\s+|est[áa]\s+)?(?:nueva|nuov[oa]|reci[ée]n\s+(?:puesta|"
     rf"cambiada))",
     r"(?:sin|no\s+tiene|no\s+funciona\s+el)\s+true\s*tone",
+    # "pequeno defecto en la pantalla" (06/12/2026): defeito sem nome, mas na
+    # tela. So na ordem defeito -> tela: "pantalla perfecta, el unico defecto
+    # es la bateria" fala de outra peca.
+    # "defectos esteticos" e "defectos de aranazos" sao marca de uso: passam.
+    rf"\bdefectos?\s+(?!(?:\w+\s+)?(?:est[ée]tic|de\s+(?:ara[ñn]|ray|ral|rasg|uso)))"
+    rf"(?:\w+\s+){{0,2}}?(?:en|de)\s+(?:la\s+)?{_TELA}",
     # "tiene un pequeno pixel al lado izquierdo", "zona de pixeles negros":
     # pixel citado como achado e defeito de tela, mesmo sem a palavra tela
     rf"^(?!.*(?:{_OUTRA_COISA})).*?"
@@ -78,7 +92,7 @@ _REGRAS = tuple(re.compile(p) for p in (
     rf"^(?!.*(?:{_OUTRA_COISA})).*?"
     rf"(?:salen|sale|aparece[n]?|tiene|hay|con)\s+(?:un|unos|una|unas)\s+"
     rf"(?:peque[ñn][oa]s?\s+)?(?:punt(?:o|ito)s?\s+(?:negr|oscur|muert|blanc)"
-    rf"|manchas?\b)(?!(?:(?!\n).){{0,40}}?(?:{_OUTRA_PECA}))",
+    rf"|manch(?:a|ita)s?\b)(?!(?:(?!\n).){{0,40}}?(?:{_OUTRA_PECA}))",
     r"t[áa]ctil\s+no\s+(?:funciona|va|responde)",
 ))
 
@@ -88,10 +102,13 @@ _PROTETOR = re.compile(
     rf"|mica)(?:\s+(?:de|para))?(?:\s+(?:la|el))?\s*(?:{_TELA})?")
 _CULPA_DO_PROTETOR = re.compile(
     r"\b(?:es|son|sobre)\s+(?:s[óo]lo\s+)?(?:en\s+)?(?:el|del)\s+"
-    r"(?:protector|cristal\s+(?:templado|protector))")
+    r"(?:protector|cristal\s+(?:templado|protector|de\s+protecci[óo]n))"
+    r"|\bburbuja")
 # "pantalla, bateria y tapa": a virgula de lista nao separa frases.
+# Idem "pantalla, tapa y bateria cambiada" (anuncio real de 06/12/2026).
 _VIRGULA_DE_LISTA = re.compile(
-    rf"({_TELA}),(?=\s*(?:la\s+)?(?:bater[íi]a|c[áa]mara)\s+y\b)")
+    rf"({_TELA}),(?=\s*(?:la\s+)?(?:bater[íi]a|c[áa]mara|tapa(?:\s+trasera)?"
+    rf"|parte\s+trasera)\s+y\b)")
 _TELA_TRASEIRA = re.compile(rf"{_TELA}\s+(?:traser[ao]|de\s+atr[áa]s)")
 
 # A negacao vale ate a palavra do problema; "no funciona debido a un golpe"
@@ -101,7 +118,7 @@ _NEGACAO = re.compile(
     r"|n[ãa]o)\b"
     r"(?:\s+(?!funciona|va\b)\w+){0,4}\s*$")
 _ALVO = re.compile(rf"{_DANO}|{_TROCA}|(?:re)?cambi|sustitu|reemplaz|repar"
-                   r"|p[íi]xel|punt(?:o|ito)s?\b|mancha")
+                   r"|p[íi]xel|punt(?:o|ito)s?\b|manch|defecto")
 
 
 def _negado(frase: str, achado: re.Match) -> bool:

@@ -4,9 +4,13 @@ Frases tiradas de anuncios reais da producao.
 """
 import pytest
 
-from app.ai.portao import (MOTIVO_BLOQUEIO, MOTIVO_FORA_DA_VARIANTE,
+from app.ai.portao import (MOTIVO_BLOQUEIO, MOTIVO_CAMERA,
+                           MOTIVO_FORA_DA_VARIANTE, MOTIVO_GOLPE,
+                           MOTIVO_TRASEIRA_ABAIXO,
+                           MOTIVO_TRASEIRA_ACIMA, MOTIVO_TRASEIRA_BANDA,
                            MOTIVO_VIDRO, explica_alvo)
-from app.aparelho import bloqueio, titulo_contradiz_modelo, vidro_trincado
+from app.aparelho import (bloqueio, camera_ou_face_id, titulo_contradiz_modelo,
+                          vidro_sem_lado, vidro_trincado)
 from app.models import Analysis, Listing, Search
 
 VIDRO_TRINCADO = [
@@ -21,6 +25,10 @@ VIDRO_TRINCADO = [
     "el teléfono tiene un vinilo trasero porque el cristal está estallado",
     "- cristal roto",
     "la parte trasera está resquebrajada",
+    # 06/12/2026 (tarde): vazaram para o Telegram
+    "Único desperfecto: tiene el cristal trasero roto, tal como se aprecia",
+    "- Estado estético: Tapa rota, pantalla perfecta",
+    "- trasero fisurado",
 ]
 
 VIDRO_OK = [
@@ -29,6 +37,8 @@ VIDRO_OK = [
     "la cámara tiene el cristal roto y las fotografías salen un poco nubladas",
     "- solo tiene el cristal roto de la camara pero no influye en nada",
     "protector de cristal roto",
+    "protector trasero roto",
+    "la tapa de la cámara está rota",
     "-el cristal esta roto pero es el protector",
     "la rotura que se ve en la parte de atrás es una rotura del protector",
     "Tapa trasera cambiada",
@@ -46,6 +56,12 @@ BLOQUEADO = [
     "desconozco si tiene icloud activado o no",
     "pero se encuentra bloqueada por imei",
     "mdm con bypass funcional",
+    # 06/12/2026 (tarde): vazaram para o Telegram
+    "Iphone 15 Pro Max 256GB No se tiene acceso de la nube. Está como nuevo",
+    "Batería 85% No recuerdo la clave pin",
+    "se puede usar sin iCloud hasta pasado 3 días porque se me olvido la contraseña",
+    "batería 85 me olvide la contraseña de icluod",
+    "no me acuerdo de la contraseña se vende como esta por eso ese precio",
 ]
 
 LIVRE = [
@@ -60,6 +76,8 @@ LIVRE = [
     "el teléfono está liberado y listo para utilizarse con cualquier operador",
     "solo se ven con el movil bloqueado",
     "no esta bloqueado por ninguna operadora",
+    "te doy la contraseña de desbloqueo al entregarlo",
+    "olvidé decir que incluye cargador",
 ]
 
 
@@ -97,19 +115,76 @@ def test_titulo_contradiz_modelo(titulo, chave, esperado):
 
 
 def _cenario(titulo="iPhone 15 Pro Max", descricao="", perfil="iphone",
-             variantes="iphone_15_pro_max*", chave="iphone_15_pro_max_256"):
+             variantes="iphone_15_pro_max*", chave="iphone_15_pro_max_256",
+             preco=450, teto=500):
     search = Search(name="alvo", url="u", api_params="{}", min_score=70,
-                    teto_eur=500, margem_pct=10, variantes_permitidas=variantes,
-                    profile_key=perfil)
-    listing = Listing(id="x1", title=titulo, description=descricao, price=450)
+                    teto_eur=teto, margem_pct=10,
+                    variantes_permitidas=variantes, profile_key=perfil)
+    listing = Listing(id="x1", title=titulo, description=descricao,
+                      price=preco)
     analysis = Analysis(listing_id="x1", trigger="new", score=80,
-                        profile_key=perfil, variant_key=chave)
+                        profile_key=perfil, variant_key=chave,
+                        discount_pct=0.2)
     return search, listing, analysis
 
 
-def test_portao_cala_traseira_trincada_no_iphone():
-    assert explica_alvo(*_cenario(descricao="- parte trasera rota")) == (
+# Regra do dono (06/12/2026 tarde): "pago 550 num perfeito; com a traseira
+# trincada, 500". Teto 500 com traseira vira 450, e a margem de 10% vira 5%.
+@pytest.mark.parametrize("preco,esperado", [
+    (450, (True, MOTIVO_TRASEIRA_ABAIXO)),
+    (470, (True, MOTIVO_TRASEIRA_BANDA)),
+    (480, (False, MOTIVO_TRASEIRA_ACIMA)),
+])
+def test_traseira_trincada_baixa_o_teto_do_iphone(preco, esperado):
+    cenario = _cenario(descricao="Defectos: cristal trasero agrietado",
+                       preco=preco)
+    assert explica_alvo(*cenario) == esperado
+
+
+def test_iphone_perfeito_no_mesmo_preco_passa_na_banda():
+    assert explica_alvo(*_cenario(preco=540))[0] is True
+
+
+def test_traseira_trincada_sem_teto_ainda_cala():
+    cenario = _cenario(descricao="- parte trasera rota", teto=None)
+    assert explica_alvo(*cenario) == (False, MOTIVO_VIDRO)
+
+
+def test_vidro_sem_dizer_o_lado_cala_porque_pode_ser_a_tela():
+    assert explica_alvo(*_cenario(descricao="- cristal roto")) == (
         False, MOTIVO_VIDRO)
+    assert vidro_sem_lado("cristal trasero roto") is None
+
+
+@pytest.mark.parametrize("descricao", [
+    "- El x5 de la camara no funciona - Se vende sin caja",
+    "⚠️ Detalle: la cámara frontal (selfie) muestra un tono violeta notable",
+    "El modulo de la camara delantera se a estopeado asi que no le trabaja el "
+    "(Face ID)",
+    "NO funciona Face ID NO funciona el flash",
+    "- cámara frontal no funciona pero si desbloquea movil face",
+    "La cámara presenta problemas de enfoque y parpadeo al usar los aumentos",
+    "tiene el cristal de una de las lentes de la cámara roto",
+    "iPhone 13 Pro 128GB verde - sin Face ID",
+])
+def test_portao_cala_face_id_ou_camera_com_defeito(descricao):
+    assert explica_alvo(*_cenario(descricao=descricao)) == (
+        False, MOTIVO_CAMERA)
+
+
+@pytest.mark.parametrize("texto", [
+    "Face ID, cámaras y sonido funcionando perfectamente",
+    "Cámaras, Face ID, altavoces y botones funcionando perfectamente",
+    "lo que se ve roto es el protector no las cámaras",
+    "protector de cámara roto",
+    "- Módulo de cámaras trasero con acabado en negro",
+    "Funda con marco de cámara en tono rosado",
+    "Sistema de triple cámara trasera",
+    "la cámara no tiene ningún golpe ni rotura",
+    "las cámaras funcionan y la tapa trasera rota",
+])
+def test_camera_e_face_id_bons_passam(texto):
+    assert camera_ou_face_id(texto) is None
 
 
 def test_traseira_trincada_fora_do_iphone_segue_a_regra_antiga():
@@ -135,3 +210,32 @@ def test_sem_lista_de_variantes_o_titulo_nao_importa():
 
 def test_anuncio_limpo_passa():
     assert explica_alvo(*_cenario(descricao="Bateria 88%, libre de icloud"))[0]
+
+
+def _com_mediana(cenario, mediana, desconto):
+    search, listing, analysis = cenario
+    analysis.ref_price = mediana
+    analysis.discount_pct = desconto
+    return search, listing, analysis
+
+
+def test_iphone_caro_a_menos_da_metade_da_mediana_e_golpe():
+    # Aviso real (busca 23): "iPhone 17 Pro Max Azul" a 450 EUR, mediana 1.098
+    cenario = _com_mediana(_cenario(preco=450), 1098, 0.59)
+    assert explica_alvo(*cenario) == (False, MOTIVO_GOLPE)
+
+
+@pytest.mark.parametrize("mediana,desconto", [
+    (1098, 0.36),   # 17 Pro Max a 700: barato, mas nao a metade
+    (200, 0.50),    # iPhone barato: 100 EUR num 12 Pro pode ser pressa
+])
+def test_desconto_comum_ou_iphone_barato_nao_e_golpe(mediana, desconto):
+    cenario = _com_mediana(_cenario(preco=450), mediana, desconto)
+    assert explica_alvo(*cenario)[0] is True
+
+
+def test_traseira_trincada_explica_o_preco_baixo():
+    cenario = _com_mediana(
+        _cenario(descricao="iPhone 15 Pro Max con la PARTE TRASERA ROTA",
+                 preco=280), 560, 0.50)
+    assert explica_alvo(*cenario) == (True, MOTIVO_TRASEIRA_ABAIXO)

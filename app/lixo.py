@@ -53,6 +53,11 @@ _TITULO_ESTRAGADO = re.compile(
     r"\bpara\s+(?:reparar|arreglar)\b|\baveriad[oa]s?\b|\bda[ñn]ad[oa]s?\b"
     r"|\bno\s+(?:funciona|enciende|carga|va)\b")
 
+# Replica, imitacao ou clone, so no TITULO (06/12/2026): na descricao "copia
+# de la factura" e documento, e "no es copia" e elogio.
+_TITULO_REPLICA = re.compile(
+    r"\b(?:r[ée]plica|imitaci[óo]n|clon(?:e|ico)?|copia|fake)\b")
+
 # "No es para piezas", "sin caja vacia": a negacao logo antes inverte a frase.
 _NEGACAO = re.compile(r"\b(?:no|ni|nunca|sin|jam[áa]s|nada)\b[^.,;!?\n]{0,20}$")
 
@@ -64,6 +69,10 @@ def motivo_de_lixo(titulo: str | None, descricao: str | None) -> str | None:
         antes = titulo_min[max(0, achado.start() - 25):achado.start()]
         if not _NEGACAO.search(antes):
             return "titulo diz que esta estragado"
+    for achado in _TITULO_REPLICA.finditer(titulo_min):
+        antes = titulo_min[max(0, achado.start() - 25):achado.start()]
+        if not _NEGACAO.search(antes):
+            return "replica ou imitacao"
     for texto in (titulo, descricao):
         texto = (texto or "").lower()
         for motivo, regra in _REGRAS:

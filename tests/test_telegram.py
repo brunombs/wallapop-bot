@@ -125,13 +125,27 @@ def test_aviso_traduz_o_estado_conhecido(sf):
     assert "como novo" in text
 
 
-def test_aviso_acima_do_teto_diz_quanto_pedir(sf):
+def test_aviso_acima_do_teto_nao_diz_quanto_pedir(sf):
+    # Pedido do dono (06/12/2026): "Pedir 30 EUR (5%) para chegar a 550" so
+    # poluia o aviso.
     with sf() as s:
         search = make_search(s)
         search.teto_eur = 200
         listing = make_listing(s, search, price=220.0)
         text = render_alert(listing, _analysis(listing), "new", search)
-    assert "Pedir 20€" in text
+    assert "Pedir" not in text
+
+
+def test_aviso_de_iphone_com_traseira_trincada_diz_o_teto_reduzido(sf):
+    with sf() as s:
+        search = make_search(s)
+        search.teto_eur = 550
+        listing = make_listing(s, search, price=490.0,
+                               description="Defectos: cristal trasero agrietado")
+        analise = _analysis(listing)
+        analise.profile_key = "iphone"
+        text = render_alert(listing, analise, "new", search)
+    assert "Traseira trincada: seu teto cai para 495€" in text
 
 
 def test_render_alert_queda_mostra_os_dois_precos(sf):
@@ -576,15 +590,6 @@ def test_notify_ops_escapa_html(sf):
         s.commit()
         n = s.query(Notification).one()
         assert "&lt;class" in n.text and "&amp;" in n.text
-
-
-def test_linha_de_negociacao_diz_quanto_pedir():
-    from app.telegram import linha_de_negociacao
-
-    assert linha_de_negociacao(529, 500) == "💬 Pedir 29€ (5%) para chegar a 500€"
-    assert linha_de_negociacao(480, 500) == "✅ Cabe no seu teto (500€)"
-    assert linha_de_negociacao(480, None) is None
-    assert linha_de_negociacao(0, 500) is None
 
 
 def test_ficha_mostra_armazenamento_e_bateria():

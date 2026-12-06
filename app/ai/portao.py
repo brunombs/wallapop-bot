@@ -12,7 +12,8 @@ from __future__ import annotations
 import json
 from fnmatch import fnmatchcase
 
-from app.aparelho import (PERFIS_APPLE, bloqueio, titulo_contradiz_modelo,
+from app.aparelho import (PERFIS_APPLE, bloqueio, camera_ou_face_id,
+                           titulo_contradiz_modelo, vidro_sem_lado,
                            vidro_trincado)
 from app.lixo import motivo_de_lixo
 from app.preferencias import avaliar
@@ -26,7 +27,12 @@ MOTIVO_SUCATA = "sucata: score 0"
 MOTIVO_SEM_PRECO = "anuncio sem preco utilizavel"
 MOTIVO_TELA = "tela trincada, com defeito ou trocada"
 MOTIVO_LIXO = "pecas, conserto, so foto ou procura"
-MOTIVO_VIDRO = "vidro trincado (iPhone, qualquer lado)"
+MOTIVO_VIDRO = "vidro trincado sem dizer o lado (iPhone)"
+MOTIVO_CAMERA = "Face ID ou camera com defeito (iPhone)"
+MOTIVO_TRASEIRA_ABAIXO = "traseira trincada, abaixo do teto reduzido"
+MOTIVO_TRASEIRA_BANDA = "traseira trincada, na banda reduzida"
+MOTIVO_TRASEIRA_ACIMA = "traseira trincada, acima do teto reduzido"
+MOTIVO_GOLPE = "preco de golpe: menos da metade da mediana (iPhone caro)"
 MOTIVO_BLOQUEIO = "iCloud, operadora, IMEI ou MDM bloqueado"
 MOTIVO_ABAIXO_DO_PISO = "preco simbolico: abaixo de 10% do teto"
 MOTIVO_SEM_DADOS = "sem busca, anuncio ou analise"
@@ -41,6 +47,41 @@ MOTIVO_ACIMA_DA_BANDA = "preco acima do teto mais a margem"
 
 # Fracao do teto abaixo da qual o preco e simbolico ("1 EUR, escreva-me").
 PISO_DO_TETO = 0.10
+
+# iPhone com a traseira trincada (regra do dono, 06/12/2026 tarde): ainda
+# interessa, pagando menos. "Pago 550 num perfeito; com a traseira trincada,
+# 500." O teto cai 10% e a margem de negociacao cai pela metade.
+DESCONTO_TRASEIRA = 0.10
+
+# Golpe (pedido do dono, 06/12/2026 tarde: "seria bom nao receber golpe").
+# iPhone com mediana de 400 EUR ou mais anunciado a 45% ou mais abaixo dela.
+# Medido no acervo: dos 194 anuncios assim que passavam o resto do portao,
+# a amostra de 45 era golpe ou defeito escondido ("17 Pro Max" a 250 EUR,
+# "14 Pro Max na carcaca do 17", 1 EUR). Em iPhone barato a mediana e baixa
+# e a regra nao vale: 120 EUR num 13 mini pode ser so pressa.
+GOLPE_DESCONTO = 0.45
+GOLPE_MEDIANA_MINIMA = 400
+
+
+def traseira_trincada(search, listing, analysis) -> str | None:
+    """O trecho da traseira trincada, se este anuncio de iPhone declara uma."""
+    if listing is None or analysis is None:
+        return None
+    perfil = analysis.profile_key or getattr(search, "profile_key", None)
+    if perfil != "iphone":
+        return None
+    return vidro_trincado(listing.title, listing.description,
+                          *_defeitos_extraidos(analysis))
+
+
+def teto_e_margem(search, listing, analysis) -> tuple[float | None, float]:
+    """(teto, margem %) que valem para ESTE anuncio: com a traseira trincada,
+    os da busca com o desconto de `DESCONTO_TRASEIRA`."""
+    teto = search.teto_eur
+    margem = search.margem_pct if search.margem_pct is not None else 0
+    if teto is not None and traseira_trincada(search, listing, analysis):
+        return teto * (1 - DESCONTO_TRASEIRA), margem / 2
+    return teto, margem
 
 
 def _defeitos_extraidos(analysis) -> list[str]:
@@ -136,11 +177,20 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
             *_defeitos_extraidos(analysis)):
         return False, MOTIVO_TELA
 
-    # iPhone: vidro trincado de qualquer lado cala (regra do dono, 06/12/2026).
+    # iPhone: vidro trincado sem dizer o lado pode ser a tela, e cala. A
+    # traseira declarada nao cala: baixa o teto (`teto_e_margem`). Sem teto
+    # nao ha o que baixar, e ela cala como antes.
     defeitos = _defeitos_extraidos(analysis)
-    if perfil == "iphone" and vidro_trincado(
-            listing.title, listing.description, *defeitos):
+    traseira = traseira_trincada(search, listing, analysis)
+    if perfil == "iphone" and (
+            vidro_sem_lado(listing.title, listing.description, *defeitos)
+            or (traseira and search.teto_eur is None)):
         return False, MOTIVO_VIDRO
+
+    # iPhone: Face ID ou camera com defeito nunca (regra do dono, 06/12/2026).
+    if perfil == "iphone" and camera_ou_face_id(
+            listing.title, listing.description, *defeitos):
+        return False, MOTIVO_CAMERA
 
     # Aparelho Apple preso a conta, operadora ou empresa nao e compravel.
     if perfil in PERFIS_APPLE and bloqueio(
@@ -186,6 +236,14 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
             and listing.price < search.teto_eur * PISO_DO_TETO):
         return False, MOTIVO_ABAIXO_DO_PISO
 
+    # Golpe: a traseira trincada declarada explica o preco e fica de fora.
+    if (perfil == "iphone" and not traseira
+            and analysis.ref_price is not None
+            and analysis.ref_price >= GOLPE_MEDIANA_MINIMA
+            and analysis.discount_pct is not None
+            and analysis.discount_pct >= GOLPE_DESCONTO):
+        return False, MOTIVO_GOLPE
+
     nota = analysis.score if regras is None else regras.nota(analysis.score)
     limiar_ok = nota is not None and nota >= search.min_score
 
@@ -194,10 +252,13 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
         return ((True, MOTIVO_SEM_TETO_ACIMA) if limiar_ok
                 else (False, MOTIVO_SEM_TETO_ABAIXO))
 
+    teto, margem = teto_e_margem(search, listing, analysis)
+
     # 4. Abaixo do teto o preco decide sozinho. E este passo que faz o alvo
     #    NOVO funcionar no dia 1, sem esperar os 5 comparaveis da mediana.
-    if listing.price <= search.teto_eur:
-        return True, MOTIVO_ABAIXO_DO_TETO
+    if listing.price <= teto:
+        return True, (MOTIVO_TRASEIRA_ABAIXO if traseira
+                      else MOTIVO_ABAIXO_DO_TETO)
 
     # 5. Banda de negociacao: o dono negocia, entao um pouco acima do teto
     #    ainda interessa — desde que o anuncio esteja MESMO barato.
@@ -217,14 +278,15 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
     #    passando. So somamos quem esta abaixo da mediana e a curva punia por
     #    estar barato demais. Alertar a mais custa 5 segundos de leitura;
     #    alertar a menos e perda invisivel e irreversivel.
-    margem = search.margem_pct if search.margem_pct is not None else 0
-    if listing.price <= search.teto_eur * (1 + margem / 100):
+    if listing.price <= teto * (1 + margem / 100):
         abaixo_da_mediana = (analysis.discount_pct is not None
                              and analysis.discount_pct > 0)
-        return ((True, MOTIVO_BANDA_OK) if (limiar_ok or abaixo_da_mediana)
-                else (False, MOTIVO_BANDA_NAO))
+        if not (limiar_ok or abaixo_da_mediana):
+            return False, MOTIVO_BANDA_NAO
+        return True, MOTIVO_TRASEIRA_BANDA if traseira else MOTIVO_BANDA_OK
 
-    return False, MOTIVO_ACIMA_DA_BANDA
+    return False, (MOTIVO_TRASEIRA_ACIMA if traseira
+                   else MOTIVO_ACIMA_DA_BANDA)
 
 
 def no_alvo(search, listing, analysis) -> bool:

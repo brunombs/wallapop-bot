@@ -1,8 +1,10 @@
 """Travas de aparelho Apple que a tela (`app/tela.py`) nao cobre.
 
 Regra do dono (06/12/2026), para iPhone:
-- vidro trincado vale dos DOIS lados: traseira rachada tambem nao avisa
-  (antes so a tela da frente calava);
+- vidro trincado vale dos DOIS lados, mas com peso diferente (tarde de
+  06/12): traseira rachada ainda interessa, pagando menos (o portao baixa o
+  teto); vidro rachado sem dizer o lado cala, porque pode ser a tela;
+- Face ID ou camera com defeito nunca avisa;
 - iCloud preso, aparelho bloqueado por operadora, IMEI reportado ou MDM nunca
   avisam, em perfil Apple nenhum;
 - o modelo escrito no TITULO vence a leitura da IA: "iPhone 14 Pro Max" lido
@@ -20,7 +22,9 @@ import re
 # Perfis em que bloqueio de ativacao/operadora existe.
 PERFIS_APPLE = frozenset({"iphone", "ipad", "watch", "macbook"})
 
-_FRASES = re.compile(r"[.!?;,()\n\r•|*]+|\s[-–—]\s|✅|⚠️|📱|📌")
+# Ponto e virgula entre digitos nao separam: "la camara del 0,5 no enfoca".
+_FRASES = re.compile(r"(?:(?<!\d)[.,]|[.,](?!\d)|[!?;()\n\r•|*])+"
+                     r"|\s[-–—]\s|✅|⚠️|❌|🚫|📱|📌")
 
 # Negacao pouco antes da palavra do problema: "sin roturas", "ni la trasera
 # rota", "no esta bloqueado".
@@ -36,9 +40,14 @@ def _negado(frase: str, inicio: int) -> bool:
 
 # --- Vidro traseiro ---------------------------------------------------------
 
+# "cristal trasero" (masculino) e "tapa" sozinha tambem sao a traseira: no
+# iPhone a tapa e o vidro de tras ("Estado estetico: tapa rota, pantalla
+# perfecta", 06/12/2026). "tapa de la camara" e a lente.
 _TRASEIRA = (r"(?:(?:tapa|parte|cristal|vidrio|cara|carcasa)\s+(?:de\s+)?"
-             r"(?:trasera|posterior|atr[áa]s|detr[áa]s)|trasera|"
-             r"(?:parte|cristal|vidrio)\s+de\s+(?:atr[áa]s|detr[áa]s)|espalda)")
+             r"(?:traser[ao]|posterior|atr[áa]s|detr[áa]s)|traser[ao]|"
+             r"(?:parte|cristal|vidrio)\s+de\s+(?:atr[áa]s|detr[áa]s)|espalda"
+             r"|\btapa\b(?!\s+(?:de\s+(?:la\s+|las\s+)?|del\s+)?(?:c[áa]mara|lente"
+             r"|objetivo|bater|sim|puerto|altavo|caja|funda)))")
 _DANO = (r"(?:\brot[oa]s?\b|rotura|rajad|\braja\b|agrietad|grietas?\b"
          r"|estallad|quebrad|fisura|\bpartid[oa]s?\b|trencad|astillad"
          r"|resquebrajad)")
@@ -62,25 +71,97 @@ _OUTRO_VIDRO = re.compile(
 _ALVO_DANO = re.compile(_DANO)
 # "la rotura es del protector": o vidro esta inteiro.
 _CULPA_DO_PROTETOR = re.compile(
-    r"\b(?:es|son|del|de\s+la|en\s+el)\s+(?:s[óo]lo\s+)?(?:el\s+)?"
+    r"\b(?:es|son|del|de\s+la|en\s+el)\s+(?:s[óo]lo\s+)?(?:el\s+|la\s+)?"
     r"(?:protector|cristal\s+(?:templado|protector)|vinilo|funda)")
 
 
 def vidro_trincado(*textos: str | None) -> str | None:
     """Trecho que declara vidro (traseiro ou sem lado) trincado, ou None."""
+    return _vidro(textos, traseira=True, sem_lado=True)
+
+
+def vidro_sem_lado(*textos: str | None) -> str | None:
+    """Trecho de "cristal roto" que nao diz o lado (pode ser a tela), ou None."""
+    return _vidro(textos, traseira=False, sem_lado=True)
+
+
+def _vidro(textos, traseira: bool, sem_lado: bool) -> str | None:
     for texto in textos:
         texto = (texto or "").lower()
         for frase in _FRASES.split(texto):
             frase = _NAO_E_VIDRO.sub(" camara ", frase)
             if _CULPA_DO_PROTETOR.search(frase):
                 continue
-            regras = _REGRAS_TRASEIRA
-            if not _OUTRO_VIDRO.search(frase):
+            regras = _REGRAS_TRASEIRA if traseira else ()
+            if sem_lado and not _OUTRO_VIDRO.search(frase):
                 regras = regras + (_VIDRO_SEM_LADO,)
             for regra in regras:
                 for achado in regra.finditer(frase):
                     alvo = None
                     for alvo in _ALVO_DANO.finditer(
+                            frase, achado.start(), achado.end()):
+                        pass
+                    inicio = alvo.start() if alvo else achado.start()
+                    if not _negado(frase, inicio):
+                        return " ".join(frase.split())
+    return None
+
+
+# --- Face ID e camera -------------------------------------------------------
+
+# Regra do dono (06/12/2026, tarde): Face ID ou camera com defeito nao avisa.
+# Lente rachada conta como camera com defeito, mesmo "pero hace fotos".
+_FACE_ID = re.compile(
+    r"face\s*id\s+(?:ya\s+)?(?:no\s+(?:funciona|va\b|furula|est[áa]\s+operativo)"
+    r"|non\s+funziona|(?:est[áa]\s+)?(?:roto|estropeado|desactivado|averiado"
+    r"|da[ñn]ado)|falla|ha\s+dejado|dej[óo]\s+de|ha\s+smesso)"
+    r"|(?:\bsin|\bno\s+(?:le\s+)?(?:tiene|funciona|va|trabaja)(?:\s+el)?)"
+    r"\s+face\s*id")
+_CAMERA = (r"(?:c[áa]maras?|objetivo|lentes?|teleobjetivo|gran\s+angular|zoom"
+           r"|\bx\s*[235]\b|\b[235]\s*x\b|\b0[.,]5\s*x?|selfie)")
+_DEFEITO_CAMERA = (
+    r"(?:no\s+(?:funciona|va\b|enfoca|abre|graba)|desenfoc"
+    r"|(?:problemas?|fallos?)\s+(?:de|al|con)\s+(?:el\s+)?(?:enfoque|enfocar)"
+    r"|\bvibra\b|tiembla|temblor|parpade|estropead"
+    # "muestra un tono violeta" e defeito; "acabado en tono rosa" e cor
+    r"|(?:muestra|sale|se\s+ve|aparece)n?\s+(?:un\s+)?tono\s+(?:violeta|morad|rosa)"
+    r"|averiad|\brot[oa]s?\b|rotura|rajad|agrietad|\bda[ñn]ad|\bfalla\b"
+    r"|(?:se\s+ve|sale|queda|pantalla)\s+en\s+negro"
+    r"|borros|sucia\s+por\s+dentro|polvo\s+(?:dentro|interno)|manch)")
+# Entre a camera e o defeito, nada de outra peca: "las camaras funcionan y la
+# tapa trasera rota" e da traseira.
+_OUTRA_PECA_CAMERA = (r"\sy\s|\bpero\b|\baunque\b|tapa|parte|carcasa|marco|borde"
+                      r"|cristal\s+trasero|pantalla|bater|protector|funda|templad"
+                      r"|altavo|micr[óo]fono|puerto|bot[óo]n|face")
+_REGRAS_CAMERA = tuple(re.compile(p) for p in (
+    rf"{_CAMERA}(?:(?!{_OUTRA_PECA_CAMERA})[^\n]){{0,40}}?{_DEFEITO_CAMERA}",
+    rf"(?:\brot[oa]|rajad[oa]|da[ñn]ad[oa]|estropead[oa])\s+(?:el\s+|la\s+)?"
+    rf"(?:cristal\s+de\s+(?:la\s+)?)?{_CAMERA}",
+))
+_ALVO_CAMERA = re.compile(_DEFEITO_CAMERA)
+_PROTETOR_DE_CAMERA = re.compile(
+    r"protector(?:es)?\s+(?:de\s+(?:la\s+|las\s+)?)?(?:c[áa]maras?|lentes?)")
+
+
+_PARENTESE_CURTO = re.compile(r"\(([\w\s]{1,15})\)")
+
+
+def camera_ou_face_id(*textos: str | None) -> str | None:
+    """Trecho que declara Face ID ou camera com defeito, ou None."""
+    for texto in textos:
+        # "la camara frontal (selfie) muestra...": parentese de uma palavra
+        # nao separa frase
+        texto = _PARENTESE_CURTO.sub(r" \1 ", (texto or "").lower())
+        for frase in _FRASES.split(texto):
+            if _FACE_ID.search(frase):
+                return " ".join(frase.split())
+            if _CULPA_DO_PROTETOR.search(frase):
+                continue
+            frase = _PROTETOR_DE_CAMERA.sub(" protector ", frase)
+            for regra in _REGRAS_CAMERA:
+                for achado in regra.finditer(frase):
+                    alvo = None
+                    for alvo in _ALVO_CAMERA.finditer(
                             frase, achado.start(), achado.end()):
                         pass
                     inicio = alvo.start() if alvo else achado.start()
@@ -114,6 +195,14 @@ _BLOQUEIO = re.compile(
     r"|c[óo]digo)\s+(?:de(?:l)?\s+)?(?:icloud|id|apple)"
     r"|cuenta\s+(?:de\s+)?icloud\s+(?:de(?:l)?\s+)?(?:anterior|otr[oa]"
     r"|due[ñn]o|propietari)"
+    # Sem a senha da conta ou do aparelho o comprador fica preso ao iCloud
+    # (06/12/2026): "No se tiene acceso de la nube", "me olvide la contrasena
+    # de icloud", "No recuerdo la clave pin".
+    r"|\bno\s+(?:se\s+)?(?:tengo|tiene|tenemos|hay)\s+acceso\s+(?:a|de)\s+"
+    r"(?:la\s+)?(?:nube|icloud|cuenta)"
+    r"|(?:olvid\w*|no\s+recuerdo|no\s+me\s+acuerdo\s+de)\s+(?:la\s+|el\s+|mi\s+|su\s+)?"
+    r"(?:contrase[ñn]a|clave|c[óo]digo|pin\b|patr[óo]n|cuenta\s+de\s+icloud"
+    r"|id\s+de\s+apple|apple\s*id)"
     r"|\bmdm\b|gestionado\s+por\s+(?:una\s+)?empresa"
     r"|perfil\s+(?:de\s+)?(?:empresa|gesti[óo]n\s+remota)"
     r"|gesti[óo]n\s+remota")

@@ -84,3 +84,23 @@ def test_titulo_estragado_e_lixo(titulo):
 ])
 def test_titulo_sem_estrago_passa(titulo, descricao):
     assert motivo_de_lixo(titulo, descricao) is None
+
+
+@pytest.mark.parametrize("titulo", [
+    "iPhone 15 Pro Max replica",
+    "iPhone 17 Pro Max 1TB Azul 1.1 Replica",
+    "Clon iPhone 18 Pro Max 256GB",
+    "Móvil Android imitación iPhone 17 Pro",
+    "iPhone 17 pro max naranja copia funciona todo",
+])
+def test_replica_no_titulo_e_lixo(titulo):
+    assert motivo_de_lixo(titulo, "") == "replica ou imitacao"
+
+
+@pytest.mark.parametrize("titulo,descricao", [
+    ("iPhone 15 Pro Max 256GB", "se entregará al comprador copia de la factura"),
+    ("iPhone 15 Pro Max original, no es copia", ""),
+    ("iPhone 16 Pro Max", "réplica de la funda apple de regalo"),
+])
+def test_replica_fora_do_titulo_ou_negada_passa(titulo, descricao):
+    assert motivo_de_lixo(titulo, descricao) is None
