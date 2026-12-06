@@ -64,3 +64,23 @@ def test_portao_cala_o_lixo_em_qualquer_perfil_mesmo_abaixo_do_teto(perfil):
 
 def test_portao_deixa_passar_o_anuncio_normal():
     assert explica_alvo(*_cenario(descricao="Funciona perfecto"))[0] is True
+
+
+@pytest.mark.parametrize("titulo", [
+    "iPhone 15 Pro Max para reparar",
+    "iPhone 15 Pro 128 GB Negro (Averiado)",
+    "iPhone 17 256GB Blanco (Dañado)",
+    "iPhone 13 128GB NO ENCIENDE",
+    "Iphone 13 Pro Max 128GB - No Funciona",
+])
+def test_titulo_estragado_e_lixo(titulo):
+    assert motivo_de_lixo(titulo, "") is not None
+
+
+@pytest.mark.parametrize("titulo,descricao", [
+    ("iPhone 15 Pro Max 256GB", "ideal para reparar la tapa si quieres"),
+    ("iPhone 15 Pro Max nada dañado", ""),
+    ("iPhone 15 Pro Max, no dañado, como nuevo", ""),
+])
+def test_titulo_sem_estrago_passa(titulo, descricao):
+    assert motivo_de_lixo(titulo, descricao) is None

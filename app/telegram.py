@@ -218,6 +218,36 @@ def _linha_de_preco(listing: Listing, analysis: Analysis) -> str:
             f"amostra {analysis.ref_count or 0})")
 
 
+def linha_de_negociacao(preco: float | None, teto: float | None) -> str | None:
+    """Quanto falta para o preco caber no que o dono paga (o teto da busca).
+
+    O desconto que da para pedir e proporcional ao preco (06/12/2026): por
+    isso a linha diz o valor E a porcentagem, e quem decide e o dono.
+    """
+    if not preco or preco <= 0 or teto is None:
+        return None
+    if preco <= teto:
+        return f"✅ Cabe no seu teto ({teto:.0f}€)"
+    falta = preco - teto
+    return (f"💬 Pedir {falta:.0f}€ ({falta / preco:.0%}) "
+            f"para chegar a {teto:.0f}€")
+
+
+def _linha_da_ficha(analysis: Analysis) -> str | None:
+    """Armazenamento e bateria, quando o vendedor disse (aparelhos)."""
+    from app.ai.extract import payload
+
+    dados = payload(analysis)
+    partes = []
+    gb = dados.get("storage_gb")
+    if isinstance(gb, (int, float)) and gb > 0:
+        partes.append(f"{gb / 1024:.0f} TB" if gb >= 1024 else f"{gb:.0f} GB")
+    bateria = dados.get("battery_health_pct")
+    if isinstance(bateria, (int, float)) and 0 < bateria <= 100:
+        partes.append(f"bateria {bateria:.0f}%")
+    return " · ".join(partes) or None
+
+
 def linha_do_vendedor(seller: Seller | None,
                       agora: datetime | None = None,
                       quando: datetime | None = None) -> str:
@@ -289,9 +319,16 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
         # linha falhada (`reason="price_drop"` sem `realert`) e um envio
         # normal que so por acaso menciona a queda, nao uma REpeticao.
         lines.append("🔻 PRECO CAIU")
-    lines.append(f"{_emoji(nota)} <b>{nota}/100</b> "
+    placar = "sem nota" if nota is None else f"{nota}/100"
+    lines.append(f"{_emoji(nota)} <b>{placar}</b> "
                  f"<a href=\"{html.escape(listing.web_url, quote=True)}\">{title}</a>")
     lines.append(_linha_de_preco(listing, analysis))
+    negociacao = linha_de_negociacao(listing.price, search.teto_eur)
+    if negociacao:
+        lines.append(negociacao)
+    ficha = _linha_da_ficha(analysis)
+    if ficha:
+        lines.append(ficha)
     if regras is not None:
         lines.extend(_linhas_das_regras(analysis.score, regras))
     # A busca com regras ja diz a distancia (na linha delas, acima).

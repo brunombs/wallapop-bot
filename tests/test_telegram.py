@@ -554,3 +554,23 @@ def test_notify_ops_escapa_html(sf):
         s.commit()
         n = s.query(Notification).one()
         assert "&lt;class" in n.text and "&amp;" in n.text
+
+
+def test_linha_de_negociacao_diz_quanto_pedir():
+    from app.telegram import linha_de_negociacao
+
+    assert linha_de_negociacao(529, 500) == "💬 Pedir 29€ (5%) para chegar a 500€"
+    assert linha_de_negociacao(480, 500) == "✅ Cabe no seu teto (500€)"
+    assert linha_de_negociacao(480, None) is None
+    assert linha_de_negociacao(0, 500) is None
+
+
+def test_ficha_mostra_armazenamento_e_bateria():
+    from app.models import Analysis
+    from app.telegram import _linha_da_ficha
+
+    a = Analysis(listing_id="x", trigger="new",
+                 extracted='{"storage_gb": 256, "battery_health_pct": 87}')
+    assert _linha_da_ficha(a) == "256 GB · bateria 87%"
+    assert _linha_da_ficha(Analysis(listing_id="x", trigger="new",
+                                    extracted="{}")) is None

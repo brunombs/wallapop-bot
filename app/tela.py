@@ -21,7 +21,7 @@ PERFIS_COM_TELA = frozenset({"iphone", "ipad", "watch", "macbook"})
 # Fim de frase. Virgula tambem separa: "pantalla perfecta, bateria cambiada".
 _FRASES = re.compile(r"[.!?;,()\n\r•|*]+|\s[-–—]\s|✅|⚠️|📱|📌")
 
-_TELA = (r"(?:pantall?a|display|screen|cristal\s+(?:frontal|delantero|superior"
+_TELA = (r"(?:pantall?a|display|screen|ecr[ãa]|cristal\s+(?:frontal|delantero|superior"
          r"|de\s+delante))")
 
 # Outra peca (ou o protetor) entre a tela e o problema: o problema e dela.
@@ -36,14 +36,18 @@ _LISTA = (r"(?:\s+y\s+(?:la\s+)?(?:bater[íi]a|c[áa]mara|(?:tapa|parte)"
           r"trasera)?")
 
 _DANO = (r"(?:\brot[oa]s?\b|rotura|rajad|agrietad|grieta|estallad|quebrad"
-         r"|fisura|trencad|da[ñn]ad|averiad|despegad|\bgolpe|l[íi]neas?\b|franja"
+         r"|fisura|\bpartid[oa]|trencad|da[ñn]ad|averiad|despegad|\bgolpe|l[íi]neas?\b|franja"
          r"|ra[yl]+a\s+(?:verde|rosa|blanca|vertical|horizontal)|mancha"
-         r"|punt(?:o|ito)\s+(?:negro|oscuro|muerto)|p[íi]xel(?:es)?\s+"
-         r"(?:muerto|oscuro|quemado)|en\s+negro|parpade"
+         r"|punt(?:o|ito)s?\s+(?:negr|oscur|muert|blanc)|p[íi]xel(?:es)?\s+"
+         r"(?:muert|oscur|quemad|negr|blanc|verde|encendid|fij)|en\s+negro|parpade"
          r"|no\s+(?:va\b|funciona|responde|enciende|se\s+ve))")
 _TROCA = (r"(?:(?:se\s+tiene\s+que|hay\s+que|para)\s+cambiar|cambiad|cambi[óée]\b|sustituid|reemplazad|reparad|compatible"
           r"|gen[ée]ric|incell|(?:hard|soft)[\s-]*oled|de\s+copia"
           r"|no\s+(?:es\s+|son\s+)?(?:la\s+)?original)")
+
+# Frase que fala de camera, capa ou caixa: o pixel/mancha e dela, nao da tela.
+_OUTRA_COISA = (r"c[áa]mara|objetivo|lente|funda|caja|carcasa|traser|atr[áa]s"
+                r"|foto|imagen|zoom|bolso|piel")
 
 _ARTIGO = r"(?:\s+(?:la|una|de|el|del))*\s+"
 
@@ -54,8 +58,8 @@ _REGRAS = tuple(re.compile(p) for p in (
     rf"{_TELA}{_LISTA}{_VAO}{_TROCA}(?!\w*\s+(?:la|el)\s+(?:{_OUTRA_PECA}))",
     # "grieta en la esquina de la pantalla"
     rf"(?:rot[oa]\b|rotura|grieta|fisura|\bgolpe|mancha|l[íi]nea|franja"
-    rf"|punt(?:o|ito)\s+(?:negro|oscuro|muerto)|p[íi]xel(?:es)?\s+"
-    rf"(?:muerto|oscuro|quemado)|da[ñn][oó]\b|da[ñn]ad[oa]\s+en)"
+    rf"|punt(?:o|ito)s?\s+(?:negr|oscur|muert|blanc)\w*|p[íi]xel(?:es)?\s+"
+    rf"(?:muert|oscur|quemad|negr|blanc|verde|fij)\w*|da[ñn][oó]\b|da[ñn]ad[oa]\s+en)"
     rf"(?:(?!{_OUTRA_PECA}|\sy\s)[^\n]){{0,60}}?{_TELA}",
     # "cambio de pantalla", "le cambie la pantalla", "hay que cambiarle la..."
     rf"(?:(?:re)?cambio\s+de\s+|(?:cambi(?:ad[oa]|ar(?:le)?|[óée]|e)|sustituir"
@@ -64,6 +68,17 @@ _REGRAS = tuple(re.compile(p) for p in (
     rf"{_TELA}\s+(?:es\s+|est[áa]\s+)?(?:nueva|reci[ée]n\s+(?:puesta|"
     rf"cambiada))",
     r"(?:sin|no\s+tiene|no\s+funciona\s+el)\s+true\s*tone",
+    # "tiene un pequeno pixel al lado izquierdo", "zona de pixeles negros":
+    # pixel citado como achado e defeito de tela, mesmo sem a palavra tela
+    rf"^(?!.*(?:{_OUTRA_COISA})).*?"
+    r"\b(?:un|unos|algun[oa]?s?|peque[ñn][oa]s?|zona\s+de|varios|mancha\s+de)"
+    r"\s+(?:peque[ñn][oa]s?\s+)?p[íi]xel(?:es)?\b",
+    # "en la esquina salen unos puntos blancos": idem, salvo se a frase diz
+    # de que outra peca e (camara, funda...)
+    rf"^(?!.*(?:{_OUTRA_COISA})).*?"
+    rf"(?:salen|sale|aparece[n]?|tiene|hay|con)\s+(?:un|unos|una|unas)\s+"
+    rf"(?:peque[ñn][oa]s?\s+)?(?:punt(?:o|ito)s?\s+(?:negr|oscur|muert|blanc)"
+    rf"|manchas?\b)(?!(?:(?!\n).){{0,40}}?(?:{_OUTRA_PECA}))",
     r"t[áa]ctil\s+no\s+(?:funciona|va|responde)",
 ))
 
@@ -82,9 +97,11 @@ _TELA_TRASEIRA = re.compile(rf"{_TELA}\s+(?:traser[ao]|de\s+atr[áa]s)")
 # A negacao vale ate a palavra do problema; "no funciona debido a un golpe"
 # nega o funcionamento, nao o golpe.
 _NEGACAO = re.compile(
-    r"\b(?:sin|ni|no|nunca|tampoco|nada|ning[úu]n[ao]?|jam[áa]s|cero)\b"
+    r"\b(?:sin|ni|no|nunca|tampoco|nada|ning[úu]n[ao]?|jam[áa]s|cero|sem|nem"
+    r"|n[ãa]o)\b"
     r"(?:\s+(?!funciona|va\b)\w+){0,4}\s*$")
-_ALVO = re.compile(rf"{_DANO}|{_TROCA}|(?:re)?cambi|sustitu|reemplaz|repar")
+_ALVO = re.compile(rf"{_DANO}|{_TROCA}|(?:re)?cambi|sustitu|reemplaz|repar"
+                   r"|p[íi]xel|punt(?:o|ito)s?\b|mancha")
 
 
 def _negado(frase: str, achado: re.Match) -> bool:

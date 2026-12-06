@@ -67,6 +67,14 @@ COM_PROBLEMA = [
     "Tiene la pantalla delantera y trasera rota por una caída",
     "Pantalla algo despegada en la parte superior",
     "Face ID no funciona debido a un golpe que dañó la pantalla",
+    # 06/12/2026: vazaram para o Telegram
+    "ecra partido um pouco  aceito propostas",
+    "tiene un pequeño pixel al lado izquierdo",
+    "en la pantalla tiene una zona de pixeles",
+    "en buen estado, un punto blanco en la pantalla",
+    "en la esquina salen unos puntos blanco, apenas se notan",
+    "la pantalla delantera esta partida",
+    "tiene un pixel muerto",
 ]
 
 SEM_PROBLEMA = [
@@ -104,6 +112,10 @@ SEM_PROBLEMA = [
     "Lo roto que se ve es de la pantalla protectora",
     "Sin arañazos ni pantalla rota",
     "Nada de golpes ni pantalla rota",
+    "estado estético: sem ecrã partido nem danos graves",
+    "la cámara tiene una pequeña mancha",
+    "la caja tiene una mancha en la parte de abajo",
+    "cámara integrada de 12 megapíxeles",
     "",
 ]
 

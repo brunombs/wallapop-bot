@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 from fnmatch import fnmatchcase
 
+from app.aparelho import (PERFIS_APPLE, bloqueio, titulo_contradiz_modelo,
+                           vidro_trincado)
 from app.lixo import motivo_de_lixo
 from app.preferencias import avaliar
 from app.tela import PERFIS_COM_TELA, problema_de_tela
@@ -24,6 +26,8 @@ MOTIVO_SUCATA = "sucata: score 0"
 MOTIVO_SEM_PRECO = "anuncio sem preco utilizavel"
 MOTIVO_TELA = "tela trincada, com defeito ou trocada"
 MOTIVO_LIXO = "pecas, conserto, so foto ou procura"
+MOTIVO_VIDRO = "vidro trincado (iPhone, qualquer lado)"
+MOTIVO_BLOQUEIO = "iCloud, operadora, IMEI ou MDM bloqueado"
 MOTIVO_ABAIXO_DO_PISO = "preco simbolico: abaixo de 10% do teto"
 MOTIVO_SEM_DADOS = "sem busca, anuncio ou analise"
 MOTIVO_DESCARTADO = "descartado pelas regras da busca"
@@ -132,6 +136,17 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
             *_defeitos_extraidos(analysis)):
         return False, MOTIVO_TELA
 
+    # iPhone: vidro trincado de qualquer lado cala (regra do dono, 06/12/2026).
+    defeitos = _defeitos_extraidos(analysis)
+    if perfil == "iphone" and vidro_trincado(
+            listing.title, listing.description, *defeitos):
+        return False, MOTIVO_VIDRO
+
+    # Aparelho Apple preso a conta, operadora ou empresa nao e compravel.
+    if perfil in PERFIS_APPLE and bloqueio(
+            listing.title, listing.description, *defeitos):
+        return False, MOTIVO_BLOQUEIO
+
     # Venda para pecas ou conserto, so a foto, ou alguem querendo comprar
     # (`app/lixo.py`). Mesmo motivo da tela: o preco baixo nao salva.
     if motivo_de_lixo(listing.title, listing.description):
@@ -140,6 +155,15 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
     # 1. E o produto que eu quero?
     if not casa_variante(search.variantes_permitidas,
                          analysis.variant_key, analysis.fallback_key):
+        return False, MOTIVO_FORA_DA_VARIANTE
+
+    #    No iPhone o modelo do TITULO vence a leitura da IA, que as vezes le
+    #    "iPhone 14 Pro Max" como 15 Pro Max (81 casos no acervo, 06/12/2026).
+    #    So vale com lista: sem lista, qualquer modelo interessa.
+    if (perfil == "iphone"
+            and padroes_de_variante(search.variantes_permitidas)[0]
+            and titulo_contradiz_modelo(
+                listing.title, analysis.variant_key or analysis.fallback_key)):
         return False, MOTIVO_FORA_DA_VARIANTE
 
     # 2. Sucata cala SEMPRE, e ela nao depende de mediana: em
