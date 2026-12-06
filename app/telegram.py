@@ -190,34 +190,6 @@ def _emoji(score: int | None) -> str:
     return "ℹ️"
 
 
-def _linha_de_preco(listing: Listing, analysis: Analysis) -> str:
-    """O preco com a REGUA que o decidiu, quando ela existe.
-
-    A mediana e o desconto vem da analise (`ref_price`/`discount_pct`), e nao de
-    uma segunda estatistica calculada na hora do envio: o alerta tem de mostrar
-    exatamente o numero que produziu a nota. Duas reguas divergentes seriam o
-    pior dos mundos, porque a que aparece no Telegram nao seria a que filtrou.
-
-    O rotulo do modelo vem do PERFIL, que e quem sabe traduzir a chave
-    (`iphone_13_pro_256` -> "iPhone 13 Pro 256GB"), e a chave mostrada e a que
-    de fato virou mediana: a fina no `exact`, a grossa no `fallback`.
-    """
-    linha = f"<b>{listing.price:.0f}€</b>"
-    if analysis.ref_price is None or analysis.discount_pct is None:
-        return linha
-    from app.products import get_profile
-
-    chave = (analysis.variant_key if analysis.ref_kind == "exact"
-             else analysis.fallback_key)
-    rotulo = get_profile(analysis.profile_key).label(chave)
-    pct = round(analysis.discount_pct * 100)
-    # "-3% abaixo" nao e portugues: acima da mediana o alerta diz acima.
-    lado = "abaixo" if pct >= 0 else "acima"
-    return (f"{linha} (mediana {analysis.ref_price:.0f}€ de "
-            f"{html.escape(rotulo)}, {abs(pct)}% {lado}, "
-            f"amostra {analysis.ref_count or 0})")
-
-
 # Desconto sobre a mediana a partir do qual o aviso pede cuidado. Nao cala:
 # so avisa. Caso real (01/12/2026): iPhone 15 Pro Max "como nuevo" a 50% da
 # mediana, que horas depois virou "para piezas" no titulo.
@@ -311,72 +283,97 @@ def _linhas_das_regras(score: int | None, regras: Avaliacao) -> list[str]:
     return linhas
 
 
+# Estado lido pela IA, em portugues. `unknown` e vazio nao aparecem: nao dizem
+# nada a quem le. `pecas` e `defeito_grave` nem chegam a avisar.
+ESTADOS = {"novo": "novo", "excelente": "como novo", "bom": "bom estado",
+           "regular": "estado regular", "defeito_leve": "defeito leve"}
+
+# Ate quanto o anuncio e "da regiao": da para ver pessoalmente (07/12/2026,
+# o dono mora longe da capital; fora disso todo aviso tem envio, e a distancia nao
+# muda a decisao).
+RAIO_PESSOAL_KM = 50
+
+
+def _linha_do_modelo(listing: Listing, analysis: Analysis) -> str | None:
+    """Modelo lido, estado, armazenamento e bateria numa linha so."""
+    from app.products import get_profile
+
+    partes = []
+    chave = (analysis.variant_key if analysis.ref_kind == "exact"
+             else analysis.fallback_key) or analysis.variant_key
+    if chave:
+        rotulo = get_profile(analysis.profile_key).label(chave)
+        # O titulo ja dizendo o modelo inteiro, repetir e ruido.
+        if rotulo and rotulo.lower() not in (listing.title or "").lower():
+            partes.append(html.escape(rotulo))
+    estado = ESTADOS.get(analysis.condition or "")
+    if estado:
+        partes.append(estado)
+    ficha = _linha_da_ficha(analysis)
+    if ficha:
+        partes.append(ficha)
+    return " · ".join(partes) or None
+
+
+def _linha_de_mercado(listing: Listing, analysis: Analysis) -> str:
+    """Preco e a regua que o decidiu (a mesma mediana da nota)."""
+    linha = f"<b>{listing.price:.0f}€</b>"
+    if analysis.ref_price is None or analysis.discount_pct is None:
+        return linha
+    pct = round(analysis.discount_pct * 100)
+    lado = "abaixo" if pct >= 0 else "acima"
+    return (f"{linha} · {abs(pct)}% {lado} da mediana "
+            f"({analysis.ref_price:.0f}€)")
+
+
 def render_alert(listing: Listing, analysis: Analysis, reason: str,
                  search: Search, prev_price: float | None = None,
                  realert: bool = False, seller: Seller | None = None,
                  seller_error_kind: str | None = None,
                  origem: tuple[float, float] | None = None) -> str:
+    """O aviso enxuto (07/12/2026): so o que muda a decisao de comprar.
+
+    Saiu o que todo aviso repetia ou nao dizia nada: envio, cidade, views,
+    favs, "cabe no teto", estado desconhecido e o vendedor quando esta ok.
+    Distancia so aparece quando da para ir ver pessoalmente; o vendedor, so
+    quando e suspeito.
+    """
     title = html.escape(listing.title)
     regras = avaliar(search, listing, analysis)
     nota = analysis.score if regras is None else regras.nota(analysis.score)
     lines = []
     if realert:
-        # So quem JA recebeu o anuncio ve este cabecalho (T1.16): reabrir uma
-        # linha falhada (`reason="price_drop"` sem `realert`) e um envio
-        # normal que so por acaso menciona a queda, nao uma REpeticao.
+        # So quem JA recebeu o anuncio ve este cabecalho (T1.16).
         lines.append("🔻 PRECO CAIU")
     placar = "sem nota" if nota is None else f"{nota}/100"
     lines.append(f"{_emoji(nota)} <b>{placar}</b> "
                  f"<a href=\"{html.escape(listing.web_url, quote=True)}\">{title}</a>")
-    lines.append(_linha_de_preco(listing, analysis))
+    lines.append(_linha_de_mercado(listing, analysis))
+    modelo = _linha_do_modelo(listing, analysis)
+    if modelo:
+        lines.append(modelo)
+    if reason == "price_drop" and prev_price:
+        lines.append(f"Baixou de {prev_price:.0f}€ para {listing.price:.0f}€")
     negociacao = linha_de_negociacao(listing.price, search.teto_eur)
-    if negociacao:
+    if negociacao and not negociacao.startswith("✅"):
         lines.append(negociacao)
     if (analysis.discount_pct is not None
             and analysis.discount_pct >= DESCONTO_SUSPEITO):
         lines.append("⚠️ Muito abaixo do mercado: confira defeito escondido "
                      "ou golpe antes de pagar")
-    ficha = _linha_da_ficha(analysis)
-    if ficha:
-        lines.append(ficha)
-    if regras is not None:
-        lines.extend(_linhas_das_regras(analysis.score, regras))
-    # A busca com regras ja diz a distancia (na linha delas, acima).
-    if regras is None or regras.distancia_km is None:
-        distancia = _distancia_do_anuncio(listing, origem)
-        if distancia is not None:
-            lines.append(f"📍 a {distancia} km de você")
-    if reason == "price_drop":
-        if prev_price:
-            lines.append(f"Queda de preco: {prev_price:.0f}€ para {listing.price:.0f}€")
-        else:
-            lines.append("Queda de preco")
-    if analysis.condition:
-        lines.append(f"Estado: {html.escape(analysis.condition)}")
-    # Os defeitos moram no payload da extracao, e nao numa coluna propria: eles
-    # sao o que o LLM disse, e o payload bruto e o unico lugar onde o que ele
-    # disse nao se mistura com o que o codigo derivou depois.
     defects = [str(d) for d in (defeitos_extraidos(analysis) or [])]
     if defects:
         lines.append("Defeitos: " + html.escape("; ".join(defects)))
-    extras = []
-    if listing.shipping:
-        extras.append("envio disponivel")
-    if listing.city:
-        extras.append(html.escape(listing.city))
-    extras.append(f"{listing.views} views, {listing.favorites} favs")
-    lines.append(" | ".join(extras))
-    vendedor = linha_do_vendedor(seller, quando=data_do_anuncio(listing))
-    if seller_error_kind == "missing_id":
-        vendedor = "Vendedor: anúncio sem identificador do vendedor"
-    elif seller_error_kind == "temporary_failure":
-        vendedor += " — consulta temporariamente indisponível"
-    elif seller_error_kind == "quota_exhausted":
-        vendedor += " — cota diária de consultas esgotada"
-    elif seller_error_kind == "not_found":
-        vendedor = "⚠️ Vendedor: conta não existe mais"
-    if vendedor:
-        lines.append(vendedor)
+    if regras is not None:
+        lines.extend(_linhas_das_regras(analysis.score, regras))
+    if regras is None or regras.distancia_km is None:
+        distancia = _distancia_do_anuncio(listing, origem)
+        if distancia is not None and distancia <= RAIO_PESSOAL_KM:
+            lugar = html.escape(listing.city) + ", " if listing.city else ""
+            lines.append(f"📍 {lugar}a {distancia} km: dá para ver pessoalmente")
+    veredito, _motivo = avalia_vendedor(seller, data_do_anuncio(listing))
+    if veredito == SUSPEITO:
+        lines.append(linha_do_vendedor(seller, quando=data_do_anuncio(listing)))
     return "\n".join(lines)
 
 
@@ -481,6 +478,11 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     # Aqui, e nao nos quatro chamadores: e o ponto unico por onde todo alerta
     # passa.
     if _irma_ja_avisou(session, listing, search, existing):
+        return
+    if erro_vendedor == "not_found" and existing is None:
+        # Conta apagada (07/12/2026): o anuncio morreu junto ou e golpe que o
+        # Wallapop ja derrubou. Nao avisa.
+        log.info("Vendedor sumiu; alerta de %s nao enfileirado", listing.id)
         return
     text = render_alert(listing, analysis, reason, search,
                         prev_price=prev, realert=realert, seller=vendedor,

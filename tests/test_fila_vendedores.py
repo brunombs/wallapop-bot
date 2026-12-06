@@ -81,7 +81,6 @@ def test_enqueue_sem_id_libera_com_motivo(sf):
         row = s.query(Notification).one()
         assert row.status == "pending"
         assert row.seller_error_kind == "missing_id"
-        assert "identificador" in row.text
 
 
 def test_reenfileirar_nao_reinicia_prazo_de_quem_ja_espera(sf):
@@ -111,7 +110,7 @@ def test_fila_consulta_e_libera_alerta_com_vendedor(sf):
     with sf() as s:
         row = s.get(Notification, nid)
         assert row.status == "pending"
-        assert "Vendedor: desde" in row.text
+        assert "Vendedor" not in row.text  # vendedor ok nao aparece
         assert row.seller_next_attempt_at is None
         assert row.seller_deadline_at is None
         assert row.seller_attempts == 1
@@ -159,17 +158,17 @@ def test_retries_persistem_e_prazo_libera_sem_quinta_chamada(sf):
         assert row.status == "pending"
         assert row.seller_error_kind == "temporary_failure"
         assert row.seller_attempts == 4
-        assert "temporariamente indisponível" in row.text
     assert client.seller_calls == ["seller-1"] * 4
     assert segundos_ate_proximo_vendedor(sf, agora=now) is None
 
 
-@pytest.mark.parametrize("kind,fragment", [
-    ("missing_id", "identificador"),
-    ("not_found", "conta não existe mais"),
-    ("quota_exhausted", "cota diária"),
+@pytest.mark.parametrize("kind,status", [
+    ("missing_id", "pending"),
+    # conta apagada nao avisa (07/12/2026)
+    ("not_found", "filtered"),
+    ("quota_exhausted", "pending"),
 ])
-def test_resultados_terminais_liberam_no_mesmo_ciclo(sf, kind, fragment):
+def test_resultados_terminais_liberam_no_mesmo_ciclo(sf, kind, status):
     from app.fila_vendedores import processar_fila_vendedores
     from app.models import Listing
 
@@ -185,9 +184,8 @@ def test_resultados_terminais_liberam_no_mesmo_ciclo(sf, kind, fragment):
     processar_fila_vendedores(sf, client, agora=now)
     with sf() as s:
         row = s.get(Notification, nid)
-        assert row.status == "pending"
+        assert row.status == status
         assert row.seller_error_kind == kind
-        assert fragment in row.text
     assert client.seller_calls == (["seller-1"] if kind == "not_found" else [])
 
 
@@ -284,7 +282,6 @@ def test_uma_chamada_restante_preserva_perfil_sem_overshoot(sf):
         row = s.get(Notification, nid)
         assert row.status == "pending"
         assert row.seller_error_kind == "quota_exhausted"
-        assert "cota diária" in row.text
 
 
 def test_backfill_escolhe_so_mais_recente_ativo_sem_cache_fresco(sf):
@@ -471,8 +468,8 @@ def test_retry_de_stats_preserva_idade_e_mostra_no_alerta(sf):
     with sf() as s:
         row = s.get(Notification, nid)
         assert row.status == "pending"
-        assert registered.strftime("%d/%m/%Y") in row.text
-        assert "temporariamente indisponível" in row.text
+        # 10 dias sem vendas conhecidas nao e suspeito: a linha nao aparece
+        assert "Vendedor" not in row.text
 
 
 @pytest.mark.parametrize("status", ["sending", "delivery_unknown"])
@@ -502,7 +499,9 @@ def test_texto_liberado_e_metadados_usam_mesmo_preco_e_nota(sf):
         s.query(Listing).one().price = 220
         s.query(Analysis).one().score = 95
         s.commit()
-    processar_fila_vendedores(sf, FakeWallapopClient(), agora=now)
+    client = FakeWallapopClient(sellers={"seller-1": {
+        "registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}})
+    processar_fila_vendedores(sf, client, agora=now)
     with sf() as s:
         row = s.get(Notification, nid)
         assert row.status == "pending"

@@ -196,7 +196,6 @@ def test_bloqueio_do_vendedor_nao_cala_alerta_de_vinculo_novo(sf, cfg):
         alerta = s.query(Notification).filter_by(
             listing_id="compartilhado", search_id=segunda_id).one()
         assert alerta.status == "waiting_seller"
-        assert "Vendedor: não foi possível consultar" in alerta.text
 
 
 def test_bloqueio_do_vendedor_nao_descarta_detalhe_ja_baixado(sf, cfg):

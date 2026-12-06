@@ -169,7 +169,7 @@ def test_alerta_diz_a_distancia_ate_o_centro_do_dono(sf):
         s.add(analise)
         enqueue_alert(s, anuncio, analise, "new", busca)
         s.flush()
-        assert "📍 a 17 km de você" in s.query(Notification).one().text
+        assert "📍 a 17 km: dá para ver pessoalmente" in s.query(Notification).one().text
 
 
 def test_distancia_sobrevive_a_espera_pelo_vendedor(sf):
@@ -187,11 +187,13 @@ def test_distancia_sobrevive_a_espera_pelo_vendedor(sf):
         assert linha.status == "waiting_seller"
         prazo = linha.seller_deadline_at
         s.commit()
-    processar_fila_vendedores(sf, FakeWallapopClient(), agora=prazo)
+    processar_fila_vendedores(sf, FakeWallapopClient(sellers={"u1": {
+        "registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}}),
+        agora=prazo)
     with sf() as s:
         linha = s.query(Notification).one()
         assert linha.status == "pending"
-        assert "📍 a 17 km de você" in linha.text
+        assert "📍 a 17 km" in linha.text
 
 
 def test_alerta_sem_coordenada_ou_sem_centro_nao_inventa_distancia(sf):
@@ -199,6 +201,6 @@ def test_alerta_sem_coordenada_ou_sem_centro_nao_inventa_distancia(sf):
         busca = make_search(s)
         com = make_listing(s, busca, attrs=json.dumps(ARROYO))
         sem = make_listing(s, busca)
-        assert "km de você" not in render_alert(com, _analysis(com), "new", busca)
-        assert "km de você" not in render_alert(
+        assert "km" not in render_alert(com, _analysis(com), "new", busca)
+        assert "km" not in render_alert(
             sem, _analysis(sem), "new", busca, origem=CACERES)

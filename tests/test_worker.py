@@ -1066,7 +1066,8 @@ def test_worker_libera_vendedor_antes_da_primeira_pagina(sf, cfg):
                 observed.append(s.get(Notification, nid).status)
             return super().search_page(params, next_page)
 
-    client = OrderedClient(pages=[[]])
+    client = OrderedClient(pages=[[]], sellers={"seller-1": {
+        "registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}})
     _worker(sf, cfg, client=client)[0].loop_once()
     assert observed and all(status == "pending" for status in observed)
     assert client.seller_calls == ["seller-1"]

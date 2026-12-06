@@ -120,6 +120,7 @@
         <form class="inline" method="post" action="/searches/{{ s.id }}/rebaseline"><button class="pequeno">Refazer baseline</button></form>
         {{ dica("refazer_baseline") }}
         <a class="btn pequeno" href="/listings?search_id={{ s.id }}" style="padding:3px 9px;font-size:12px">ver anúncios</a>
+        <form class="inline" method="post" action="/searches/{{ s.id }}/apagar" onsubmit="return confirm('Apagar esta busca de vez?\n\nSai do banco: a busca{{ ' e a versão local dela' if s.id in com_local else '' }}, os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram.\n\nNão tem volta. Para só esconder, use Arquivar (em editar).')"><input type="hidden" name="topico" value="apagar"><button class="pequeno perigo">Apagar</button></form>
       </div>
 
       {% if s.origem_id is none and s.id not in com_local %}

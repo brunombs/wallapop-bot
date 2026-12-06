@@ -61,7 +61,9 @@ def _apply_result(sf, notification_id: int, result: ResultadoVendedor,
         row.seller_next_attempt_at = None
         row.seller_deadline_at = None
         if (listing is None or search is None or analysis is None
+                or result.estado == "not_found"
                 or not should_notify(s, listing, search, analysis)):
+            # `not_found`: conta apagada nao avisa (07/12/2026).
             row.status = "filtered"
         else:
             seller = s.get(Seller, listing.seller_id) if listing.seller_id else None

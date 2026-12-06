@@ -16,11 +16,12 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import delete, func, select, update
 
 from app import busca_local, espaco, limites
+from app.apagar_busca import apagar_busca, ids_da_familia
 from app.ai.extract import SEM_MOTIVO_DECLARADO
 from app.ai.portao import no_alvo
 from app.api.glossario import dica, ha
 from app.config_dinamica import ENV_DE_CAMPO, config_efetiva, origens
-from app.db import utcnow
+from app.db import devolver_paginas, utcnow
 from app.models import (
     Analysis,
     Listing,
@@ -544,6 +545,59 @@ def archive_search(request: Request, search_id: int,
         recado += " Topico " + ("apagado." if topico == "apagar"
                                 else "arquivado no forum.")
     elif alvo:
+        recado += " O topico nao pode ser encerrado (veja o log)."
+    return _redirect("/searches", recado)
+
+
+@router.post("/searches/{search_id}/apagar")
+def apagar_search(request: Request, search_id: int,
+                  topico: str = Form("apagar")):
+    """Apaga a busca DE VEZ, com os dados que so ela usa (`app.apagar_busca`).
+
+    Diferente de arquivar, nao tem volta. O topico segue as mesmas guardas de
+    `_topico_a_fechar`; o padrao aqui e "apagar", porque quem apaga a busca
+    quer o rastro todo fora.
+    """
+    with _sf(request)() as s:
+        if s.get(Search, search_id) is None:
+            return _redirect("/searches", "Busca nao encontrada.")
+        familia = ids_da_familia(s, search_id)
+        # Marca a familia como arquivada ANTES de resolver os topicos: assim
+        # uma irma da familia no mesmo topico nao conta como "outra busca
+        # viva" e nao segura o encerramento. Vai no mesmo commit do apagar.
+        buscas = [s.get(Search, i) for i in familia]
+        for b in buscas:
+            b.archived = True
+            b.active = False
+        s.flush()
+        alvos = set()
+        if topico != "manter":
+            for b in buscas:
+                alvo = _topico_a_fechar(s, b)
+                if alvo:
+                    alvos.add(alvo)
+        token = get_setting(s, "telegram_token")
+        nome = buscas[0].name
+        r = apagar_busca(s, search_id)
+        devolver_paginas(s)
+    # Depois do commit e fora da sessao: rede nunca dentro de transacao aberta.
+    encerrados = 0
+    for chat, top in sorted(alvos):
+        if not token:
+            break
+        try:
+            encerrados += bool(fechar_topico(token, chat, top,
+                                             apagar=(topico == "apagar")))
+        except Exception:
+            log.exception("Falha ao encerrar o topico %s", (chat, top))
+    recado = (f"Busca \"{nome}\" apagada"
+              + (f" (com {r.buscas - 1} versao local)" if r.buscas > 1 else "")
+              + f": {r.anuncios} anuncios, {r.analises} analises, "
+                f"{r.avisos} avisos e {r.vendedores} vendedores removidos.")
+    if encerrados:
+        recado += " Topico " + ("apagado." if topico == "apagar"
+                                else "arquivado no forum.")
+    elif alvos:
         recado += " O topico nao pode ser encerrado (veja o log)."
     return _redirect("/searches", recado)
 

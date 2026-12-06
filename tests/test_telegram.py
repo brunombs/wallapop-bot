@@ -49,10 +49,9 @@ def _analysis(listing, score=85, defects=None, **kw):
     # calculada na hora do envio.
     dados = dict(ref_price=285.0, discount_pct=0.2982, ref_count=41,
                  ref_kind="exact", variant_key="iphone_13_pro_128",
-                 profile_key="iphone")
+                 profile_key="iphone", condition="Bom estado")
     dados.update(kw)
     return Analysis(listing_id=listing.id, trigger="new", score=score,
-                    condition="Bom estado",
                     extracted=json.dumps({"defects": defects or []}), **dados)
 
 
@@ -64,8 +63,8 @@ def test_render_alert_completo(sf):
                             "new", search)
     assert "85/100" in text
     assert "iPhone &lt;13&gt; Pro" in text
-    assert "200€" in text and "mediana 285€" in text and "30% abaixo" in text
-    assert "iPhone 13 Pro 128GB" in text and "amostra 41" in text
+    assert "200€" in text and "30% abaixo da mediana (285€)" in text
+    assert "iPhone 13 Pro 128GB" in text and "amostra" not in text
     assert "bateria 84%" in text
 
 
@@ -92,24 +91,47 @@ def test_render_alert_acima_da_mediana_nao_diz_abaixo(sf):
 def test_render_alert_usa_a_chave_grossa_quando_a_mediana_veio_dela(sf):
     with sf() as s:
         search = make_search(s)
-        listing = make_listing(s, search, price=200.0)
+        listing = make_listing(s, search, price=200.0, title="Iphone pro 13")
         text = render_alert(listing, _analysis(listing, ref_kind="fallback",
                                                fallback_key="iphone_13_pro"),
                             "new", search)
-    assert "iPhone 13 Pro," in text  # o rotulo da grossa, sem a capacidade
+    assert text.endswith("\niPhone 13 Pro")  # o rotulo da grossa, sem a capacidade
 
 
-def test_render_alert_omite_envio_quando_desconhecido(sf):
+def test_aviso_enxuto_omite_o_que_nao_muda_a_decisao(sf):
+    # Aviso real de 07/12/2026: "Cabe no seu teto", "a 408 km", "Estado:
+    # unknown", envio, cidade, views/favs e vendedor ok eram so ruido.
     with sf() as s:
         search = make_search(s)
-        com_envio = make_listing(s, search, shipping=True)
-        desconhecido = make_listing(s, search, shipping=None)
-        sem_envio = make_listing(s, search, shipping=False)
-        textos = [render_alert(lst, _analysis(lst), "new", search)
-                  for lst in (com_envio, desconhecido, sem_envio)]
-    assert "envio disponivel" in textos[0]
-    assert "envio disponivel" not in textos[1]
-    assert "envio disponivel" not in textos[2]
+        search.teto_eur = 700
+        listing = make_listing(s, search, price=697.0, shipping=True,
+                               city="Castellón de la Plana", views=0,
+                               favorites=0, attrs=json.dumps(
+                                   {"lat": 39.98, "lon": -0.05}))
+        analise = _analysis(listing, condition="unknown")
+        text = render_alert(listing, analise, "new", search,
+                            origem=(39.4765, -6.3722))
+    for ruido in ("Cabe", "km", "unknown", "Estado", "envio", "Castell",
+                  "views", "favs", "Vendedor"):
+        assert ruido not in text, ruido
+
+
+def test_aviso_traduz_o_estado_conhecido(sf):
+    with sf() as s:
+        search = make_search(s)
+        listing = make_listing(s, search, price=200.0)
+        text = render_alert(listing, _analysis(listing, condition="excelente"),
+                            "new", search)
+    assert "como novo" in text
+
+
+def test_aviso_acima_do_teto_diz_quanto_pedir(sf):
+    with sf() as s:
+        search = make_search(s)
+        search.teto_eur = 200
+        listing = make_listing(s, search, price=220.0)
+        text = render_alert(listing, _analysis(listing), "new", search)
+    assert "Pedir 20€" in text
 
 
 def test_render_alert_queda_mostra_os_dois_precos(sf):
@@ -585,3 +607,40 @@ def test_render_alert_avisa_preco_suspeito_sem_calar(sf):
         normal = render_alert(listing, _analysis(listing), "new", search)
     assert "Muito abaixo do mercado" in suspeito
     assert "Muito abaixo do mercado" not in normal
+
+
+def test_aviso_mostra_vendedor_so_quando_suspeito(sf):
+    from datetime import timedelta
+
+    from app.db import utcnow
+    from app.models import Seller
+
+    agora = utcnow()
+    novo = Seller(id="v-novo", registrado_em=agora - timedelta(days=2),
+                  vendas=0, situacao="ok", visto_em=agora)
+    antigo = Seller(id="v-antigo", registrado_em=agora - timedelta(days=900),
+                    vendas=40, situacao="ok", visto_em=agora)
+    with sf() as s:
+        search = make_search(s)
+        listing = make_listing(s, search, price=200.0)
+        textos = [render_alert(listing, _analysis(listing), "new", search,
+                               seller=v) for v in (novo, antigo)]
+    assert "⚠️ Vendedor" in textos[0] and "nenhuma venda" in textos[0]
+    assert "Vendedor" not in textos[1]
+
+
+def test_conta_apagada_nao_avisa(sf):
+    # Aviso real de 07/12/2026: "Vendedor: conta nao existe mais" chegou.
+    from app.db import utcnow
+    from app.models import Notification, Seller
+
+    with sf() as s:
+        search = make_search(s)
+        listing = make_listing(s, search, price=200.0, seller_id="sumido")
+        s.add(Seller(id="sumido", situacao="sumiu", visto_em=utcnow()))
+        analise = _analysis(listing)
+        s.add(analise)
+        s.flush()
+        enqueue_alert(s, listing, analise, "new", search)
+        s.flush()
+        assert s.query(Notification).count() == 0
