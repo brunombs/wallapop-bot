@@ -355,7 +355,7 @@ class TestCorroboracaoDeSpecs:
             {"family": "pro", "chip": "m1_pro", "ram_gb": 16, "ssd_gb": 512},
             "macbook pro m1 16gb 512gb",
         )
-        assert chave == "pro_m1_14pol_16_512"
+        assert chave == "pro_m1_13pol_16_512", "M1 comum no Pro so teve 13\""
 
     def test_familia_pro_sem_eco_vira_air(self):
         chave, ev = _chave(

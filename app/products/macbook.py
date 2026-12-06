@@ -110,6 +110,65 @@ _BASE_POLEGADA = {"air": 13, "pro": 14, "macbook": 12, "neo": 13}
 
 _SSD_SOLO = {128, 256, 512, 1024, 2048}
 
+
+def polegadas_validas(family: str | None, chip: str | None) -> tuple[int, ...] | None:
+    """Telas que a Apple vendeu para aquele chip naquela familia, da menor
+    para a maior, ou None quando nao ha como saber (chip futuro, sem chip).
+
+    Medido no acervo (06/12/2026): o MacBook Pro com M1 ou M2 comum, que so
+    existiu em 13", saia com chave de 14" porque a base da familia "pro" e 14.
+    Eram 59 anuncios do Pro M1 13" numa variante `pro_m1_14pol_8_256` que nao
+    e produto nenhum, e o aviso dizia 14" de um 13".
+    """
+    fam = (family or "").strip().lower()
+    c = normalize_chip(chip)
+    if c in (None, "intel"):
+        return None
+    if fam == "neo":
+        return (13,)
+    if fam == "macbook":
+        return (12,)
+    if c.endswith(("_pro", "_max")):
+        return (14, 16)
+    if fam == "air":
+        return (13,) if c == "m1" else (13, 15)
+    if fam == "pro":
+        if c in ("m1", "m2"):
+            return (13,)
+        if c in ("m3", "m4", "m5"):
+            return (14,)
+    return None
+
+
+# Polegada que o VENDEDOR escreveu: numero de tela com marca de polegada
+# ("14\"", "14,2 pulgadas", "16''") ou colado no nome ("MacBook Pro 14 M1").
+# O "16GB" e o "iPhone 14" nao casam: o primeiro tem unidade de memoria, o
+# segundo nao tem marca nem vem depois de "macbook pro/air".
+_POL_MARCA = (r"(?:\s*(?:\"|”|“|''|'|’|´|&#34;)|\s*(?:pulgadas?|pulg\b|inch(?:es)?\b"
+              r"|in\b|pol(?:egadas)?\b))")
+_POL_TEXTO_RX = re.compile(
+    rf"\b(1[2-6])(?:[.,]\d)?{_POL_MARCA}"
+    r"|\bmac\s*book\s+(?:pro|air)\s*\(?(1[2-6])(?:[.,]\d)?\)?(?!\s*(?:gb|g\b|tb|/|\d))"
+    # "MacBook Pro M1 Pro (14) Plata": numero sozinho entre parenteses
+    r"|\(\s*(1[2-6])(?:[.,]\d)?\s*\)"
+)
+
+
+# "14 o 16 pulgadas": a marca so esta no segundo numero, e ler 16 ali seria
+# inventar (anuncio de loja que descreve a linha inteira).
+_POL_ALTERNATIVA_RX = re.compile(rf"\b1[2-6]\s*(?:o|y|ó|/|-)\s*1[2-6](?:[.,]\d)?{_POL_MARCA}")
+
+
+def polegada_do_texto(texto: str) -> int | None:
+    """A polegada que o texto declara, ou None se nao declara ou se declara
+    duas diferentes ("tengo el 14 y el 16")."""
+    texto = (texto or "").lower()
+    if _POL_ALTERNATIVA_RX.search(texto):
+        return None
+    achadas = {int(next(g for g in grupos if g))
+               for grupos in _POL_TEXTO_RX.findall(texto)}
+    return achadas.pop() if len(achadas) == 1 else None
+
 # --- Futuro por regra (a diferenca nova, no espirito do iPhone) --------------
 # A Apple lanca um chip M por ano. m6, m7... (com ou sem _pro/_max) casam a
 # regra e sao ACEITOS como chips reais; CHIP_CONFIGS nao os valida (permissivo)
@@ -249,7 +308,13 @@ def build_variant_key(
     if not ssd_gb:
         ssd_gb = b_ssd
         assumed.append("armazenamento")
-    pol = _snap_polegada(screen_inches) or _BASE_POLEGADA.get(fam, 13)
+    pol = _snap_polegada(screen_inches)
+    validas = polegadas_validas(fam, c)
+    if validas and pol not in validas:
+        # Tela que aquele chip nunca teve ("M1 Pro 13") e dado errado: vale a
+        # base do chip, a menor tela que ele teve, como na RAM impossivel.
+        pol = validas[0]
+    pol = pol or _BASE_POLEGADA.get(fam, 13)
     return f"{fam}_{c}_{pol}pol_{ram_gb}_{ssd_gb}", assumed
 
 
@@ -528,11 +593,52 @@ def _num_evidence(value, strong: str, weak: str, is_ssd: bool) -> int | None:
     return None
 
 
+_CHIP_NO_TEXTO_RX = re.compile(r"\bm([1-9]\d?)(?:[\s\-]*(pro|max))?\b")
+_FAMILIA_NO_TEXTO_RX = re.compile(r"\bmac\s*book\s+(pro|air)\b")
+
+
+def _chip_do_texto(strong: str) -> str | None:
+    """O chip que o vendedor escreveu, quando ele so escreveu UM.
+
+    "M1" e "M1 Pro" no mesmo texto contam como um so (o mais especifico);
+    duas geracoes ("M1, mas melhor que o M2") ou dois sufixos nao decidem.
+    """
+    achados = set(_CHIP_NO_TEXTO_RX.findall(strong))
+    geracoes = {g for g, _ in achados}
+    sufixos = {s for _, s in achados if s}
+    if len(geracoes) != 1 or len(sufixos) > 1:
+        return None
+    chip = f"m{geracoes.pop()}" + (f"_{sufixos.pop()}" if sufixos else "")
+    return normalize_chip(chip)
+
+
+def _preencher_do_texto(data: dict, strong: str) -> dict:
+    """Chip e familia que a IA omitiu e o vendedor escreveu.
+
+    Medido no acervo (06/12/2026): 67 MacBooks analisados com o chip no
+    TITULO ("MacBook Pro M1 Pro (14)") e `chip` vazio na extracao, entao sem
+    chave, sem nota e sem aviso. So PREENCHE o que faltou; o que a IA disse
+    continua passando pela corroboracao normal.
+    """
+    data = dict(data)
+    if not data.get("chip") or str(data.get("chip")).lower() == "unknown":
+        chip = _chip_do_texto(strong)
+        if chip:
+            data["chip"] = chip
+    fam = (data.get("family") or "").strip().lower()
+    if not fam or fam == "unknown":
+        familias = set(_FAMILIA_NO_TEXTO_RX.findall(strong))
+        if len(familias) == 1:
+            data["family"] = familias.pop()
+    return data
+
+
 def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
-    eff = dict(data)
-    ev: dict = {}
     strong = (strong or "").lower()
     weak = (weak or "").lower()
+    data = _preencher_do_texto(data, strong)
+    eff = dict(data)
+    ev: dict = {}
 
     chip, chip_ev = _chip_evidence(data.get("chip"), strong, weak)
     eff["chip"] = chip
@@ -620,6 +726,22 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     # Aqui a OLX corroborava o ANO (critico para Intel). O ramo inteiro morreu
     # com o corte: o ano do Apple Silicon e deterministico pelo chip, e ano
     # Intel so sobrevive como evidencia de refutacao (_INTEL_YEAR_RX acima).
+
+    # A polegada que o vendedor escreveu vence a da IA: ela leu "14 pulgadas"
+    # como 13 e jogou um M1 Pro 14" na base do 13".
+    pol_texto = polegada_do_texto(strong)
+    if pol_texto:
+        eff["screen_inches"] = pol_texto
+    # MacBook Pro com M1 ou M2 COMUM so existiu em 13". "MacBook Pro 14 M1
+    # 16GB" e um M1 Pro com o sufixo esquecido (ou degradado pela
+    # corroboracao): o chip mais barato que tem 14" ou 16" e o Pro. Sem isto o
+    # anuncio caia na mediana do Pro 13" (metade do preco) e a busca do M1
+    # Pro nunca o via.
+    if (pol_texto in (14, 16)
+            and (eff.get("family") or "").strip().lower() == "pro"
+            and eff.get("chip") in ("m1", "m2")):
+        ev["chip_pela_tela"] = eff["chip"]
+        eff["chip"] = f"{eff['chip']}_pro"
 
     for field, is_ssd in (("ram_gb", False), ("ssd_gb", True)):
         if data.get(field) is None:

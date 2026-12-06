@@ -17,6 +17,7 @@ from app.aparelho import (PERFIS_APPLE, bloqueio, camera_ou_face_id,
                            vidro_trincado)
 from app.lixo import motivo_de_lixo
 from app.preferencias import avaliar
+from app.teclado import falha_de_teclado
 from app.tela import PERFIS_COM_TELA, problema_de_tela
 
 # Motivos, como constantes e nao literais soltos: o simulador do portao de
@@ -34,6 +35,7 @@ MOTIVO_TRASEIRA_BANDA = "traseira trincada, na banda reduzida"
 MOTIVO_TRASEIRA_ACIMA = "traseira trincada, acima do teto reduzido"
 MOTIVO_GOLPE = "preco de golpe: menos da metade da mediana (iPhone caro)"
 MOTIVO_BLOQUEIO = "iCloud, operadora, IMEI ou MDM bloqueado"
+MOTIVO_TECLADO = "MacBook com teclado, trackpad ou Touch ID com falha"
 MOTIVO_ABAIXO_DO_PISO = "preco simbolico: abaixo de 10% do teto"
 MOTIVO_SEM_DADOS = "sem busca, anuncio ou analise"
 MOTIVO_DESCARTADO = "descartado pelas regras da busca"
@@ -196,6 +198,12 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
     if perfil in PERFIS_APPLE and bloqueio(
             listing.title, listing.description, *defeitos):
         return False, MOTIVO_BLOQUEIO
+
+    # MacBook: teclado, trackpad e Touch ID vem presos ao chassi ou a placa,
+    # e a falha nao tem conserto barato (regra do dono, 06/12/2026).
+    if perfil == "macbook" and falha_de_teclado(
+            listing.title, listing.description, *defeitos):
+        return False, MOTIVO_TECLADO
 
     # Venda para pecas ou conserto, so a foto, ou alguem querendo comprar
     # (`app/lixo.py`). Mesmo motivo da tela: o preco baixo nao salva.

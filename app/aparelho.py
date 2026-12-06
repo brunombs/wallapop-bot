@@ -208,14 +208,34 @@ _BLOQUEIO = re.compile(
     r"|gesti[óo]n\s+remota")
 
 
+# Lista negada inteira: "libre de iCloud, MDM y bloqueos", "libre de icloud y
+# bloqueos (mdm)". A virgula e o parentese cortam a frase, e o "mdm" ficava
+# sozinho, sem o "libre" que o nega. Vocabulario fechado de proposito, para o
+# apagamento nao engolir o resto da frase. Medido no acervo de MacBook
+# (06/12/2026): 4 dos 9 vetos por bloqueio eram anuncios assim.
+_LISTA_NEGADA = re.compile(
+    r"\b(?:libres?|sin|ni|cero|ning[úu]n)\s+(?:de\s+)?"
+    r"(?:(?:icloud|mdm|bloqueos?|cuentas?|apple|id|sim|imei|operador[ao]?|activaci[óo]n|de|del|y|ni|o|e"
+    r"|tipo|ning[úu]n|otro|restricci[óo]n(?:es)?|gesti[óo]n|remota|empresa|perfil(?:es)?)"
+    r"[\s,()/]*)+")
+# Negacao DEPOIS da palavra: "MDM: ausente", "bloqueo de activacion
+# desactivado".
+_NEGACAO_DEPOIS = re.compile(
+    r"\w*\s*(?::|est[áa]|ha\s+sido|fue)?\s*(?:desactivad|ausente|quitad|eliminad"
+    r"|removid|desvinculad|borrad|fuera\b|off\b|no\b|libre)")
+
+
 def bloqueio(*textos: str | None) -> str | None:
     """Trecho que declara iCloud/operadora/IMEI/MDM preso, ou None."""
     for texto in textos:
-        texto = (texto or "").lower()
+        texto = _LISTA_NEGADA.sub(" ", (texto or "").lower())
         for frase in _FRASES.split(texto):
             for achado in _BLOQUEIO.finditer(frase):
-                if not _negado(frase, achado.start()):
-                    return " ".join(frase.split())
+                if _negado(frase, achado.start()):
+                    continue
+                if _NEGACAO_DEPOIS.match(frase, achado.end()):
+                    continue
+                return " ".join(frase.split())
     return None
 
 
