@@ -311,6 +311,11 @@ class PricePoint(Base):
     observed_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+# Sem este indice, apagar um anuncio lia o historico inteiro para conferir a
+# chave estrangeira (migracao 031).
+Index("ix_price_history_listing_id", PricePoint.listing_id)
+
+
 class Analysis(Base):
     """A analise de um anuncio: o que a IA extraiu e o que o codigo derivou.
 

@@ -510,6 +510,21 @@ def test_021_cria_indice_da_ultima_analise(tmp_path):
     assert colunas == ["listing_id", "id"]
 
 
+def test_031_cria_indice_do_historico_de_preco(tmp_path):
+    db = str(tmp_path / "historico.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "030")
+    command.upgrade(_cfg(engine), "head")
+    with sqlite3.connect(db) as con:
+        colunas = [row[2] for row in con.execute(
+            "pragma index_info(ix_price_history_listing_id)")]
+        plano = " ".join(row[3] for row in con.execute(
+            "EXPLAIN QUERY PLAN SELECT 1 FROM price_history "
+            "WHERE listing_id = 'x'"))
+    assert colunas == ["listing_id"]
+    assert "ix_price_history_listing_id" in plano
+
+
 def test_022_le_o_envio_da_url_e_apaga_a_coluna(tmp_path):
     import json
     db = str(tmp_path / "envio.db")
