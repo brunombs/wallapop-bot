@@ -218,6 +218,12 @@ def _linha_de_preco(listing: Listing, analysis: Analysis) -> str:
             f"amostra {analysis.ref_count or 0})")
 
 
+# Desconto sobre a mediana a partir do qual o aviso pede cuidado. Nao cala:
+# so avisa. Caso real (01/12/2026): iPhone 15 Pro Max "como nuevo" a 50% da
+# mediana, que horas depois virou "para piezas" no titulo.
+DESCONTO_SUSPEITO = 0.40
+
+
 def linha_de_negociacao(preco: float | None, teto: float | None) -> str | None:
     """Quanto falta para o preco caber no que o dono paga (o teto da busca).
 
@@ -326,6 +332,10 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
     negociacao = linha_de_negociacao(listing.price, search.teto_eur)
     if negociacao:
         lines.append(negociacao)
+    if (analysis.discount_pct is not None
+            and analysis.discount_pct >= DESCONTO_SUSPEITO):
+        lines.append("⚠️ Muito abaixo do mercado: confira defeito escondido "
+                     "ou golpe antes de pagar")
     ficha = _linha_da_ficha(analysis)
     if ficha:
         lines.append(ficha)

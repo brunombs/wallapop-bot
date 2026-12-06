@@ -574,3 +574,14 @@ def test_ficha_mostra_armazenamento_e_bateria():
     assert _linha_da_ficha(a) == "256 GB · bateria 87%"
     assert _linha_da_ficha(Analysis(listing_id="x", trigger="new",
                                     extracted="{}")) is None
+
+
+def test_render_alert_avisa_preco_suspeito_sem_calar(sf):
+    with sf() as s:
+        search = make_search(s)
+        listing = make_listing(s, search, price=300.0)
+        suspeito = render_alert(listing, _analysis(listing, ref_price=600.0,
+                                                   discount_pct=0.5), "new", search)
+        normal = render_alert(listing, _analysis(listing), "new", search)
+    assert "Muito abaixo do mercado" in suspeito
+    assert "Muito abaixo do mercado" not in normal
