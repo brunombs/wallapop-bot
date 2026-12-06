@@ -99,7 +99,7 @@ _MOTOR = Motor(
 
 # Mais estreita que a do generico: "no funciona el aire" nao condena um carro.
 _GRAVE_RX = re.compile(
-    r"motor\s*(averiad|rot|gripad|fundid)|no\s*arranca|gripad[oa]"
+    r"motor\s*(averiad|rot|gripad|fundid|bloquead|reventad|clavad|muert)|no\s*arranca|gripad[oa]"
     r"|para\s*piezas|solo\s*piezas|despiece|siniestro\s*total"
     r"|solo\s*cambio|permuto\s*solo"
 )
@@ -132,7 +132,8 @@ _PROMPT_RULES = """\
   `trecho_importado`: veiculo importado de outro pais. "nacional" e "no importado" NAO.
   `trecho_volante_direita`: volante a direita ou carro ingles. Vendedor que fala ingles NAO.
   `trecho_sem_matricula`: sem matricula espanhola, pendiente de matricular, matricula extranjera.
-  `trecho_motor_quebrado`: motor avariado ou veiculo que nao arranca HOJE. Motor ja trocado NAO.
+  `trecho_motor_quebrado`: motor avariado, bloqueado, gripado ou veiculo que nao arranca HOJE. Motor ja trocado NAO.
+  `trecho_para_conserto`: vendido para mecanico ou para quem queira consertar. "revisado por mi mecanico" NAO.
   `trecho_embreagem_trocada`: embrague novo ou cambiado. "en buen estado" NAO.
   `trecho_corrente_trocada`: cadena de distribucion cambiada. "motor de cadena" NAO.
   `trecho_factura`: o vendedor tem factura.
@@ -145,7 +146,8 @@ _EXTRA_FIELDS = {
     **g.PROFILE.extra_fields,
     **{campo: _TRECHO for campo in (
         "trecho_importado", "trecho_volante_direita", "trecho_sem_matricula",
-        "trecho_motor_quebrado", "trecho_embreagem_trocada",
+        "trecho_motor_quebrado", "trecho_para_conserto",
+        "trecho_embreagem_trocada",
         "trecho_corrente_trocada", "trecho_factura", "trecho_pneus_novos",
         "trecho_itv")},
     "itv": {"type": "string", "enum": ["recente", "em_vigor", "pendente"]},

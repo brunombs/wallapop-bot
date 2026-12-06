@@ -21,6 +21,7 @@ IMPORTADO = "importado"
 VOLANTE_DIREITA = "volante_direita"
 SEM_MATRICULA = "sem_matricula"
 MOTOR_QUEBRADO = "motor_quebrado"
+PARA_CONSERTO = "para_conserto"
 TRES_PORTAS = "tres_portas"
 # fatos que mexem na nota
 EMBREAGEM = "embreagem_trocada"
@@ -61,12 +62,24 @@ _PADROES: dict[str, tuple[str, ...]] = {
         r"\bno\s+(?:esta\s+)?matriculad[oa]\b",
     ),
     MOTOR_QUEBRADO: (
-        r"\bmotor\s+(?:esta\s+)?(?:averiad|rot|gripad|fundid)[oa]?\b",
+        # "bloqueado" entrou em 06/12/2026 (BMW avisado com "Motor bloqueado")
+        r"\bmotor\s+(?:esta\s+)?(?:averiad|rot|gripad|fundid|bloquead|"
+        r"reventad|clavad|muert)[oa]?\b",
         r"\bmotor\s+(?:para\s+(?:cambiar|reparar)|no\s+(?:arranca|funciona))",
         r"\bno\s+arranca\b",
         r"\bpara\s+reparar\s+(?:el\s+)?motor\b",
         r"averia\s+(?:de|en)\s+(?:el\s+)?motor",
         r"\bgripad[oa]\b",
+    ),
+    # Vendido a quem vai consertar (06/12/2026): "especialmente para mecanico
+    # o persona que lo quiera arreglar". "Revisado por mi mecanico" nao.
+    PARA_CONSERTO: (
+        r"\b(?:ideal|especial(?:mente)?|solo|perfecto|apto|pensado)\s+para\s+"
+        r"(?:un\s+)?mecanicos?\b",
+        r"\bquien(?:es)?\s+(?:lo|la)\s+(?:quiera|quieran|pueda|puedan)\s+"
+        r"(?:arreglar|reparar)\b",
+        r"\bque\s+(?:lo|la)\s+(?:quiera|quieran|pueda|puedan)\s+"
+        r"(?:arreglar|reparar)\b",
     ),
     EMBREAGEM: (
         rf"\b(?:embrague|bimasa){_G}{{0,40}}?\b{_TROCADO_M}\b",
@@ -112,7 +125,10 @@ _RX = {fato: tuple(re.compile(p) for p in ps) for fato, ps in _PADROES.items()}
 _NEGACAO = r"\b(?:no|nunca|sin|jamas|ni)\b"
 _GUARDAS: dict[str, re.Pattern[str]] = {
     IMPORTADO: re.compile(_NEGACAO),
-    MOTOR_QUEBRADO: re.compile(_NEGACAO + r"|\b(?:cambio|cambiado|tenia|antes|con)\b"),
+    # "con" nao entra: "se vende con el motor gripado" e afirmacao, e o "lo
+    # compre con motor roto" de quem ja trocou o motor cai em _MOTOR_TROCADO.
+    MOTOR_QUEBRADO: re.compile(_NEGACAO + r"|\b(?:cambio|cambiado|tenia|antes)\b"),
+    PARA_CONSERTO: re.compile(_NEGACAO),
     FACTURA: re.compile(_NEGACAO),
     EMBREAGEM: re.compile(_NEGACAO + r"|\b(?:falta|necesita|hay que|para|pendiente|toca)\b"),
     CORRENTE: re.compile(_NEGACAO + r"|\b(?:falta|necesita|hay que|para|pendiente|toca)\b"),
@@ -135,6 +151,8 @@ CAMPOS_DA_IA: dict[str, tuple[str, str]] = {
     "trecho_sem_matricula": (SEM_MATRICULA, r"matricul|homolog|papeles|documentacion"),
     "trecho_motor_quebrado": (
         MOTOR_QUEBRADO, r"motor|arranca|gripad|culata|biela"),
+    "trecho_para_conserto": (
+        PARA_CONSERTO, r"mecanic|arreglar|reparar|reparacion"),
     "trecho_embreagem_trocada": (EMBREAGEM, r"embrague|bimasa"),
     "trecho_corrente_trocada": (CORRENTE, r"cadena|distribucion"),
     "trecho_factura": (FACTURA, r"factura"),

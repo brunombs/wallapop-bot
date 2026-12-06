@@ -42,6 +42,15 @@ CORUNHA = (43.3623, -8.4115)
     ("se vende, el motor roto de ahi el precio", f.MOTOR_QUEBRADO),
     ("el coche no arranca", f.MOTOR_QUEBRADO),
     ("vendo para reparar motor", f.MOTOR_QUEBRADO),
+    # BMW avisado em 06/12/2026 (1331806253): "bloqueado" faltava na lista
+    ("Motor bloqueado especialmente para mecanico", f.MOTOR_QUEBRADO),
+    ("se vende con el motor gripado", f.MOTOR_QUEBRADO),
+    ("motor reventado, el resto bien", f.MOTOR_QUEBRADO),
+    ("tiene el motor clavado", f.MOTOR_QUEBRADO),
+    ("Motor bloqueado especialmente para mecanico o persona que lo quiera "
+     "arreglar.", f.PARA_CONSERTO),
+    ("ideal para mecanicos, tiene un ruido", f.PARA_CONSERTO),
+    ("para quien lo quiera reparar", f.PARA_CONSERTO),
     ("el coche tiene matrícula neerlandesa", f.SEM_MATRICULA),
     ("embrague nuevo con factura original", f.EMBREAGEM),
     ("embrague + bimasa recien hechos", f.EMBREAGEM),
@@ -87,6 +96,11 @@ def test_frase_real_vira_fato(texto, fato):
     ("sin necesidad de mantenimiento ni pasar la itv proximamente",
      f.ITV_PENDENTE),
     ("bmw 5 puertas", f.TRES_PORTAS),
+    ("revisado por mi mecanico de confianza", f.PARA_CONSERTO),
+    ("mantenimiento siempre en mecanico oficial", f.PARA_CONSERTO),
+    ("puede verlo su mecanico antes de comprar", f.PARA_CONSERTO),
+    ("no es para mecanicos, esta perfecto", f.PARA_CONSERTO),
+    ("cierre centralizado y bloqueo de motor con llave", f.MOTOR_QUEBRADO),
 ])
 def test_frase_parecida_nao_vira_fato(texto, fato):
     assert fato not in f.fatos("BMW Serie 1", texto)
@@ -190,6 +204,18 @@ def test_veto_cala_mesmo_abaixo_do_teto():
     assert explica_alvo(search, listing, analysis) == (False, MOTIVO_DESCARTADO)
 
 
+def test_bmw_de_motor_bloqueado_nao_alerta():
+    """Regressao: avisado em 06/12/2026 na busca BMW 12-15, sem nota."""
+    search, listing, analysis = _carro(
+        "Leer antes!!! Bmw serie 1 el 120d \nEsta bastante bien cuidado y "
+        "mantenido\nMotor bloqueado especialmente para mecanico o persona que "
+        "lo quiera arreglar.")
+    listing.price, analysis.score = 4000.0, None
+    assert explica_alvo(search, listing, analysis) == (False, MOTIVO_DESCARTADO)
+    assert avaliar(search, listing, analysis).vetos == (
+        "motor não funciona", "vendido para mecânico ou conserto")
+
+
 def test_longe_e_abaixo_do_teto_ainda_alerta():
     assert explica_alvo(*_carro(attrs=_em(CORUNHA, km=300_000)))[0] is True
 
@@ -259,6 +285,7 @@ def test_garantia_nao_da_ponto_e_defeito_pequeno_nao_condena_carro():
     assert perfil.score_penalty({"flags": ["precintado_o_garantia"]}) == 0
     assert not perfil.grave_defect_rx.search("no funciona el aire")
     assert perfil.grave_defect_rx.search("motor roto")
+    assert perfil.grave_defect_rx.search("motor bloqueado")
 
 
 def _bruto(**tipo):

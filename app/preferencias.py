@@ -49,6 +49,7 @@ CONJUNTOS: dict[str, Regras] = {
             f.VOLANTE_DIREITA: "volante à direita",
             f.SEM_MATRICULA: "sem matrícula espanhola",
             f.MOTOR_QUEBRADO: "motor não funciona",
+            f.PARA_CONSERTO: "vendido para mecânico ou conserto",
             f.TRES_PORTAS: "3 portas",
         },
         pontos={
