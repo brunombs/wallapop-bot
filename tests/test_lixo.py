@@ -72,6 +72,9 @@ def test_portao_deixa_passar_o_anuncio_normal():
     "iPhone 17 256GB Blanco (Dañado)",
     "iPhone 13 128GB NO ENCIENDE",
     "Iphone 13 Pro Max 128GB - No Funciona",
+    # Plural de um par de oculos, avisado em 30/11/2026.
+    "Gafas Ray-Ban Meta Gen2 Wayfarer no funcionan.",
+    "Ray-Ban Meta Wayfarer NO CARGAN",
 ])
 def test_titulo_estragado_e_lixo(titulo):
     assert motivo_de_lixo(titulo, "") is not None

@@ -118,10 +118,11 @@ class TestRegistro:
 class TestCatalogo:
     def test_corte_da_secao_2(self):
         assert _GEN_MIN == 2
-        assert _GEN_MAX_CONHECIDA == 2
+        # A gen 3 entrou no catalogo em 12/2026 (busca propria, teto do dono).
+        assert _GEN_MAX_CONHECIDA == 3
 
     def test_anos_do_brief(self):
-        assert _ANO_POR_GERACAO == {1: 2023, 2: 2025}
+        assert _ANO_POR_GERACAO == {1: 2023, 2: 2025, 3: 2026}
 
     def test_a_maior_conhecida_e_a_do_catalogo(self):
         # Amarra os dois: quem acrescentar a gen 3 na tabela de anos e esquecer
@@ -303,22 +304,76 @@ class TestEvidenciaDeGeracao:
         assert _unknown_spec({"geracao": 3}) is None
 
     @pytest.mark.parametrize(
-        "texto",
+        "texto,grossa",
         [
-            "ray-ban meta 2",
-            "gafas ray ban meta 2",
-            "meta 2 wayfarer",
-            "ray-ban meta, 2 pares disponibles",
-            "ray-ban meta 2 unidades",
+            # Frases reais do acervo (06/12/2026). O numeral logo depois do nome
+            # e a geracao: em 33 anuncios com ele e uma geracao escrita ao lado,
+            # 31 batiam e os 2 restantes tambem nomeavam a gen 1.
+            ("Gafas Ray-Ban Meta 2", "rayban_meta_2"),
+            ("Rayban meta 2 headliner", "rayban_meta_2"),
+            ("Gafas Ray-Ban Meta Wayfarer 2", "rayban_meta_2"),
+            ("Gafas Ray-Ban Meta 1 Negras Mate", None),
+            ("Ray-Ban Meta Wayfarer 1  Con estuche , original", None),
         ],
     )
-    def test_numero_nu_perto_da_marca_nao_cunha_geracao(self, texto):
-        # A licao cara do Watch: um numeral solto ao lado do nome do modelo
-        # media um aparelho contra a mediana de outro. Aqui a evidencia exige a
-        # PALAVRA ("gen", "generacion") ou o sinal exclusivo ("3K").
+    def test_numero_nu_depois_do_nome_e_a_geracao(self, texto, grossa):
+        _f, g, _a, _e = _chave({"geracao": 2}, texto)
+        assert g == grossa
+
+    @pytest.mark.parametrize(
+        "texto",
+        [
+            "ray-ban meta, 2 pares disponibles",
+            "ray-ban meta 2 unidades",
+            "ray-ban meta 2 veces usadas",
+            # Troca nao fala do produto anunciado (frase real).
+            "gafas de sol color negro o cambio por rayban meta 2 translucidos",
+        ],
+    )
+    def test_numero_nu_com_ruido_ou_troca_nao_cunha_geracao(self, texto):
         _f, grossa, _a, ev = _chave({"geracao": 2}, texto)
         assert grossa is None
         assert ev["geracao"] == "none"
+
+    @pytest.mark.parametrize(
+        "titulo,descricao,grossa",
+        [
+            # O codigo do modelo, copiado da haste (frases reais).
+            ("Gafas Ray-Ban Meta Wayfarer RW4012", "", "rayban_meta_2"),
+            ("Ray-Ban Meta Wayfarer Gen 3 RW4011", "", "rayban_meta_3"),
+            ("Gafas Ray-Ban Meta Aviator", "Modelo RW4016 601/1M.", "rayban_meta_3"),
+            ("Gafas Ray-Ban Meta G1 RW 4008", "", None),
+            # RW4006 e gen 1, e vence a "segunda generacion" da descricao
+            # automatica pela regra da mais barata.
+            ("Gafas Ray-Ban Meta Wayfarer Transition RW4006",
+             "Gafas inteligentes Ray-Ban Meta de segunda generación.", None),
+        ],
+    )
+    def test_o_codigo_do_modelo_prova_a_geracao(self, titulo, descricao, grossa):
+        _f, g, _a, _e = _chave({"geracao": 2}, texto_forte(titulo, descricao))
+        assert g == grossa
+
+    @pytest.mark.parametrize(
+        "texto,grossa",
+        [
+            # "Ray-Ban Meta 1ra Generación" foi AVISADA como gen 2 (05/11/2026).
+            ("Ray-Ban Meta 1ra Generación", None),
+            ("RAY BAN WAYFARER META 1th GENERACIÓN", None),
+            ("Ray-Ban Meta Smart Glasses (1.ª generación) - Transitions", None),
+            ("Gafas Ray-Ban Meta 2da Generación", "rayban_meta_2"),
+            ("Ray-Ban Meta Wayfarer Generación 2", "rayban_meta_2"),
+            ("Ray-Ban Meta gen. 2", "rayban_meta_2"),
+            ("Gafas inteligentes Ray-Ban Meta Wayfarer de tercera generación",
+             "rayban_meta_3"),
+        ],
+    )
+    def test_as_grafias_do_ordinal(self, texto, grossa):
+        _f, g, _a, _e = _chave({"geracao": 2}, texto)
+        assert g == grossa
+
+    def test_a_lente_g15_nao_e_geracao(self):
+        _f, grossa, _a, _e = _chave({"geracao": 2}, "ray-ban meta lentes g15 verdes")
+        assert grossa is None
 
     def test_a_pausa_entre_titulo_e_descricao_segura_o_numeral(self):
         # CONTRATO com `base.texto_forte`: juntar os campos com espaco apagaria
@@ -809,9 +864,9 @@ class TestPrompt:
     def test_afirma_que_a_gen_2_existe(self):
         # A IA de lote foi treinada antes de setembro de 2025 e recusa em BLOCO
         # (ADR 0019): listar o modelo no schema nao basta, o prompt AFIRMA.
-        assert "gen 2 EXISTEM" in _PROMPT_RULES
-        assert "gen 3 ou maior e REAL quando anunciada" in _PROMPT_RULES
-        assert "NUNCA registre em `inconsistencies` que a gen 2 nao existe" in (
+        assert "gen 3 (2026) EXISTEM" in _PROMPT_RULES
+        assert "gen 4 ou maior e REAL quando anunciada" in _PROMPT_RULES
+        assert "NUNCA registre em `inconsistencies` que a gen 2 ou a gen 3" in (
             _PROMPT_RULES
         )
 

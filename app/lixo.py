@@ -51,7 +51,9 @@ _REGRAS = (
 # la tapa" na descricao continua passando).
 _TITULO_ESTRAGADO = re.compile(
     r"\bpara\s+(?:reparar|arreglar)\b|\baveriad[oa]s?\b|\bda[ñn]ad[oa]s?\b"
-    r"|\bno\s+(?:funciona|enciende|carga|va)\b")
+    # O plural vale igual: e como se escreve de um par de oculos ("Ray-Ban Meta
+    # Gen2 Wayfarer no funcionan", avisado em 30/11/2026).
+    r"|\bno\s+(?:funcionan?|encienden?|cargan?|va)\b")
 
 # Replica, imitacao ou clone, so no TITULO (06/12/2026): na descricao "copia
 # de la factura" e documento, e "no es copia" e elogio.

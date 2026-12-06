@@ -4,7 +4,8 @@ FONTE UNICA da pergunta. Mora num modulo proprio, e nao dentro de
 `app/ai/analyze.py`, para a regra ter um arquivo e um teste.
 
 Este modulo e PURO: nao recebe `Session`, nao consulta banco e so importa
-`app.preferencias`, `app.tela` e `app.lixo`, que tambem sao puros. E isso que o
+`app.preferencias`, `app.tela`, `app.lixo` e o perfil `app.products.rayban`,
+que tambem sao puros. E isso que o
 torna testavel sem banco e incapaz de virar ciclo.
 """
 from __future__ import annotations
@@ -18,6 +19,7 @@ from app.aparelho import (PERFIS_APPLE, bloqueio, camera_ou_face_id,
 from app.lixo import motivo_de_lixo
 from app.preferencias import avaliar
 from app.teclado import falha_de_teclado
+from app.products.rayban import veto_de_oculos
 from app.tela import PERFIS_COM_TELA, problema_de_tela
 
 # Motivos, como constantes e nao literais soltos: o simulador do portao de
@@ -36,6 +38,7 @@ MOTIVO_TRASEIRA_ACIMA = "traseira trincada, acima do teto reduzido"
 MOTIVO_GOLPE = "preco de golpe: menos da metade da mediana (iPhone caro)"
 MOTIVO_BLOQUEIO = "iCloud, operadora, IMEI ou MDM bloqueado"
 MOTIVO_TECLADO = "MacBook com teclado, trackpad ou Touch ID com falha"
+MOTIVO_OCULOS = "Ray-Ban Meta sem estojo, com lente, haste ou funcao com defeito"
 MOTIVO_ABAIXO_DO_PISO = "preco simbolico: abaixo de 10% do teto"
 MOTIVO_SEM_DADOS = "sem busca, anuncio ou analise"
 MOTIVO_DESCARTADO = "descartado pelas regras da busca"
@@ -204,6 +207,13 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
     if perfil == "macbook" and falha_de_teclado(
             listing.title, listing.description, *defeitos):
         return False, MOTIVO_TECLADO
+
+    # Ray-Ban Meta que nao chega ao Brasil pronto para revender: sem estojo de
+    # carga, lente riscada, quebrada ou graduada sem a original, haste
+    # quebrada, camera ou audio com defeito (`app/products/rayban.py`).
+    if perfil == "rayban" and veto_de_oculos(
+            listing.title, listing.description, *defeitos):
+        return False, MOTIVO_OCULOS
 
     # Venda para pecas ou conserto, so a foto, ou alguem querendo comprar
     # (`app/lixo.py`). Mesmo motivo da tela: o preco baixo nao salva.

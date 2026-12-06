@@ -57,17 +57,31 @@ import re
 import unicodedata
 
 from app.products import senales_es
-from app.products.base import ProductProfile, register
+from app.products.base import ProductProfile, register, texto_forte
 
 # --- Catálogo ---------------------------------------------------------------
 _GEN_MIN = 2
-_GEN_MAX_CONHECIDA = 2            # gen 3+ aceita por regra quando anunciada
+_GEN_MAX_CONHECIDA = 3            # gen 4+ aceita por regra quando anunciada
 # O que cada geração é, para quem for mexer no corte. A gen 1 está aqui de
 # propósito, mesmo fora do escopo: é ela que explica o corte (hardware de 2023
-# contra o de 2025) e é a que `_GEN1_RX` reconhece para sair CALADA em vez de
-# virar "catálogo incompleto". O dia em que a gen 3 sair, é UMA linha aqui, e
-# `test_a_maior_conhecida_e_a_do_catalogo` cobra o teto junto.
-_ANO_POR_GERACAO = {1: 2023, 2: 2025}
+# contra o de 2025) e é a que a leitura de geração reconhece para sair CALADA
+# em vez de virar "catálogo incompleto". A gen 3 entrou em 12/2026 (primeiro
+# anúncio no acervo em 16/09/2026); `test_a_maior_conhecida_e_a_do_catalogo`
+# cobra o teto junto.
+_ANO_POR_GERACAO = {1: 2023, 2: 2025, 3: 2026}
+
+# O CODIGO DO MODELO gravado na haste (RW4006, RW4012...) e a prova mais forte
+# de geracao que um anuncio traz: o vendedor copia da etiqueta, nao da memoria.
+# Medido no acervo (06/12/2026, 4.026 anuncios): cada codigo aparece com UMA
+# geracao declarada ao lado (RW4012 com "gen 2" 173 vezes, RW4011 com "gen 3"
+# 16, RW4006 com "gen 1" 62). Os poucos RW4006 com "gen 2" sao a descricao
+# automatica do Wallapop chutando a geracao, e o codigo vence pela regra da
+# mais barata. Codigo fora da tabela nao prova nada.
+_GERACAO_POR_CODIGO = {
+    "4006": 1, "4008": 1, "4009": 1, "4010": 1,   # wayfarer, wayfarer L, headliner, skyler
+    "4012": 2, "4013": 2, "4014": 2,
+    "4011": 3, "4015": 3, "4016": 3,              # 4016 e o aviator
+}
 _ARMACOES = ("wayfarer", "skyler", "headliner")
 _LENTES = ("sol", "transitions", "graduada", "clara")
 
@@ -100,6 +114,8 @@ def _texto(valor: str | None) -> str:
 # linha e o marcador de lista entram porque metade das descrições do Wallapop é
 # uma lista de itens sem pontuação nenhuma.
 _PAUSA_RX = re.compile(r"[.,;:!?\n\r•*]+")
+_PONTO_DE_ABREVIATURA_RX = re.compile(
+    r"(\d)\.\s*(?=(?:a|o|ra|da|do|er)\s*gen)|(gen)\.\s*(?=\d)")
 
 
 def _texto_pausado(valor: str | None) -> str:
@@ -114,6 +130,9 @@ def _texto_pausado(valor: str | None) -> str:
         return ""
     s = unicodedata.normalize("NFKD", str(valor).strip().lower())
     s = "".join(c for c in s if not unicodedata.combining(c))
+    # O ponto DENTRO da abreviatura nao termina frase: "1.ª generacion" e
+    # "gen. 2" virariam "1 | a generacion" e "gen | 2", e a geracao sumiria.
+    s = _PONTO_DE_ABREVIATURA_RX.sub(r"\1\2", s)
     s = _PAUSA_RX.sub(" | ", s)
     s = re.sub(r"[^a-z0-9|]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()
@@ -129,18 +148,38 @@ def _to_int(v):
 
 
 # --- Evidência de geração (a decisão central do perfil) ----------------------
-# As formas EXATAS do brief. Nada de numeral solto: "Ray-Ban Meta 2" é o nome
-# comercial escrito de qualquer jeito, e no Watch um numeral nu ao lado do
-# modelo custou dois rounds de correção porque media um aparelho contra a
-# mediana de outro. Aqui a evidência exige a PALAVRA ("gen", "generación") ou o
-# sinal exclusivo: o vídeo 3K só existe na gen 2, então citar a resolução é
-# citar o produto.
-_GEN2_RX = re.compile(
-    r"\bgen\s*2\b|\bgen2\b|\b2a?\s*gen(eraci[óo]n)?\b|\bsegunda\s*generaci[óo]n\b"
-    r"|\b3k\b"                    # video 3K e exclusivo da gen 2: sinal forte
+# A evidência é a PALAVRA ("gen", "generación"), o sinal exclusivo (o vídeo 3K
+# só existe na gen 2), o código do modelo ou o numeral logo depois do nome. O
+# numeral nu era proibido pela lição do Watch (lá ele media um aparelho contra a
+# mediana de outro); aqui o acervo mostrou o contrário, ver `_NUMERAL_NU_RX`.
+# Forma ORDINAL, em qualquer geracao: "2a gen", "2ª generación", "1ra gen",
+# "2da", "1th", "3er". O ordinal espanhol tem varias grafias e o vendedor usa
+# todas; antes so "2a" valia, e "Ray-Ban Meta 1ra Generación" chegou a ser
+# avisada como gen 2 pela leitura da IA.
+_ORDINAL = r"(?:a|o|ra|da|do|er|ro|th|nd|rd|st)?"
+_GEN_RX = re.compile(
+    r"\bgen(?:eracion)?\s*([1-9])\b"
+    rf"|\b([1-9]){_ORDINAL}\s*gen(?:eracion)?\b"
 )
-_GEN1_RX = re.compile(r"\bgen\s*1\b|\b1a?\s*gen(eraci[óo]n)?\b|\bprimera\s*generaci[óo]n\b")
-_GEN_FUTURA_RX = re.compile(r"\bgen\s*([3-9])\b|\b([3-9])a?\s*generaci[óo]n\b")
+_GEN_POR_EXTENSO = {"primera": 1, "segunda": 2, "tercera": 3, "cuarta": 4}
+_GEN_EXTENSO_RX = re.compile(r"\b(primera|segunda|tercera|cuarta)\s*generacion\b")
+# O video 3K e exclusivo da gen 2: citar a resolucao e citar o produto.
+_GEN2_SINAL_RX = re.compile(r"\b3k\b")
+_CODIGO_RX = re.compile(r"\b(?:rw|rb)\s*(\d{4})(?!\d)")
+# "G1", "G2": abreviatura que o vendedor usa no titulo. "G15" (a lente verde
+# classica da Ray-Ban) nao casa, pelo limite de palavra.
+_G_RX = re.compile(r"\bg([1-3])\b")
+# O NUMERAL NU depois do nome ("Ray-Ban Meta 2", "Meta Wayfarer 1"). Medido no
+# acervo (06/12/2026): em 33 anuncios com o numeral e uma geracao escrita ao
+# lado, 31 batem e os 2 que divergem tambem nomeiam a gen 1 (a regra da mais
+# barata decide). Sem ele, 69 anuncios de "Ray-Ban Meta 2" ficavam sem chave, e
+# os de "Meta 1" com chave da gen 2 pela leitura da IA. O ruido depois do numeral
+# ("2 pares", "2 unidades", "1 semana") continua barrado, e a troca ("cambio
+# por rayban meta 2") nao fala do produto anunciado.
+_NUMERAL_NU_RX = re.compile(
+    r"\bmeta\s+(?:(?:ai|ia)\s+)?(?:(?:wayfarer|skyler|headliner)\s+)?([1-3])\b"
+)
+_TROCA_ANTES_RX = re.compile(r"\b(?:cambio|cambiar|cambiaria|intercambio)\s+(?:\w+\s+){0,3}$")
 
 # O que, vindo logo DEPOIS da menção, prova que ela não era geração: é a unidade
 # que separa um modelo de uma quantidade, de um preço ou de um prazo. "Última
@@ -155,7 +194,7 @@ _GEN_FUTURA_RX = re.compile(r"\bgen\s*([3-9])\b|\b([3-9])a?\s*generaci[óo]n\b")
 # nada.
 _RUIDO_APOS_MENCAO = re.compile(
     r"^\s*(?:eur|euros?|pavos|gb|tb|dias?|semanas?|meses?|a[nñ]os?"
-    r"|unidades?|piezas?|pares?|fotos?|km|cm)\b"
+    r"|unidades?|uds?|piezas?|pares?|fotos?|km|cm|veces|vez|usos?|horas?|x)\b"
 )
 
 
@@ -213,11 +252,22 @@ def _mencoes_de_geracao(
     def vale(m: "re.Match[str]") -> bool:
         return _sem_ruido(texto, m) and not (guarda_negacao and _negada(texto, m))
 
-    for ger, rx in ((1, _GEN1_RX), (2, _GEN2_RX)):
-        achadas += [(ger, m) for m in rx.finditer(texto) if vale(m)]
-    for m in _GEN_FUTURA_RX.finditer(texto):
+    for m in _GEN_RX.finditer(texto):
         if vale(m):
             achadas.append((int(m.group(1) or m.group(2)), m))
+    for m in _GEN_EXTENSO_RX.finditer(texto):
+        if vale(m):
+            achadas.append((_GEN_POR_EXTENSO[m.group(1)], m))
+    achadas += [(2, m) for m in _GEN2_SINAL_RX.finditer(texto) if vale(m)]
+    for m in _CODIGO_RX.finditer(texto):
+        ger = _GERACAO_POR_CODIGO.get(m.group(1))
+        if ger is not None:
+            achadas.append((ger, m))
+    achadas += [(int(m.group(1)), m) for m in _G_RX.finditer(texto) if vale(m)]
+    for m in _NUMERAL_NU_RX.finditer(texto):
+        antes = texto[: m.start()].rsplit("|", 1)[-1]
+        if vale(m) and not _TROCA_ANTES_RX.search(antes):
+            achadas.append((int(m.group(1)), m))
     return sorted(achadas, key=lambda par: par[1].start())
 
 
@@ -318,16 +368,18 @@ def _label(variant_key: str | None) -> str:
 # 0019). Listar o campo no schema não basta: o prompt AFIRMA que o produto
 # existe.
 _PROMPT_RULES = """\
-- As Ray-Ban Meta gen 2 EXISTEM (setembro de 2025, video 3K, mais bateria). A Meta \
-lanca geracao nova com frequencia: gen 3 ou maior e REAL quando anunciada, preencha \
-normalmente e NAO recuse. NUNCA registre em `inconsistencies` que a gen 2 nao existe.
+- As Ray-Ban Meta gen 2 (setembro de 2025, video 3K) e gen 3 (2026) EXISTEM. A Meta \
+lanca geracao nova com frequencia: gen 4 ou maior e REAL quando anunciada, preencha \
+normalmente e NAO recuse. NUNCA registre em `inconsistencies` que a gen 2 ou a gen 3 \
+nao existem.
 - Os anuncios estao em ESPANHOL (Wallapop, Espanha).
 - `is_target`: false para Ray-Ban comum (sem camera), Ray-Ban Stories (2021), \
 Ray-Ban Display, Oakley Meta, oculos genericos com camera e fundas/estuches \
 vendidos sozinhos.
-- `geracao`: o numero, SOMENTE se o anuncio disser ("gen 2", "segunda generacion") \
-ou citar sinal exclusivo (video 3K). NAO deduza pela data nem pelo preco: se o \
-anuncio nao diz, OMITA o campo.
+- `geracao`: o numero, SOMENTE se o anuncio disser ("gen 2", "segunda generacion", \
+"Ray-Ban Meta 2", "1ra gen"), citar o codigo do modelo (RW4006/RW4008/RW4009/RW4010 = 1, \
+RW4012/RW4013/RW4014 = 2, RW4011/RW4015/RW4016 = 3) ou o video 3K (gen 2). NAO deduza \
+pela data nem pelo preco: se o anuncio nao diz, OMITA o campo.
 - `armacao`: "wayfarer", "skyler" ou "headliner", so com mencao explicita.
 - `lente`: "sol", "transitions", "graduada" ou "clara", so com mencao explicita.
 - SINAIS QUE DESVALORIZAM (em `defects`): lentes rayadas, bisagra floja, bateria \
@@ -336,6 +388,10 @@ degradada, no enciende/no conecta, mojado, sin estuche de carga, "solo caja", \
 1:1, "tipo ray-ban" e `is_target` false.
 - `positives`: factura, garantia, caja completa, estuche de carga, precintado, \
 lentes extra.
+- `defects`: copie com a palavra do vendedor se faltar o estojo de carga ("sin \
+estuche", "solo las gafas"), se o estojo nao carrega, se a lente esta rayada ou rota, \
+se a patilla/bisagra esta rota, se camara, audio, microfono ou bluetooth falham e se \
+as lentes sao graduadas.
 - Registre em `inconsistencies` divergencias entre titulo, descricao e campos."""
 
 _EXTRA_FIELDS = {
@@ -568,10 +624,103 @@ _SINAIS_RAYBAN: tuple[tuple[str, "re.Pattern[str]", bool], ...] = tuple(
          rf"({_RISCO})[oa]?s?\s+{_ENCHIMENTO}(lente|cristal)", True),
         ("bisagra_floja", r"bisagra\s*(floj|rot|suelt)", True),
         # O estojo É o carregador destas gafas: faltar não é acessório a menos,
-        # é o aparelho sem como carregar.
-        ("sin_estuche", r"sin\s*(estuche|funda\s*de\s*carga)", False),
+        # é o aparelho sem como carregar. Desde 12/2026 é também trava do
+        # portão (`veto_de_oculos`): 8 avisos do acervo eram óculos sem estojo.
+        # "sin funda" vale porque "funda" é como metade dos vendedores chama o
+        # estojo de carga ("funda cargadora"); "cargador" sozinho NÃO vale, é o
+        # carregador de tomada que a Ray-Ban nunca incluiu ("no incluye
+        # cargador, pero se cargan con cualquier cargador").
+        ("sin_estuche",
+         r"\bsin\s+(?:el\s+|la\s+|su\s+)?(?:estuche|funda)"
+         r"|\bno\s+(?:incluye|tiene|trae|lleva|viene\s+con)\s+(?:el\s+|la\s+|su\s+)?"
+         r"(?:estuche|funda)"
+         r"|\bperd[ií]\s+(?:el\s+|la\s+)?(?:estuche|funda)", False),
+        # Lente partida, ou o par vendido sem lente nenhuma ("sin cristales ya
+        # que usaba los mios graduados").
+        ("lente_rota",
+         rf"(lente|cristal)e?s?\s*{_ENCHIMENTO}(rot[oa]s?\b|partid|rajad|agrietad|quebrad)",
+         True),
+        ("lente_rota",
+         r"\b(?:sin|no\s+lleva(?:n)?)\s+(?:los\s+)?(?:cristales|lentes)\b"
+         r"(?!\s+(?:rayad|ara[ñn]|graduad|de\s+repuesto|extra))", False),
+        # A haste (patilla, varilla) partida. A dobradiça frouxa continua só
+        # desconto (`bisagra_floja`); partida vira trava.
+        ("patilla_rota",
+         rf"(patilla|varilla|bisagra)s?\s*{_ENCHIMENTO}(rot[oa]s?\b|partid|rajad|despegad)",
+         True),
+        # A parte inteligente com defeito: câmera, áudio, microfone, conexão.
+        # É o que diferencia estes óculos de um Ray-Ban comum de 100 EUR.
+        ("falla_funcion",
+         r"(c[áa]mara|altavo\w*|audio|sonido|micr[óo]\w*|bluetooth|bot[óo]n|t[áa]ctil"
+         r"|bater[íi]a|funciones\s+inteligentes)s?\s+(?:\w+\s+){0,2}"
+         r"(?:no\s+(?:funcion|va\b|se\s+oye|conecta|graba|responde)|falla|estropead"
+         r"|da\s+problemas)", True),
+        # O par inteiro parado: "no funcionan", "no cargan!!!", "no encienden".
+        # "algo que no funciona" e "si no funciona" são o vendedor falando em
+        # tese ("asegurarme de que no vendo algo que no funciona"), não defeito.
+        ("no_funciona",
+         r"(?<!que )(?<!si )\bno\s+(?:se\s+)?(?:funcionan?|cargan?|encienden?|conectan?)\b",
+         False),
     )
 )
+
+# Lente GRADUADA instalada (do dono anterior): o par só revende depois de
+# trocar a lente. Regra do dono (06/12/2026): cala só quando a lente ORIGINAL
+# não vem junto. "Graduada" que fala da armação ("apta para lentes graduadas",
+# "admite", "preparadas para graduación") não é lente instalada.
+_GRADUADA_RX = re.compile(r"graduad[oa]s?\b|graduaci[óo]n\b")
+_GRADUADA_NAO_E_LENTE_RX = re.compile(
+    r"(?:apt[oa]s?|admite|compatibles?|preparad[oa]s?|optimizad[oa]s?|permite|pueden?"
+    r"|poder\s+ser|para\s+(?:poder\s+)?(?:ponerl[oa]s|ser)|cambiar\s+los\s+cristales"
+    r"|necesito|uso|llevo|mis|m[íi]os|tipos|compr)"
+    r"[^.\n|]{0,40}$")
+_GRADUADA_NEGADA_RX = re.compile(
+    r"(?:\bno\b|\bsin\b|\bni\b)[\W_]*(?:\w+[\W_]+){0,2}$")
+# A lente original junto: "conservo los originales", "cristales de sol a
+# estrenar", "tengo los originales de sol", "de regalo".
+_ORIGINAL_JUNTO_RX = re.compile(
+    r"original(?:es)?\b|conserv|a\s+estrenar|sin\s+estrenar|de\s+regalo|incluy|repuesto"
+    r"|se\s+puede\s+cambiar|tambi[ée]n\s+(?:los|las)\s+(?:cristales|lentes)")
+
+
+def _graduada_sem_original(texto: str) -> bool:
+    """Lente graduada instalada e nenhuma lente original junto."""
+    instalada = False
+    for m in _GRADUADA_RX.finditer(texto):
+        antes = texto[max(0, m.start() - 60):m.start()]
+        antes = re.split(r"[.\n!?;]", antes)[-1]
+        if _GRADUADA_NAO_E_LENTE_RX.search(antes) or _GRADUADA_NEGADA_RX.search(antes):
+            continue
+        instalada = True
+        break
+    if not instalada:
+        return False
+    # "originales" que fala da caixa ou do estojo nao e lente: so vale perto de
+    # cristal/lente.
+    for m in _ORIGINAL_JUNTO_RX.finditer(texto):
+        perto = texto[max(0, m.start() - 50):m.end() + 50]
+        if re.search(r"cristal|lente", perto):
+            return False
+    return True
+
+
+# A guarda de negação DESTES sinais, mais larga que a de `senales_es`: desde que
+# a lente riscada virou trava (12/2026), "no tienen ningún golpe ni rayada en las
+# lentes" deixou de ser só desconto e passaria a calar um anúncio bom. Ela olha
+# só a FRASE do sinal (vírgula também separa), para a negação de outra coisa
+# ("sin golpes, una raya en la lente") não apagar o defeito.
+_NEGACAO_LOCAL_RX = re.compile(r"\b(?:no|nunca|sin|jam[áa]s|cero|ni|ning[uú]n[oa]?|nada)\b")
+_JANELA_LOCAL = 30
+
+
+def _afirmado(rx: "re.Pattern[str]", texto: str, guarda: bool) -> bool:
+    for m in rx.finditer(texto):
+        if not guarda:
+            return True
+        antes = re.split(r"[.,;:!?\n]", texto[max(0, m.start() - _JANELA_LOCAL):m.start()])[-1]
+        if not _NEGACAO_LOCAL_RX.search(antes):
+            return True
+    return False
 
 
 def _text_flags(texto: str) -> list[str]:
@@ -591,12 +740,49 @@ def _text_flags(texto: str) -> list[str]:
     for nome, rx, guarda in _SINAIS_RAYBAN:
         # O `not in` não é enfeite: a mesma flag pode ganhar um segundo padrão
         # depois, e sem ele o peso seria descontado em dobro.
-        if nome not in flags and senales_es.afirmado(rx, t, guarda):
+        if nome not in flags and _afirmado(rx, t, guarda):
             flags.append(nome)
+    if _graduada_sem_original(t):
+        flags.append("graduada_sin_original")
     for tipo in _LENTES:
         if _ECO_LENTE[tipo].search(t):
             flags.append(f"lente_{tipo}")
     return flags
+
+
+# --- Trava do portão ----------------------------------------------------------
+# O que NUNCA vira aviso, por barato que seja (regra do dono, 06/12/2026): o
+# óculos tem de chegar ao Brasil pronto para revender. Cada flag daqui foi
+# medida no acervo de 4.026 anúncios contra falso positivo (ver o PR).
+# A conta Meta vinculada ficou de fora: no acervo inteiro ela só aparece como
+# argumento de venda ("desvinculadas de mi cuenta").
+VETOS: dict[str, str] = {
+    "sin_estuche": "sem estojo de carga",
+    "lente_rayada": "lente riscada",
+    "lente_rota": "lente quebrada ou ausente",
+    "patilla_rota": "haste quebrada",
+    "falla_funcion": "camera, audio ou conexao com defeito",
+    "no_funciona": "nao funciona, nao carga ou nao liga",
+    "graduada_sin_original": "lente graduada sem a original",
+}
+
+
+def veto_de_oculos(titulo: str | None, descricao: str | None,
+                   *defeitos: str) -> str | None:
+    """Por que este Ray-Ban Meta não interessa, ou None.
+
+    Lê título, descrição INTEIRA e os `defects` que a IA copiou do anúncio. Os
+    defeitos da IA só valem para as flags de trava, e não para a graduada: lá a
+    regra precisa do texto inteiro para achar a lente original junto.
+    """
+    texto = texto_forte(titulo, descricao).lower()
+    flags = set(_text_flags(texto))
+    for d in defeitos:
+        flags |= set(_text_flags(str(d).lower())) - {"graduada_sin_original"}
+    for flag, motivo in VETOS.items():
+        if flag in flags:
+            return motivo
+    return None
 
 
 # Pesos em pontos do score (0-100), do brief. As flags GRAVES não aparecem aqui
