@@ -662,3 +662,35 @@ class TestRecusaContraditoria:
             "inconsistencies": ["el iphone 17e no existe"],
         }
         assert IPHONE.denied_spec(data) == "iphone_17_e"
+
+
+class TestModeloOmitidoPelaIA:
+    """Producao, 12/2026: a IA devolvia so `storage_gb` e o anuncio "iPhone 15
+    Pro Max 256GB" caia como fora da variante (508 iPhones em 7 dias)."""
+
+    @pytest.mark.parametrize("texto,esperado", [
+        ("iphone 15 pro max 256gb", "iphone_15_pro_max"),
+        ("iphone 15 pro max negro", "iphone_15_pro_max"),
+        ("iphone16promax blanco", "iphone_16_pro_max"),
+        ("256gb iphone 15 pro 100%", "iphone_15_pro"),
+        ("iphone 17 pro azul marino", "iphone_17_pro"),
+        ("iphone 13 mini rosa", "iphone_13_mini"),
+    ])
+    def test_titulo_preenche_o_modelo(self, texto, esperado):
+        eff, ev = IPHONE.corroborate({"storage_gb": 256}, texto, "")
+        assert eff.get("model") == esperado
+        assert ev.get("model_inferido") is True
+
+    @pytest.mark.parametrize("texto", [
+        "iphone 13 pro max y iphone 15 (piezas)",
+        "iphone 16 pro max. cambio por iphone 15 pro",
+        "movil apple impecable",
+    ])
+    def test_dois_modelos_ou_nenhum_nao_decide(self, texto):
+        eff, _ev = IPHONE.corroborate({"storage_gb": 256}, texto, "")
+        assert not eff.get("model")
+
+    def test_modelo_da_ia_continua_valendo(self):
+        eff, ev = IPHONE.corroborate(
+            {"model": "iphone_15_pro"}, "iphone 15 pro max 256gb", "")
+        assert "model_inferido" not in ev

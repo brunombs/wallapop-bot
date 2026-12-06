@@ -373,6 +373,30 @@ _EXTRA_FIELDS = {
 }
 
 
+# "iphone 15 pro max", "iphone15promax", "iphone 16e". O sufixo mais longo
+# vem primeiro na alternancia.
+_MODELO_NO_TEXTO = re.compile(
+    r"\biphone[\s\-]*(\d{1,2})[\s\-]*(pro[\s\-]*max|pro|plus|mini|max|e)?\b")
+
+
+def _modelo_do_texto(texto: str) -> str | None:
+    """O unico modelo de iPhone que o texto nomeia, ou None.
+
+    Dois modelos diferentes ("13 Pro Max y 15", "cambio por 16") nao decidem:
+    a IA ou o silencio continuam valendo.
+    """
+    achados = set()
+    for gen, sufixo in _MODELO_NO_TEXTO.findall(texto or ""):
+        sufixo = re.sub(r"[\s\-]+", "_", sufixo or "")
+        if sufixo == "max":  # "iphone 15 max" e o Pro Max
+            sufixo = "pro_max"
+        chave = f"iphone_{gen}" + (f"_{sufixo}" if sufixo else "")
+        achados.add(chave)
+    if len(achados) != 1:
+        return None
+    return _normalize_model(achados.pop())
+
+
 def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     """Modelo exige eco no texto/campo ("13 pro", "air"...); capacidade sem eco
     cai para a base do modelo (mais barata).
@@ -387,6 +411,15 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     ev: dict = {}
     strong = (strong or "").lower()
     weak = (weak or "").lower()
+    if not (data.get("model") or "").strip():
+        # A IA as vezes devolve a capacidade e omite o modelo (508 iPhones em
+        # 7 dias, 12/2026, "iPhone 15 Pro Max 256GB" calado como fora da
+        # variante). O texto do vendedor preenche, se nomear um modelo so.
+        inferido = _modelo_do_texto(strong)
+        if inferido is not None:
+            data = {**data, "model": inferido}
+            eff["model"] = inferido
+            ev["model_inferido"] = True
     model = _normalize_model(data.get("model"))
     if model is not None:
         # "iphone_13_pro" -> precisa de "13 pro" (ou "13pro") no texto;
@@ -407,7 +440,8 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
             )
         else:
             eco_rx = re.compile(rf"\b{sig}\b")
-        if eco_rx.search(strong):
+        if ev.get("model_inferido") or eco_rx.search(strong):
+            # O inferido ja saiu do texto: o eco esta garantido.
             ev["model"] = "text"
         elif eco_rx.search(weak):
             ev["model"] = "props"

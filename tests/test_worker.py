@@ -349,7 +349,11 @@ def test_ciclo_acorda_a_espera_por_comparaveis(sf, cfg):
     from tests.test_analyze import PAYLOAD_IPHONE
 
     with sf() as s:
-        search = make_search(s, profile_key="iphone", min_score=70)
+        # Varreduras em dia: a completa do fake (vazia) marcaria o alvo `gone`,
+        # e anuncio que sumiu nao avisa.
+        search = make_search(s, profile_key="iphone", min_score=70,
+                             last_incremental_at=utcnow(),
+                             full_sweep_done_at=utcnow())
         alvo = make_listing(s, search, price=320.0)
         alvo_id = alvo.id
         s.add(Analysis(listing_id=alvo_id, trigger="new", status="done",

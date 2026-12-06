@@ -285,6 +285,10 @@ def should_notify(session, listing: Listing, search: Search,
         return False
     if listing.reserved or listing.discarded:
         return False
+    if listing.status not in (None, "active"):
+        # Anuncio que ja sumiu do Wallapop nao avisa: a repontuacao do acervo
+        # (subida de SCORE_VERSION) passa por milhares deles (12/2026).
+        return False
     if not no_alvo(search, listing, analysis):
         return False
     if not _vendedor_liberado(session, listing, search):

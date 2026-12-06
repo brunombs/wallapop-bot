@@ -97,6 +97,37 @@ class TestM1ComTelaGrandeEhM1Pro:
         assert chave == "air_m2_15pol_8_256"
 
 
+class TestTela13DesmenteChipPro:
+    """1301366914: "MacBook Pro 13 Pulgadas." avisado como M1 Pro 14"."""
+
+    def test_m1_pro_com_13_escrito_vira_m1_13(self):
+        chave, ev = _chave({"family": "pro", "chip": "m1_pro", "ram_gb": 16,
+                            "ssd_gb": 512, "screen_inches": 14},
+                           "macbook pro 13 pulgadas. macbook m1 pro 16gb 512gb")
+        assert chave == "pro_m1_13pol_16_512"
+        assert ev["chip_pela_tela"] == "m1_pro"
+        assert "13\"" in variant_label(chave)
+
+    def test_m2_max_com_13_vira_m2(self):
+        chave, _ = _chave({"family": "pro", "chip": "m2_max"},
+                          "macbook pro m2 max 13\"")
+        assert chave == "pro_m2_13pol_8_256"
+
+    def test_m3_pro_com_13_fica_sem_chave(self):
+        # Pro 13" com M3 nunca existiu: o texto se contradiz
+        chave, ev = _chave({"family": "pro", "chip": "m3_pro"},
+                           "macbook pro m3 pro 13 pulgadas")
+        assert chave is None
+        assert ev["chip_refutado"] == "m3_pro"
+
+    def test_13_so_da_ia_nao_rebaixa(self):
+        # O 13 que so a IA disse continua perdendo para o chip
+        chave, _ = _chave({"family": "pro", "chip": "m1_pro", "ram_gb": 16,
+                           "ssd_gb": 512, "screen_inches": 13},
+                          "macbook pro m1 pro 16gb 512gb")
+        assert chave == "pro_m1_pro_14pol_16_512"
+
+
 class TestChipQueAIaOmitiu:
     def test_chip_do_titulo_preenche(self):
         # w67v1eo4v86x: "MacBook Pro 14 M1 Pro", IA devolveu chip vazio

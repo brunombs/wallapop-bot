@@ -884,3 +884,17 @@ class TestExigeEnvioNoFunil:
             s.add(analysis)
             s.commit()
             assert should_notify(s, listing, busca, analysis) is False
+
+
+def test_should_notify_cala_anuncio_que_sumiu(sf):
+    # SCORE_VERSION 5 -> 6 repontua ~4 mil iPhones, 2.769 deles ja `gone`.
+    with sf() as s:
+        search = make_search(s)
+        listing = make_listing(s, search, price=250.0)
+        analysis = Analysis(listing_id=listing.id, trigger="new", score=90,
+                            variant_key="iphone_13_pro_128")
+        s.add(analysis)
+        s.flush()
+        assert should_notify(s, listing, search, analysis) is True
+        listing.status = "gone"
+        assert should_notify(s, listing, search, analysis) is False

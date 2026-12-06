@@ -742,6 +742,25 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
             and eff.get("chip") in ("m1", "m2")):
         ev["chip_pela_tela"] = eff["chip"]
         eff["chip"] = f"{eff['chip']}_pro"
+    # O inverso: "MacBook Pro 13 Pulgadas" com chip M1 Pro. O M1 Pro (e todo
+    # chip Pro/Max) so existiu em 14" e 16"; quem escreveu 13 tem um Pro com
+    # M1 ou M2 comum e chamou de "M1 Pro" o nome da maquina ("Macbook M1 pro").
+    # Antes a tela e que perdia (`build_variant_key` forcava 14") e o aviso
+    # dizia 14" de um 13", contra a mediana do M1 Pro, que e outro produto.
+    # Se nem o chip base teve 13" (M3 em diante), o texto se contradiz: sem
+    # chip, sem chave.
+    chip_ef = eff.get("chip") or ""
+    if (pol_texto == 13
+            and (eff.get("family") or "").strip().lower() == "pro"
+            and chip_ef.endswith(("_pro", "_max"))):
+        base = chip_ef.split("_")[0]
+        ev["chip_pela_tela"] = chip_ef
+        if 13 in (polegadas_validas("pro", base) or ()):
+            eff["chip"] = base
+        else:
+            ev["chip_refutado"] = chip_ef
+            eff["chip"] = None
+            ev["chip"] = "none"
 
     for field, is_ssd in (("ram_gb", False), ("ssd_gb", True)):
         if data.get(field) is None:
