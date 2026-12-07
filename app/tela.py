@@ -69,6 +69,11 @@ _REGRAS = tuple(re.compile(p) for p in (
     # "la raja no esta en la pantalla" diz o contrario
     rf"(?:(?!{_OUTRA_PECA}|\sy\s|\bno\s+(?:est[áa]\s+en|es\s+(?:en|de))\b)"
     rf"[^\n]){{0,60}}?{_TELA}",
+    # "un golpe ... las rayas se han extendido hacia arriba en la pantalla"
+    # (07/12/2026): raya que se espalha e trinca, nao arranhao
+    rf"(?:ra[yl]+as?|grietas?|l[íi]neas?)\s+(?:que\s+)?se\s+(?:han|ha|van|est[áa]n)"
+    rf"\s+(?:extendid|extendiendo|expandid|abriendo)(?:(?!{_OUTRA_PECA})[^\n]){{0,40}}?"
+    rf"{_TELA}",
     # "cambio de pantalla", "le cambie la pantalla", "hay que cambiarle la..."
     rf"(?:(?:re)?cambio\s+de\s+|(?:cambi(?:ad[oa]|ar(?:le)?|[óée]|e)|sustituir"
     rf"|reemplazar|reparar){_ARTIGO}){_TELA}",

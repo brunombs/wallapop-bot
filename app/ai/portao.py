@@ -47,6 +47,7 @@ MOTIVO_SEM_TETO_ABAIXO = "sem teto: score abaixo do limiar"
 MOTIVO_ABAIXO_DO_TETO = "preco abaixo do teto"
 MOTIVO_BANDA_OK = "na banda de negociacao, score confirmou"
 MOTIVO_BANDA_NAO = "na banda de negociacao, score nao confirmou"
+MOTIVO_BANDA_SEM_NOTA = "na banda de negociacao, sem mediana para dar nota"
 MOTIVO_ACIMA_DA_BANDA = "preco acima do teto mais a margem"
 
 
@@ -299,6 +300,14 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
     if listing.price <= teto * (1 + margem / 100):
         abaixo_da_mediana = (analysis.discount_pct is not None
                              and analysis.discount_pct > 0)
+        # Sem mediana nao ha nota nem desconto, e o anuncio CHEGA com "sem
+        # nota" (regra do dono, 07/12/2026: Watch Ultra 1 a 230 EUR com teto
+        # 200 calava, e "dava para pedir os 200"). Calar o que o bot nao sabe
+        # avaliar e perda invisivel; o dono avalia sozinho.
+        sem_mediana = (analysis.score is None
+                       and analysis.discount_pct is None)
+        if sem_mediana and not traseira:
+            return True, MOTIVO_BANDA_SEM_NOTA
         if not (limiar_ok or abaixo_da_mediana):
             return False, MOTIVO_BANDA_NAO
         return True, MOTIVO_TRASEIRA_BANDA if traseira else MOTIVO_BANDA_OK

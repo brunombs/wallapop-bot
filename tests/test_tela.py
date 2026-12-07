@@ -85,6 +85,8 @@ COM_PROBLEMA = [
     "condizioni estetiche non perfette ma display nuovo compatibile immacolato",
     "- pantalla de 5.4 pulgadas compatible recién cambiada",
     "Tiene una raja que no afecta a la pantalla, solo cristal",
+    # anuncio real (07/12/2026), na frase que a IA copiou para `defects`
+    "golpe en la zona de abajo a la izquierda que las rayas se han extendido hacia arriba en la pantalla",
 ]
 
 SEM_PROBLEMA = [
@@ -136,6 +138,8 @@ SEM_PROBLEMA = [
     "No tiene ni un solo arañazo, golpe ni defecto estético en pantalla, bordes",
     "pantalla perfecta y el único defecto es la batería",
     "",
+    # rayas que nao se espalham sao arranhao
+    "Tiene unas rayas en la pantalla, nada grave",
 ]
 
 

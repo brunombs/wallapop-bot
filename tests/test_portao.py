@@ -10,6 +10,7 @@ from app.ai.portao import (
     MOTIVO_ACIMA_DA_BANDA,
     MOTIVO_BANDA_NAO,
     MOTIVO_BANDA_OK,
+    MOTIVO_BANDA_SEM_NOTA,
     MOTIVO_FORA_DA_VARIANTE,
     MOTIVO_SEM_PRECO,
     MOTIVO_SEM_TETO_ABAIXO,
@@ -133,10 +134,11 @@ class TestOsSeisPassos:
         assert no_alvo(*_cenario(400, 60, teto=350)) is False
         assert explica_alvo(*_cenario(400, 60, teto=350))[1] == MOTIVO_BANDA_NAO
 
-    def test_na_banda_sem_mediana_cala(self):
-        """Acima do teto, score None não confirma nada — e não confirmar é
-        calar, senão a banda viraria um teto 25% maior."""
-        assert no_alvo(*_cenario(400, None, teto=350)) is False
+    def test_na_banda_sem_mediana_avisa_sem_nota(self):
+        """Regra do dono (07/12/2026): Watch Ultra 1 a 230 EUR, teto 200, sem
+        mediana. Calava; "dava para pedir os 200". Chega com "sem nota"."""
+        assert explica_alvo(*_cenario(400, None, teto=350)) == (
+            True, MOTIVO_BANDA_SEM_NOTA)
 
     def test_no_limite_exato_da_banda_ainda_e_banda(self):
         assert no_alvo(*_cenario(437.50, 85, teto=350)) is True
