@@ -404,9 +404,7 @@ nao citar.
 - SINAIS QUE DESVALORIZAM (em `defects`, com a palavra do vendedor): pantalla \
 rota/rajada, pantalla no original, no enciende, icloud/bloqueo de activacion, \
 bateria degradada, mojado, para piezas, "solo caja", "solo cambio", pencil ou \
-teclado prometido no titulo mas ausente.
-- `positives`: factura, garantia, caja, precintado, pencil/teclado incluidos.
-- Registre em `inconsistencies` divergencias entre titulo, descricao e campos."""
+teclado prometido no titulo mas ausente."""
 
 _EXTRA_FIELDS = {
     "model": {"type": "string"},

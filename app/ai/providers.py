@@ -40,6 +40,12 @@ _BACKOFF_MIN_S = 1.0
 # de 900s para 401/403 e maior e proposital.
 _BACKOFF_AUTENTICACAO_S = 900.0
 
+# Modelo sobrecarregado (503, 500, timeout) dobra o recuo a cada falha seguida:
+# o Google cobra essas chamadas do limite diario, entao insistir de minuto em
+# minuto gasta cota a toa. O teto e curto porque anuncio parado atrasa alerta.
+_SOBRECARGA = {"http_500", "http_503", "timeout"}
+_BACKOFF_SOBRECARGA_MAX_S = 300.0
+
 # cada provedor zera a cota diaria a meia-noite do seu proprio fuso, nao no
 # fuso de quem opera o bot (Madri): usar o dia de Madri aqui faria a cota
 # resetar cedo ou tarde demais, dependendo da epoca do ano
@@ -169,7 +175,8 @@ def _inteiro(valor) -> int:
 
 
 def _gravar_uso(sf, *, dia: str, modelo: str, cadeia: str, resultado: str,
-                segundos: float, uso: dict | None, detalhe: str | None) -> None:
+                segundos: float, uso: dict | None, detalhe: str | None,
+                anuncios: int = 0) -> None:
     """Soma uma chamada em `ai_uso` (upsert atomico: worker e painel gravam)."""
     uso = uso or {}
     agora = utcnow()
@@ -178,6 +185,8 @@ def _gravar_uso(sf, *, dia: str, modelo: str, cadeia: str, resultado: str,
         tokens_entrada=_inteiro(uso.get("entrada")),
         tokens_saida=_inteiro(uso.get("saida")),
         tokens_pensamento=_inteiro(uso.get("pensamento")),
+        tokens_cache=_inteiro(uso.get("cache")),
+        anuncios=_inteiro(anuncios),
         segundos=max(0.0, float(segundos)),
         segundos_max=max(0.0, float(segundos)), ultimo_detalhe=detalhe,
         ultimo_em=agora)
@@ -190,6 +199,8 @@ def _gravar_uso(sf, *, dia: str, modelo: str, cadeia: str, resultado: str,
             "tokens_saida": AiUso.tokens_saida + novo.tokens_saida,
             "tokens_pensamento": (AiUso.tokens_pensamento
                                   + novo.tokens_pensamento),
+            "tokens_cache": AiUso.tokens_cache + novo.tokens_cache,
+            "anuncios": AiUso.anuncios + novo.anuncios,
             "segundos": AiUso.segundos + novo.segundos,
             "segundos_max": func.max(AiUso.segundos_max, novo.segundos_max),
             "ultimo_detalhe": func.coalesce(novo.ultimo_detalhe,
@@ -480,6 +491,8 @@ class ProviderPool:
                             or (lambda: datetime.now(timezone.utc)))
         self._last_call: dict[str, float] = {}
         self._disabled_until: dict[tuple[str, str], float] = {}
+        # falhas de sobrecarga seguidas, para o recuo crescer
+        self._seguidas: dict[tuple[str, str], int] = {}
 
     @property
     def cfg(self) -> Config:
@@ -545,19 +558,25 @@ class ProviderPool:
 
     def complete_json(self, chain: list[ModelSpec], system: str, user: str,
                       exclude=frozenset(),
-                      response_schema: dict | None = None) -> tuple:
+                      response_schema: dict | None = None,
+                      rotulo: str | None = None, anuncios: int = 0,
+                      max_saida: int | None = None) -> tuple:
         """Primeiro modelo da cadeia que responder JSON valido.
 
         `response_schema` e o schema JSON da resposta. Quem o aceita recebe a
         trava de verdade (`responseSchema` do Gemini); quem nao aceita recebe a
         mesma exigencia por instrucao no prompt, e a resposta e desembrulhada
         aqui. Schema de array devolve `list`, e nao `dict`.
+
+        `rotulo` (o perfil) e `anuncios` (o tamanho do lote) so servem ao
+        contador `ai_uso`. `max_saida` e o teto de tokens da resposta.
         """
         # por que cada modelo ficou de fora, para quem chama poder distinguir
         # "acabou a cota" de "o provedor recusou a chave"
         motivos: dict[str, tuple[str, str]] = {}
         ultima_malformada: MalformedResponse | None = None
         espera_lista = (response_schema or {}).get("type") == "array"
+        conta = {"rotulo": rotulo, "anuncios": anuncios}
         for spec in chain:
             backoff_key = (spec.chain_id, spec.name)
             if spec.name in exclude:
@@ -573,31 +592,43 @@ class ProviderPool:
                     motivos[spec.name] = ("cota", "cota do dia esgotada")
                     continue
                 self._respect_interval(spec)
+                # conta ANTES de chamar, e nao devolve em 503/timeout: o
+                # Google cobra essas chamadas do limite diario (medido)
                 self._count(spec)
             t0 = self._clock()
             try:
                 text, uso = self._call_gemini(spec, system, user,
-                                              response_schema)
+                                              response_schema, max_saida)
             except _QuotaExceeded as exc:
                 self._count(spec, burn_all=True)
                 self._falhou(spec, "cota_dia", t0,
-                             str(exc) or "cota do dia esgotada no provedor")
+                             str(exc) or "cota do dia esgotada no provedor",
+                             **conta)
                 motivos[spec.name] = ("cota", "cota do dia esgotada")
                 continue
             except _Transient as exc:
                 backoff_s, origem = _tempo_de_recuo(exc)
+                if exc.retry_after_s is None and exc.motivo in _SOBRECARGA:
+                    seguidas = self._seguidas.get(backoff_key, 0)
+                    self._seguidas[backoff_key] = seguidas + 1
+                    backoff_s = min(backoff_s * 2 ** min(seguidas, 10),
+                                    _BACKOFF_SOBRECARGA_MAX_S)
+                    origem = f"sobrecarga seguida {seguidas + 1}"
                 self._disabled_until[backoff_key] = self._clock() + backoff_s
                 self._falhou(spec, exc.motivo, t0, str(exc),
-                             recuo=f"recuo segundos={backoff_s:g} origem={origem}")
+                             recuo=f"recuo segundos={backoff_s:g} origem={origem}",
+                             **conta)
                 motivos[spec.name] = ("provedor", str(exc) or "erro no provedor")
                 continue
             except MalformedResponse as exc:
                 # Corpo HTTP 200 sem o envelope esperado tambem e falha deste
                 # modelo, nao motivo para impedir os seguintes de responder.
-                self._falhou(spec, exc.motivo, t0, str(exc), uso=exc.uso)
+                self._falhou(spec, exc.motivo, t0, str(exc), uso=exc.uso,
+                             **conta)
                 ultima_malformada = exc
                 motivos[spec.name] = ("provedor", str(exc))
                 continue
+            self._seguidas.pop(backoff_key, None)
             try:
                 data = _extract_json(text)
                 resultado = _desembrulhar(data) if espera_lista else data
@@ -611,10 +642,10 @@ class ProviderPool:
                     spec.name, f"{spec.name}: {exc} | finishReason="
                     f"{uso.get('fim') or '?'} | inicio: {inicio!r}", uso=uso)
                 self._falhou(spec, "malformada", t0, str(ultima_malformada),
-                             uso=uso)
+                             uso=uso, **conta)
                 motivos[spec.name] = ("provedor", str(ultima_malformada))
                 continue
-            self._anotar(spec, "ok", t0, uso=uso)
+            self._anotar(spec, "ok", t0, uso=uso, **conta)
             return resultado, spec.name
         # Preserva o contrato de quem chama: uma resposta paga mas invalida
         # conta como `MalformedResponse` somente depois de o pool inteiro
@@ -629,29 +660,35 @@ class ProviderPool:
         return (self._cfg.gemini_api_key,)
 
     def _anotar(self, spec: ModelSpec, resultado: str, t0: float, *,
-                uso: dict | None = None, detalhe: str | None = None) -> None:
+                uso: dict | None = None, detalhe: str | None = None,
+                rotulo: str | None = None, anuncios: int = 0) -> None:
         """Soma a chamada em `ai_uso`. Nunca derruba a chamada de IA."""
         try:
             _gravar_uso(self._sf, dia=dia_da_cota(spec.provider),
-                        modelo=spec.name, cadeia=spec.chain_id,
-                        resultado=resultado,
+                        modelo=spec.name,
+                        cadeia=(f"{spec.chain_id}/{rotulo}" if rotulo
+                                else spec.chain_id),
+                        anuncios=anuncios, resultado=resultado,
                         segundos=self._clock() - t0, uso=uso, detalhe=detalhe)
         except Exception as exc:  # noqa: BLE001 - contador e acessorio
             logger.warning("Contador de uso de IA falhou (%s): %s",
                            spec.name, type(exc).__name__)
 
     def _falhou(self, spec: ModelSpec, motivo: str, t0: float, detalhe: str,
-                *, uso: dict | None = None, recuo: str | None = None) -> None:
+                *, uso: dict | None = None, recuo: str | None = None,
+                rotulo: str | None = None, anuncios: int = 0) -> None:
         """Uma linha de log por falha, com o motivo, e a soma no contador."""
         segundos = self._clock() - t0
         detalhe = _limpar_detalhe(detalhe, self._segredos())
         logger.warning("Falha de IA: cadeia=%s modelo=%s motivo=%s em %.1f s: "
                        "%s%s", spec.chain_id, spec.name, motivo, segundos,
                        detalhe, f" | {recuo}" if recuo else "")
-        self._anotar(spec, motivo, t0, uso=uso, detalhe=detalhe)
+        self._anotar(spec, motivo, t0, uso=uso, detalhe=detalhe,
+                     rotulo=rotulo, anuncios=anuncios)
 
     def _call_gemini(self, spec: ModelSpec, system: str, user: str,
-                     schema: dict | None = None) -> tuple[str, dict]:
+                     schema: dict | None = None,
+                     max_saida: int | None = None) -> tuple[str, dict]:
         is_gemma = spec.name.startswith("gemma")
         text = f"{system}\n\n{user}" if is_gemma else user
         body: dict = {
@@ -665,6 +702,10 @@ class ProviderPool:
         if spec.pensamento:
             body["generationConfig"]["thinkingConfig"] = {
                 "thinkingLevel": spec.pensamento}
+        # O raciocinio sai do mesmo teto: com nivel acima de `minimal` ele
+        # cortaria resposta boa.
+        if max_saida and spec.pensamento in (None, "minimal"):
+            body["generationConfig"]["maxOutputTokens"] = max_saida
         # O Gemma nao tem instrucao de sistema: ela vai no proprio texto, acima.
         if not is_gemma:
             body["system_instruction"] = {"parts": [{"text": system}]}
@@ -737,7 +778,9 @@ def _uso_gemini(data) -> dict:
         return {}
     return {"entrada": _inteiro(meta.get("promptTokenCount")),
             "saida": _inteiro(meta.get("candidatesTokenCount")),
-            "pensamento": _inteiro(meta.get("thoughtsTokenCount"))}
+            "pensamento": _inteiro(meta.get("thoughtsTokenCount")),
+            # parte de `entrada` que o Google serviu do cache implicito
+            "cache": _inteiro(meta.get("cachedContentTokenCount"))}
 
 
 def pool_efetivo(sf, cfg: Config | None = None, **kw) -> ProviderPool:

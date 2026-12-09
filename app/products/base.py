@@ -228,8 +228,8 @@ class ProductProfile:
     # devolvidos como nomes de flag. Complementa o `defects` do LLM em vez de
     # substituí-lo, por dois motivos:
     #
-    # 1. `sanitize_for_prompt` corta a descrição em 700 caracteres, e o aviso de
-    #    defeito ("obs: face id off") costuma estar DEPOIS do corte.
+    # 1. O prompt corta o meio da descricao longa (sobram o comeco e o fim),
+    #    e o aviso de defeito ("obs: face id off") pode estar no trecho cortado.
     # 2. Sendo código puro, roda de novo em cada rescore de graça: melhorar uma
     #    regex corrige todo o histórico sem gastar cota (ADR 0001 da OLX).
     #

@@ -38,6 +38,11 @@ logger = logging.getLogger(__name__)
 # ciclo para falhar igual.
 MAX_ATTEMPTS = 4
 
+# Teto de tokens da resposta: folga de varias vezes sobre o maior JSON legitimo
+# (veiculo, com os trechos). Sem teto, o modelo em laco gerou 43.940 tokens
+# numa chamada so, em 75 s.
+_SAIDA_FIXA, _SAIDA_POR_ANUNCIO = 1024, 256
+
 # Campos comuns a todos os produtos (mesclados com os `extra_fields` do perfil)
 _COMMON_FIELDS = {
     # O id do Wallapop e STRING (o da OLX era inteiro): "1e0k2p3q4r5s" nao cabe
@@ -47,7 +52,6 @@ _COMMON_FIELDS = {
     "is_target": {"type": "boolean"},
     "condition": {"type": "string", "enum": CONDITIONS},
     "defects": {"type": "array", "items": {"type": "string"}},
-    "positives": {"type": "array", "items": {"type": "string"}},
     "inconsistencies": {"type": "array", "items": {"type": "string"}},
     "confidence": {"type": "number"},
 }
@@ -61,7 +65,6 @@ nada ao vendedor e ninguem confere, entao ele nao entra aqui. Texto que nao fala
 de conservacao = `unknown`, e `unknown` NAO e erro. \
 "pecas" = vendido para pecas / nao funciona. \
 `defects`: liste defeitos citados (pantalla rota, bateria degradada, no enciende...).
-- `positives`: pontos que agregam valor (factura, garantia, caja, accesorios...).
 - `confidence` (0 a 1): quao confiavel e a identificacao do modelo/configuracao \
 como um todo.
 - Registre em `inconsistencies` apenas CONTRADICAO de verdade: duas fontes que \
@@ -112,6 +115,19 @@ def sanitize_for_prompt(texto: str | None, limite: int = 700) -> str:
     # mas neutralizar custa nada e tira o modelo da ambiguidade.
     limpo = limpo.replace("###", "#")
     return limpo[:limite] + "…" if len(limpo) > limite else limpo
+
+
+def _cabeca_e_rabo(texto: str | None, limite: int) -> str:
+    """Corta o MEIO da descricao longa: defeito e % de bateria vem no fim.
+
+    Cinco setimos do limite ficam no comeco (500 de 700) e o resto no fim. Os
+    espacos do separador impedem que "##" e "#" se juntem em `###`.
+    """
+    limpo = sanitize_for_prompt(texto, len(texto or ""))
+    if len(limpo) <= limite:
+        return limpo
+    cabeca = limite * 5 // 7
+    return f"{limpo[:cabeca]} … {limpo[-(limite - cabeca):]}"
 
 
 def _tri(valor: bool | None) -> str:
@@ -168,7 +184,7 @@ def _ad_block(listing: Listing, limite_descricao: int = 700) -> str:
         if chave not in _CAMPOS_DE_ESTADO + _CAMPOS_DE_COORDENADA
         and _valor_do_attr(valor)
     )
-    desc = sanitize_for_prompt(listing.description, limite_descricao)
+    desc = _cabeca_e_rabo(listing.description, limite_descricao)
     return (
         f"### id={listing.id}\n"
         f"Titulo: {sanitize_for_prompt(listing.title, 200)}\n"
@@ -538,8 +554,8 @@ def derive(listing: Listing, analysis: Analysis,
         effective, evidence = dict(data), {}
 
     # As duas trilhas de sinal viram UMA lista. A do texto pega o que o prompt
-    # nao ve (a descricao e cortada em 700 caracteres antes de chegar a IA, e o
-    # "obs: face id no funciona" costuma estar depois do corte); a do LLM pega a
+    # nao ve (o meio da descricao longa e cortado antes de chegar a IA, e o
+    # "obs: face id no funciona" pode estar nele); a do LLM pega a
     # redacao criativa que a regex nao previu. Deduplicado, entao sinal achado
     # pelas duas desconta uma vez so.
     flags: list[str] = []
@@ -770,10 +786,14 @@ def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
         # A retentativa nao volta ao modelo que acabou de falhar: e a mesma
         # regra do fluxo anterior, agora unida sobre o lote.
         exclude = {a.last_provider for a in analises.values() if a.last_provider}
+        pedido = dict(
+            response_schema=extraction_schema(profile), rotulo=profile.key,
+            anuncios=len(vivos),
+            max_saida=_SAIDA_FIXA + _SAIDA_POR_ANUNCIO * len(vivos))
         try:
             results, model = pool.complete_json(
                 pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=exclude,
-                response_schema=extraction_schema(profile))
+                **pedido)
         except AllProvidersExhausted:
             if not exclude:
                 raise
@@ -785,7 +805,7 @@ def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
             logger.info("exclude cobriu os modelos vivos; repetindo sem exclude")
             results, model = pool.complete_json(
                 pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=frozenset(),
-                response_schema=extraction_schema(profile))
+                **pedido)
 
         if isinstance(results, dict):
             results = [results]

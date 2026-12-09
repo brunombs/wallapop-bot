@@ -622,7 +622,7 @@ class _PoolDoisModelos(FakePool):
         self.chain_analyze = ["A", "B"]
 
     def complete_json(self, chain, system, user, exclude=frozenset(),
-                      response_schema=None):
+                      response_schema=None, **_kw):
         from app.ai.providers import AllProvidersExhausted
         vivos = [m for m in chain if m not in exclude]
         self.calls.append({"exclude": set(exclude)})

@@ -498,6 +498,10 @@ class AiUso(Base):
     tokens_entrada: Mapped[int] = mapped_column(default=0)
     tokens_saida: Mapped[int] = mapped_column(default=0)
     tokens_pensamento: Mapped[int] = mapped_column(default=0)
+    # onda D: parte da entrada vinda do cache do Google, e quantos anuncios
+    # foram nas chamadas. `cadeia` passa a ser "analyze/<perfil>".
+    tokens_cache: Mapped[int] = mapped_column(default=0)
+    anuncios: Mapped[int] = mapped_column(default=0)
     segundos: Mapped[float] = mapped_column(default=0.0)
     # a chamada mais demorada do grupo: e o pior caso, e nao a media, que
     # decide o tempo limite sem cortar resposta (26/11/2026)

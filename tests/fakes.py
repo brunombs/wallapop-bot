@@ -143,9 +143,12 @@ class FakePool:
         self._quotas = quotas or []
 
     def complete_json(self, chain, system, user, exclude=frozenset(),
-                      response_schema=None):
+                      response_schema=None, rotulo=None, anuncios=0,
+                      max_saida=None):
         self.calls.append({"chain": list(chain), "exclude": set(exclude),
                            "user": user, "schema": response_schema,
+                           "rotulo": rotulo, "anuncios": anuncios,
+                           "max_saida": max_saida,
                            "ids": re.findall(r"### id=(\S+)", user)})
         result = self.responses.pop(0)
         if isinstance(result, Exception):

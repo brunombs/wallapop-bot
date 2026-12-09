@@ -263,7 +263,7 @@ pelo vendedor e PODEM estar errados: titulo e descricao mandam.
 - `variante` NAO repete a marca nem o modelo, e NUNCA e uma chave: escreva o \
 atributo ("grafito", "256gb"), jamais algo como "gen_sony_playstation_5_1tb".
 - O que ACOMPANHA a venda nao e `variante`: caja, factura, garantia, cargador e \
-"todos los accesorios" vao em `positives`. `variante` e o que o produto E.
+"todos los accesorios" ficam FORA dela. `variante` e o que o produto E.
 - RED FLAGS que voce DEVE procurar (em espanhol no anuncio): "no enciende", \
 "para piezas", "solo caja" (vende so a caixa), "replica"/"clon", cuenta o iCloud \
 bloqueado, IMEI reportado, "solo cambio"/"permuto" (so troca, nao vende), \
@@ -273,8 +273,7 @@ bloqueado, IMEI reportado, "solo cambio"/"permuto" (so troca, nao vende), \
 "limita_uso" = funciona com limitacao (um puerto falha, bateria dura pouco); \
 "nao_funciona" = no enciende, para piezas, bloqueado em conta que o vendedor \
 nao tem. Julgue so pelo que esta escrito, nao estime custo de conserto.
-- `defects`: liste com a palavra do vendedor. `positives`: factura, garantia, \
-caja, accesorios, precintado."""
+- `defects`: liste com a palavra do vendedor."""
 
 _EXTRA_FIELDS = {
     "marca": {"type": "string"},

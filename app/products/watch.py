@@ -346,9 +346,7 @@ com o que o anuncio diz e siga, o sistema decide.
 - SINAIS QUE DESVALORIZAM (em `defects`): pantalla rota/rajada, bateria degradada, \
 bloqueo de activacion/icloud, no enciende, mojado (mesmo sendo resistente, se o \
 vendedor declara dano por agua), "solo caja", "solo cambio", sin correa, sin \
-cargador.
-- `positives`: factura, garantia, AppleCare, caja, precintado, correas extras.
-- Registre em `inconsistencies` divergencias entre titulo, descricao e campos."""
+cargador."""
 
 _EXTRA_FIELDS = {
     "linha": {"type": "string", "enum": ["series", "ultra", "se", "unknown"]},

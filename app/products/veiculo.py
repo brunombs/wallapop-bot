@@ -127,7 +127,7 @@ _PROMPT_RULES = """\
 - `variante`: SOMENTE motorizacao e ano que o vendedor declarar, nesta ordem. Exemplos: "118i 2018", "116d 2017", "140i 2019". Se declarar so um dos dois, inclua somente esse. Se nao declarar nenhum, OMITA o campo.
 - NAO invente motorizacao nem ano. Titulo e descricao mandam; campos estruturados do Wallapop sao fracos e podem estar errados.
 - Cor, quilometragem, cambio, combustivel, numero de portas, carroceria, Pack M, Sport, LCI, equipamento e acabamento NAO entram em `variante`. Quilometragem e acabamento explicam dispersao residual de cerca de 11%, mas coloca-los na chave fragmentaria os comparaveis.
-- O que acompanha a venda (llaves, libro de mantenimiento, historial, factura, ruedas extra) vai em `positives`, nunca em `variante`.
+- O que acompanha a venda (llaves, libro de mantenimiento, historial, factura, ruedas extra) NAO entra em `variante` nem em outro campo.
 - FATOS (carro ou moto). Em cada campo `trecho_*`, copie do titulo ou da descricao o pedaco EXATO, curto, que afirma o fato. OMITA o campo se o anuncio nao afirmar: silencio nao e "nao".
   `trecho_importado`: veiculo importado de outro pais. "nacional" e "no importado" NAO.
   `trecho_volante_direita`: volante a direita ou carro ingles. Vendedor que fala ingles NAO.

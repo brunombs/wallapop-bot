@@ -363,8 +363,6 @@ ou "en la trasera"), porque valem coisas diferentes.
 "altavoz bajo".
   * Aparelho molhado, oxidado, que no enciende, ou vendido para piezas.
   * "solo caja" (vende so a caixa), "replica"/"clon", "solo cambio" (so troca).
-- `positives`: factura, garantia Apple ou AppleCare ativa, caja e acessorios, \
-precintado, bateria recem-trocada em servico oficial.
 - Registre em `inconsistencies` divergencias entre titulo, descricao e campos \
 estruturados (ex: titulo "13 Pro" mas campo diz "13")."""
 

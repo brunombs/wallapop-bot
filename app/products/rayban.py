@@ -386,13 +386,10 @@ pela data nem pelo preco: se o anuncio nao diz, OMITA o campo.
 degradada, no enciende/no conecta, mojado, sin estuche de carga, "solo caja", \
 "solo cambio". REPLICA e praga nesta categoria: qualquer mencao a replica, copia, \
 1:1, "tipo ray-ban" e `is_target` false.
-- `positives`: factura, garantia, caja completa, estuche de carga, precintado, \
-lentes extra.
 - `defects`: copie com a palavra do vendedor se faltar o estojo de carga ("sin \
 estuche", "solo las gafas"), se o estojo nao carrega, se a lente esta rayada ou rota, \
 se a patilla/bisagra esta rota, se camara, audio, microfono ou bluetooth falham e se \
-as lentes sao graduadas.
-- Registre em `inconsistencies` divergencias entre titulo, descricao e campos."""
+as lentes sao graduadas."""
 
 _EXTRA_FIELDS = {
     "geracao": {"type": "integer"},

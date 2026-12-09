@@ -439,8 +439,6 @@ enciende, pantalla rota/manchada, placa danada, mojado/oxidado, para piezas, \
 bateria com "servicio recomendado" ou muitos ciclos ("battery_cycles" se citado), \
 icloud/bloqueo de activacion, "solo caja", "solo cambio", teclado ou trackpad \
 com fallo, carcasa golpeada.
-- `positives`: factura, garantia, AppleCare, caja, precintado, ciclos baixos de \
-bateria, cargador original.
 - `battery_cycles`: numero de ciclos se citado. `screen_inches`: 13/14/15/16 se \
 citado. Omita o que nao souber; NAO invente."""
 
