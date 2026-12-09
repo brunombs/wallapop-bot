@@ -33,7 +33,10 @@ logger = logging.getLogger(__name__)
 # todos no mesmo ciclo. Sem este limite, o anuncio que ficou de fora do
 # orcamento esperaria para sempre, calado: analisar so com titulo e preco e
 # pior que analisar com detalhe, e MUITO melhor que nunca analisar.
-ESPERA_POR_DETALHE_MIN = 15
+# Poucos minutos bastam: a incremental e a completa so detalham o anuncio
+# CRIADO, na mesma volta que o criou (~90 s com 20 detalhes). Passada a volta
+# o detalhe nao vem mais, e esperar 15 min so atrasava o alerta.
+ESPERA_POR_DETALHE_MIN = 3
 
 # Teto de analises que o repontuador acorda por ciclo (ver
 # `repontuar_pendentes`). A repontuacao nao gasta cota nenhuma, mas o ciclo do
@@ -509,6 +512,37 @@ def notificar_vinculo_novo(sf, listing_id: str, search_id: int,
         enqueue(session, listing, analysis, reason="new", search=search)
         session.commit()
         return True
+
+
+def reavaliar_anuncio(sf, listing_id: str, enqueue=None) -> int:
+    """Reserva que caiu, ou anuncio que voltou do gone com retrato.
+
+    O portao calou na hora da analise por um estado que depois mudou, e nada
+    voltava a pergunta. Reaplica o `should_notify` em toda busca vinculada.
+    Par que ja tem alerta vivo ou enviado fica de fora: aqui o gatilho e a
+    mudanca de estado, nao um fato novo que justifique falar de novo.
+    """
+    if enqueue is None:
+        from app.telegram import enqueue_alert as enqueue
+    with sf() as session:
+        analysis = _ultima_concluida(session, listing_id)
+        listing = session.get(Listing, listing_id)
+        if analysis is None or listing is None:
+            return 0
+        n = 0
+        for search in buscas_vinculadas(session, listing_id):
+            if not _analise_pode_notificar_busca(session, analysis, search):
+                continue
+            ja = session.execute(select(Notification.status).where(
+                Notification.listing_id == listing_id,
+                Notification.search_id == search.id)).scalars().first()
+            if ja not in (None, "filtered", "failed"):
+                continue
+            if should_notify(session, listing, search, analysis):
+                enqueue(session, listing, analysis, reason="new", search=search)
+                n += 1
+        session.commit()
+        return n
 
 
 def veredito_em_sql(analise):

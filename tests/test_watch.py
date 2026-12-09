@@ -1124,7 +1124,7 @@ class TestGeracaoOmitidaPelaIA:
             (None, "apple watch series 9 ultra"),
             # Numero que nao e geracao.
             (None, "apple watch 2 correas de regalo"),
-            (None, "apple watch 46mm negro"),
+            # (A12: "apple watch 46mm negro" sem geracao agora vira Series 10)
             # So os campos do formulario dizem: nao vale.
             (None, "reloj apple impecable"),
         ],
@@ -1146,3 +1146,31 @@ class TestGeracaoOmitidaPelaIA:
 
     def test_prompt_manda_preencher_a_geracao_escrita(self):
         assert "PREENCHA" in _PROMPT_RULES
+
+
+class TestCaixa46SemGeracao:
+    """A12 (09/12/2026): 46 mm so existe do Series 10 em diante."""
+
+    def test_46mm_sozinho_vira_series_10(self):
+        eff, _ev = WATCH.corroborate({"linha": None, "geracao": None},
+                                     "apple watch 46 mm", "")
+        variante, _fb, _ass = WATCH.build_keys(eff)
+        assert variante.startswith("watch_series_10_46")
+
+    @pytest.mark.parametrize("texto", [
+        "apple watch con correa de 46 mm",
+        "apple watch 44mm correa 46 mm",
+    ])
+    def test_correa_ou_outra_caixa_nao_conta(self, texto):
+        eff, _ev = WATCH.corroborate({"linha": None, "geracao": None}, texto, "")
+        assert WATCH.build_keys(eff)[0] is None
+
+    def test_ultra_46mm_nao_vira_series(self):
+        eff, _ev = WATCH.corroborate({"linha": None, "geracao": None},
+                                     "apple watch ultra 46mm", "")
+        assert not (WATCH.build_keys(eff)[0] or "").startswith("watch_series")
+
+    def test_series_9_46mm_segue_fora(self):
+        eff, _ev = WATCH.corroborate({"linha": None, "geracao": None},
+                                     "apple watch series 9 46mm", "")
+        assert WATCH.build_keys(eff)[0] is None

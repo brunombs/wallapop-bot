@@ -386,3 +386,36 @@ def test_cursor_vencido_avisa_ops(sf, cfg):
     with sf() as s:
         ops = s.query(Notification).filter_by(reason="ops").one()
         assert "recomecando" in ops.text or "recomecar" in ops.text
+
+
+def test_completa_bloqueio_no_detalhe_nao_perde_vinculo_nem_detalhe_baixado(sf, cfg):
+    import pytest
+    from app.wallapop.client import WallapopBlocked
+
+    class _BloqueiaNoSegundo(FakeWallapopClient):
+        def item_detail(self, item_id):
+            self.detail_calls.append(item_id)
+            if len(self.detail_calls) == 2:
+                raise WallapopBlocked("HTTP 403")
+            return self.details[item_id]
+
+    with sf() as s:
+        primeira = make_search(s)
+        listing = make_listing(
+            s, primeira, id="compartilhado", seller_id="v1")
+        s.add(Analysis(
+            listing_id=listing.id, trigger="new", status="done", score=90))
+        segunda = make_search(s, baseline_done=True)
+        segunda_id = segunda.id
+        s.commit()
+
+    client = _BloqueiaNoSegundo(
+        pages=[[item("n1"), item("n2"),
+                item("compartilhado", user_id="v1")]],
+        details={"n1": detail("n1"), "n2": detail("n2")})
+    with pytest.raises(WallapopBlocked):
+        run_full_sweep(sf, client, segunda_id, cfg)
+    with sf() as s:
+        assert s.query(Notification).filter_by(
+            listing_id="compartilhado", search_id=segunda_id).count() == 1
+        assert s.get(Listing, "n1").detail_fetched is True

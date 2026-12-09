@@ -230,8 +230,11 @@ def _build_keys(data: dict):
     model = _normalize_model(data.get("model"))
     if model is None:
         return None, None, []
-    if (data.get(_STORAGE_CONFLICT)
-            or _storage_acima_do_catalogo(data) is not None):
+    if data.get(_STORAGE_CONFLICT):
+        # Duas capacidades declaradas: a capacidade e duvida, o modelo nao.
+        # A chave grossa segue servindo a mediana e as listas `modelo*`.
+        return None, model, []
+    if _storage_acima_do_catalogo(data) is not None:
         return None, None, []
     assumed: list[str] = []
     storage = _snap_storage(_to_int(data.get("storage_gb")))

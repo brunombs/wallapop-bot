@@ -649,3 +649,47 @@ def test_conta_apagada_nao_avisa(sf):
         enqueue_alert(s, listing, analise, "new", search)
         s.flush()
         assert s.query(Notification).count() == 0
+
+
+class _RespRecusa:
+    def __init__(self, data):
+        self._d = data
+        self.status_code = 200
+
+    def json(self):
+        return self._d
+
+
+class _HttpRecusa:
+    """Recusa (400) tudo para o chat '-ruim'; aceita o resto."""
+
+    def __init__(self):
+        self.enviados = []
+
+    def post(self, url, json):
+        if json.get("chat_id") == "-ruim":
+            return _RespRecusa({"ok": False, "error_code": 400,
+                                "description": "Bad Request: not enough rights"})
+        self.enviados.append(json)
+        return _RespRecusa({"ok": True, "result": {"message_id": 1}})
+
+
+def test_mensagens_recusadas_desistem_e_nao_seguram_o_alerta_novo(sf):
+    with sf() as s:
+        set_setting(s, "telegram_token", "t")
+        set_setting(s, "error_chat_id", "-ops")
+        for _ in range(5):
+            s.add(Notification(chat_id="-ruim", reason="new", text="x",
+                               status="pending", score=95))
+        s.add(Notification(chat_id="-bom", reason="new", text="alerta novo",
+                           status="pending", score=80))
+        s.commit()
+    sender = TelegramSender(sf, http=_HttpRecusa(), sleep=lambda s: None)
+    for _ in range(10):
+        sender.step()
+    with sf() as s:
+        assert s.query(Notification).filter_by(chat_id="-bom").one().status == "sent"
+        ruins = s.query(Notification).filter_by(chat_id="-ruim").all()
+        assert [n.status for n in ruins] == ["failed"] * 5
+        assert all(n.attempts == 3 for n in ruins)
+        assert s.query(Notification).filter_by(reason="ops", chat_id="-ops").count() >= 1

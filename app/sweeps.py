@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.analyze import (
     PriceDropWork, finish_price_drops, notificar_vinculo_novo, prepare_price_drop,
-    veredito_em_sql,
+    reavaliar_anuncio, veredito_em_sql,
 )
 from app.config import Config
 from app.db import utcnow
@@ -315,6 +315,7 @@ def upsert_listing(session: Session, search: Search,
                    item: dict, *, enqueue_analysis: bool = True,
                    analysis_trigger: str = "new",
                    baseline_origin: bool = False,
+                   reavaliar: list[str] | None = None,
                    ) -> tuple[Listing, bool, float | None, bool]:
     """Grava o anuncio (global) e o vinculo com a busca que o viu.
 
@@ -364,6 +365,7 @@ def upsert_listing(session: Session, search: Search,
             juntos = {**_attrs_gravados(listing), **novos}
             if juntos != _attrs_gravados(listing):
                 listing.attrs = json.dumps(juntos, ensure_ascii=False)
+        reservado_antes = listing.reserved
         listing.reserved = item["reserved"]
         # Envio e reavaliado a cada varredura (o vendedor pode liga-lo ou
         # desliga-lo depois de publicar, e valores gravados por leitura antiga
@@ -373,6 +375,12 @@ def upsert_listing(session: Session, search: Search,
         if listing.status == "gone":
             listing.status = "active"
             ressuscitou = True
+        if reavaliar is not None and (
+                (reservado_antes and not item["reserved"])
+                or (ressuscitou and _tem_retrato(session, listing.id))):
+            # O portao calou na hora da analise por um estado que mudou
+            # (reserva, gone): quem chama reavalia depois do commit da pagina.
+            reavaliar.append(listing.id)
     vinculo_novo = _garante_vinculo(
         session, listing.id, search.id, baseline_origin=baseline_origin)
     if not enqueue_analysis or criado:
@@ -491,6 +499,31 @@ def _fetch_detail_safe(client, listing_id: str) -> dict | None:
         return None
 
 
+def _busca_e_aplica_detalhes(sf, client, cfg: Config, ids: list[str],
+                             drop_threshold: float, heartbeat) -> int:
+    """Um detalhe por vez, cada um na propria transacao.
+
+    A IA (outro laco) ve o detalhe assim que ele chega, e um bloqueio no meio
+    nao joga fora o que ja veio: WallapopBlocked sobe depois de gravado tudo
+    que chegou antes dele. Devolve quantas quedas de preco os detalhes
+    revelaram. Batida POR DETALHE: com a API lenta, 20 detalhes sozinhos
+    passam dos 600 s do watchdog.
+    """
+    quedas = 0
+    for listing_id in ids:
+        det = _fetch_detail_safe(client, listing_id)
+        _bate(heartbeat)
+        if det is None:
+            continue
+        works: list[PriceDropWork] = []
+        with sf() as s:
+            quedas += _aplica_detalhes(
+                s, cfg, {listing_id: det}, drop_threshold, works)
+            s.commit()
+        quedas += finish_price_drops(sf, cfg, works)
+    return quedas
+
+
 def run_baseline(sf, client, search_id: int, cfg: Config,
                  heartbeat=None) -> SweepResult:
     """Varre o acervo em silencio e SO fecha quando chega ao fim de verdade.
@@ -566,29 +599,39 @@ def _notifica_vinculos_existentes(sf, search_id: int,
 
 def run_incremental(sf, client, search_id: int, cfg: Config,
                     heartbeat=None) -> list[str]:
+    """Le o topo do feed em TODA volta; a continuacao entra so quando sobra.
+
+    O topo e o alerta e nunca espera. Atras dele fica uma pilha de horizontes
+    (a pagina onde uma rajada de novidade ficou por ler, mais nova primeiro):
+    cada volta com folga de teto drena uma pagina do horizonte mais novo. A
+    rajada de agora nao descarta o horizonte de uma rajada anterior, empilha.
+    """
+    agora = utcnow()
     with sf() as s:
         search = s.get(Search, search_id)
         params = _params_da_busca(search, incremental=True)
         drop_threshold = search.price_drop_pct
-        continuation, proxima_origem = _cursor_incremental(search)
+        horizontes = _horizontes_incrementais(search, agora)
     new_ids: list[str] = []
     known_streak = 0
     details_left = cfg.detail_budget_per_cycle
     pages = 0
-    origem = (proxima_origem if continuation and cfg.max_pages == 1 else "topo")
+    origem = "topo"
     while pages < cfg.max_pages:
-        token_lido = continuation if origem == "continuacao" else None
+        token_lido = horizontes[0]["token"] if origem == "continuacao" else None
         items, next_page = client.search_page(params, token_lido)
         pages += 1
         to_fetch: list[str] = []
         vinculos_para_notificar: list[str] = []
+        reavaliar_ids: list[str] = []
         works: list[PriceDropWork] = []
         topo_encerrado = False
+        novos_na_pagina = 0
         with sf() as s:
             search = s.get(Search, search_id)
             for it in items:
                 listing, criado, prev_price, vinculo_novo = upsert_listing(
-                    s, search, it)
+                    s, search, it, reavaliar=reavaliar_ids)
                 if not criado:
                     # A queda vista aqui vale tanto quanto a que a completa ve,
                     # e chega antes: a incremental roda a cada ~30 min, a
@@ -600,6 +643,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
                     # Novo para esta busca, mesmo que o anuncio ja fosse
                     # conhecido por outra: o streak recomeca aqui.
                     known_streak = 0
+                    novos_na_pagina += 1
                     new_ids.append(listing.id)
                     if criado:
                         # A fila decide ANTES do detalhe: quem nasce fora do
@@ -621,70 +665,80 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
                             and known_streak >= _STOP_AFTER_KNOWN):
                         topo_encerrado = True
             if origem == "continuacao":
-                continuation = next_page
-                proxima_origem = "topo"
-            elif continuation is not None:
-                # A leitura do topo nunca substitui nem apaga o horizonte que
-                # uma rodada anterior ainda esta drenando.
-                proxima_origem = "continuacao"
-            elif not topo_encerrado:
-                continuation = next_page
-                proxima_origem = "continuacao"
-            if continuation is None:
-                search.incremental_sweep_cursor = None
-            else:
-                _grava_cursor_incremental(search, continuation, proxima_origem)
+                if next_page:
+                    horizontes[0]["token"] = next_page
+                else:
+                    horizontes.pop(0)
+            elif not topo_encerrado and next_page:
+                # Topo aberto so por destaques (bump) com horizonte pendente
+                # nao empilha: nao ha novidade nova atras dele para ler.
+                if not horizontes or novos_na_pagina > 0:
+                    horizontes.insert(0, {"token": next_page,
+                                          "desde": utcnow().isoformat()})
+            if len(horizontes) > MAX_HORIZONTES_INCREMENTAIS:
+                log.info("busca %s: %d horizontes pendentes, o mais velho sai "
+                         "(a completa do dia cobre)", search_id,
+                         len(horizontes))
+            _grava_horizontes_incrementais(search, horizontes)
             search.last_incremental_at = utcnow()
             s.commit()
+        del horizontes[MAX_HORIZONTES_INCREMENTAIS:]
         finish_price_drops(sf, cfg, works)
-        fetched: dict[str, dict] = {}
-        for listing_id in to_fetch:
-            det = _fetch_detail_safe(client, listing_id)
-            if det is not None:
-                fetched[listing_id] = det
-            # Batida POR DETALHE, e nao so por pagina: cabem ate 20 detalhes
-            # entre duas paginas, e com a API lenta eles sozinhos passam dos
-            # 600 s do watchdog, que entao mata o processo em ciclo.
-            _bate(heartbeat)
-        if fetched:
-            works = []
-            with sf() as s:
-                _aplica_detalhes(s, cfg, fetched, drop_threshold, works)
-                s.commit()
-            finish_price_drops(sf, cfg, works)
+        # Vinculos ANTES dos detalhes: um bloqueio no meio dos detalhes sobe
+        # como excecao, e o alerta de vinculo novo ja nao pode se perder.
         _notifica_vinculos_existentes(
             sf, search_id, vinculos_para_notificar)
+        for listing_id in dict.fromkeys(reavaliar_ids):
+            reavaliar_anuncio(sf, listing_id)
+        _busca_e_aplica_detalhes(sf, client, cfg, to_fetch, drop_threshold,
+                                 heartbeat)
         _bate(heartbeat)
-        if origem == "topo":
-            if topo_encerrado and continuation is None:
-                break
-            if continuation is None:
-                break
-            origem = "continuacao"
-        elif continuation is None:
+        if not horizontes:
             break
+        origem = "continuacao"
     return new_ids
 
 
-def _cursor_incremental(search: Search) -> tuple[str | None, str]:
-    """Devolve (token pendente, proxima origem), tolerando estado antigo ruim."""
+# Quantas rajadas de novidade a incremental guarda para drenar depois. Alem
+# disso o mais velho sai: o que ele ainda esconde a varredura completa do dia
+# encontra.
+MAX_HORIZONTES_INCREMENTAIS = 3
+
+
+def _horizontes_incrementais(search: Search, agora: datetime) -> list[dict]:
+    """Pilha de horizontes pendentes (mais novo primeiro), tolerando lixo.
+
+    Formato novo: {"horizontes": [{"token", "desde"}, ...]}. Formato antigo
+    ({"token", "proxima_origem"}) vira um horizonte so. Token de paginacao
+    vence, entao horizonte com mais de VALIDADE_DO_CURSOR_H e descartado.
+    """
     if not search.incremental_sweep_cursor:
-        return None, "topo"
+        return []
     try:
         dados = json.loads(search.incremental_sweep_cursor)
-        token = dados.get("token")
-        origem = dados.get("proxima_origem")
-    except (ValueError, TypeError, AttributeError):
-        return None, "topo"
-    if not token or origem not in ("topo", "continuacao"):
-        return None, "topo"
-    return token, origem
+        if "horizontes" in dados:
+            brutos = dados["horizontes"]
+        elif dados.get("token"):
+            brutos = [{"token": dados["token"], "desde": agora.isoformat()}]
+        else:
+            return []
+        limite = agora - timedelta(hours=VALIDADE_DO_CURSOR_H)
+        horizontes = []
+        for h in brutos:
+            if h.get("token") and datetime.fromisoformat(h["desde"]) >= limite:
+                horizontes.append({"token": h["token"], "desde": h["desde"]})
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return []
+    return horizontes[:MAX_HORIZONTES_INCREMENTAIS]
 
 
-def _grava_cursor_incremental(search: Search, token: str,
-                              proxima_origem: str) -> None:
+def _grava_horizontes_incrementais(search: Search,
+                                   horizontes: list[dict]) -> None:
+    if not horizontes:
+        search.incremental_sweep_cursor = None
+        return
     search.incremental_sweep_cursor = json.dumps(
-        {"token": token, "proxima_origem": proxima_origem})
+        {"horizontes": horizontes[:MAX_HORIZONTES_INCREMENTAIS]})
 
 
 def _coberto_por_busca_ativa(session: Session, listing_id: str) -> bool:
@@ -782,6 +836,7 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
         to_fetch: list[str] = []
         vinculos_para_notificar: list[str] = []
         rebuscar: list[str] = []
+        reavaliar_ids: list[str] = []
         works: list[PriceDropWork] = []
         with sf() as s:
             search = s.get(Search, search_id)
@@ -789,7 +844,7 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
                 _registra_total_remoto(search, next_page)
             for it in items:
                 listing, criado, prev_price, vinculo_novo = upsert_listing(
-                    s, search, it)
+                    s, search, it, reavaliar=reavaliar_ids)
                 seen.add(listing.id)
                 if criado:
                     result.new += 1
@@ -817,24 +872,13 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config,
                 to_fetch.append(listing_id)
             s.commit()
         result.drops += finish_price_drops(sf, cfg, works)
-        fetched: dict[str, dict] = {}
-        for listing_id in to_fetch:
-            det = _fetch_detail_safe(client, listing_id)
-            if det is not None:
-                fetched[listing_id] = det
-            # Batida POR DETALHE, e nao so por pagina: cabem ate 20 detalhes
-            # entre duas paginas, e com a API lenta eles sozinhos passam dos
-            # 600 s do watchdog, que entao mata o processo em ciclo.
-            _bate(heartbeat)
-        if fetched:
-            works = []
-            with sf() as s:
-                result.drops += _aplica_detalhes(
-                    s, cfg, fetched, drop_threshold, works)
-                s.commit()
-            result.drops += finish_price_drops(sf, cfg, works)
+        # Vinculos ANTES dos detalhes (ver run_incremental).
         _notifica_vinculos_existentes(
             sf, search_id, vinculos_para_notificar)
+        for listing_id in dict.fromkeys(reavaliar_ids):
+            reavaliar_anuncio(sf, listing_id)
+        result.drops += _busca_e_aplica_detalhes(
+            sf, client, cfg, to_fetch, drop_threshold, heartbeat)
         with sf() as s:
             # Pagina vazia com `next_page` NAO e o fim (ver a baseline): fechar
             # aqui marcaria como vendido o que esta nas paginas seguintes.

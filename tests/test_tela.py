@@ -153,6 +153,44 @@ def test_o_resto_passa(texto):
     assert problema_de_tela(texto) is None
 
 
+# D4 (09/12/2026): tela trocada NA APPLE e original, nao cala.
+TROCA_NA_APPLE = [
+    "Pantalla cambiada en Apple, tengo factura",
+    "Cambio de pantalla hecho en el SAT oficial de Apple",
+    "Pantalla reemplazada por Apple en garantía",
+    "pantalla nueva puesta en la Apple Store",
+]
+
+# ...mas so a troca: dano, peca nao original e outra peca continuam calando.
+TROCA_QUE_CALA = [
+    "Pantalla cambiada (genérica). Batería cambiada en Apple",
+    "Pantalla rota, la llevo a Apple",
+    "hay que cambiar la pantalla en Apple",
+    "pantalla cambiada en Apple pero no es original",
+    "cambiada en Apple la pantalla rota",
+]
+
+
+@pytest.mark.parametrize("texto", TROCA_NA_APPLE)
+def test_troca_feita_na_apple_passa(texto):
+    assert problema_de_tela(texto) is None
+
+
+@pytest.mark.parametrize("texto", TROCA_QUE_CALA)
+def test_troca_que_continua_calando(texto):
+    assert problema_de_tela(texto) is not None
+
+
+def test_troca_na_apple_no_titulo_vale_para_a_descricao():
+    assert problema_de_tela("iPhone 14", "Pantalla cambiada en Apple con factura",
+                            "pantalla cambiada") is None
+
+
+def test_dano_na_apple_nunca_e_desculpado():
+    assert problema_de_tela("iPhone", "cambiada en Apple la pantalla",
+                            "pantalla rota") is not None
+
+
 def _cenario(preco=100.0, teto=550, descricao="", perfil="iphone", extracted=None):
     search = Search(name="alvo", url="u", api_params="{}", min_score=70,
                     teto_eur=teto, margem_pct=10, variantes_permitidas="",

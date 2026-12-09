@@ -39,6 +39,11 @@ FALHAS_DE_TOPICO = (
     "topic_deleted",
 )
 
+# Pedido que o Telegram recusa (400/403) e repetido igual, recusa igual: depois
+# desse numero de tentativas a linha desiste em vez de girar para sempre.
+MAX_TENTATIVAS_RECUSADAS = 3
+_CODIGOS_DE_RECUSA = (400, 403)
+
 # Destino de chat removido ou inacessivel nao se recupera com espera. As frases
 # sao as respostas especificas do Bot API, mantidas separadas das falhas de
 # topico porque um topico fechado ainda merece o alarme proprio abaixo.
@@ -454,7 +459,7 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     chat_id, topic_id = resolve_route(session, search)
     if not chat_id:
         # Linha sem destino não tem como ser entregue: ela só entupiria a fila
-        # e queimaria as 5 tentativas por anúncio. Quando o chat for
+        # e queimaria as tentativas por anúncio. Quando o chat for
         # configurado no painel, o próximo gatilho deste par enfileira normal.
         log.info("Sem chat de destino p/ busca %s — alerta nao enfileirado",
                  search.id)
@@ -479,6 +484,11 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     # Aqui, e nao nos quatro chamadores: e o ponto unico por onde todo alerta
     # passa.
     if _irma_ja_avisou(session, listing, search, existing):
+        return
+    if existing is not None and existing.status == "sent" and not realert:
+        # Ja avisado: so a queda de preco real (`realert=True`, com o cabecalho
+        # de queda) volta a falar. Repontuacao, novo retrato ou reserva que
+        # caiu nao reenviam como "novo" (09/12/2026).
         return
     if erro_vendedor == "not_found" and existing is None:
         # Conta apagada (07/12/2026): o anuncio morreu junto ou e golpe que o
@@ -647,7 +657,10 @@ class TelegramSender(threading.Thread):
             ids = s.execute(
                 select(Notification.id)
                 .where(Notification.status == "pending")
-                .order_by(Notification.score.desc().nullslast(),
+                # Quem ja falhou vai para o fim: linha envenenada nao segura o
+                # alerta novo.
+                .order_by(Notification.attempts,
+                          Notification.score.desc().nullslast(),
                           Notification.created_at)
                 .limit(5)).scalars().all()
         sent = 0
@@ -683,6 +696,18 @@ class TelegramSender(threading.Thread):
                                 self._alarme_de_topico(s, row)
                             elif _falha_e_permanente_de_chat(erro):
                                 row.status = "failed"
+                            elif (data.get("error_code") in _CODIGOS_DE_RECUSA
+                                  and row.attempts >= MAX_TENTATIVAS_RECUSADAS):
+                                # Pedido que o Telegram recusa (400/403): esperar
+                                # nao conserta. Sem teto a linha voltava a cada
+                                # volta e, com score alto, segurava o alerta novo.
+                                row.status = "failed"
+                                if row.reason != "ops":
+                                    # Linha de ops sem aviso, para nao fazer laco.
+                                    notify_ops(
+                                        s, f"Telegram recusou "
+                                        f"{MAX_TENTATIVAS_RECUSADAS} vezes o "
+                                        f"alerta {row.id} ({erro}); desisti dele.")
                             else:
                                 row.status = "pending"
                         transition = (row.id, row.status, row.seller_error_kind,

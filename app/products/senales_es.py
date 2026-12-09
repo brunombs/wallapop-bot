@@ -39,10 +39,14 @@ from typing import Callable, Sequence
 # Vale para iPhone e iPad como está. O MacBook tem régua própria (lá a tela
 # trincada condena) e por isso não importa esta.
 GRAVE_RX = re.compile(
-    r"icloud|cuenta\s*(de\s*)?apple|bloqueo\s*de\s*activaci[óo]n|activaci[óo]n\s*bloquead"
+    r"icloud|cuenta\s*(de\s*)?apple|(?<!sin )bloqueo\s*de\s*activaci[óo]n|activaci[óo]n\s*bloquead"
     r"|no\s*tengo\s*la\s*(cuenta|contrase[ñn]a)"
-    r"|imei\s*(bloquead|reportad|sucio)|reportad[oa]|denunciad"
-    r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|robad|sustra[íi]d"
+    # `\brobad`: "comprobado"/"probado" nao sao robo. `reportad` solto pegava
+    # "bloqueado y reportado" de aviso de golpe; so vale ligado ao aparelho.
+    r"|imei\s*(bloquead|reportad|sucio)"
+    r"|(?:imei|m[óo]vil|tel[ée]fono|iphone|equipo)\s+(?:est[áa]\s+|fue\s+|ha\s+sido\s+)?reportad[oa]"
+    r"|denunciad"
+    r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|\brobad|sustra[íi]d"
     r"|no\s*(enciende|arranca|da\s*imagen)"
     r"|para\s*piezas|solo\s*piezas|despiece"
     # NÚMERO e ACENTO não mudam a classe do defeito, e esta linha é a
@@ -84,15 +88,18 @@ JANELA_NEGACAO = 25
 SINAIS: dict[str, tuple[tuple["re.Pattern[str]", bool], ...]] = {
     "icloud_bloqueado": (
         (re.compile(
-            r"icloud\s*(bloquead|con\s*cuenta)|bloqueo\s*de\s*activaci[óo]n"
+            r"icloud\s*(bloquead|con\s*cuenta)"
             r"|cuenta\s*(del\s*)?(due[ñn]o\s*)?anterior"
             r"|no\s*(tengo|s[ée])\s*la\s*contrase[ñn]a"
         ), False),
+        # "sin bloqueo de activacion" e argumento de venda: aqui com guarda.
+        (re.compile(r"bloqueo\s*de\s*activaci[óo]n"), True),
     ),
     "imei_bloqueado": (
         (re.compile(
-            r"imei\s*(bloquead|reportad|sucio)|con\s*informe|reportad[oa]"
-            r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|robad|sustra[íi]d"
+            r"imei\s*(bloquead|reportad|sucio)|con\s*informe"
+            r"|(?:imei|m[óo]vil|tel[ée]fono|iphone|equipo)\s+(?:est[áa]\s+|fue\s+|ha\s+sido\s+)?reportad[oa]"
+            r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|\brobad|sustra[íi]d"
             r"|solo\s*(funciona\s*)?(con\s*)?sim\s*(extranjer|de\s*fuera|american)"
         ), True),
     ),

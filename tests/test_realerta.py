@@ -423,3 +423,35 @@ def test_run_full_sweep_realerta_com_scorer_real(sf, cfg):
         assert "PRECO CAIU" in n.text
         assert n.price_at == 320.0
         assert n.score == 84
+
+
+def test_repontuacao_nao_reenvia_alerta_ja_enviado_quando_preco_mudou(sf, cfg):
+    """Repontuar (sem queda real) nao reabre alerta ja enviado como novo."""
+    import json as _json
+    from app.ai.analyze import repontuar_pendentes
+    with sf() as s:
+        search = make_search(s, profile_key="iphone")
+        lst = make_listing(s, search, detail_fetched=True, price=250.0)
+        s.add(Analysis(listing_id=lst.id, trigger="new", price_at=250.0,
+                       profile_key="iphone", status="done", is_product=True,
+                       score=None, ref_kind="none", score_version=SCORE_VERSION,
+                       scored_at=utcnow() - timedelta(hours=7),
+                       extracted=_json.dumps({"is_target": True, "confidence": 1.0,
+                                              "model": "iphone 13 pro",
+                                              "storage_gb": 128})))
+        s.flush()
+        s.add(Notification(listing_id=lst.id, search_id=search.id, chat_id="-1",
+                           reason="new", text="x", status="sent", price_at=250.0))
+        lst.price = 255.0
+        s.commit()
+
+    def pontuar(s, cfg, listing, analysis):
+        analysis.score = 90
+        analysis.score_version = SCORE_VERSION
+        analysis.scored_at = utcnow()
+
+    repontuar_pendentes(sf, cfg, pontuar=pontuar)
+    with sf() as s:
+        notif = s.query(Notification).one()
+        assert notif.status == "sent"
+        assert notif.price_at == 250.0

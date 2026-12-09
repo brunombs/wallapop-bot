@@ -1223,16 +1223,18 @@ def test_teto_esgotado_nao_retem_o_aviso_de_normalizacao(sf, cfg):
     assert any("normalizadas" in t for t in textos)
 
 
-def test_completa_cede_a_vez_quando_o_teto_esta_no_fim(sf, cfg):
+def test_completa_cede_a_vez_quando_o_teto_esta_no_fim(sf, cfg, monkeypatch):
     """As incrementais sao o alerta; a completa e manutencao e espera.
 
     Sem a reserva, uma completa truncada (que agora retenta a cada ciclo)
     drenaria o teto horario nos primeiros minutos e as incrementais ficariam
     sem nada pelo resto da hora.
     """
+    agora = datetime(2026, 12, 9, 8, 0, 30)
+    monkeypatch.setattr("app.worker.utcnow", lambda: agora)
     with sf() as s:
         _duas_buscas(s)
-        sobra = limites_mod.reserva_para_incrementais(2) + 2
+        sobra = limites_mod.reserva_para_incrementais([5, 5], agora) + 2
         limites_mod.registrar_consumo(
             s, paginas=limites_mod.teto(s, limites_mod.CHAVE_PAGINAS_HORA) - sobra)
         s.commit()
@@ -1243,6 +1245,28 @@ def test_completa_cede_a_vez_quando_o_teto_esta_no_fim(sf, cfg):
         buscas = s.query(Search).all()
         assert all(b.last_incremental_at is not None for b in buscas)
         assert all(b.last_full_sweep_at is None for b in buscas)
+
+
+def test_completa_nao_come_a_reserva_da_hora(sf, cfg, monkeypatch):
+    """A completa nao pode descer o balde alem do que as incrementais ainda
+    vao pedir ate a hora virar (antes sobravam 6 paginas e a hora ficava muda)."""
+    agora = datetime(2026, 12, 9, 8, 0, 30)
+    monkeypatch.setattr("app.worker.utcnow", lambda: agora)
+    with sf() as s:
+        for b in s.query(Search):
+            pass
+        _duas_buscas(s)
+        for b in s.query(Search):
+            b.last_incremental_at = agora
+        limites_mod.definir_teto(s, limites_mod.CHAVE_PAGINAS_HORA, 100)
+        s.commit()
+    client = FakeWallapopClient(pages=[[item(f"p{i}")] for i in range(300)])
+    worker, _t = _worker(sf, cfg, client=client)
+    # a completa so e devida porque full_sweep_hour=0 e nunca rodou
+    for _ in range(60):
+        worker.loop_once(ia=False)
+    with sf() as s:
+        assert limites_mod.resta_paginas(s) >= 26
 
 
 def test_baselines_dividem_as_paginas_disponiveis(sf, cfg):

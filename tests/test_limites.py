@@ -365,7 +365,9 @@ def test_gate_serializa_worker_e_dashboard():
 # ------------------------------------------- reserva para as incrementais
 
 
-def test_reserva_de_paginas_cresce_com_as_buscas_ativas():
-    assert limites.reserva_para_incrementais(0) == 0
-    assert limites.reserva_para_incrementais(1) == limites.PAGINAS_RESERVADAS_POR_BUSCA
-    assert limites.reserva_para_incrementais(4) == 4 * limites.PAGINAS_RESERVADAS_POR_BUSCA
+def test_reserva_de_paginas_acompanha_o_que_falta_da_hora():
+    t0 = datetime(2026, 12, 9, 8, 0, 30)
+    assert limites.reserva_para_incrementais([], t0) == 0
+    assert limites.reserva_para_incrementais([5], t0) == 13
+    assert limites.reserva_para_incrementais([5], datetime(2026, 12, 9, 8, 59)) == 2
+    assert limites.reserva_para_incrementais([30, 5], t0) == 3 + 13

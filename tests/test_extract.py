@@ -612,3 +612,41 @@ def test_campo_estruturado_menos_especifico_nao_e_inconsistencia():
     # a formula antiga, que pedia registro de QUALQUER divergencia, nao volta
     assert "Sempre que titulo, descricao e campos estruturados divergirem" \
         not in _COMMON_RULES
+
+
+# --- exclude cobrindo a cadeia inteira nao trava a fila ----------------------
+
+class _PoolDoisModelos(FakePool):
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.chain_analyze = ["A", "B"]
+
+    def complete_json(self, chain, system, user, exclude=frozenset(),
+                      response_schema=None):
+        from app.ai.providers import AllProvidersExhausted
+        vivos = [m for m in chain if m not in exclude]
+        self.calls.append({"exclude": set(exclude)})
+        if not vivos:
+            raise AllProvidersExhausted("x")
+        return self.responses.pop(0), vivos[0]
+
+
+def test_exclude_total_trava_lote_com_anuncio_novo(sf, cfg):
+    from app.ai.analyze import process_pending
+    from tests.fakes import extraido
+    with sf() as s:
+        search = make_search(s, profile_key="iphone")
+        ids = []
+        for prov in ("A", "B", None):
+            lst = make_listing(s, search, detail_fetched=True)
+            s.add(Analysis(listing_id=lst.id, trigger="new", price_at=lst.price,
+                           profile_key="iphone", last_provider=prov,
+                           attempts=1 if prov else 0))
+            ids.append(lst.id)
+        s.commit()
+    pool = _PoolDoisModelos([[extraido(i) for i in ids]])
+    process_pending(sf, pool, cfg, enqueue=lambda *a, **k: None)
+    with sf() as s:
+        st = [a.status for a in s.query(Analysis).order_by(Analysis.id)]
+    assert "pending" not in st
+    assert pool.calls[-1]["exclude"] == set()

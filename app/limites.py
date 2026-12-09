@@ -23,6 +23,7 @@ o proximo restart, que e exatamente o problema que este modulo resolve.
 """
 from __future__ import annotations
 
+import math
 import random
 import threading
 import time
@@ -105,18 +106,21 @@ ESCALA_DE_BLOQUEIO = (300, 900, 3600)
 # anti-bot enxerga primeiro.
 RUIDO_MAXIMO = 0.20
 
-# Paginas que a varredura completa NAO pode tocar, por busca ativa. A completa
-# e manutencao diaria e agora retoma a cada ciclo ate fechar, entao ela chega
-# primeiro no balde e o esvazia: sem esta reserva, uma busca grande drenaria o
-# teto horario nos primeiros minutos e as incrementais, que sao o alerta,
-# ficariam sem nada pelo resto da hora. Tres paginas por busca porque a
-# incremental le o topo do feed e para depois de 5 conhecidos (uma pagina
-# resolve o caso comum; tres cobrem a busca que teve rajada de novidade).
-PAGINAS_RESERVADAS_POR_BUSCA = 3
+# Paginas que a varredura completa NAO pode tocar: o que as incrementais ainda
+# vao pedir ate a hora virar. A completa e manutencao diaria e retoma a cada
+# ciclo ate fechar, entao ela chega primeiro no balde e o esvazia. A reserva e
+# por HORA, nao por volta: com um piso fixo por busca, a completa descia o balde
+# ate sobrarem poucas paginas, que as incrementais gastavam em ~15 min, e dai
+# ate a virada da hora nenhuma alerta rodava.
+def reserva_para_incrementais(intervalos_min: list[int], agora: datetime) -> int:
+    """Paginas de topo que as incrementais ainda vao pedir ate a hora virar.
 
-
-def reserva_para_incrementais(buscas_ativas: int) -> int:
-    return buscas_ativas * PAGINAS_RESERVADAS_POR_BUSCA
+    Uma por volta de cada busca, mais a volta que vence agora (o ruido de +-20%
+    do agendamento cabe nessa folga). A janela do teto e a hora cheia.
+    """
+    restante = 60 - agora.minute          # 1..60
+    return sum(math.ceil(restante / max(1, int(m or 5))) + 1
+               for m in intervalos_min)
 
 
 # Detalhes do teto DIARIO que a varredura completa NAO pode tocar: sao do

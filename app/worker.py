@@ -46,6 +46,9 @@ log = logging.getLogger(__name__)
 # para o proximo ciclo, permitindo que todas as buscas tenham a sua vez antes
 # de uma consulta larga continuar descendo no catalogo.
 PAGINAS_POR_TURNO = 1
+# Incremental: o topo (o alerta) mais uma pagina de continuacao, se sobrar teto
+# alem da reserva. A continuacao so disputa a sobra; o topo sai sempre.
+PAGINAS_POR_TURNO_INCREMENTAL = 2
 
 # Etapa do ciclo que passa disto vai para o log (INFO). A partir da metade do
 # limite do watchdog vira WARNING: e o aviso antes de ele matar o processo.
@@ -473,7 +476,8 @@ class Worker(threading.Thread):
             self._avaliar_bloqueio_geral(searches, bloqueadas)
             return
         self._teto_notificado = False
-        reserva = limites.reserva_para_incrementais(len(searches))
+        reserva = limites.reserva_para_incrementais(
+            [b.interval_minutes for b in searches], now)
         # Um cliente contado por ciclo: e por ele que passa TODA requisicao das
         # varreduras, e e dai que saem as duas contas globais (o consumo do
         # orcamento e o silencio do feed). Contar dentro de cada varredura faria
@@ -500,8 +504,20 @@ class Worker(threading.Thread):
                                      heartbeat=self._heartbeat)
                         self._varredura_limpa(search.id)
                     elif incremental_due(search, now):
+                        # O topo e o alerta e sai sempre; a continuacao
+                        # (pagina atras do topo) disputa so a sobra do teto
+                        # alem da reserva das incrementais.
+                        folga = paginas_livres - contado.paginas - reserva
+                        por_turno = (PAGINAS_POR_TURNO_INCREMENTAL
+                                     if folga >= PAGINAS_POR_TURNO_INCREMENTAL
+                                     else PAGINAS_POR_TURNO)
+                        cfg_incr = self._cfg_da_vez(
+                            paginas_livres, detalhes_livres, contado,
+                            por_turno=por_turno)
+                        if cfg_incr is None:
+                            break
                         antes = contado.itens
-                        run_incremental(self._sf, contado, search.id, cfg_da_vez,
+                        run_incremental(self._sf, contado, search.id, cfg_incr,
                                         heartbeat=self._heartbeat)
                         self._registra_incremental(search.id,
                                                    contado.itens - antes)
@@ -616,7 +632,8 @@ class Worker(threading.Thread):
         log.warning("teto de paginas esgotado nesta janela, nenhuma varredura")
 
     def _cfg_da_vez(self, paginas_livres: int, detalhes_livres: int,
-                    contado, reserva: int = 0) -> Config | None:
+                    contado, reserva: int = 0,
+                    por_turno: int = PAGINAS_POR_TURNO) -> Config | None:
         """A config desta varredura, ja aparada pelo que resta do orcamento.
 
         A sobra e recalculada A CADA busca com o que o ciclo ja gastou: ler a
@@ -641,8 +658,7 @@ class Worker(threading.Thread):
                 0, detalhes - limites.DETALHES_RESERVADOS_PARA_INCREMENTAIS)
         return replace(
             self.cfg_efetiva,
-            max_pages=min(self.cfg_efetiva.max_pages, paginas,
-                          PAGINAS_POR_TURNO),
+            max_pages=min(self.cfg_efetiva.max_pages, paginas, por_turno),
             detail_budget_per_cycle=min(self.cfg_efetiva.detail_budget_per_cycle,
                                         detalhes))
 

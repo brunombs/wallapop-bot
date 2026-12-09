@@ -770,9 +770,22 @@ def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
         # A retentativa nao volta ao modelo que acabou de falhar: e a mesma
         # regra do fluxo anterior, agora unida sobre o lote.
         exclude = {a.last_provider for a in analises.values() if a.last_provider}
-        results, model = pool.complete_json(
-            pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=exclude,
-            response_schema=extraction_schema(profile))
+        try:
+            results, model = pool.complete_json(
+                pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=exclude,
+                response_schema=extraction_schema(profile))
+        except AllProvidersExhausted:
+            if not exclude:
+                raise
+            # O exclude junta o ultimo modelo de CADA anuncio do lote e pode
+            # cobrir a cadeia inteira: sem esta volta, o lote (com o anuncio
+            # novo junto) se remontava a cada ciclo sem gastar tentativa, para
+            # sempre. Repetir um modelo que ja falhou e melhor do que nao
+            # analisar.
+            logger.info("exclude cobriu os modelos vivos; repetindo sem exclude")
+            results, model = pool.complete_json(
+                pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=frozenset(),
+                response_schema=extraction_schema(profile))
 
         if isinstance(results, dict):
             results = [results]

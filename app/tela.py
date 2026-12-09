@@ -56,11 +56,11 @@ _OUTRA_COISA = (r"c[áa]mara|objetivo|lente|funda|caja|carcasa|traser|atr[áa]s"
 
 _ARTIGO = r"(?:\s+(?:la|una|de|el|del))*\s+"
 
-_REGRAS = tuple(re.compile(p) for p in (
+# Duas familias de regra (09/12/2026): DANO (rota, mancha, pixel...) nunca e
+# desculpado; TROCA (cambiada, nueva...) e desculpada quando foi feita na Apple.
+_REGRAS_DANO = tuple(re.compile(p) for p in (
     # "pantalla ... rota"
     rf"{_TELA}{_LISTA}{_VAO}{_DANO}",
-    # "pantalla ... cambiada"; "cambiada la bateria" fala de outra peca
-    rf"{_TELA}{_LISTA}{_VAO}{_TROCA}(?!\w*\s+(?:la|el)\s+(?:{_OUTRA_PECA}))",
     # "grieta en la esquina de la pantalla"
     rf"(?:rot[oa]\b|rotura|grieta|fisura|\bgolpe|manch(?:a|ita)|\braj(?:a|ita)\b"
     rf"|\blunar(?:es|cito)?\b|l[íi]nea|franja"
@@ -74,12 +74,6 @@ _REGRAS = tuple(re.compile(p) for p in (
     rf"(?:ra[yl]+as?|grietas?|l[íi]neas?)\s+(?:que\s+)?se\s+(?:han|ha|van|est[áa]n)"
     rf"\s+(?:extendid|extendiendo|expandid|abriendo)(?:(?!{_OUTRA_PECA})[^\n]){{0,40}}?"
     rf"{_TELA}",
-    # "cambio de pantalla", "le cambie la pantalla", "hay que cambiarle la..."
-    rf"(?:(?:re)?cambio\s+de\s+|(?:cambi(?:ad[oa]|ar(?:le)?|[óée]|e)|sustituir"
-    rf"|reemplazar|reparar){_ARTIGO}){_TELA}",
-    # "pantalla nueva" e peca trocada; "pantalla como nueva" e conservacao
-    rf"{_TELA}\s+(?:es\s+|est[áa]\s+)?(?:nueva|nuov[oa]|reci[ée]n\s+(?:puesta|"
-    rf"cambiada))",
     r"(?:sin|no\s+tiene|no\s+funciona\s+el)\s+true\s*tone",
     # "pequeno defecto en la pantalla" (06/12/2026): defeito sem nome, mas na
     # tela. So na ordem defeito -> tela: "pantalla perfecta, el unico defecto
@@ -100,6 +94,30 @@ _REGRAS = tuple(re.compile(p) for p in (
     rf"|manch(?:a|ita)s?\b)(?!(?:(?!\n).){{0,40}}?(?:{_OUTRA_PECA}))",
     r"t[áa]ctil\s+no\s+(?:funciona|va|responde)",
 ))
+
+_REGRAS_TROCA = tuple(re.compile(p) for p in (
+    # "pantalla ... cambiada"; "cambiada la bateria" fala de outra peca
+    rf"{_TELA}{_LISTA}{_VAO}{_TROCA}(?!\w*\s+(?:la|el)\s+(?:{_OUTRA_PECA}))",
+    # "cambio de pantalla", "le cambie la pantalla", "hay que cambiarle la..."
+    rf"(?:(?:re)?cambio\s+de\s+|(?:cambi(?:ad[oa]|ar(?:le)?|[óée]|e)|sustituir"
+    rf"|reemplazar|reparar){_ARTIGO}){_TELA}",
+    # "pantalla nueva" e peca trocada; "pantalla como nueva" e conservacao
+    rf"{_TELA}\s+(?:es\s+|est[áa]\s+)?(?:nueva|nuov[oa]|reci[ée]n\s+(?:puesta|"
+    rf"cambiada))",
+))
+
+# Troca feita pela propria Apple (loja, SAT oficial, AppleCare) e peca original:
+# nao cala. Qualquer sinal de peca nao original ou de troca ainda por fazer
+# anula a desculpa ("na duvida, nao calar" nao vale quando o texto ja confessa).
+_FEITO_NA_APPLE = re.compile(
+    r"\b(?:en|por)\s+(?:la\s+|el\s+|una\s+)?(?:apple(?:\s*store)?\b"
+    r"|sat\s+(?:oficial|de\s+apple|autorizado)"
+    r"|servicio\s+(?:t[ée]cnico\s+)?(?:oficial|autorizado|de\s+apple)"
+    r"|tienda\s+(?:oficial\s+)?(?:de\s+)?apple|genius\s+bar)|\bapple\s*care\b")
+_TROCA_SUSPEITA = re.compile(
+    r"no\s+(?:es\s+|son\s+)?(?:la\s+)?original|gen[ée]ric|incell|compatib|de\s+copia"
+    r"|o?led\s+(?:hard|soft)|(?:hard|soft)[\s-]*o?led|necesit|hay\s+que|tiene\s+que"
+    r"|para\s+cambiar|cambiarle|ha\s+de\s+cambiar")
 
 # Protetor de tela sai do texto antes de procurar a tela.
 _PROTETOR = re.compile(
@@ -137,17 +155,35 @@ def _negado(frase: str, achado: re.Match) -> bool:
     return bool(_NEGACAO.search(antes))
 
 
+def _frases_limpas(texto: str | None):
+    """As frases de um texto, ja sem a tela traseira e sem o protetor."""
+    texto = _VIRGULA_DE_LISTA.sub(r"\1 y", (texto or "").lower())
+    for frase in _FRASES.split(texto):
+        if _CULPA_DO_PROTETOR.search(frase):
+            continue
+        frase = _TELA_TRASEIRA.sub(" trasera ", frase)
+        yield _PROTETOR.sub(" protector ", frase)
+
+
+def _achou(regras, frase: str) -> bool:
+    return any(not _negado(frase, achado)
+               for regra in regras for achado in regra.finditer(frase))
+
+
 def problema_de_tela(*textos: str | None) -> str | None:
     """O trecho que declara o problema, ou None."""
+    # Pre-passo: o titulo pode dizer "cambiada" e a descricao "en Apple"; uma
+    # troca limpa (na Apple, sem sinal de peca nao original) desculpa as demais.
+    apple_trocou = any(
+        _achou(_REGRAS_TROCA, frase) and _FEITO_NA_APPLE.search(frase)
+        and not _TROCA_SUSPEITA.search(frase)
+        for texto in textos for frase in _frases_limpas(texto))
     for texto in textos:
-        texto = _VIRGULA_DE_LISTA.sub(r"\1 y", (texto or "").lower())
-        for frase in _FRASES.split(texto):
-            if _CULPA_DO_PROTETOR.search(frase):
-                continue
-            frase = _TELA_TRASEIRA.sub(" trasera ", frase)
-            frase = _PROTETOR.sub(" protector ", frase)
-            for regra in _REGRAS:
-                for achado in regra.finditer(frase):
-                    if not _negado(frase, achado):
-                        return " ".join(frase.split())
+        for frase in _frases_limpas(texto):
+            if _achou(_REGRAS_DANO, frase):
+                return " ".join(frase.split())
+            if _achou(_REGRAS_TROCA, frase) and not (
+                    not _TROCA_SUSPEITA.search(frase)
+                    and (_FEITO_NA_APPLE.search(frase) or apple_trocou)):
+                return " ".join(frase.split())
     return None

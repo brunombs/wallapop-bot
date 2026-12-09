@@ -353,7 +353,7 @@ class TestCorroboracao:
         assert eff.get("storage_gb") == 128
         assert ev.get("storage_gb") is None
 
-    def test_storage_contraditorio_entre_texto_e_campo_vira_desconhecido(self):
+    def test_storage_contraditorio_entre_texto_e_campo_mantem_o_modelo(self):
         eff, ev = IPHONE.corroborate(
             {"model": "iphone_13", "storage_gb": 128},
             "iphone 13 128gb precintado",
@@ -361,8 +361,16 @@ class TestCorroboracao:
         )
 
         assert ev.get("storage_gb") == "conflict"
-        assert IPHONE.build_keys(eff) == (None, None, [])
+        # A capacidade e duvida, o modelo nao (A5, 09/12/2026).
+        assert IPHONE.build_keys(eff) == (None, "iphone_13", [])
         assert IPHONE.unknown_spec(eff) is not None
+
+    def test_cambio_por_outra_capacidade_mantem_o_modelo(self):
+        eff, _ = IPHONE.corroborate(
+            {"model": "iphone_16_pro", "storage_gb": 256},
+            "iphone 16 pro 256gb cambio por 128gb + dinero", "",
+        )
+        assert IPHONE.build_keys(eff)[1] == "iphone_16_pro"
 
     def test_dois_tera_no_texto_prova_a_capacidade(self):
         eff, ev = IPHONE.corroborate(

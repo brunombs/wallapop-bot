@@ -284,6 +284,17 @@ def test_anuncio_sem_detalhe_espera_e_depois_entra_no_lote(sf, cfg):
     assert process_pending(sf, pool, cfg, enqueue=EnqueueRecorder()) == 1
 
 
+def test_anuncio_sem_detalhe_espera_poucos_minutos(sf, cfg):
+    """O detalhe so vem na volta que criou o anuncio; passada ela, esperar 15
+    min so atrasava o alerta."""
+    _sid, listing_id = _pendente(sf, detail_fetched=False)
+    with sf() as s:
+        s.query(Analysis).one().created_at = utcnow() - timedelta(minutes=4)
+        s.commit()
+    pool = FakePool([[_extraido(listing_id)]])
+    assert process_pending(sf, pool, cfg, enqueue=EnqueueRecorder()) == 1
+
+
 def test_lote_nao_passa_do_tamanho_configurado(sf, cfg):
     from dataclasses import replace
 

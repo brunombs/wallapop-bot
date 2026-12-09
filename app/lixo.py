@@ -55,6 +55,12 @@ _TITULO_ESTRAGADO = re.compile(
     # Gen2 Wayfarer no funcionan", avisado em 30/11/2026).
     r"|\bno\s+(?:funcionan?|encienden?|cargan?|va)\b")
 
+# "caja dañada", "funda algo dañada": o estrago e do acessorio, nao do
+# aparelho (09/12/2026). So vale colado, sem virgula no meio: "dañado, con caja"
+# continua sendo o aparelho.
+_ACESSORIO_ANTES = re.compile(
+    r"\b(?:caja|funda|cargador|cable|correa|estuche|protector)\b[^,.;:!?()\n]{0,15}$")
+
 # Replica, imitacao ou clone, so no TITULO (06/12/2026): na descricao "copia
 # de la factura" e documento, e "no es copia" e elogio.
 _TITULO_REPLICA = re.compile(
@@ -69,6 +75,9 @@ def motivo_de_lixo(titulo: str | None, descricao: str | None) -> str | None:
     titulo_min = (titulo or "").lower()
     for achado in _TITULO_ESTRAGADO.finditer(titulo_min):
         antes = titulo_min[max(0, achado.start() - 25):achado.start()]
+        if _ACESSORIO_ANTES.search(
+                titulo_min[max(0, achado.start() - 30):achado.start()]):
+            continue
         if not _NEGACAO.search(antes):
             return "titulo diz que esta estragado"
     for achado in _TITULO_REPLICA.finditer(titulo_min):

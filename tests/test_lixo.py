@@ -75,6 +75,9 @@ def test_portao_deixa_passar_o_anuncio_normal():
     # Plural de um par de oculos, avisado em 30/11/2026.
     "Gafas Ray-Ban Meta Gen2 Wayfarer no funcionan.",
     "Ray-Ban Meta Wayfarer NO CARGAN",
+    # O estrago e do aparelho, e a caixa so vem junto (A10, 09/12/2026).
+    "iPhone 13 dañado, con caja",
+    "iPhone 13 con caja, dañado",
 ])
 def test_titulo_estragado_e_lixo(titulo):
     assert motivo_de_lixo(titulo, "") is not None
@@ -83,6 +86,10 @@ def test_titulo_estragado_e_lixo(titulo):
 @pytest.mark.parametrize("titulo,descricao", [
     ("iPhone 15 Pro Max 256GB", "ideal para reparar la tapa si quieres"),
     ("iPhone 15 Pro Max nada dañado", ""),
+    # Dano na caixa/funda e do acessorio, nao do aparelho (A10).
+    ("iPhone 15 (caja dañada)", ""),
+    ("iPhone 14 Pro Max 256 caja algo dañada", ""),
+    ("Apple Watch Ultra 2 - funda dañada de regalo", ""),
     ("iPhone 15 Pro Max, no dañado, como nuevo", ""),
 ])
 def test_titulo_sem_estrago_passa(titulo, descricao):

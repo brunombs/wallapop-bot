@@ -601,6 +601,24 @@ _SERIES_NO_TEXTO_RX = re.compile(
 _SE_NO_TEXTO_RX = re.compile(r"\bwatch\s*se\b")
 
 
+# "Apple Watch 46 mm" sem geracao (09/12/2026): a caixa de 46 mm so existe do
+# Series 10 em diante (S10, S11 e S12), entao ela e prova de "Series 10 ou mais
+# novo". Assume a mais barata, que e a regua do perfil.
+_GERACAO_DA_CAIXA_46 = min(g for g, (_ano, caixas, _mat) in _SERIES.items()
+                           if 46 in caixas)
+_CAIXA_46_RX = re.compile(r"\b46\s*mm\b")
+_OUTRA_CAIXA_RX = re.compile(r"\b(?:38|40|41|42|44|45|49)\s*mm\b")
+# "correa de 46 mm" fala da pulseira/capa, nao da caixa do relogio.
+_PULSEIRA_ANTES_RX = re.compile(r"(?:correa|pulsera|funda|protector|cristal)\b[^|]{0,20}$")
+
+
+def _so_caixa_46(texto: str) -> bool:
+    """O texto (ja pausado) cita 46 mm e nenhuma outra caixa nem pulseira?"""
+    m = _CAIXA_46_RX.search(texto)
+    return (bool(m) and not _OUTRA_CAIXA_RX.search(texto)
+            and not _PULSEIRA_ANTES_RX.search(texto[:m.start()]))
+
+
 def _modelo_do_texto(linha, texto: str) -> tuple[str, int | None] | None:
     """(linha, geracao) que o TEXTO do vendedor nomeia, quando a IA omitiu.
 
@@ -624,6 +642,8 @@ def _modelo_do_texto(linha, texto: str) -> tuple[str, int | None] | None:
         return _SERIE, series.pop()
     if ultra and not series and nome in (None, _ULTRA_NOME):
         return _ULTRA_NOME, None
+    if not series and not ultra and nome in (None, _SERIE) and _so_caixa_46(texto):
+        return _SERIE, _GERACAO_DA_CAIXA_46
     return None
 
 
@@ -719,6 +739,13 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
         ev["confidence_cap"] = 0.4
 
     model = _normalize_model(eff.get("linha"), eff.get("geracao")) or model
+    # So quando a geracao veio da PROPRIA caixa (texto sem numero de Series):
+    # "Series 10 46mm" com a IA sem caixa segue na regra de sempre.
+    if (eff.get("geracao") == _GERACAO_DA_CAIXA_46 and ev.get("geracao_do_texto")
+            and not _SERIES_NO_TEXTO_RX.search(strong_pausado)
+            and _so_caixa_46(strong_pausado) and data.get("caixa_mm") is None):
+        eff["caixa_mm"] = 46   # a caixa que deu a geracao tambem e a variante
+        ev["geracao_pela_caixa"] = True
     caixa = _to_int(data.get("caixa_mm"))
     if caixa is not None and not _caixa_provada(model, caixa, tudo):
         eff["caixa_mm"] = None   # _build_keys assume a caixa base

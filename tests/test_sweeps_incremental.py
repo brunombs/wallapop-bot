@@ -215,6 +215,54 @@ def test_bloqueio_do_vendedor_nao_descarta_detalhe_ja_baixado(sf, cfg):
         assert s.get(Listing, "novo").detail_fetched is True
 
 
+def test_detalhe_vale_assim_que_chega(sf, cfg):
+    """Um detalhe por transacao: a IA (outro laco) ve o do n1 enquanto o do
+    n2 ainda esta a caminho, em vez de esperar o lote da pagina inteira."""
+    visto = {}
+
+    class _Espia(FakeWallapopClient):
+        def item_detail(self, item_id):
+            if item_id == "n2":
+                with sf() as s2:
+                    visto["n1"] = s2.get(Listing, "n1").detail_fetched
+            return super().item_detail(item_id)
+
+    search_id = _setup(sf, cfg, [item("k0")])
+    client = _Espia(pages=[[item("n1"), item("n2"), item("k0")]],
+                    details={"n1": detail("n1"), "n2": detail("n2")})
+    run_incremental(sf, client, search_id, cfg)
+    assert visto["n1"] is True
+
+
+def test_bloqueio_no_detalhe_nao_perde_vinculo_nem_detalhe_baixado(sf, cfg):
+    class _BloqueiaNoSegundo(FakeWallapopClient):
+        def item_detail(self, item_id):
+            self.detail_calls.append(item_id)
+            if len(self.detail_calls) == 2:
+                raise WallapopBlocked("HTTP 403")
+            return self.details[item_id]
+
+    with sf() as s:
+        primeira = make_search(s)
+        listing = make_listing(
+            s, primeira, id="compartilhado", seller_id="v1")
+        s.add(Analysis(
+            listing_id=listing.id, trigger="new", status="done", score=90))
+        segunda_id = make_search(s).id
+        s.commit()
+
+    client = _BloqueiaNoSegundo(
+        pages=[[item("n1"), item("n2"),
+                item("compartilhado", user_id="v1")]],
+        details={"n1": detail("n1"), "n2": detail("n2")})
+    with pytest.raises(WallapopBlocked):
+        run_incremental(sf, client, segunda_id, cfg)
+    with sf() as s:
+        assert s.query(Notification).filter_by(
+            listing_id="compartilhado", search_id=segunda_id).count() == 1
+        assert s.get(Listing, "n1").detail_fetched is True
+
+
 def test_varreduras_seguidas_nao_consultam_vendedor_fora_da_fila(sf, cfg):
     from app.models import Seller
     from app.wallapop.client import WallapopError
@@ -345,40 +393,91 @@ def test_so_enfileira_quando_envio_muda_para_true_e_nao_duplica(sf, cfg):
         assert [(a.trigger, a.status) for a in analises] == [("new", "pending")]
 
 
-def test_cursor_incremental_alterna_topo_e_continuacao_com_uma_pagina(sf, cfg):
-    uma_pagina = type(cfg)(**{**cfg.__dict__, "max_pages": 1})
+def test_incremental_le_o_topo_em_toda_volta(sf, cfg):
+    """Com uma pagina por volta o topo (o alerta) nunca cede a continuacao;
+    a continuacao so anda nas voltas com folga (max_pages=2)."""
     conhecidos = [item(f"k{i}") for i in range(5)]
     search_id = _setup(sf, cfg, conhecidos)
+    paginas = [[item("novo-topo")], [item("antigo-1")], [item("antigo-2")]]
 
-    primeira = FakeWallapopClient(
-        pages=[[item("novo-topo")], [item("antigo-1")], [item("antigo-2")]])
-    run_incremental(sf, primeira, search_id, uma_pagina)
-    assert [c["next_page"] for c in primeira.search_calls] == [None]
+    def volta(max_pages):
+        c = FakeWallapopClient(pages=paginas)
+        run_incremental(sf, c, search_id,
+                        type(cfg)(**{**cfg.__dict__, "max_pages": max_pages}))
+        return [x["next_page"] for x in c.search_calls]
 
-    segunda = FakeWallapopClient(
-        pages=[[item("novo-topo")], [item("antigo-1")], [item("antigo-2")]])
-    run_incremental(sf, segunda, search_id, uma_pagina)
-    assert [c["next_page"] for c in segunda.search_calls] == ["1"]
-
-    # Cinco conhecidos encerram a leitura do topo, mas o horizonte salvo ("2")
-    # continua intacto para a rodada seguinte.
-    terceira = FakeWallapopClient(
-        pages=[conhecidos, [item("antigo-1")], [item("antigo-2")]])
-    run_incremental(sf, terceira, search_id, uma_pagina)
-    assert [c["next_page"] for c in terceira.search_calls] == [None]
-    with sf() as s:
-        busca = s.get(Search, search_id)
-        assert busca.incremental_sweep_cursor is not None
-        assert busca.full_sweep_cursor is None
-
-    quarta = FakeWallapopClient(
-        pages=[conhecidos, [item("antigo-1")], [item("antigo-2")]])
-    run_incremental(sf, quarta, search_id, uma_pagina)
-    assert [c["next_page"] for c in quarta.search_calls] == ["2"]
+    assert volta(1) == [None]
+    assert volta(1) == [None]       # hoje a 2a volta lia "1": topo adiado
+    assert volta(2) == [None, "1"]
+    assert volta(2) == [None, "2"]
     with sf() as s:
         assert s.get(Search, search_id).incremental_sweep_cursor is None
         assert {row.id for row in s.query(Listing).all()} >= {
             "novo-topo", "antigo-1", "antigo-2"}
+
+
+def test_rajada_com_horizonte_pendente_empilha_o_do_topo(sf, cfg):
+    import json
+    conhecidos = [item(f"k{i}") for i in range(5)]
+    search_id = _setup(sf, cfg, conhecidos)
+    with sf() as s:
+        s.get(Search, search_id).incremental_sweep_cursor = json.dumps(
+            {"horizontes": [{"token": "1", "desde": utcnow().isoformat()}]})
+        s.commit()
+    um = type(cfg)(**{**cfg.__dict__, "max_pages": 1})
+    client = FakeWallapopClient(
+        pages=[[item(f"r{i}") for i in range(40)], [item("x")], [item("y")]],
+        tokens=["t1", "t2"])
+    run_incremental(sf, client, search_id, um)
+    with sf() as s:
+        cursor = s.get(Search, search_id).incremental_sweep_cursor
+    assert [h["token"] for h in json.loads(cursor)["horizontes"]] == ["t1", "1"]
+
+
+def test_cursor_no_formato_antigo_continua(sf, cfg):
+    import json
+    conhecidos = [item(f"k{i}") for i in range(5)]
+    search_id = _setup(sf, cfg, conhecidos)
+    with sf() as s:
+        s.get(Search, search_id).incremental_sweep_cursor = json.dumps(
+            {"token": "1", "proxima_origem": "continuacao"})
+        s.commit()
+    dois = type(cfg)(**{**cfg.__dict__, "max_pages": 2})
+    client = FakeWallapopClient(
+        pages=[conhecidos, [item("antigo-1")], [item("antigo-2")]])
+    run_incremental(sf, client, search_id, dois)
+    assert [c["next_page"] for c in client.search_calls] == [None, "1"]
+
+
+def test_horizontes_limitados_a_tres(sf, cfg):
+    import json
+    conhecidos = [item(f"k{i}") for i in range(5)]
+    search_id = _setup(sf, cfg, conhecidos)
+    um = type(cfg)(**{**cfg.__dict__, "max_pages": 1})
+    for rodada in range(5):
+        client = FakeWallapopClient(
+            pages=[[item(f"r{rodada}-{i}") for i in range(10)], [item("x")]],
+            tokens=[f"t{rodada}"])
+        run_incremental(sf, client, search_id, um)
+    with sf() as s:
+        cursor = s.get(Search, search_id).incremental_sweep_cursor
+    assert [h["token"] for h in json.loads(cursor)["horizontes"]] == [
+        "t4", "t3", "t2"]
+
+
+def test_horizonte_vencido_e_descartado(sf, cfg):
+    import json
+    conhecidos = [item(f"k{i}") for i in range(5)]
+    search_id = _setup(sf, cfg, conhecidos)
+    velho = (utcnow() - timedelta(hours=30)).isoformat()
+    with sf() as s:
+        s.get(Search, search_id).incremental_sweep_cursor = json.dumps(
+            {"horizontes": [{"token": "1", "desde": velho}]})
+        s.commit()
+    dois = type(cfg)(**{**cfg.__dict__, "max_pages": 2})
+    client = FakeWallapopClient(pages=[conhecidos, [item("antigo-1")]])
+    run_incremental(sf, client, search_id, dois)
+    assert [c["next_page"] for c in client.search_calls] == [None]
 
 
 def test_detalhe_preenche_envio_que_a_busca_desconhecia(sf, cfg):
@@ -624,6 +723,76 @@ def test_anuncio_que_volta_do_gone_com_retrato_pronto_nao_regasta_ia(sf, cfg):
     with sf() as s:
         assert s.get(Listing, "volta").status == "active"
         assert s.query(Analysis).filter_by(listing_id="volta").count() == 1
+
+
+def test_volta_do_gone_com_retrato_reavalia_o_portao(sf, cfg):
+    """Em gone o should_notify cala; ao voltar ao ar com retrato pronto, nada
+    mais reavaliava e o anuncio bom ficava mudo."""
+    with sf() as s:
+        search = make_search(s)
+        make_listing(s, search, id="g1", status="gone", seller_id="v1")
+        s.add(Analysis(listing_id="g1", trigger="new", status="done",
+                       score=90, is_product=True))
+        s.commit()
+        search_id = search.id
+    run_incremental(sf, FakeWallapopClient(
+        pages=[[item("g1", user_id="v1")]]), search_id, cfg)
+    with sf() as s:
+        assert s.get(Listing, "g1").status == "active"
+        assert s.query(Analysis).filter_by(listing_id="g1").count() == 1
+        assert s.query(Notification).filter_by(
+            listing_id="g1", search_id=search_id).count() == 1
+
+
+def _reservado_com_nota(sf, reservado=True):
+    with sf() as s:
+        search = make_search(s)
+        make_listing(s, search, id="r1", reserved=reservado, seller_id="v1")
+        s.add(Analysis(listing_id="r1", trigger="new", status="done",
+                       score=90))
+        s.commit()
+        return search.id
+
+
+def test_reserva_que_cai_reavalia_o_portao(sf, cfg):
+    """O portao calou na hora da analise porque o anuncio estava reservado;
+    a reserva caiu e nada reavaliava: silencio permanente."""
+    search_id = _reservado_com_nota(sf)
+    run_incremental(sf, FakeWallapopClient(
+        pages=[[item("r1", reserved=False, user_id="v1")]]), search_id, cfg)
+    with sf() as s:
+        alerta = s.query(Notification).filter_by(
+            listing_id="r1", search_id=search_id).one()
+        assert alerta.status == "waiting_seller"
+
+
+def test_continua_reservado_nao_reavalia(sf, cfg):
+    search_id = _reservado_com_nota(sf)
+    run_incremental(sf, FakeWallapopClient(
+        pages=[[item("r1", reserved=True, user_id="v1")]]), search_id, cfg)
+    with sf() as s:
+        assert s.query(Notification).count() == 0
+
+
+def test_reserva_que_cai_na_completa_tambem_reavalia(sf, cfg):
+    search_id = _reservado_com_nota(sf)
+    run_full_sweep(sf, FakeWallapopClient(
+        pages=[[item("r1", reserved=False, user_id="v1")]]), search_id, cfg)
+    with sf() as s:
+        assert s.query(Notification).filter_by(
+            listing_id="r1", search_id=search_id).count() == 1
+
+
+def test_reserva_que_cai_nao_repete_alerta_ja_enviado(sf, cfg):
+    search_id = _reservado_com_nota(sf)
+    with sf() as s:
+        s.add(Notification(listing_id="r1", search_id=search_id, chat_id="-1",
+                           reason="new", text="x", status="sent"))
+        s.commit()
+    run_incremental(sf, FakeWallapopClient(
+        pages=[[item("r1", reserved=False, user_id="v1")]]), search_id, cfg)
+    with sf() as s:
+        assert s.query(Notification).one().status == "sent"
 
 
 def _recusado_pela_ia(sf, cfg, listing_id="volta"):
