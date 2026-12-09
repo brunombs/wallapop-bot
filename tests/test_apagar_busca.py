@@ -1,4 +1,7 @@
 """Apagar uma busca de vez: sai o que e so dela, fica o que outra busca usa."""
+import json
+from pathlib import Path
+
 from app.api import routes as rotas
 from app.apagar_busca import apagar_busca
 from app.models import (
@@ -10,6 +13,7 @@ from app.models import (
     Search,
     SegundaOlhada,
     Seller,
+    Silencio,
 )
 from app.settings_store import set_setting
 from tests.factories import make_listing, make_search
@@ -104,3 +108,55 @@ def test_pagina_mostra_o_botao_apagar(web):
         busca = make_search(s, name="PS5 Slim")
         s.commit()
     assert f"/searches/{busca.id}/apagar" in client.get("/searches").text
+
+
+def test_apagar_busca_leva_os_silencios(sf):
+    with sf() as s:
+        ps5, iphone, dividido, do_iphone = _cenario(s)
+        exclusivo = s.query(ListingSearch).filter_by(search_id=ps5).first()
+        s.add_all([
+            Silencio(listing_id=dividido, search_id=ps5, motivo="x"),
+            Silencio(listing_id=do_iphone, search_id=iphone, motivo="x"),
+            Silencio(listing_id=exclusivo.listing_id, search_id=ps5, motivo="x"),
+        ])
+        s.commit()
+
+        assert apagar_busca(s, ps5) is not None
+
+        # sobra so o silencio da busca que ficou
+        assert [(x.listing_id, x.search_id) for x in s.query(Silencio).all()] == [
+            (do_iphone, iphone)]
+
+
+def test_apagar_busca_arquiva_comentarios_antes_de_apagar(sf, cfg):
+    with sf() as s:
+        ps5, iphone, dividido, do_iphone = _cenario(s)
+        alerta = s.query(Notification).filter_by(
+            listing_id=dividido, search_id=ps5).one()
+        alerta.status = "sent"
+        alerta.comentario = "alerta certeiro"
+        s.add(Silencio(listing_id=dividido, search_id=ps5, motivo="tela",
+                       devia_avisar=True, comentario="devia ter avisado"))
+        # sem comentario nem marca: nao precisa ser arquivado
+        s.add(Silencio(listing_id=do_iphone, search_id=ps5, motivo="outro"))
+        s.commit()
+
+        r = apagar_busca(s, ps5)
+
+    arquivos = list((Path(cfg.db_path).parent / "comentarios-arquivados").glob(
+        f"busca-{ps5}-*.json"))
+    assert len(arquivos) == 1 and r.arquivo == str(arquivos[0])
+    dados = json.loads(arquivos[0].read_text())
+    assert [a["comentario"] for a in dados["enviados"]] == ["alerta certeiro"]
+    assert [c["comentario"] for c in dados["calados_marcados"]] == [
+        "devia ter avisado"]
+    assert dados["calados_marcados"][0]["devia_avisar"] is True
+    assert dados["buscas"][0]["id"] == ps5
+
+
+def test_apagar_busca_sem_comentarios_nao_cria_arquivo(sf, cfg):
+    with sf() as s:
+        ps5, *_ = _cenario(s)
+        r = apagar_busca(s, ps5)
+    assert r.arquivo is None
+    assert not (Path(cfg.db_path).parent / "comentarios-arquivados").exists()

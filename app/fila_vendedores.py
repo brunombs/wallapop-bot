@@ -7,10 +7,11 @@ from datetime import datetime, timedelta
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import aliased
 
-from app.ai.analyze import should_notify
+from app.ai.analyze import motivo_do_silencio
 from app.ai.vendedor import DIAS_DE_CONTA_NOVA
 from app.db import utcnow
 from app.models import Analysis, Listing, Notification, Search, Seller
+from app.silencios import MOTIVO_CONTA_APAGADA, registrar_silencio
 from app.telegram import _previous_price, origem_do_dono, render_alert
 from app.vendedores import VALIDADE_DIAS, ResultadoVendedor, consulta_vendedor
 from app.wallapop.client import WallapopBlocked
@@ -60,11 +61,15 @@ def _apply_result(sf, notification_id: int, result: ResultadoVendedor,
         row.seller_error_kind = None if result.estado == "ready" else result.estado
         row.seller_next_attempt_at = None
         row.seller_deadline_at = None
-        if (listing is None or search is None or analysis is None
-                or result.estado == "not_found"
-                or not should_notify(s, listing, search, analysis)):
+        motivo = None
+        if listing is not None and search is not None and analysis is not None:
             # `not_found`: conta apagada nao avisa (07/12/2026).
+            motivo = (MOTIVO_CONTA_APAGADA if result.estado == "not_found"
+                      else motivo_do_silencio(s, listing, search, analysis))
+        if (listing is None or search is None or analysis is None
+                or motivo is not None):
             row.status = "filtered"
+            registrar_silencio(s, listing, search, analysis, motivo)
         else:
             seller = s.get(Seller, listing.seller_id) if listing.seller_id else None
             row.text = render_alert(

@@ -95,9 +95,11 @@ def create_app(cfg: Config | None = None,
     app.state.ia_pool_fn = None
     app.state.ia_test_last = 0.0  # ultimo teste de IA (cooldown do botao)
 
+    from app.api.rotas_revisao import router as router_revisao
     from app.api.routes import router
 
     app.include_router(router)
+    app.include_router(router_revisao)
     static_dir = Path(__file__).parent / "static"
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
     return app

@@ -45,15 +45,16 @@ from dataclasses import dataclass
 from datetime import timedelta
 from math import ceil
 
-from sqlalchemy import delete, func, null, or_, select, update
+from sqlalchemy import and_, delete, func, null, or_, select, update
 from sqlalchemy.orm import Session
 
 from app import espaco
 from app.config import Config
 from app.db import devolver_paginas, utcnow
 from app.models import (Analysis, Listing, ListingSearch, Notification,
-                        PricePoint, SegundaOlhada)
+                        PricePoint, SegundaOlhada, Silencio)
 from app.settings_store import set_setting
+from app.silencios import apagar_silencios_velhos
 from app.telegram import notify_ops
 
 log = logging.getLogger(__name__)
@@ -179,7 +180,8 @@ def podar_payloads(session: Session, cfg: Config,
 # `tests/test_retencao.py` compara este conjunto com as FKs que o proprio
 # SQLite declara apontar para `listings`, entao uma tabela nova que referencie
 # anuncio quebra o teste ate alguem vir aqui e decidir o que fazer com ela.
-SATELITES = (PricePoint, Analysis, Notification, ListingSearch, SegundaOlhada)
+SATELITES = (PricePoint, Analysis, Notification, ListingSearch, SegundaOlhada,
+             Silencio)
 
 
 def apagar_anuncios(session: Session, alvo) -> int:
@@ -248,6 +250,25 @@ def apagar_em_lotes(session: Session, criterio, ordem,
     return total
 
 
+DIAS_DE_REVISAO = 60
+
+
+def _fora_da_revisao():
+    """O anuncio que o dono vai revisar fica: alerta comentado, calado marcado,
+    ou alerta enviado ha menos de DIAS_DE_REVISAO. Sem ele a revisao perde o
+    titulo, a descricao e o preco que explicam o comentario."""
+    corte = utcnow() - timedelta(days=DIAS_DE_REVISAO)
+    comentado = select(1).where(Notification.listing_id == Listing.id,
+                                Notification.comentario.is_not(None)).exists()
+    recente = select(1).where(Notification.listing_id == Listing.id,
+                              Notification.status == "sent",
+                              Notification.sent_at >= corte).exists()
+    marcado = select(1).where(Silencio.listing_id == Listing.id,
+                              or_(Silencio.comentario.is_not(None),
+                                  Silencio.devia_avisar.is_not(None))).exists()
+    return and_(~comentado, ~recente, ~marcado)
+
+
 def _criterio_da_retencao(cfg: Config):
     """Inativo, nao visto ha mais que o prazo do acervo e fora da janela.
 
@@ -269,7 +290,7 @@ def _criterio_da_retencao(cfg: Config):
     corte = utcnow() - timedelta(days=espaco.prazo_de_retencao(cfg))
     piso = utcnow() - timedelta(days=espaco.piso_de_seguranca(cfg))
     return (_inativo(), Listing.last_seen_at < corte,
-            Listing.first_seen_at < piso)
+            Listing.first_seen_at < piso, _fora_da_revisao())
 
 
 def aplicar_retencao(session: Session, cfg: Config,
@@ -362,7 +383,7 @@ def guardiao_de_teto(session: Session, cfg: Config) -> PassagemDoTeto:
     meta = min(ceil((banco - teto) / por_anuncio * 1.2), TETO_MAX_POR_PASSAGEM)
 
     corte = utcnow() - timedelta(days=espaco.piso_de_seguranca(cfg))
-    criterio = (_inativo(), Listing.first_seen_at < corte)
+    criterio = (_inativo(), Listing.first_seen_at < corte, _fora_da_revisao())
     apagados = apagar_em_lotes(session, criterio, Listing.first_seen_at, meta)
 
     espaco.carimbar(session, espaco.CHAVE_ULTIMA_PASSAGEM_TETO)
@@ -443,6 +464,8 @@ def faxina_de_espaco(session: Session, cfg: Config) -> None:
         podar_payloads(session, cfg)
     if not espaco.em_repouso(session, espaco.CHAVE_ULTIMA_RETENCAO,
                              REPOUSO_HORAS):
+        apagar_silencios_velhos(session)
+        session.commit()
         aplicar_retencao(session, cfg)
 
     banco = espaco.tamanho_do_banco(cfg.db_path)

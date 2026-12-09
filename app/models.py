@@ -357,6 +357,7 @@ class Analysis(Base):
     discount_pct: Mapped[float | None] = mapped_column(default=None)
     score: Mapped[int | None] = mapped_column(default=None)
     score_version: Mapped[int | None] = mapped_column(default=None)
+    # historico sem uso: a tela /listings/review saiu na onda B (12/2026)
     # Feedback do modo sombra. E puramente diagnostico: score e limiar sao
     # COPIAS do instante da avaliacao, nunca entradas da regua de pontuacao.
     human_verdict: Mapped[str | None] = mapped_column(String(4), default=None)
@@ -422,6 +423,13 @@ class Notification(Base):
     telegram_message_id: Mapped[int | None] = mapped_column(default=None)
     # historico do juiz premium (ver `Analysis.deal_confirmed`)
     juiz_no_envio: Mapped[str | None] = mapped_column(String(12), default=None)
+    # Onda B (12/2026): revisao dos alertas pelo dono, so no painel.
+    # O motivo do portao no instante do aviso (`explica_alvo`).
+    motivo: Mapped[str | None] = mapped_column(default=None)
+    comentario: Mapped[str | None] = mapped_column(Text, default=None)
+    comentado_em: Mapped[datetime | None] = mapped_column(default=None)
+    # None (nao tentou) | ok | falhou | apagada. Arquivo em app/fotos.py.
+    foto_status: Mapped[str | None] = mapped_column(String(8), default=None)
 
 
 Index("ix_notifications_status", Notification.status)
@@ -434,6 +442,32 @@ Index("ix_notifications_status", Notification.status)
 # anuncio) nunca colidem entre si.
 Index("ix_notifications_listing_search", Notification.listing_id,
      Notification.search_id, unique=True)
+
+
+class Silencio(Base):
+    """Anuncio abaixo do teto (ou na banda) que NAO alertou, e por que.
+
+    Uma linha por par (anuncio, busca), por upsert (`app/silencios.py`). So
+    a faixa de preco que interessa entra; o resto do acervo nao deixa rastro.
+    """
+    __tablename__ = "silencios"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    listing_id: Mapped[str] = mapped_column(ForeignKey("listings.id"))
+    search_id: Mapped[int] = mapped_column(ForeignKey("searches.id"))
+    motivo: Mapped[str]
+    price_at: Mapped[float | None] = mapped_column(default=None)
+    score: Mapped[int | None] = mapped_column(default=None)
+    criado_em: Mapped[datetime] = mapped_column(default=utcnow)
+    atualizado_em: Mapped[datetime] = mapped_column(default=utcnow)
+    comentario: Mapped[str | None] = mapped_column(Text, default=None)
+    devia_avisar: Mapped[bool | None] = mapped_column(default=None)
+    comentado_em: Mapped[datetime | None] = mapped_column(default=None)
+
+
+Index("ix_silencios_par", Silencio.listing_id, Silencio.search_id, unique=True)
+Index("ix_silencios_search_id", Silencio.search_id)
+Index("ix_silencios_atualizado_em", Silencio.atualizado_em)
 
 
 class ProviderState(Base):

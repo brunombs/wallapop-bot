@@ -14,7 +14,7 @@ from sqlalchemy import select, text
 from app import espaco, retencao
 from app.db import utcnow
 from app.models import (Analysis, Listing, ListingSearch, Notification,
-                        PricePoint)
+                        PricePoint, Silencio)
 from app.settings_store import get_setting, set_setting
 from tests.factories import make_listing, make_search
 
@@ -501,6 +501,94 @@ def test_guardiao_com_banco_vazio_nao_divide_por_zero(sf, cfg, monkeypatch):
         assert r.apagados == 0
 
 
+# --- revisao do dono: o que ele vai comentar nao cai ------------------------
+
+
+def _alerta_do(session, listing):
+    return session.execute(select(Notification).where(
+        Notification.listing_id == listing.id)).scalars().one()
+
+
+def test_retencao_preserva_anuncio_com_alerta_comentado(sf, cfg):
+    with sf() as s:
+        busca = make_search(s)
+        comentado = _com_orbita(s, busca, status="gone",
+                                first_seen_at=_velho(200),
+                                last_seen_at=_velho(200))
+        _alerta_do(s, comentado).comentario = "otimo"
+        _alerta_do(s, comentado).sent_at = _velho(100)
+        sem = _com_orbita(s, busca, status="gone", first_seen_at=_velho(200),
+                          last_seen_at=_velho(200))
+        _alerta_do(s, sem).sent_at = _velho(100)
+        s.commit()
+        a, b = comentado.id, sem.id
+
+        assert retencao.aplicar_retencao(s, cfg) == 1
+
+        assert s.get(Listing, a) is not None
+        assert s.get(Listing, b) is None
+
+
+def test_retencao_preserva_alerta_recente(sf, cfg):
+    with sf() as s:
+        busca = make_search(s)
+        recente = _com_orbita(s, busca, status="gone",
+                              first_seen_at=_velho(200),
+                              last_seen_at=_velho(200))
+        _alerta_do(s, recente).sent_at = _velho(10)
+        s.commit()
+        alvo = recente.id
+
+        assert retencao.aplicar_retencao(s, cfg) == 0
+        assert s.get(Listing, alvo) is not None
+
+
+def test_retencao_preserva_calado_marcado(sf, cfg):
+    with sf() as s:
+        busca = make_search(s)
+        marcado = make_listing(s, busca, status="gone",
+                               first_seen_at=_velho(200),
+                               last_seen_at=_velho(200))
+        solto = make_listing(s, busca, status="gone",
+                             first_seen_at=_velho(200),
+                             last_seen_at=_velho(200))
+        s.add_all([
+            Silencio(listing_id=marcado.id, search_id=busca.id, motivo="x",
+                     devia_avisar=True),
+            Silencio(listing_id=solto.id, search_id=busca.id, motivo="x")])
+        s.commit()
+        a, b = marcado.id, solto.id
+
+        assert retencao.aplicar_retencao(s, cfg) == 1
+
+        assert s.get(Listing, a) is not None
+        assert s.get(Listing, b) is None
+        # o silencio solto caiu junto (satelite), sem estourar a FK
+        assert s.query(Silencio).count() == 1
+
+
+def test_guardiao_respeita_a_revisao(sf, cfg, monkeypatch):
+    pequeno = replace(cfg, teto_banco_mb=1)
+    _tamanho_fixo(monkeypatch, 2 * espaco.MB)
+    with sf() as s:
+        busca = make_search(s)
+        for dias in (300, 301, 302, 303):
+            l = make_listing(s, busca, status="gone", first_seen_at=_velho(dias),
+                             last_seen_at=_velho(dias))
+            if dias == 303:  # o mais velho: o primeiro da fila de apagar
+                s.add(Notification(listing_id=l.id, search_id=busca.id,
+                                   chat_id="-1", reason="new", text="x",
+                                   status="sent", sent_at=_velho(200),
+                                   comentario="bom"))
+        s.commit()
+
+        retencao.guardiao_de_teto(s, pequeno)
+
+        restantes = s.execute(select(Listing)).scalars().all()
+        assert len(restantes) >= 1
+        assert any(l.first_seen_at < _velho(302) for l in restantes)
+
+
 # --- faxina completa do worker ----------------------------------------------
 
 
@@ -726,3 +814,23 @@ def test_purga_devolve_paginas_ao_sistema(sf, cfg, monkeypatch):
         assert livres == 0
         # e o banco encolheu de verdade, nao por uma pagina de cortesia
         assert paginas_depois < paginas_antes * 0.2
+
+
+def test_faxina_apaga_silencio_velho_sem_marca(sf, cfg, monkeypatch):
+    _tamanho_fixo(monkeypatch, 10 * espaco.MB)
+    with sf() as s:
+        busca = make_search(s)
+        ls = [make_listing(s, busca) for _ in range(3)]
+        s.add_all([
+            Silencio(listing_id=ls[0].id, search_id=busca.id, motivo="x",
+                     atualizado_em=_velho(70)),
+            Silencio(listing_id=ls[1].id, search_id=busca.id, motivo="x",
+                     atualizado_em=_velho(70), comentario="bom calado"),
+            Silencio(listing_id=ls[2].id, search_id=busca.id, motivo="x",
+                     atualizado_em=_velho(5))])
+        s.commit()
+
+        retencao.faxina_de_espaco(s, cfg)
+
+        restantes = {x.listing_id for x in s.query(Silencio).all()}
+        assert restantes == {ls[1].id, ls[2].id}

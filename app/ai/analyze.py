@@ -15,12 +15,25 @@ from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import aliased
 
 from app.ai.extract import extract_batch
-from app.ai.portao import no_alvo
+from app.ai.portao import explica_alvo
 from app.ai.providers import AllProvidersExhausted
 from app.ai.score import SCORE_VERSION, rescore, score_analysis
 from app.config import Config
 from app.db import make_session_factory, utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
+from app.silencios import (
+    MOTIVO_ANTES_DA_BASELINE,
+    MOTIVO_DESCARTADO_NA_MAO,
+    MOTIVO_JA_NA_FILA,
+    MOTIVO_MESMO_PRECO,
+    MOTIVO_RESERVADO,
+    MOTIVO_SEM_DESTINO,
+    MOTIVO_SEM_ENVIO,
+    MOTIVO_SENSOR,
+    MOTIVO_SUMIU,
+    MOTIVO_VENDEDOR_SUSPEITO,
+    registrar_silencio,
+)
 from app.products.base import (
     VEREDITO_FORA_DO_ESCOPO, VEREDITO_SEM_PALAVRA, VEREDITO_TITULO_NOVO,
 )
@@ -259,9 +272,12 @@ def _vendedor_liberado(session, listing: Listing, search: Search) -> bool:
     return avalia_vendedor(vendedor, quando)[0] != SUSPEITO
 
 
-def should_notify(session, listing: Listing, search: Search,
-                  analysis: Analysis) -> bool:
-    """Decisao por par (anuncio, busca): cada busca tem seu corte e seu chat.
+def motivo_do_silencio(session, listing: Listing, search: Search,
+                       analysis: Analysis) -> str | None:
+    """Por que o par (anuncio, busca) NAO alerta; `None` = pode alertar.
+
+    Fonte unica do motivo: `should_notify` e so `motivo_do_silencio is None`.
+    Decisao por par (anuncio, busca): cada busca tem seu corte e seu chat.
 
     O gate sensor/alerta (T1.15, porte do ADR 0006 do scrapper-olx-ai) mora SO
     aqui: a varredura, a persistencia e a pontuacao seguem identicas para uma
@@ -279,23 +295,26 @@ def should_notify(session, listing: Listing, search: Search,
     # outras buscas do anuncio. Uma busca que exige envio nunca alerta anuncio
     # sem ele; uma busca de carro alerta.
     if listing.shipping is not True and search.exige_envio:
-        return False
+        return MOTIVO_SEM_ENVIO
     if not search.notify_enabled:  # sensor: alimenta a mediana em silencio
-        return False
+        return MOTIVO_SENSOR
     if not search.baseline_done and not search.notify_backlog:
         # acervo anterior ao fim da propria baseline fica calado por padrao;
         # depois da baseline (baseline_done=True) este ramo nunca mais barra.
-        return False
-    if listing.reserved or listing.discarded:
-        return False
+        return MOTIVO_ANTES_DA_BASELINE
+    if listing.discarded:
+        return MOTIVO_DESCARTADO_NA_MAO
+    if listing.reserved:
+        return MOTIVO_RESERVADO
     if listing.status not in (None, "active"):
         # Anuncio que ja sumiu do Wallapop nao avisa: a repontuacao do acervo
         # (subida de SCORE_VERSION) passa por milhares deles (12/2026).
-        return False
-    if not no_alvo(search, listing, analysis):
-        return False
+        return MOTIVO_SUMIU
+    ok, motivo = explica_alvo(search, listing, analysis)
+    if not ok:
+        return motivo
     if not _vendedor_liberado(session, listing, search):
-        return False
+        return MOTIVO_VENDEDOR_SUSPEITO
     # "Tem destino?" e pergunta do ROTEAMENTO, nao da coluna crua: desde que o
     # forum existe, `chat_id` vazio e a configuracao NORMAL (a busca fala no
     # chat global, no topico dela) e ate a recomendada pelo painel. Testar
@@ -310,21 +329,27 @@ def should_notify(session, listing: Listing, search: Search,
     from app.telegram import resolve_route
 
     if not resolve_route(session, search)[0]:
-        return False
+        return MOTIVO_SEM_DESTINO
     pending = session.execute(select(Notification.id).where(
         Notification.listing_id == listing.id,
         Notification.search_id == search.id,
         Notification.status == "pending")).first()
     if pending is not None:
-        return False
+        return MOTIVO_JA_NA_FILA
     sent_prices = session.execute(select(Notification.price_at).where(
         Notification.listing_id == listing.id,
         Notification.search_id == search.id,
         Notification.status == "sent")).scalars().all()
     for price in sent_prices:
         if price is not None and abs(price - listing.price) < 0.01:
-            return False
-    return True
+            return MOTIVO_MESMO_PRECO
+    return None
+
+
+def should_notify(session, listing: Listing, search: Search,
+                  analysis: Analysis) -> bool:
+    """True quando `motivo_do_silencio` nao acha motivo para calar."""
+    return motivo_do_silencio(session, listing, search, analysis) is None
 
 
 def _price_drop_action(status: str | None, drop_pct: float, realert_pct: float,
@@ -417,7 +442,9 @@ def _candidaturas_da_queda(session, listing, analysis, previous_price):
                                     search.price_drop_pct, listing.discarded)
         if action == "skip":
             continue
-        if not should_notify(session, listing, search, analysis):
+        motivo = motivo_do_silencio(session, listing, search, analysis)
+        if motivo is not None:
+            registrar_silencio(session, listing, search, analysis, motivo)
             continue
         candidatos.append((search.id, action))
     return candidatos
@@ -506,8 +533,13 @@ def notificar_vinculo_novo(sf, listing_id: str, search_id: int,
         analysis = _ultima_concluida(session, listing_id)
         listing = session.get(Listing, listing_id)
         search = session.get(Search, search_id)
-        if (analysis is None or listing is None or search is None
-                or not should_notify(session, listing, search, analysis)):
+        if analysis is None or listing is None or search is None:
+            return False
+        motivo = motivo_do_silencio(session, listing, search, analysis)
+        if motivo is not None:
+            # Sem este commit a linha do silencio se perderia ao fechar a sessao.
+            registrar_silencio(session, listing, search, analysis, motivo)
+            session.commit()
             return False
         enqueue(session, listing, analysis, reason="new", search=search)
         session.commit()
@@ -538,9 +570,12 @@ def reavaliar_anuncio(sf, listing_id: str, enqueue=None) -> int:
                 Notification.search_id == search.id)).scalars().first()
             if ja not in (None, "filtered", "failed"):
                 continue
-            if should_notify(session, listing, search, analysis):
+            motivo = motivo_do_silencio(session, listing, search, analysis)
+            if motivo is None:
                 enqueue(session, listing, analysis, reason="new", search=search)
                 n += 1
+            else:
+                registrar_silencio(session, listing, search, analysis, motivo)
         session.commit()
         return n
 
@@ -661,11 +696,15 @@ def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar,
                 for search in buscas_vinculadas(s, listing.id):
                     if not _analise_pode_notificar_busca(s, analysis, search):
                         continue
-                    if should_notify(s, listing, search, analysis):
+                    motivo = motivo_do_silencio(s, listing, search, analysis)
+                    if motivo is None:
                         reason = ("new" if analysis.trigger == "sensor_baseline"
                                   else analysis.trigger)
                         enqueue(s, listing, analysis, reason=reason,
                                 search=search)
+                    else:
+                        registrar_silencio(s, listing, search, analysis,
+                                           motivo)
             s.commit()
 
 

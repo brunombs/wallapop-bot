@@ -83,14 +83,15 @@ DICAS: dict[str, str] = {
     "variante": "A chave que identifica o modelo exato (ex.: "
                 "iphone_13_pro_128). Só anúncios da mesma variante são "
                 "comparados entre si.",
-    "avaliacao_humana": "Seu veredito (boa ou ruim) sobre a análise da IA. "
-                        "Não muda nada agora: serve para medir e calibrar a "
-                        "nota depois.",
-    "nao_avaliados": "Análises de produto que você ainda não marcou como boa "
-                     "ou ruim.",
-    "abaixo_corte": "Produtos que a IA analisou mas não passaram no filtro da "
-                    "busca (nota, teto ou variante). Bom para ver se o corte "
-                    "está perdendo negócios.",
+    "enviados": "Alertas que o bot mandou no Telegram, do mais recente ao "
+                "mais antigo. Comente os que acertaram ou erraram: alerta "
+                "sem comentário conta como não revisado, nunca como acerto.",
+    "calados": "Anúncios abaixo do teto (ou na banda) desta busca que o bot "
+               "NÃO avisou, com o motivo. Marque 'devia ter avisado' quando "
+               "o motivo estiver errado. Outro modelo (variante fora da "
+               "lista) fica escondido até você pedir.",
+    "revisao": "Resumo dos seus comentários por busca e por motivo, e o "
+               "export em JSON para analisar fora do painel.",
     # ------------------------------------------------------------ sistema
     "fila_ia": "Anúncios esperando a IA analisar. Cresce quando a cota do dia "
                "acaba ou chegam muitos anúncios de uma vez.",

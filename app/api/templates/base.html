@@ -16,8 +16,9 @@
   <a class="brand" href="/searches"><span class="dot"></span>Wallapop Bot</a>
   <nav class="tabs">
     <a href="/searches" class="{{ 'ativo' if caminho.startswith('/searches') }}">Buscas</a>
-    <a href="/listings" class="{{ 'ativo' if caminho.startswith('/listings') and not caminho.startswith('/listings/review') }}">Anúncios</a>
-    <a href="/listings/review" class="{{ 'ativo' if caminho.startswith('/listings/review') }}">Avaliar</a>
+    <a href="/listings" class="{{ 'ativo' if caminho.startswith('/listings') }}">Anúncios</a>
+    <a href="/enviados" class="{{ 'ativo' if caminho.startswith('/enviados') or caminho.startswith('/revisao') }}">Enviados</a>
+    <a href="/calados" class="{{ 'ativo' if caminho.startswith('/calados') }}">Calados</a>
     <a href="/system" class="{{ 'ativo' if caminho.startswith('/system') }}">Sistema</a>
     <a href="/status" class="{{ 'ativo' if caminho.startswith('/status') }}">Status</a>
   </nav>

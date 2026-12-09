@@ -1,3 +1,4 @@
+import httpx
 import pytest
 
 from app.config import Config
@@ -48,3 +49,12 @@ def _perfis_efetivos_isolados():
     yield
     aplicar_efetivos({})
     overrides.limpar_cache()
+
+
+@pytest.fixture(autouse=True)
+def _sem_rede_nas_fotos(monkeypatch):
+    """Nenhum teste sai para a rede: o cliente das fotos responde 404."""
+    monkeypatch.setattr(
+        "app.fotos.cliente_padrao",
+        lambda: httpx.Client(transport=httpx.MockTransport(
+            lambda req: httpx.Response(404))))

@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from sqlalchemy import func, select
 
-from app import limites, retencao
+from app import fotos, limites, retencao
 from app.ai.analyze import process_pending, repontuar_pendentes
 from app.config import Config
 from app.config_dinamica import assinatura_de_config, config_efetiva
@@ -249,6 +249,7 @@ class Worker(threading.Thread):
         # so existe no banco
         self._assinatura = assinatura_de_config(getattr(pool, "cfg", cfg))
         self._clock = clock
+        self._http_fotos = None
         # A fila unica do processo, so para descontar as pausas dela do log de
         # etapa lenta. Sem ela (testes, scripts) nada e descontado.
         self._gate = gate
@@ -428,6 +429,7 @@ class Worker(threading.Thread):
         with self._etapa("manutencao"):
             self._maybe_backup()
             self._faxina_de_espaco()
+            self._fotos()
         self._heartbeat()
 
     def _sync_profiles(self) -> None:
@@ -876,6 +878,18 @@ class Worker(threading.Thread):
                 retencao.faxina_de_espaco(s, self.cfg_efetiva)
         except Exception:
             log.exception("faxina de espaco falhou neste ciclo")
+
+    def _fotos(self) -> None:
+        """Foto do alerta enviado: CDN de imagens, fora do RequestGate (nao e a
+        API do Wallapop). Falha aqui custa a foto, nunca o ciclo."""
+        try:
+            if self._http_fotos is None:
+                self._http_fotos = fotos.cliente_padrao()
+            fotos.baixar_pendentes(self._sf, self.cfg_efetiva, self._http_fotos)
+            self._heartbeat()
+            fotos.limpar_fotos(self._sf, self.cfg_efetiva)
+        except Exception:
+            log.exception("fotos dos alertas falharam neste ciclo")
 
 
 class LacoIA(threading.Thread):

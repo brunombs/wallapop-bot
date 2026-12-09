@@ -28,8 +28,8 @@ def test_texto_da_dica_e_escapado():
     assert "<tag>" not in html and "&lt;tag&gt;" in html
 
 
-@pytest.mark.parametrize("pagina", ["/searches", "/listings", "/listings/review",
-                                    "/system", "/status"])
+@pytest.mark.parametrize("pagina", ["/searches", "/listings", "/enviados",
+                                    "/calados", "/revisao", "/system", "/status"])
 def test_toda_pagina_tem_dicas_e_renderiza(web, pagina):
     client, _app = web
     resp = client.get(pagina)

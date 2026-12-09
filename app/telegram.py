@@ -17,11 +17,12 @@ from sqlalchemy.exc import OperationalError
 from app import limites
 from app.preferencias import Avaliacao, avaliar, distancia_km
 from app.db import today_madrid, utcnow
-from app.ai.portao import teto_e_margem, traseira_trincada
+from app.ai.portao import explica_alvo, teto_e_margem, traseira_trincada
 from app.ai.vendedor import (DESCONHECIDO, SUSPEITO, avalia_vendedor,
                              data_do_anuncio, idade_em_dias, precisa_das_vendas)
 from app.models import Analysis, Listing, Notification, PricePoint, Search, Seller
 from app.settings_store import get_setting, set_setting
+from app.silencios import MOTIVO_CONTA_APAGADA, registrar_silencio
 from app.vendedores import VALIDADE_DIAS
 
 log = logging.getLogger(__name__)
@@ -494,6 +495,7 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
         # Conta apagada (07/12/2026): o anuncio morreu junto ou e golpe que o
         # Wallapop ja derrubou. Nao avisa.
         log.info("Vendedor sumiu; alerta de %s nao enfileirado", listing.id)
+        registrar_silencio(session, listing, search, analysis, MOTIVO_CONTA_APAGADA)
         return
     text = render_alert(listing, analysis, reason, search,
                         prev_price=prev, realert=realert, seller=vendedor,
@@ -527,6 +529,8 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     existing.chat_id = chat_id
     existing.topic_id = topic_id
     existing.reason = reason
+    # Motivo do portao agora; o comentario e a foto do alerta anterior ficam.
+    existing.motivo = explica_alvo(search, listing, analysis)[1]
     existing.text = text
     existing.photo_url = listing.image_url
     regras = avaliar(search, listing, analysis)

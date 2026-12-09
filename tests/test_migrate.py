@@ -642,3 +642,28 @@ def test_backup_pre_migracao_de_banco_wal_nao_deixa_resto(tmp_path):
     finally:
         leitura.close()
     assert sorted(p.name for p in backup_dir.iterdir()) == [final.name]
+
+
+def test_032_cria_silencios_e_colunas_de_revisao(tmp_path):
+    db = str(tmp_path / "revisao.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "031")
+    with sqlite3.connect(db) as con:
+        con.execute("INSERT INTO notifications (chat_id, reason, text, status, "
+                    "attempts, seller_attempts, created_at) "
+                    "VALUES ('1', 'new', 'x', 'sent', 0, 0, '2026-01-01')")
+    command.upgrade(_cfg(engine), "head")
+    with sqlite3.connect(db) as con:
+        colunas = {row[1] for row in con.execute(
+            "pragma table_info(notifications)")}
+        antiga = con.execute(
+            "SELECT motivo, comentario, comentado_em, foto_status "
+            "FROM notifications").fetchone()
+        tabelas = {row[0] for row in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+        indices = {row[1]: row[2] for row in con.execute(
+            "pragma index_list(silencios)")}
+    assert {"motivo", "comentario", "comentado_em", "foto_status"} <= colunas
+    assert antiga == (None, None, None, None)
+    assert "silencios" in tabelas
+    assert indices["ix_silencios_par"] == 1

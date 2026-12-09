@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block titulo %}Calados{% endblock %}
+{% block content %}
+{% set u = request.url.remove_query_params("msg") %}
+<div class="page-head">
+  <div>
+    <h1>Calados {{ dica("calados") }}</h1>
+    <p class="sub">Anúncios na faixa de preço da busca que o bot não avisou. Página {{ pagina }}.
+      <a href="/revisao">Resumo</a> · <a href="/revisao/export.json?dias=60">Exportar JSON (60 dias)</a></p>
+  </div>
+</div>
+
+<div class="card">
+  <strong>Motivos nos últimos 7 dias</strong>
+  <p class="meta">{% for m, n in contagem %}<a href="/calados?motivo={{ m|urlencode }}&variante=1">{{ m }}</a>: {{ n }}{{ " · " if not loop.last }}{% else %}nada calado ainda.{% endfor %}</p>
+</div>
+
+<form method="get" action="/calados" class="card filtros">
+  <div class="campo"><label for="f-busca">Busca</label>
+    <select id="f-busca" name="busca">
+      <option value="0">todas as buscas</option>
+      {% for b in buscas %}<option value="{{ b.id }}" {% if b.id == busca %}selected{% endif %}>{{ b.name }}</option>{% endfor %}
+    </select></div>
+  <div class="campo"><label for="f-motivo">Motivo (exato)</label>
+    <input id="f-motivo" name="motivo" value="{{ motivo }}"></div>
+  <div class="campo"><label for="f-marca">Marca</label>
+    <select id="f-marca" name="marca">
+      <option value="todos" {% if marca == "todos" %}selected{% endif %}>todos</option>
+      <option value="comentados" {% if marca == "comentados" %}selected{% endif %}>comentados</option>
+      <option value="sem" {% if marca == "sem" %}selected{% endif %}>sem revisão</option>
+      <option value="devia" {% if marca == "devia" %}selected{% endif %}>devia ter avisado</option>
+    </select></div>
+  <div class="campo"><label><input type="checkbox" name="variante" value="1" {% if variante %}checked{% endif %}> mostrar variante fora da lista</label></div>
+  <button class="primario">Filtrar</button>
+  <a class="btn" href="/calados">Limpar</a>
+</form>
+
+<div class="card" style="padding:6px 8px">
+<div class="table-wrap">
+<table>
+<thead><tr><th></th><th>Anúncio</th><th>Busca</th><th class="num">Preço</th><th>Motivo</th><th>Revisão</th></tr></thead>
+<tbody>
+{% for x, l, b in linhas %}
+<tr id="s{{ x.id }}">
+  <td style="width:68px">{% if l.image_url %}<img class="thumb" src="{{ l.image_url }}" loading="lazy" alt="">{% else %}<div class="thumb-vazia"></div>{% endif %}</td>
+  <td><a href="{{ l.web_url }}" target="_blank" rel="noopener"><strong>{{ l.title }}</strong></a>
+      <div class="meta"><a href="/listings/{{ l.id }}">detalhe</a></div></td>
+  <td>{{ b.name }}{% if b.teto_eur is not none %}<div class="meta">teto {{ b.teto_eur }}€</div>{% endif %}</td>
+  <td class="num">{% if x.price_at is not none %}{{ "%.0f"|format(x.price_at) }}€{% endif %}
+    {% if x.price_at is not none and l.price != x.price_at %}<div class="meta">agora {{ "%.0f"|format(l.price) }}€</div>{% endif %}</td>
+  <td>{{ x.motivo }}<div class="meta">{{ x.atualizado_em|ha }}</div></td>
+  <td style="min-width:220px">
+    <form method="post" action="/calados/{{ x.id }}">
+      <input type="hidden" name="volta" value="{{ u.path }}{% if u.query %}?{{ u.query }}{% endif %}#s{{ x.id }}">
+      <div class="campo"><textarea name="comentario" rows="2" aria-label="Comentário">{{ x.comentario or "" }}</textarea></div>
+      <div class="campo"><label><input type="checkbox" name="devia_avisar" value="1" {% if x.devia_avisar %}checked{% endif %}> devia ter avisado</label></div>
+      <div class="acoes"><button type="submit">Salvar</button></div>
+    </form>
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="6" class="vazio">Nenhum anúncio calado com esses filtros.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+<p>
+  {% if pagina > 1 %}<a class="btn" href="{{ u.include_query_params(pagina=pagina - 1) }}">anterior</a>{% endif %}
+  {% if linhas|length >= por_pagina %}<a class="btn" href="{{ u.include_query_params(pagina=pagina + 1) }}">próxima</a>{% endif %}
+</p>
+{% endblock %}
