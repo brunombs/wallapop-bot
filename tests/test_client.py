@@ -16,7 +16,6 @@ from app.wallapop.client import (
     normalize_search_item,
     normalize_user_profile,
     normalize_user_stats,
-    taxonomy_ids,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -84,26 +83,6 @@ def test_shipping_ausente_e_desconhecido_nunca_falso():
 def test_normalize_search_item_rejeita_sem_campos():
     with pytest.raises(WallapopSchemaError):
         normalize_search_item({"title": "sem id nem preco"})
-
-
-def test_taxonomy_ids_do_item_real_da_fixture():
-    # Item usado tambem em test_normalize_search_item_contra_fixture_real
-    # (iPhone 13 Pro Max), taxonomia estavel: Tecnologia > Telefonia > Smartphones.
-    raw = load("search_page_full.json")["data"]["section"]["payload"]["items"][0]
-    assert raw["taxonomy"] == [
-        {"id": 24200, "name": "Tecnología y electrónica", "icon": "robot"},
-        {"id": 24201, "name": "Telefonía: móviles y smartwatches", "icon": None},
-        {"id": 9447, "name": "Smartphones", "icon": None},
-    ]
-    assert taxonomy_ids(raw) == {24200, 24201, 9447}
-
-
-def test_taxonomy_ids_sem_campo_taxonomy_devolve_vazio():
-    assert taxonomy_ids({"id": "x"}) == set()
-
-
-def test_taxonomy_ids_com_taxonomy_none_devolve_vazio():
-    assert taxonomy_ids({"id": "x", "taxonomy": None}) == set()
 
 
 def test_normalize_detail_contra_fixture_real():

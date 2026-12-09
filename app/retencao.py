@@ -310,13 +310,6 @@ def aplicar_retencao(session: Session, cfg: Config,
     return n
 
 
-def quantos_elegiveis(session: Session, cfg: Config) -> int:
-    """Quantos anuncios a retencao apagaria agora. So leitura."""
-    return session.scalar(
-        select(func.count()).select_from(Listing)
-        .where(*_criterio_da_retencao(cfg))) or 0
-
-
 # --- guardiao de teto -------------------------------------------------------
 
 

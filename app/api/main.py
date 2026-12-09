@@ -14,7 +14,6 @@ from app.config import Config, load_config
 from app.db import make_engine, make_session_factory
 from app.limites import RequestGate
 from app.migrate import run_migrations
-from app.products import overrides
 
 
 def create_app(cfg: Config | None = None,
@@ -29,16 +28,6 @@ def create_app(cfg: Config | None = None,
     engine = make_engine(cfg.db_path)
     run_migrations(engine, cfg.backup_dir)
     sf = make_session_factory(engine)
-    # LIGACAO COM O REGISTRO EFETIVO (T1.21): perfis criados e overrides
-    # gravados pelo painel so valem depois de `aplicar_efetivos`
-    # (app/products/base.py), e `get_profile` e leitura pura de memoria, sem
-    # I/O. Sem esta chamada aqui, um servidor recem-reiniciado responderia a
-    # PRIMEIRA requisicao com o registro so-de-codigo, mesmo com overrides
-    # gravados em ciclos anteriores; so alcancaria o estado certo quando o
-    # worker rodasse o primeiro `loop_once` (ate 5s depois, e nunca em
-    # `start_threads=False`, o caso dos testes).
-    with sf() as s:
-        overrides.talvez_recarregar(s)
     if start_threads is None:
         start_threads = os.environ.get("RUN_WORKER", "1") != "0"
 
@@ -98,11 +87,12 @@ def create_app(cfg: Config | None = None,
     app.state.ia_pool_fn = None
     app.state.ia_test_last = 0.0  # ultimo teste de IA (cooldown do botao)
 
-    from app.api.rotas_revisao import router as router_revisao
-    from app.api.routes import router
+    from app.api import (rotas_anuncios, rotas_revisao, rotas_sistema,
+                         rotas_status, routes)
 
-    app.include_router(router)
-    app.include_router(router_revisao)
+    for tela in (routes, rotas_anuncios, rotas_status, rotas_sistema,
+                 rotas_revisao):
+        app.include_router(tela.router)
     static_dir = Path(__file__).parent / "static"
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
     return app

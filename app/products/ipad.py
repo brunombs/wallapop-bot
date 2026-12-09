@@ -34,10 +34,13 @@ O catálogo, os cortes, as regexes e os pesos abaixo vêm do brief da tarefa
 from __future__ import annotations
 
 import re
-import unicodedata
 
 from app.products import senales_es
 from app.products.base import ProductProfile, register
+from app.products.canon import (
+    para_inteiro as _to_int,
+    texto_comparavel as _texto,
+)
 
 # --- Catálogo ---------------------------------------------------------------
 # Modelo canônico -> (ano, capacidade base GB). Derivado + tabelado: base e mini
@@ -105,21 +108,6 @@ _RUIDO_NUMERICO_RX = re.compile(
     r"\b\d{1,2}(?:\s+\d)?\s*(?:pulgadas?|pulg|inch(?:es)?)\b"
     r"|\b\d{2,4}\s*gb\b|\b\d\s*tb\b"
 )
-
-
-def _texto(valor: str | None) -> str:
-    """Grafia de anúncio -> texto comparável: sem acento, sem pontuação.
-
-    Os anúncios são espanhóis e vêm com "10ª generación", "12.9 pulgadas" e
-    underscores da própria IA. Uma única normalização serve o parser do modelo
-    E a corroboração, e é por isso que "iPad Air 6ª" ecoa o `ipad_air_6`.
-    """
-    if not valor:
-        return ""
-    s = unicodedata.normalize("NFKD", str(valor).strip().lower())
-    s = "".join(c for c in s if not unicodedata.combining(c))
-    s = re.sub(r"[^a-z0-9]+", " ", s)
-    return re.sub(r"\s+", " ", s).strip()
 
 
 def _limpar(t: str) -> str:
@@ -241,15 +229,6 @@ def _base_storage(model_key: str) -> int | None:
     """
     par = _ano_e_base(model_key)
     return par[1] if par else None
-
-
-def _to_int(v):
-    if v is None or isinstance(v, bool):
-        return None
-    try:
-        return int(float(v))
-    except (ValueError, TypeError, OverflowError):
-        return None
 
 
 def _snap_storage(gb: int | None) -> int | None:

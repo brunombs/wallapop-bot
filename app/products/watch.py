@@ -41,6 +41,10 @@ import unicodedata
 
 from app.products import senales_es
 from app.products.base import ProductProfile, register
+from app.products.canon import (
+    para_inteiro as _to_int,
+    texto_comparavel as _texto,
+)
 
 # --- Catálogo ---------------------------------------------------------------
 # (linha, geração) -> (ano, caixas mm, materiais). Tabela, e não regra, porque
@@ -67,21 +71,6 @@ _ANO_FUTURO = 2027
 _PREFIXO = "watch"
 _SERIE = "series"
 _ULTRA_NOME = "ultra"
-
-
-def _texto(valor: str | None) -> str:
-    """Grafia de anúncio -> texto comparável: sem acento, sem pontuação.
-
-    Os anúncios são espanhóis e vêm com "46 mm.", "titanio natural" e traços
-    da própria IA. Uma única normalização serve o parser do modelo E a
-    corroboração, e é por isso que "e-SIM" ecoa o celular.
-    """
-    if not valor:
-        return ""
-    s = unicodedata.normalize("NFKD", str(valor).strip().lower())
-    s = "".join(c for c in s if not unicodedata.combining(c))
-    s = re.sub(r"[^a-z0-9]+", " ", s)
-    return re.sub(r"\s+", " ", s).strip()
 
 
 # A pontuação que TERMINA uma ideia. Vira uma barra, que não é espaço e por isso
@@ -116,15 +105,6 @@ def _texto_pausado(valor: str | None) -> str:
     s = _PAUSA_RX.sub(" | ", s)
     s = re.sub(r"[^a-z0-9|]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()
-
-
-def _to_int(v):
-    if v is None or isinstance(v, bool):
-        return None
-    try:
-        return int(float(v))
-    except (ValueError, TypeError, OverflowError):
-        return None
 
 
 def _linha_de(valor: str | None) -> str | None:

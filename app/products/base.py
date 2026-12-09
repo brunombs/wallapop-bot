@@ -306,16 +306,10 @@ class ProductProfile:
     limite_descricao: int = 700
 
 
-# O que o CÓDIGO define, preenchido no import de cada módulo de perfil. É a
-# verdade de base e nunca é alterado em tempo de execução: quem sobrescreve
-# escreve no `_EFETIVO`, e apagar o override devolve exatamente isto.
+# O que o CÓDIGO define, preenchido no import de cada módulo de perfil.
 _REGISTRY: dict[str, ProductProfile] = {}
-# O mesmo perfil com o que o painel sobrescreveu (migração 030 da OLX, que
-# ainda vai ter equivalente aqui). Preenchido por `app/products/overrides.py`,
-# que é quem fala com o banco: este módulo não conhece `Session` nem tabela,
-# para `get_profile` continuar sendo leitura pura de memória (ela é chamada por
-# anúncio dentro do filtro de escopo, `fora_do_escopo` na OLX, e não pode
-# custar uma consulta).
+# Sobreposição em memória (`aplicar_efetivos`). Desde que a edição de perfis
+# pelo painel saiu, só os testes escrevem aqui.
 _EFETIVO: dict[str, ProductProfile] = {}
 _DEFAULT = "generico"
 
@@ -350,8 +344,6 @@ def all_profiles() -> list[ProductProfile]:
 def perfis_de_codigo() -> list[ProductProfile]:
     """Os perfis como o código os define, ignorando sobreposição.
 
-    Serve a quem precisa mostrar a diferença (o painel, para o botão "voltar ao
-    padrão") e a quem precisa recalculá-la (`app/products/overrides.py`).
     """
     return list(_REGISTRY.values())
 

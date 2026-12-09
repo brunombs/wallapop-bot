@@ -1,6 +1,7 @@
 """A espinha dos perfis que montam a chave a partir do texto do anúncio.
 
-MacBook e iPhone derivam a chave de um catálogo fechado e não usam nada daqui.
+MacBook e iPhone derivam a chave de um catálogo fechado e daqui só usam as
+coerções (`para_inteiro`, `texto_comparavel`), que servem a todos os perfis.
 Os perfis SEM catálogo (produtos em geral, veículos) montam a chave com o que a
 IA leu, e o modo de falha deles é a FRAGMENTAÇÃO: duas grafias do mesmo produto
 viram duas chaves, cada uma junta poucos anúncios, nenhuma chega aos 5
@@ -26,6 +27,31 @@ def bruto(texto: object) -> str:
     t = unicodedata.normalize("NFKD", str(texto or ""))
     t = "".join(c for c in t if not unicodedata.combining(c)).lower()
     return re.sub(r"_+", "_", re.sub(r"[^a-z0-9]+", "_", t)).strip("_")
+
+
+def para_inteiro(valor) -> int | None:
+    """Coercao defensiva: o LLM as vezes devolve numeros como string."""
+    if valor is None or isinstance(valor, bool):
+        return None
+    try:
+        return int(float(valor))
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def texto_comparavel(valor: str | None) -> str:
+    """Grafia de anúncio -> texto comparável: sem acento, sem pontuação.
+
+    Uma única normalização serve o parser do modelo E a corroboração, e é por
+    isso que "iPad Air 6ª" ecoa o `ipad_air_6`. O NFKD faz o ordinal "2ª" virar
+    "2a". Diferente de `bruto`, separa com espaço.
+    """
+    if not valor:
+        return ""
+    s = unicodedata.normalize("NFKD", str(valor).strip().lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = re.sub(r"[^a-z0-9]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
 
 
 def compilar_sinonimos(sinonimos: dict[str, str]) -> "re.Pattern[str]":

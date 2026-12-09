@@ -16,7 +16,6 @@ class Config:
     detail_budget_per_cycle: int = 20
     default_interval_minutes: int = 5
     full_sweep_hour: int = 7
-    confirm_margin: int = 10
     ai_budget_per_cycle: int = 10
     # Anuncios por CHAMADA de extracao. A cota dos provedores e por requisicao
     # por dia, entao o lote e o que multiplica o alcance de uma cota fixa: 8
@@ -94,7 +93,6 @@ def load_config() -> Config:
         detail_budget_per_cycle=_get("DETAIL_BUDGET_PER_CYCLE", 20, int),
         default_interval_minutes=_get("DEFAULT_INTERVAL_MINUTES", 5, int),
         full_sweep_hour=_get("FULL_SWEEP_HOUR", 7, int),
-        confirm_margin=_get("CONFIRM_MARGIN", 10, int),
         ai_budget_per_cycle=_get("AI_BUDGET_PER_CYCLE", 10, int),
         ai_batch_size=_get("AI_BATCH_SIZE", 8, int),
         ai_backlog_alert=_get("AI_BACKLOG_ALERT", 50, int),

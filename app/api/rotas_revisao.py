@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from sqlalchemy import select
 
 from app import fotos, revisao
-from app.api.routes import _sf, templates
+from app.api.comum import _sf, templates
 from app.db import utcnow
 from app.models import Notification, Search, Silencio
 

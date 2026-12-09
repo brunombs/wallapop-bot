@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from app.api.routes import price_svg
+from app.api.rotas_anuncios import price_svg
 from app.db import utcnow
 from app.models import (
     Analysis,

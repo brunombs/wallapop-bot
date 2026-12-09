@@ -7,7 +7,7 @@ from sqlalchemy import event, select
 
 from app.config_dinamica import (
     CAMPOS_NO_BANCO,
-    assinatura_ia,
+    assinatura_de_config,
     config_efetiva,
     origens,
     valores_no_banco,
@@ -101,6 +101,10 @@ def test_valores_no_banco_faz_uma_consulta_so(sf):
         lidos = valores_no_banco(s)
     assert lidos == {"gemini_api_key": "k", "center_lat": "m"}
     assert len(consultas) == 1
+
+
+def assinatura_ia(session, cfg):
+    return assinatura_de_config(config_efetiva(session, cfg))
 
 
 def test_assinatura_ia_muda_quando_a_chave_muda(sf, cfg):

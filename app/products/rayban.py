@@ -58,6 +58,10 @@ import unicodedata
 
 from app.products import senales_es
 from app.products.base import ProductProfile, register, texto_forte
+from app.products.canon import (
+    para_inteiro as _to_int,
+    texto_comparavel as _texto,
+)
 
 # --- Catálogo ---------------------------------------------------------------
 _GEN_MIN = 2
@@ -92,21 +96,6 @@ _PREFIXO = "rayban_meta"
 _SEM_GERACAO = "geração não declarada"
 
 
-def _texto(valor: str | None) -> str:
-    """Grafia de anúncio -> texto comparável: sem acento, sem pontuação.
-
-    Os anúncios são espanhóis e vêm com "2ª gen", "Ray-Ban" e traços da própria
-    IA. A normalização NFKD é o que faz o ordinal "2ª" virar "2a" e casar a
-    forma que o brief pede; sem ela, "2ª gen" não seria evidência de nada.
-    """
-    if not valor:
-        return ""
-    s = unicodedata.normalize("NFKD", str(valor).strip().lower())
-    s = "".join(c for c in s if not unicodedata.combining(c))
-    s = re.sub(r"[^a-z0-9]+", " ", s)
-    return re.sub(r"\s+", " ", s).strip()
-
-
 # A pontuação que TERMINA uma ideia. Vira uma barra, que não é espaço e por isso
 # nenhum `\s*` atravessa. A lista é a do perfil do Watch, pela mesma experiência
 # cara: só pontuação de FRASE, porque parêntese, colchete, barra e hífen separam
@@ -136,15 +125,6 @@ def _texto_pausado(valor: str | None) -> str:
     s = _PAUSA_RX.sub(" | ", s)
     s = re.sub(r"[^a-z0-9|]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()
-
-
-def _to_int(v):
-    if v is None or isinstance(v, bool):
-        return None
-    try:
-        return int(float(v))
-    except (ValueError, TypeError, OverflowError):
-        return None
 
 
 # --- Evidência de geração (a decisão central do perfil) ----------------------

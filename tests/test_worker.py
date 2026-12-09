@@ -227,44 +227,6 @@ def test_fila_de_ia_roda_antes_da_coleta(sf, cfg, monkeypatch):
     assert eventos[:2] == ["ia", "coleta"]
 
 
-# --------------------- override corrompido nao aborta o ciclo (T1.21) -----
-#
-# Fix report da revisao (Critical 1): antes do fix, uma linha corrompida em
-# `profile_overrides` (`ref_price_floor_eur='garbage'`) atravessava
-# `overrides.aplicar` sem checagem de tipo, virava um campo do dataclass do
-# perfil VIVO, e so explodia dentro do laco de varredura
-# (`app.sweeps.vale_o_detalhe`, `price >= floor`). Uma excecao ali nao e
-# capturada por busca, e sim so no topo de `Worker.run`, entao o CICLO
-# INTEIRO abortava a cada 5s ate a linha ser corrigida na mao no banco.
-
-def test_ciclo_roda_normal_com_override_corrompido_no_banco(sf, cfg):
-    """`ref_price_floor_eur='garbage'` so morde em `app.sweeps.vale_o_detalhe`
-    (`listing.price >= perfil.ref_price_floor_eur`), que so roda para
-    anuncio NOVO numa varredura INCREMENTAL (a baseline e silenciosa e nao
-    enfileira analise nenhuma). Por isso a busca aqui ja nasce com baseline
-    feito, para o ciclo cair direto no incremental e exercitar o ponto exato
-    que o probe da revisao descreveu.
-    """
-    with sf() as s:
-        make_search(s, baseline_done=True, profile_key="generico")
-        s.execute(text(
-            "INSERT INTO profile_overrides (profile_key, ref_price_floor_eur, "
-            "updated_at) VALUES ('generico', 'garbage', '2026-01-01 00:00:00')"))
-        s.commit()
-    client = FakeWallapopClient(pages=[[item("a1")]])
-    worker, _t = _worker(sf, cfg, client=client)
-
-    worker.loop_once()  # nao pode levantar (era TypeError: '>=' nao definido
-                        # entre float e str, propagando ate abortar o ciclo)
-
-    with sf() as s:
-        search = s.query(Search).one()
-        # o resto do ciclo rodou normal: a varredura incremental chegou ao
-        # fim e carimbou o horario
-        assert search.last_incremental_at is not None
-    assert worker.last_loop_at is not None
-
-
 @pytest.mark.parametrize("api_params_invalido", ["{", "[]"])
 def test_api_params_invalido_isola_so_a_busca_defeituosa(
         sf, cfg, api_params_invalido):

@@ -24,6 +24,7 @@ from __future__ import annotations
 import re
 
 from app.products.base import ProductProfile, register
+from app.products.canon import para_inteiro as _to_int
 
 # --- Catalogo (dados da OLX com o M-series intacto; Intel fora) --------------
 
@@ -248,16 +249,6 @@ def config_valida(chip: str | None, ram_gb: int | None, ssd_gb: int | None) -> t
         return True, True
     rams, ssds = tabela
     return (ram_gb is None or ram_gb in rams), (ssd_gb is None or ssd_gb in ssds)
-
-
-def _to_int(value) -> int | None:
-    """Coercao defensiva: o LLM as vezes devolve numeros como string."""
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        return int(float(value))
-    except (ValueError, TypeError, OverflowError):
-        return None
 
 
 def _snap_polegada(valor) -> int | None:

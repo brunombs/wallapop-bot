@@ -19,6 +19,7 @@ import re
 
 from app.products import senales_es
 from app.products.base import ProductProfile, register
+from app.products.canon import para_inteiro as _to_int
 
 # --- Catalogo derivado ------------------------------------------------------
 # O catalogo e uma REGRA, nao uma tabela escrita a mao: a tabela fechada da OLX
@@ -144,15 +145,6 @@ def _base_storage(model_key: str) -> int | None:
     if gen in (15, 16) and sufixo == "pro_max":
         return 256
     return 128  # 13, 14, e as demais configuracoes de 15 e 16
-
-
-def _to_int(v):
-    if v is None or isinstance(v, bool):
-        return None
-    try:
-        return int(float(v))
-    except (ValueError, TypeError, OverflowError):
-        return None
 
 
 def _snap_storage(gb: int | None) -> int | None:

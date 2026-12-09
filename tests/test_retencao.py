@@ -324,17 +324,6 @@ def test_retencao_apaga_do_mais_velho_para_o_mais_novo(sf, cfg, monkeypatch):
         assert s.get(Listing, ids[1]) is not None
 
 
-def test_quantos_elegiveis_nao_apaga_nada(sf, cfg):
-    with sf() as s:
-        busca = make_search(s)
-        make_listing(s, busca, status="gone", first_seen_at=_velho(200),
-                     last_seen_at=_velho(200))
-        s.commit()
-
-        assert retencao.quantos_elegiveis(s, cfg) == 1
-        assert s.execute(select(Listing)).scalars().all()
-
-
 # --- medicao de espaco ------------------------------------------------------
 
 

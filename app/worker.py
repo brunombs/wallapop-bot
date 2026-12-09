@@ -28,7 +28,6 @@ from app.fila_vendedores import (
     segundos_ate_proximo_vendedor,
 )
 from app.models import Analysis, Search
-from app.products import overrides
 from app.settings_store import get_setting, set_setting
 from app.sweeps import (
     SearchConfigError,
@@ -400,7 +399,6 @@ class Worker(threading.Thread):
         # mesmo com a leitura falhando: a IA segue com a config anterior,
         # como o proprio worker
         self.config_pronta.set()
-        self._sync_profiles()
         with self._sf() as s:
             limites.relaxar_freio(s)
             s.commit()
@@ -446,24 +444,6 @@ class Worker(threading.Thread):
             self._faxina_de_espaco()
             self._fotos()
         self._heartbeat()
-
-    def _sync_profiles(self) -> None:
-        """Recarrega o registro efetivo de perfis se o carimbo mudou (T1.21).
-
-        `overrides.talvez_recarregar` ja se limita sozinho a checar o banco a
-        cada `CHECAGEM_SEGUNDOS` (10s): chamar isto em TODO ciclo de 5s do
-        worker nao custa uma consulta extra na maioria das voltas, e e o que
-        faz um override ou perfil criado pelo painel alcancar a analise em
-        andamento sem esperar o proximo deploy.
-        """
-        try:
-            with self._sf() as s:
-                overrides.talvez_recarregar(s)
-        except Exception:
-            # Perfil torto no banco nao pode travar a varredura nem a fila de
-            # IA: o registro segue com o que ja tinha (o codigo, na pior
-            # das hipoteses) ate a proxima checagem.
-            log.exception("nao consegui recarregar perfis do painel")
 
     def _run_sweeps(self) -> None:
         with self._sf() as s:

@@ -74,8 +74,7 @@
   <tbody>
   {% for p in perfis %}
   <tr>
-    <td>{{ p.nome }}{% if p.mudo %} <span class="badge bad">mudo</span>{% endif %}
-      {% for erro in p.erros %}<br><span class="erro-txt">{{ erro }}</span>{% endfor %}</td>
+    <td>{{ p.nome }}{% if p.mudo %} <span class="badge bad">mudo</span>{% endif %}</td>
     <td class="num">{{ p.buscas }}</td>
     <td class="num">{{ p.coletados }}</td>
     <td class="num">{{ p.analisados }}</td>

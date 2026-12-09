@@ -9,7 +9,6 @@ def test_defaults():
         cfg = load_config()
     assert cfg.max_pages == 100
     assert cfg.request_delay_min == 2.0
-    assert cfg.confirm_margin == 10
     assert cfg.gemini_analyze_models.startswith("gemini-3.5-flash-lite:500:4")
     # o Gemma segue fora da analise (5 respostas em 47 chamadas, `ai_uso`)
     assert "gemma" not in cfg.gemini_analyze_models

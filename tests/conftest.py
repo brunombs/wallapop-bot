@@ -37,18 +37,13 @@ def web(cfg):
 
 @pytest.fixture(autouse=True)
 def _perfis_efetivos_isolados():
-    """`_EFETIVO` (app.products.base) e o cache de `app.products.overrides`
-    sao globais de PROCESSO (mesmo desenho da OLX: um registro por processo,
-    nao por banco). Sem este reset, um teste que cria ou sobrescreve um
-    perfil pelo painel vazaria o resultado para o proximo teste, que roda com
-    um banco totalmente diferente e nunca gravou aquele perfil.
+    """`_EFETIVO` (app.products.base) e global de PROCESSO: um teste que o
+    troque nao pode vazar o perfil para o proximo.
     """
-    from app.products import overrides
     from app.products.base import aplicar_efetivos
 
     yield
     aplicar_efetivos({})
-    overrides.limpar_cache()
 
 
 @pytest.fixture(autouse=True)

@@ -557,16 +557,10 @@ class Setting(Base):
 
 
 class CustomProfile(Base):
-    """Perfil de produto criado pelo painel, sem codigo (migracao 011, T1.20).
+    """Perfil criado pelo painel (migracao 011). SEM USO desde a onda E.
 
-    Roda sobre o motor de `app/products/motor.py`, o mesmo do perfil generico:
-    o que esta linha carrega e DADO (vocabulario, textos, piso), nunca logica
-    (`app/products/declarativo.montar`).
-
-    `key` vira o PREFIXO de toda chave de produto do perfil, e por isso tem o
-    mesmo limite de `Search.profile_key` e `Analysis.profile_key`
-    (`String(12)`): o prefixo come espaco do limite da chave grossa, e o que
-    for cortado sai do modelo, que e o que identifica o produto.
+    A aba Perfis saiu em 24/11/2026 e o codigo que montava estas linhas saiu
+    junto com a manutencao de 12/2026. A tabela fica no banco, vazia.
     """
 
     __tablename__ = "custom_profiles"
@@ -576,21 +570,12 @@ class CustomProfile(Base):
     display_name_plural: Mapped[str | None] = mapped_column(default=None)
     noun: Mapped[str | None] = mapped_column(default=None)
     prompt_rules: Mapped[str | None] = mapped_column(Text, default=None)
-    # JSON guardado como TEXTO, e nao no tipo JSONB da OLX (so existe em
-    # Postgres): mesmo padrao ja usado em Listing.attrs e Analysis.risk_flags.
-    # `sinonimos` e um objeto ({"de": "para", ...}); `ruido` e `acompanha` sao
-    # listas (["token", ...]). `app/products/declarativo.py` e quem le e
-    # escreve este formato.
+    # `sinonimos` e um objeto JSON em texto; `ruido` e `acompanha` sao listas.
     sinonimos: Mapped[str | None] = mapped_column(Text, default=None)
     ruido: Mapped[str | None] = mapped_column(Text, default=None)
     acompanha: Mapped[str | None] = mapped_column(Text, default=None)
     ref_price_floor_eur: Mapped[int | None] = mapped_column(default=None)
     example_url: Mapped[str | None] = mapped_column(Text, default=None)
-    # Desativar, nunca apagar: o anuncio guarda o `profile_key` de quem o
-    # coletou e nunca e reclassificado, entao apagar o perfil deixaria aquele
-    # acervo sendo lido com o catalogo errado, em silencio. Sem leitor nem
-    # escritor ainda nesta tarefa (a T1.20 so cria); fica pronta para a tarefa
-    # que trouxer o painel de edicao/desativacao.
     ativo: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow)
@@ -598,13 +583,8 @@ class CustomProfile(Base):
 
 
 class ProfileOverride(Base):
-    """O que o painel sobrescreve de um perfil DE CODIGO (migracao 011).
-
-    Colunas abertas junto com `custom_profiles` para a tarefa que trouxer a
-    edicao completa do painel nao precisar de outra migracao; a T1.20 nao tem
-    leitor nem escritor desta tabela (so cria a coluna `custom_profiles`).
-    Coluna nula = usa o valor do codigo; apagar a linha restaura o perfil
-    original.
+    """O que o painel sobrescrevia de um perfil de codigo. SEM USO desde a
+    onda E (ver `CustomProfile`); a tabela fica no banco, vazia.
     """
 
     __tablename__ = "profile_overrides"
@@ -615,12 +595,7 @@ class ProfileOverride(Base):
     example_url: Mapped[str | None] = mapped_column(Text, default=None)
     prompt_rules: Mapped[str | None] = mapped_column(Text, default=None)
     ref_price_floor_eur: Mapped[int | None] = mapped_column(default=None)
-    # JSON guardado como TEXTO (migracao 012, T1.21): lista de
-    # {"gatilho": "regex", "texto": "..."}. Ao contrario dos campos acima,
-    # nao entra direto no `dataclasses.replace` do perfil efetivo: precisa
-    # ser COMPILADO (`app/products/overrides.compilar_blocos`), e um gatilho
-    # que nao compila e ignorado (com o erro guardado), nunca derruba o
-    # perfil inteiro.
+    # lista JSON de {"gatilho": "regex", "texto": "..."} (migracao 012)
     prompt_blocks: Mapped[str | None] = mapped_column(Text, default=None)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_by: Mapped[str | None] = mapped_column(default=None)

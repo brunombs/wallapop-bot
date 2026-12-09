@@ -52,7 +52,7 @@ CAMPOS_NO_BANCO: dict[str, tuple[str, type]] = {
 # campo de `Config`: sao lidos direto por `app/telegram.py` a cada envio.
 
 # Os campos que decidem QUEM atende a IA. Mudou um deles, o pool do worker
-# precisa ser reconstruido (ver `assinatura_ia`).
+# precisa ser reconstruido (ver `assinatura_de_config`).
 CAMPOS_DE_IA = (
     "gemini_api_key",
     "gemini_analyze_models",
@@ -144,16 +144,3 @@ def origens(session: Session, cfg: Config | None = None) -> dict[str, str | None
 def assinatura_de_config(cfg: Config) -> tuple:
     """Retrato dos campos de IA de um `Config` qualquer, sem tocar no banco."""
     return tuple(getattr(cfg, campo) for campo in CAMPOS_DE_IA)
-
-
-def assinatura_ia(session: Session, cfg: Config | None = None) -> tuple:
-    """Retrato dos campos de IA em vigor, para detectar mudanca entre ciclos.
-
-    O worker reconstroi o `ProviderPool` quando esta tupla muda, e SO quando
-    muda: o pool carrega em memoria o intervalo entre chamadas
-    (`_last_call`) e o recuo por (cadeia, modelo) diante de erro transitorio
-    (`_disabled_until`, cujo tempo passou a vir do retry-after do provedor
-    quando ha um, 03/09/2026), que reconstruir apagaria, e o bot voltaria a
-    bater num provedor que acabou de recusar.
-    """
-    return assinatura_de_config(config_efetiva(session, cfg))

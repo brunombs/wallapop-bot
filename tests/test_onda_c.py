@@ -17,7 +17,7 @@ import app.worker as worker_mod
 from app import espaco, fila_vendedores, retencao
 from app.ai.analyze import repontuar_pendentes
 from app.ai.score import SCORE_VERSION
-from app.api.routes import _fora_do_catalogo_e_sem_chave, _recusas
+from app.api.rotas_status import _fora_do_catalogo_e_sem_chave, _recusas
 from app.config import Config, load_config
 from app.db import make_engine, utcnow
 from app.migrate import _cfg
