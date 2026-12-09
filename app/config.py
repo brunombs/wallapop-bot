@@ -9,7 +9,7 @@ from dataclasses import dataclass
 class Config:
     db_path: str = "data/wallapop.db"
     backup_dir: str = "data/backups"
-    backup_keep: int = 7
+    backup_keep: int = 3
     request_delay_min: float = 2.0
     request_delay_max: float = 4.0
     max_pages: int = 100
@@ -87,7 +87,7 @@ def load_config() -> Config:
     return Config(
         db_path=_get("DB_PATH", "data/wallapop.db", str),
         backup_dir=_get("BACKUP_DIR", "data/backups", str),
-        backup_keep=_get("BACKUP_KEEP", 7, int),
+        backup_keep=_get("BACKUP_KEEP", 3, int),
         request_delay_min=_get("REQUEST_DELAY_MIN", 2.0, float),
         request_delay_max=_get("REQUEST_DELAY_MAX", 4.0, float),
         max_pages=_get("MAX_PAGES", 100, int),

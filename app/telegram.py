@@ -29,6 +29,8 @@ log = logging.getLogger(__name__)
 
 API_BASE = "https://api.telegram.org/bot{token}/{method}"
 SEND_SPACING_S = 3.0
+# teto da espera pedida pelo Telegram, abaixo do limite do watchdog
+RETRY_AFTER_MAX_S = 300
 
 # Erros que são do TÓPICO, e não do chat. A distinção existe porque o RAIO da
 # consequência é outro: um fórum concentra num chat só o que antes eram N
@@ -634,9 +636,14 @@ class TelegramSender(threading.Thread):
         self._sleep = sleep
         self._confirmed_http: dict[int, int | None] = {}
         self.stop_event = stop_event or threading.Event()
+        self.last_beat_at = None  # lido pelo Watchdog
+
+    def _bater(self) -> None:
+        self.last_beat_at = utcnow()
 
     def run(self) -> None:
         while not self.stop_event.is_set():
+            self._bater()
             try:
                 recover_interrupted_deliveries(self._sf)
                 break
@@ -651,6 +658,7 @@ class TelegramSender(threading.Thread):
                 log.exception("erro no remetente do telegram")
 
     def step(self) -> int:
+        self._bater()
         # Uma resposta positiva nunca volta ao HTTP: repete somente o commit.
         for notification_id, message_id in list(self._confirmed_http.items()):
             self._persist_sent(notification_id, message_id)
@@ -669,6 +677,7 @@ class TelegramSender(threading.Thread):
                 .limit(5)).scalars().all()
         sent = 0
         for notification_id in ids:
+            self._bater()
             notification = self._reserve(notification_id)
             if notification is None:
                 continue
@@ -719,7 +728,11 @@ class TelegramSender(threading.Thread):
                         s.commit()
                         _log_notification_transition(*transition)
                     if retry_after:
-                        self._sleep(float(retry_after))
+                        # Com teto: um pedido de espera maior que o limite
+                        # do watchdog derrubaria o processo, que voltaria,
+                        # levaria outro 429 e cairia de novo.
+                        self._sleep(min(float(retry_after), RETRY_AFTER_MAX_S))
+                        self._bater()
                         return sent
             self._sleep(SEND_SPACING_S)
         return sent

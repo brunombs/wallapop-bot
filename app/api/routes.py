@@ -13,7 +13,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 
 from app import busca_local, espaco, limites
 from app.apagar_busca import apagar_busca, ids_da_familia
@@ -1053,15 +1053,24 @@ def _fila_status(session) -> dict:
             "tg_pendentes": tg_pendentes, "tg_mais_velha": tg_mais_velha}
 
 
+def _no_payload(campo: str):
+    """Um campo do `Analysis.extracted` lido DENTRO do SQLite, para contar sem
+    trazer dezenas de milhares de JSONs para a memoria. `json_valid` primeiro:
+    `json_extract` levanta erro em payload quebrado."""
+    return case((func.json_valid(Analysis.extracted) == 1,
+                 func.json_extract(Analysis.extracted, f"$.{campo}")))
+
+
 def _recusas(session, limite: int = 10) -> dict:
     """Recusas da IA por motivo (T1.12): `refused_reason` mora no payload
     guardado (`Analysis.extracted`), nunca numa coluna propria."""
-    brutos = session.execute(
-        select(Analysis.extracted).where(Analysis.is_product.is_(False))
-    ).scalars().all()
-    contagem = Counter(
-        _extraido(bruto).get("refused_reason") or SEM_MOTIVO_DECLARADO
-        for bruto in brutos)
+    motivo = _no_payload("refused_reason")
+    contagem: Counter = Counter()
+    for valor, quantos in session.execute(
+            select(motivo, func.count())
+            .where(Analysis.is_product.is_(False))
+            .group_by(motivo)):
+        contagem[valor or SEM_MOTIVO_DECLARADO] += quantos
     return {"top": contagem.most_common(limite), "total": sum(contagem.values())}
 
 
@@ -1070,19 +1079,20 @@ def _fora_do_catalogo_e_sem_chave(session, limite: int = 10) -> tuple[dict, list
     produto mas sem chave nenhuma (`variant_key` e `fallback_key` nulos), onde
     `unknown_spec` mora. "geracao nao declarada" do Ray-Ban aparece aqui.
     """
+    desconhecido = _no_payload("unknown")
     linhas = session.execute(
-        select(Analysis.profile_key, Analysis.extracted)
+        select(Analysis.profile_key, desconhecido, func.count())
         .where(Analysis.is_product.is_(True),
               Analysis.variant_key.is_(None),
               Analysis.fallback_key.is_(None))
+        .group_by(Analysis.profile_key, desconhecido)
     ).all()
     contagem_unknown: Counter = Counter()
     contagem_perfil: Counter = Counter()
-    for profile_key, bruto in linhas:
-        contagem_perfil[profile_key or "generico"] += 1
-        unknown = _extraido(bruto).get("unknown")
+    for profile_key, unknown, quantos in linhas:
+        contagem_perfil[profile_key or "generico"] += quantos
         if unknown:
-            contagem_unknown[str(unknown)] += 1
+            contagem_unknown[str(unknown)] += quantos
     fora_catalogo = {"top": contagem_unknown.most_common(limite),
                      "total": sum(contagem_unknown.values())}
     sem_chave = [{"perfil": perfil, "quantos": quantos}

@@ -75,6 +75,13 @@ def incremental_due(search: Search, now: datetime) -> bool:
         minutes=search.interval_minutes * (1 + ruido))
 
 
+# Hora (Madri) a partir da qual sai o backup do dia: de madrugada, antes da
+# faxina e fora do pico das varreduras completas.
+BACKUP_HORA = 4
+# As completas se espalham por esta janela, em horas, ate `full_sweep_hour`.
+HORAS_DE_ESCALONAMENTO = 6
+
+
 def full_sweep_due(search: Search, madrid_now: datetime, hour: int) -> bool:
     """Uma volta completa por dia, contada pelo FIM da anterior.
 
@@ -82,8 +89,13 @@ def full_sweep_due(search: Search, madrid_now: datetime, hour: int) -> bool:
     e nao agenda): com a retomada parcial, uma varredura comeca as 23h40 e
     termina as 00h20, e agendar pelo inicio daria a volta por vencida no mesmo
     dia em que ela acabou de terminar.
+
+    `hour` e a ULTIMA hora de inicio: cada busca sai entre `hour - 5` e `hour`,
+    conforme o id, para as completas nao vencerem todas juntas. Para tras (e
+    nao para a frente) porque assim `hour=0` segue valendo para todas.
     """
-    if not search.baseline_done or madrid_now.hour < hour:
+    hora = max(0, hour - (search.id or 0) % HORAS_DE_ESCALONAMENTO)
+    if not search.baseline_done or madrid_now.hour < hora:
         return False
     if search.full_sweep_done_at is None:
         return True
@@ -428,6 +440,9 @@ class Worker(threading.Thread):
             self._check_backlog()
         with self._etapa("manutencao"):
             self._maybe_backup()
+            # a copia do banco e o passo mais longo da manutencao: bate antes
+            # de comecar a faxina para as duas nao somarem no watchdog
+            self._heartbeat()
             self._faxina_de_espaco()
             self._fotos()
         self._heartbeat()
@@ -848,7 +863,7 @@ class Worker(threading.Thread):
             last = get_setting(s, "last_backup_date")
         if last == today_madrid():
             return
-        if now_madrid().hour < self.cfg_efetiva.full_sweep_hour:
+        if now_madrid().hour < BACKUP_HORA:
             return
         run_backup(self.cfg_efetiva.db_path, self.cfg_efetiva.backup_dir,
                    self.cfg_efetiva.backup_keep)
@@ -956,7 +971,7 @@ class Watchdog(threading.Thread):
     = inicio do watchdog).
 
     `outros` sao os demais lacos com batida propria (`name` e
-    `last_beat_at`; hoje so o `LacoIA`). Qualquer laco parado alem do limite
+    `last_beat_at`: o `LacoIA` e o remetente do Telegram). Qualquer laco parado alem do limite
     encerra o processo: uma thread presa nao tem como ser morta sozinha em
     Python, e o restart do Docker e o conserto honesto.
     """

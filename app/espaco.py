@@ -27,6 +27,7 @@ mais facil de um numero medido virar palpite sem ninguem notar.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -183,6 +184,23 @@ def faixa(banco_bytes: int, cfg: Config) -> str:
     return "ok"
 
 
+# O `dbstat` le o arquivo inteiro: uma vez por hora basta, e sem isto cada F5
+# na pagina de Status disputava disco com o worker. Chaveado pelo caminho do
+# banco; o `medido_em` do retrato continua valendo para o tamanho total.
+TABELAS_TTL_S = 3600
+_relogio = time.monotonic
+_tabelas: dict[str, tuple[float, list[dict]]] = {}
+
+
+def _tabelas_em_cache(session: Session, cfg: Config) -> list[dict]:
+    agora = _relogio()
+    guardado = _tabelas.get(cfg.db_path)
+    if guardado is None or agora - guardado[0] > TABELAS_TTL_S:
+        guardado = (agora, tamanho_por_tabela(session))
+        _tabelas[cfg.db_path] = guardado
+    return guardado[1]
+
+
 def retrato(session: Session, cfg: Config) -> dict:
     """Tudo que a aba Espaco mostra, em bytes inteiros, com carimbo de hora.
 
@@ -201,7 +219,7 @@ def retrato(session: Session, cfg: Config) -> dict:
         "alerta_bytes": cfg.alerta_banco_mb * MB,
         "falta_bytes": teto - banco,
         "faixa": faixa(banco, cfg),
-        "tabelas": tamanho_por_tabela(session),
+        "tabelas": _tabelas_em_cache(session, cfg),
         "politica": {
             "retencao_dias": prazo_de_retencao(cfg),
             "poda_payload_dias": cfg.poda_payload_dias,

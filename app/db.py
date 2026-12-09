@@ -51,6 +51,9 @@ def make_engine(db_path: str):
         # `database is locked` no outro laco.
         cur.execute("PRAGMA busy_timeout=15000")
         cur.execute("PRAGMA foreign_keys=ON")
+        # Sem teto o arquivo -wal fica para sempre do tamanho do maior pico
+        # (uma purga, uma leitura longa do painel).
+        cur.execute("PRAGMA journal_size_limit=67108864")
         cur.close()
 
     return engine

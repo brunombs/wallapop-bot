@@ -743,17 +743,26 @@ def repontuar_pendentes(sf, cfg: Config,
         pontuar = rescore
     cutoff = utcnow() - REPONTUACAO_COOLDOWN
     with sf() as s:
-        ids = list(s.execute(
-            select(Analysis.id)
-            .where(Analysis.status == "done",
-                   or_(Analysis.score_version.is_(None),
-                       Analysis.score_version < SCORE_VERSION,
-                       and_(Analysis.score.is_(None),
-                            Analysis.ref_kind.in_(("none", "carona")),
-                            or_(Analysis.scored_at.is_(None),
-                                Analysis.scored_at < cutoff))))
-            .order_by(Analysis.scored_at, Analysis.id)
-            .limit(limite)).scalars().all())
+        # Tres consultas disjuntas em vez de um OR so: com o OR o SQLite lia
+        # TODAS as analises `done` a cada volta (~5 s). Cada ramo anda no
+        # `ix_analyses_repontuacao`. A ordem vale dentro de cada ramo.
+        ramos = (
+            (Analysis.score_version.is_(None),),
+            (Analysis.score_version < SCORE_VERSION,),
+            (Analysis.score_version == SCORE_VERSION,
+             Analysis.score.is_(None),
+             Analysis.ref_kind.in_(("none", "carona")),
+             or_(Analysis.scored_at.is_(None), Analysis.scored_at < cutoff)),
+        )
+        ids = []
+        for condicoes in ramos:
+            if len(ids) >= limite:
+                break
+            ids += s.execute(
+                select(Analysis.id)
+                .where(Analysis.status == "done", *condicoes)
+                .order_by(Analysis.scored_at, Analysis.id)
+                .limit(limite - len(ids))).scalars().all()
     if not ids:
         return 0
     # O MESMO funil da extracao: pontua e so entao notifica. Uma nota que nasce

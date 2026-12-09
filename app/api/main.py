@@ -68,7 +68,10 @@ def create_app(cfg: Config | None = None,
             # cadeia em uso, nao da que subiu com o processo
             poller = CommandPoller(sf, quotas_fn=lambda: worker.pool.quotas_today(),
                                    stop_event=stop)
-            watchdog = Watchdog(worker, stop_event=stop, outros=[laco_ia])
+            # O remetente tambem: parado, o bot coleta e nao avisa ninguem. O
+            # poller fica de fora (so responde /status).
+            watchdog = Watchdog(worker, stop_event=stop,
+                                outros=[laco_ia, sender])
             app.state.worker = worker
             app.state.laco_ia = laco_ia
             threads = [worker, laco_ia, sender, poller, watchdog]
