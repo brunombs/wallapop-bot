@@ -37,7 +37,7 @@ _LISTA = (r"(?:\s+y\s+(?:la\s+)?(?:bater[íi]a|c[áa]mara|(?:tapa|parte)"
           r"(?:\s+trasera)?))*(?:\s+(?:delantera|frontal)\s+y\s+(?:la\s+)?"
           r"trasera)?")
 
-_DANO = (r"(?:\brot[oa]s?\b|rotura|rajad|\braj(?:a|ita)s?\b|agrietad|grieta|estallad"
+_DANO = (r"(?:\brot[oa]s?\b|rotura|estropead|rajad|\braj(?:a|ita)s?\b|agrietad|grieta|estallad"
          r"|quebrad|fisura|\bpartid[oa]|trencad|da[ñn]ad|averiad|despegad|\bgolpe"
          r"|l[íi]neas?\b|franja"
          r"|ra[yl]+a\s+(?:verde|rosa|blanca|vertical|horizontal)|manch(?:a|ita)"
@@ -67,7 +67,10 @@ _REGRAS_DANO = tuple(re.compile(p) for p in (
     rf"|punt(?:o|ito)s?\s+(?:negr|oscur|muert|blanc)\w*|p[íi]xel(?:es)?\s+"
     rf"(?:muert|oscur|quemad|negr|blanc|verde|fij)\w*|da[ñn][oó]\b|da[ñn]ad[oa]\s+en)"
     # "la raja no esta en la pantalla" diz o contrario
-    rf"(?:(?!{_OUTRA_PECA}|\sy\s|\bno\s+(?:est[áa]\s+en|es\s+(?:en|de))\b)"
+    # "golpe ... por lo demas perfecto pantalla perfecta" (10/12/2026): o
+    # golpe nao tem lugar dito, e "perfecto" ja fechou a lista de defeitos
+    rf"(?:(?!{_OUTRA_PECA}|\sy\s|\bperfect[oa]|por\s+lo\s+dem[áa]s"
+    rf"|\bno\s+(?:est[áa]\s+en|es\s+(?:en|de))\b)"
     rf"[^\n]){{0,60}}?{_TELA}",
     # "un golpe ... las rayas se han extendido hacia arriba en la pantalla"
     # (07/12/2026): raya que se espalha e trinca, nao arranhao
@@ -155,9 +158,21 @@ def _negado(frase: str, achado: re.Match) -> bool:
     return bool(_NEGACAO.search(antes))
 
 
+# Tela apagada ou acesa e o MODO de ver o arranhao, nao defeito (10/12/2026):
+# "solo se ve con la pantalla en negro", "con la pantalla encendida no se ve".
+# So essas formas: "con la pantalla apagada se ven manchas" e defeito, e
+# "no se ve nada" ou "la imagen" tambem.
+_TELA_APAGADA = re.compile(
+    rf"\bse\s+ve\s+(?:s[óo]lo\s+)?con\s+(?:la\s+|el\s+)?{_TELA}"
+    r"\s+(?:encendida|apagada|en\s+negro)"
+    rf"|\bcon\s+(?:la\s+|el\s+)?{_TELA}\s+(?:encendida|apagada|en\s+negro)"
+    r"(?=\s+no\s+se\s+ven?\b(?!\s+(?:nada|la\s+imagen)))")
+
+
 def _frases_limpas(texto: str | None):
     """As frases de um texto, ja sem a tela traseira e sem o protetor."""
     texto = _VIRGULA_DE_LISTA.sub(r"\1 y", (texto or "").lower())
+    texto = _TELA_APAGADA.sub(" con luz ", texto)
     for frase in _FRASES.split(texto):
         if _CULPA_DO_PROTETOR.search(frase):
             continue

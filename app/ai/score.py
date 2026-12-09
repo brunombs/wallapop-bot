@@ -31,12 +31,14 @@ logger = logging.getLogger(__name__)
 # Bumpe quando mudar a curva ou as regras: e o seletor do backlog de
 # repontuacao. Comeca do 1 porque a numeracao e LOCAL deste bot; a da OLX
 # chegou a 16 carregando a historia dela, que aqui nao existe.
-SCORE_VERSION = 7   # 4 -> 5: `unknown` e as classes saudaveis passam a
+SCORE_VERSION = 8   # 4 -> 5: `unknown` e as classes saudaveis passam a
                     # formar UMA amostra so (ver `_reference_conditions`)
                     # 5 -> 6: iPhone sem modelo da IA herda o do titulo
                     # (3.983 analises `ambiguous` re-derivadas)
                     # 6 -> 7: robad/probado, capacidade conflitante mantem o
                     # modelo, Watch 46 mm, tela trocada na Apple
+                    # 7 -> 8: linterna, "nunca se ha mojado", "ni pantalla rota",
+                    # vidro da camera e traseira por extenso (10/12/2026)
 
 # Duas curvas de desconto -> score base, escolhidas pela QUALIDADE DA EVIDENCIA
 # (ADR 0008 da OLX). A historia em tres atos:

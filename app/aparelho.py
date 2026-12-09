@@ -135,6 +135,8 @@ _OUTRA_PECA_CAMERA = (r"\sy\s|\bpero\b|\baunque\b|tapa|parte|carcasa|marco|borde
                       r"|altavo|micr[óo]fono|puerto|bot[óo]n|face")
 _REGRAS_CAMERA = tuple(re.compile(p) for p in (
     rf"{_CAMERA}(?:(?!{_OUTRA_PECA_CAMERA})[^\n]){{0,40}}?{_DEFEITO_CAMERA}",
+    # "le falla la camara delantera" (10/12/2026): verbo antes da peca
+    rf"\bfall(?:a|an|[óo])\s+(?:la\s+|las\s+|el\s+)?{_CAMERA}",
     rf"(?:\brot[oa]|rajad[oa]|da[ñn]ad[oa]|estropead[oa])\s+(?:el\s+|la\s+)?"
     rf"(?:cristal\s+de\s+(?:la\s+)?)?{_CAMERA}",
 ))
@@ -215,8 +217,10 @@ _BLOQUEIO = re.compile(
 # (06/12/2026): 4 dos 9 vetos por bloqueio eram anuncios assim.
 _LISTA_NEGADA = re.compile(
     r"\b(?:libres?|sin|ni|cero|ning[úu]n)\s+(?:de\s+)?"
-    r"(?:(?:icloud|mdm|bloqueos?|cuentas?|apple|id|sim|imei|operador[ao]?|activaci[óo]n|de|del|y|ni|o|e"
-    r"|tipo|ning[úu]n|otro|restricci[óo]n(?:es)?|gesti[óo]n|remota|empresa|perfil(?:es)?)"
+    r"(?:(?:icloud|mdm|bloqueos?|cuentas?|apple|id|sim|imei|operador[ao]?|activaci[óo]n|de|del|y|o|e"
+    # "ningun" antes de "ni": senao o "ni" comia o comeco dela (10/12/2026,
+    # "sin ningun tipo de bloqueo de iCloud" cortava em "ngun")
+    r"|ning[úu]n|ni\b|tipo|otro|restricci[óo]n(?:es)?|gesti[óo]n|remota|empresa|perfil(?:es)?)"
     r"[\s,()/]*)+")
 # Negacao DEPOIS da palavra: "MDM: ausente", "bloqueo de activacion
 # desactivado".

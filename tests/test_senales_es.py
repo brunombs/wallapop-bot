@@ -46,3 +46,27 @@ class TestRobadYBloqueo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCorpusReal10122026(unittest.TestCase):
+    def test_linterna_nao_e_aparelho_que_nao_liga(self):
+        self.assertNotIn("no_enciende", _text_flags("fallo en la linterna, que no enciende"))
+        self.assertIsNone(GRAVE_RX.search("el fallo esta en la linterna, que no enciende"))
+        self.assertIn("no_enciende", _text_flags("el movil no enciende"))
+
+    def test_nunca_se_ha_mojado(self):
+        for t in ("nunca se a mojado", "nunca se ha mojado"):
+            self.assertNotIn("mojado", _text_flags(t))
+            self.assertIsNone(GRAVE_RX.search(t))
+        self.assertIn("mojado", _text_flags("se ha mojado"))
+
+    def test_cristal_de_atras_e_da_camera(self):
+        self.assertIn("trasera_rota", _text_flags(
+            "la parte de atrás que el cristal lo tiene algo agrietado"))
+        flags = _text_flags("el cristal de una cámara un poco roto")
+        self.assertNotIn("pantalla_rota", flags)
+        self.assertIn("pantalla_rota", _text_flags("cristal roto"))
+
+    def test_ni_conta_como_negacao(self):
+        self.assertNotIn("pantalla_rota", _text_flags("sin rasguño ni pantalla rota"))
+        self.assertIn("pantalla_rota", _text_flags("pantalla rota"))

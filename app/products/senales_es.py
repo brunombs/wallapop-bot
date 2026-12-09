@@ -31,6 +31,15 @@ from __future__ import annotations
 import re
 from typing import Callable, Sequence
 
+# "nunca se ha mojado" / "nunca se a mojado" e elogio (10/12/2026). Lookbehinds
+# so colados, para nao apagar "no enciende, se mojo".
+_NUNCA = (r"(?<!nunca\sse\sa\s)(?<!nunca\sse\sha\s)(?<!nunca\sha\s)"
+          r"(?<!jam[áa]s\sse\sha\s)(?<!jam[áa]s\sha\s)")
+# "nunca se mojo" (sem "ha") continua sinal: test_watch fixa essa escolha.
+# "la linterna, que no enciende" e a lanterna, nao o aparelho (10/12/2026).
+_NAO_LINTERNA = (r"(?<!linterna\s)(?<!linterna,\s)(?<!linterna\sque\s)"
+                 r"(?<!linterna,\sque\s)(?<!flash\s)(?<!flash\sque\s)")
+
 # O que ZERA um produto Apple (score 0, fora da base de referência). Lista curta
 # e deliberada: tudo o mais vira DESCONTO, porque na revenda o defeito
 # recuperável é oportunidade, não descarte. Tela trincada NÃO entra: é
@@ -47,7 +56,7 @@ GRAVE_RX = re.compile(
     r"|(?:imei|m[óo]vil|tel[ée]fono|iphone|equipo)\s+(?:est[áa]\s+|fue\s+|ha\s+sido\s+)?reportad[oa]"
     r"|denunciad"
     r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|\brobad|sustra[íi]d"
-    r"|no\s*(enciende|arranca|da\s*imagen)"
+    rf"|{_NAO_LINTERNA}no\s*(enciende|arranca|da\s*imagen)"
     r"|para\s*piezas|solo\s*piezas|despiece"
     # NÚMERO e ACENTO não mudam a classe do defeito, e esta linha é a
     # calibração que a T1.10 deferiu, fechada na T1.11 com o Ray-Ban Meta como
@@ -60,7 +69,7 @@ GRAVE_RX = re.compile(
     # `mojado` da tabela de flags, logo abaixo, sempre teve o singular, então a
     # MESMA frase produzia flag de desconto de um lado e não zerava do outro,
     # conforme o número e o acento com que o vendedor escreveu.
-    r"|mojad|se\s*moj(?:[óo]|aron)|oxidad|da[ñn]o\s*por\s*agua"
+    rf"|{_NUNCA}(?:mojad|se\s*moj(?:[óo]|aron))|oxidad|da[ñn]o\s*por\s*agua"
     r"|se\s*cay(?:[óo]|eron)\s*al\s*agua"
     r"|r[ée]plica|clon|copia\s*exacta|\b1:1\b"
     r"|solo\s*(la\s*)?caja"
@@ -71,6 +80,9 @@ GRAVE_RX = re.compile(
 # "Pantalla nunca cambiada" é argumento de venda, e lê-la como defeito
 # derrubaria justamente o anúncio bom.
 NEGACAO_RX = re.compile(r"\b(no|nunca|sin|jam[áa]s|cero)\b")
+# "ni" so colado ao sinal ("ni pantalla rota", 10/12/2026): solto na janela de
+# 25 caracteres ele apagava "ni cargador original. Salud de bateria al 78%".
+NI_COLADO_RX = re.compile(r"\bni\s+(?:(?:la|el|una|un)\s+)?(?:pantalla\s+)?$")
 # Janela, em caracteres, para a negação valer sobre o sinal. Sem limite, uma
 # negação no começo do anúncio apagaria um defeito declarado três linhas depois.
 JANELA_NEGACAO = 25
@@ -104,7 +116,8 @@ SINAIS: dict[str, tuple[tuple["re.Pattern[str]", bool], ...]] = {
         ), True),
     ),
     "no_enciende": (
-        (re.compile(r"no\s*(enciende|arranca|da\s*imagen)|sin\s*imagen"), False),
+        (re.compile(_NAO_LINTERNA + r"no\s*(enciende|arranca|da\s*imagen)"
+                    r"|sin\s*imagen"), False),
     ),
     "piezas": ((re.compile(r"(para|solo)\s*piezas|despiece"), False),),
     "mojado": (
@@ -122,7 +135,8 @@ SINAIS: dict[str, tuple[tuple["re.Pattern[str]", bool], ...]] = {
         # o declara. Ligá-la seria recalibrar a TABELA, com efeito nos quatro
         # perfis, e não é o que esta tarefa faz.
         (re.compile(
-            r"se\s*moj(?:[óo]|aron)|mojad|oxidad|da[ñn]o\s*por\s*agua"
+            _NUNCA + r"(?:se\s*moj(?:[óo]|aron)|mojad)"
+            r"|oxidad|da[ñn]o\s*por\s*agua"
             r"|se\s*cay(?:[óo]|eron)\s*al\s*agua"
         ), False),
     ),
@@ -151,6 +165,10 @@ SINAIS: dict[str, tuple[tuple["re.Pattern[str]", bool], ...]] = {
     "trasera_rota": (
         (re.compile(
             r"(cristal\s*)?traser[oa]\s*(rot|rajad|agrietad)|tapa\s*(rot|rajad|agrietad)"
+            # "la parte de atras que el cristal lo tiene algo agrietado"
+            # (10/12/2026): lado dito por extenso, sem a palavra "trasera"
+            r"|parte\s*(?:de\s*)?(?:atr[áa]s|detr[áa]s)"
+            r"(?:(?!pantalla|\bpero\b|\baunque\b)[^.\n]){0,40}?(?:rot[oa]|rajad|agrietad)"
         ), True),
     ),
     "camara_o_audio": (
@@ -194,12 +212,19 @@ TRINCO_GENERICO_RX = re.compile(r"\brot[oa]s?\b|\brajad[oa]\b|\bagrietad[oa]\b")
 LADOS_DO_TRINCO = ("pantalla_rota", "trasera_rota")
 
 
+# "el cristal de una camara un poco roto": e a lente, nao a tela (10/12/2026).
+_VIDRO_DE_CAMERA = re.compile(
+    r"(?:cristal|vidrio)\s+(?:de\s+)?(?:la\s+|una\s+|las\s+|el\s+)?"
+    r"(?:c[áa]maras?|lentes?|objetivos?)\b[^.\n]{0,25}?(?:rot[oa]|rajad|agrietad)")
+
+
 def afirmado(rx: "re.Pattern[str]", texto: str, guarda: bool) -> bool:
     """O sinal aparece no texto SEM uma negação logo antes."""
     for m in rx.finditer(texto):
         if not guarda:
             return True
-        if not NEGACAO_RX.search(texto[max(0, m.start() - JANELA_NEGACAO) : m.start()]):
+        if not (NEGACAO_RX.search(texto[max(0, m.start() - JANELA_NEGACAO) : m.start()])
+                or NI_COLADO_RX.search(texto[max(0, m.start() - 25) : m.start()])):
             return True
     return False
 
@@ -229,7 +254,7 @@ def construir_text_flags(nomes: Sequence[str]) -> Callable[[str], list[str]]:
         if (
             lados
             and not any(lado in flags for lado in lados)
-            and afirmado(TRINCO_GENERICO_RX, t, True)
+            and afirmado(TRINCO_GENERICO_RX, _VIDRO_DE_CAMERA.sub(" ", t), True)
         ):
             flags.append(lados[0])
         return flags

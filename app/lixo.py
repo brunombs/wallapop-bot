@@ -46,6 +46,12 @@ _REGRAS = (
     ("anuncio de quem quer comprar", re.compile(_PROCURA)),
 )
 
+# "Cambio o vendo ... busco ps5": venda que aceita troca, o "busco" e o que o
+# vendedor quer em troca (10/12/2026).
+_VENDE_OU_TROCA = re.compile(
+    r"\b(?:cambio\s+o\s+vendo|vendo\s+o\s+cambio|vendo\s*/\s*cambio"
+    r"|cambio\s*/\s*vendo|acepto\s+cambios?)\b")
+
 # So no TITULO (06/12/2026): o titulo e o resumo do vendedor, e "para reparar"
 # ou "averiado" ali e o estado do aparelho, nao um detalhe ("ideal para reparar
 # la tapa" na descricao continua passando).
@@ -84,9 +90,13 @@ def motivo_de_lixo(titulo: str | None, descricao: str | None) -> str | None:
         antes = titulo_min[max(0, achado.start() - 25):achado.start()]
         if not _NEGACAO.search(antes):
             return "replica ou imitacao"
+    vende = bool(_VENDE_OU_TROCA.search(
+        titulo_min + "\n" + (descricao or "").lower()))
     for texto in (titulo, descricao):
         texto = (texto or "").lower()
         for motivo, regra in _REGRAS:
+            if vende and motivo == "anuncio de quem quer comprar":
+                continue
             for achado in regra.finditer(texto):
                 antes = texto[max(0, achado.start() - 25):achado.start()]
                 if not _NEGACAO.search(antes):

@@ -114,3 +114,12 @@ def test_replica_no_titulo_e_lixo(titulo):
 ])
 def test_replica_fora_do_titulo_ou_negada_passa(titulo, descricao):
     assert motivo_de_lixo(titulo, descricao) is None
+
+
+# 10/12/2026: "cambio o vendo ... busco ps5" e venda que aceita troca
+@pytest.mark.parametrize("descricao,lixo", [
+    ("Cambio o vendo iPhone 13 mini. Busco ps5 y doy dinero", False),
+    ("iPhone 13 mini en buen estado. Busco ps5 para jugar", True),
+])
+def test_busco_de_quem_aceita_troca(descricao, lixo):
+    assert bool(motivo_de_lixo("iPhone 13 mini", descricao)) is lixo

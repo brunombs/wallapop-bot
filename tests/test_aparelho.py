@@ -239,3 +239,23 @@ def test_traseira_trincada_explica_o_preco_baixo():
         _cenario(descricao="iPhone 15 Pro Max con la PARTE TRASERA ROTA",
                  preco=280), 560, 0.50)
     assert explica_alvo(*cenario) == (True, MOTIVO_TRASEIRA_ABAIXO)
+
+
+# 10/12/2026, anuncios reais do corpus
+@pytest.mark.parametrize("texto,calar", [
+    ("Le falla la camara delantera", True),
+    ("la cámara trasera falla", True),
+    ("no le falla la camara", False),
+    ("Falla el altavoz", False),
+])
+def test_verbo_antes_da_peca_na_camera(texto, calar):
+    assert bool(camera_ou_face_id(texto)) is calar
+
+
+@pytest.mark.parametrize("texto,calar", [
+    ("libre de fábrica y sin ningún tipo de bloqueo de iCloud, listo", False),
+    ("tiene bloqueo de iCloud", True),
+    ("no tiene ningún tipo de bloqueo de icloud", False),
+])
+def test_ningun_tipo_de_bloqueo_nao_e_bloqueado(texto, calar):
+    assert bool(bloqueio(texto)) is calar

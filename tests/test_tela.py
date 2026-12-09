@@ -226,3 +226,22 @@ def test_preco_simbolico_abaixo_de_dez_por_cento_do_teto_cala():
 
 def test_sem_teto_nao_ha_piso():
     assert explica_alvo(*_cenario(preco=1, teto=None))[0] is True
+
+
+# 10/12/2026, anuncios reais do corpus
+@pytest.mark.parametrize("texto", [
+    "pantalla estropeada falta cambiarla",
+    "pantalla en negro, no responde",
+    "con la pantalla encendida no se ve nada",
+])
+def test_estropeada_e_tela_apagada_sem_imagem_calam(texto):
+    assert problema_de_tela(texto) is not None
+
+
+@pytest.mark.parametrize("texto", [
+    "pequeño golpe mirar imagenes por lo demás perfecto pantalla perfecta",
+    "tiene un golpe en el lateral, solo se ve con la pantalla en negro",
+    "un pequeño arañazo, pero con la pantalla encendida no se ve",
+])
+def test_golpe_fora_da_tela_e_tela_apagada_passam(texto):
+    assert problema_de_tela(texto) is None
