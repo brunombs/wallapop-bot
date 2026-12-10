@@ -311,6 +311,19 @@ def _linha_de_mercado(listing: Listing, analysis: Analysis) -> str:
     return f"{linha} · {abs(pct)}% {lado} da mediana ({analysis.ref_price:.0f}€)"
 
 
+def _linha_de_distancia(
+    listing: Listing, regras: Avaliacao | None, origem: tuple[float, float] | None
+) -> str | None:
+    """Invitation to see it in person, unless the rules line already shows the distance."""
+    if regras is not None and regras.distancia_km is not None:
+        return None
+    distancia = _distancia_do_anuncio(listing, origem)
+    if distancia is None or distancia > RAIO_PESSOAL_KM:
+        return None
+    lugar = html.escape(listing.city) + ", " if listing.city else ""
+    return f"📍 {lugar}a {distancia} km: dá para ver pessoalmente"
+
+
 def render_alert(
     listing: Listing,
     analysis: Analysis,
@@ -353,11 +366,9 @@ def render_alert(
         lines.append("Defeitos: " + html.escape("; ".join(defects)))
     if regras is not None:
         lines.extend(_linhas_das_regras(analysis.score, regras))
-    if regras is None or regras.distancia_km is None:
-        distancia = _distancia_do_anuncio(listing, origem)
-        if distancia is not None and distancia <= RAIO_PESSOAL_KM:
-            lugar = html.escape(listing.city) + ", " if listing.city else ""
-            lines.append(f"📍 {lugar}a {distancia} km: dá para ver pessoalmente")
+    distancia = _linha_de_distancia(listing, regras, origem)
+    if distancia:
+        lines.append(distancia)
     veredito, _motivo = avalia_vendedor(seller, data_do_anuncio(listing))
     if veredito == SUSPEITO:
         lines.append(linha_do_vendedor(seller, quando=data_do_anuncio(listing)))
@@ -440,26 +451,10 @@ def _previous_price(session, listing_id: str) -> float | None:
     return rows[1] if len(rows) == 2 else None
 
 
-def enqueue_alert(
-    session,
-    listing: Listing,
-    analysis: Analysis,
-    reason: str,
-    search: Search,
-    realert: bool = False,
-) -> None:
-    """Queue an alert, upserting the single row per (listing, search) pair.
-
-    This is the one entry point for every alert.
-    """
-    chat_id, topic_id = resolve_route(session, search)
-    if not chat_id:
-        # Undeliverable; the next trigger queues it once a chat is configured.
-        log.info("Sem chat de destino p/ busca %s — alerta nao enfileirado", search.id)
-        return
-    prev = _previous_price(session, listing.id) if reason == "price_drop" else None
-    vendedor = session.get(Seller, listing.seller_id) if listing.seller_id else None
-    agora = utcnow()
+def _situacao_do_vendedor(
+    listing: Listing, vendedor: Seller | None, agora: datetime
+) -> tuple[bool, str | None]:
+    """Whether the alert must wait for the seller lookup, and the lookup error kind."""
     fresco = vendedor is not None and vendedor.visto_em >= agora - timedelta(days=VALIDADE_DIAS)
     pronto = fresco and (
         vendedor.situacao == "sumiu"
@@ -467,44 +462,51 @@ def enqueue_alert(
         or vendedor.vendas is not None
     )
     espera = bool(listing.seller_id) and not pronto
-    erro_vendedor = (
-        "missing_id"
-        if not listing.seller_id
-        else "not_found"
-        if fresco and vendedor.situacao == "sumiu"
-        else None
+    if not listing.seller_id:
+        return espera, "missing_id"
+    if fresco and vendedor.situacao == "sumiu":
+        return espera, "not_found"
+    return espera, None
+
+
+def _aviso_do_par(
+    session, listing: Listing, search: Search, *, recarregar: bool = False
+) -> Notification | None:
+    consulta = select(Notification).where(
+        Notification.listing_id == listing.id, Notification.search_id == search.id
     )
-    # Early returns must happen before the row reservation below.
-    existing = (
-        session.execute(
-            select(Notification).where(
-                Notification.listing_id == listing.id, Notification.search_id == search.id
-            )
-        )
-        .scalars()
-        .first()
-    )
+    if recarregar:
+        consulta = consulta.execution_options(populate_existing=True)
+    return session.execute(consulta).scalars().first()
+
+
+def _barrar_alerta(
+    session,
+    listing: Listing,
+    analysis: Analysis,
+    search: Search,
+    existing: Notification | None,
+    realert: bool,
+    erro_vendedor: str | None,
+) -> bool:
+    """True if nothing should be queued; records the silence of a deleted account."""
     if _irma_ja_avisou(session, listing, search, existing):
-        return
+        return True
     if existing is not None and existing.status == "sent" and not realert:
         # Already sent: only a real price drop (`realert`) speaks again.
-        return
+        return True
     if erro_vendedor == "not_found" and existing is None:
         # Deleted account: the listing is dead or a removed scam.
         log.info("Vendedor sumiu; alerta de %s nao enfileirado", listing.id)
         registrar_silencio(session, listing, search, analysis, MOTIVO_CONTA_APAGADA)
-        return
-    text = render_alert(
-        listing,
-        analysis,
-        reason,
-        search,
-        prev_price=prev,
-        realert=realert,
-        seller=vendedor,
-        seller_error_kind=erro_vendedor,
-        origem=origem_do_dono(session),
-    )
+        return True
+    return False
+
+
+def _reservar_aviso(
+    session, listing: Listing, search: Search, *, chat_id: str, reason: str, text: str
+) -> Notification | None:
+    """The pair's row, ready to be filled, or None if it must be left alone."""
     # Reserve the row first: the AI loop and the sweep run in separate threads
     # and may queue the same pair at once. ON CONFLICT DO NOTHING waits for
     # SQLite's write lock, and the re-read below then finds the other row. The
@@ -525,38 +527,102 @@ def enqueue_alert(
         ).rowcount
         == 1
     )
-    existing = (
-        session.execute(
-            select(Notification)
-            .where(Notification.listing_id == listing.id, Notification.search_id == search.id)
-            .execution_options(populate_existing=True)
-        )
-        .scalars()
-        .first()
-    )
+    existing = _aviso_do_par(session, listing, search, recarregar=True)
     if not reservada and existing.status in ("waiting_seller", "sending", "delivery_unknown"):
         # A rescore must not reset the seller wait or requeue an in-flight or
         # ambiguous delivery.
-        return
-    existing.chat_id = chat_id
-    existing.topic_id = topic_id
-    existing.reason = reason
-    existing.motivo = explica_alvo(search, listing, analysis)[1]
-    existing.text = text
-    existing.photo_url = listing.image_url
+        return None
+    return existing
+
+
+def _preencher_aviso(
+    aviso: Notification,
+    listing: Listing,
+    analysis: Analysis,
+    search: Search,
+    *,
+    chat_id: str,
+    topic_id: int | None,
+    reason: str,
+    text: str,
+    agora: datetime,
+    espera: bool,
+    erro_vendedor: str | None,
+) -> None:
+    """Write the whole alert into the row, resetting any previous delivery."""
+    aviso.chat_id = chat_id
+    aviso.topic_id = topic_id
+    aviso.reason = reason
+    aviso.motivo = explica_alvo(search, listing, analysis)[1]
+    aviso.text = text
+    aviso.photo_url = listing.image_url
     regras = avaliar(search, listing, analysis)
-    existing.score = analysis.score if regras is None else regras.nota(analysis.score)
-    existing.price_at = listing.price
-    existing.status = "waiting_seller" if espera else "pending"
-    existing.created_at = agora
-    existing.seller_deadline_at = agora + timedelta(seconds=120) if espera else None
-    existing.seller_next_attempt_at = agora if espera else None
-    existing.seller_attempts = 0
-    existing.seller_error_kind = erro_vendedor
-    existing.attempts = 0
-    existing.error = None
-    existing.sent_at = None
-    existing.telegram_message_id = None
+    aviso.score = analysis.score if regras is None else regras.nota(analysis.score)
+    aviso.price_at = listing.price
+    aviso.status = "waiting_seller" if espera else "pending"
+    aviso.created_at = agora
+    aviso.seller_deadline_at = agora + timedelta(seconds=120) if espera else None
+    aviso.seller_next_attempt_at = agora if espera else None
+    aviso.seller_attempts = 0
+    aviso.seller_error_kind = erro_vendedor
+    aviso.attempts = 0
+    aviso.error = None
+    aviso.sent_at = None
+    aviso.telegram_message_id = None
+
+
+def enqueue_alert(
+    session,
+    listing: Listing,
+    analysis: Analysis,
+    reason: str,
+    search: Search,
+    realert: bool = False,
+) -> None:
+    """Queue an alert, upserting the single row per (listing, search) pair.
+
+    This is the one entry point for every alert.
+    """
+    chat_id, topic_id = resolve_route(session, search)
+    if not chat_id:
+        # Undeliverable; the next trigger queues it once a chat is configured.
+        log.info("Sem chat de destino p/ busca %s — alerta nao enfileirado", search.id)
+        return
+    prev = _previous_price(session, listing.id) if reason == "price_drop" else None
+    vendedor = session.get(Seller, listing.seller_id) if listing.seller_id else None
+    agora = utcnow()
+    espera, erro_vendedor = _situacao_do_vendedor(listing, vendedor, agora)
+    # Early returns must happen before the row reservation below.
+    existing = _aviso_do_par(session, listing, search)
+    if _barrar_alerta(session, listing, analysis, search, existing, realert, erro_vendedor):
+        return
+    text = render_alert(
+        listing,
+        analysis,
+        reason,
+        search,
+        prev_price=prev,
+        realert=realert,
+        seller=vendedor,
+        seller_error_kind=erro_vendedor,
+        origem=origem_do_dono(session),
+    )
+    aviso = _reservar_aviso(session, listing, search, chat_id=chat_id, reason=reason, text=text)
+    if aviso is None:
+        return
+    _preencher_aviso(
+        aviso,
+        listing,
+        analysis,
+        search,
+        chat_id=chat_id,
+        topic_id=topic_id,
+        reason=reason,
+        text=text,
+        agora=agora,
+        espera=espera,
+        erro_vendedor=erro_vendedor,
+    )
 
 
 def notify_ops(session, text: str, rotina: bool = False) -> bool:
@@ -669,10 +735,29 @@ class TelegramSender(threading.Thread):
         # A confirmed send is never resent; only its commit is retried.
         for notification_id, message_id in list(self._confirmed_http.items()):
             self._persist_sent(notification_id, message_id)
+        token, ids = self._proximos_pendentes()
+        sent = 0
+        for notification_id in ids:
+            self._bater()
+            notification = self._reserve(notification_id)
+            if notification is None:
+                continue
+            enviado, retry_after = self._entregar(token, notification)
+            sent += enviado
+            if retry_after:
+                # Capped so a long retry_after cannot trip the watchdog.
+                self._sleep(min(float(retry_after), RETRY_AFTER_MAX_S))
+                self._bater()
+                return sent
+            self._sleep(SEND_SPACING_S)
+        return sent
+
+    def _proximos_pendentes(self) -> tuple[str | None, list[int]]:
+        """The bot token and the next batch of ids; no ids without a token."""
         with self._sf() as s:
             token = get_setting(s, "telegram_token")
             if not token:
-                return 0
+                return None, []
             ids = (
                 s.execute(
                     select(Notification.id)
@@ -688,70 +773,63 @@ class TelegramSender(threading.Thread):
                 .scalars()
                 .all()
             )
-        sent = 0
-        for notification_id in ids:
-            self._bater()
-            notification = self._reserve(notification_id)
-            if notification is None:
-                continue
-            try:
-                data = self._send(token, notification)
-            except (httpx.ConnectError, httpx.PoolTimeout) as exc:
-                # The request was never sent.
-                self._persist_transport_failure(notification_id, "pending", exc)
-            except (httpx.TransportError, ValueError) as exc:
-                self._persist_transport_failure(notification_id, "delivery_unknown", exc)
+        return token, ids
+
+    def _entregar(self, token: str, notification: NotificationPayload) -> tuple[bool, float | None]:
+        """Send one reserved row and persist the outcome: (sent, retry_after)."""
+        try:
+            data = self._send(token, notification)
+        except (httpx.ConnectError, httpx.PoolTimeout) as exc:
+            # The request was never sent.
+            self._persist_transport_failure(notification.id, "pending", exc)
+            return False, None
+        except (httpx.TransportError, ValueError) as exc:
+            self._persist_transport_failure(notification.id, "delivery_unknown", exc)
+            return False, None
+        if data["ok"]:
+            result = data.get("result")
+            message_id = result.get("message_id") if isinstance(result, dict) else None
+            self._persist_sent(notification.id, message_id)
+            return True, None
+        retry_after = (data.get("parameters") or {}).get("retry_after")
+        self._persist_refusal(notification.id, data, retry_after)
+        return False, retry_after
+
+    def _persist_refusal(self, notification_id: int, data: dict, retry_after) -> None:
+        with self._sf() as s:
+            row = s.get(Notification, notification_id)
+            if retry_after:
+                row.status = "pending"
             else:
-                if data["ok"]:
-                    result = data.get("result")
-                    message_id = result.get("message_id") if isinstance(result, dict) else None
-                    self._persist_sent(notification_id, message_id)
-                    sent += 1
-                else:
-                    retry_after = (data.get("parameters") or {}).get("retry_after")
-                    with self._sf() as s:
-                        row = s.get(Notification, notification_id)
-                        if retry_after:
-                            row.status = "pending"
-                        else:
-                            row.attempts += 1
-                            erro = str(data.get("description") or "falha")
-                            row.error = erro
-                            if _falha_e_do_topico(erro) and row.topic_id is not None:
-                                row.status = "failed"
-                                self._alarme_de_topico(s, row)
-                            elif _falha_e_permanente_de_chat(erro):
-                                row.status = "failed"
-                            elif (
-                                data.get("error_code") in _CODIGOS_DE_RECUSA
-                                and row.attempts >= MAX_TENTATIVAS_RECUSADAS
-                            ):
-                                row.status = "failed"
-                                if row.reason != "ops":
-                                    # No ops alert for an ops row, to avoid a loop.
-                                    notify_ops(
-                                        s,
-                                        f"Telegram recusou "
-                                        f"{MAX_TENTATIVAS_RECUSADAS} vezes o "
-                                        f"alerta {row.id} ({erro}); desisti dele.",
-                                    )
-                            else:
-                                row.status = "pending"
-                        transition = (
-                            row.id,
-                            row.status,
-                            row.seller_error_kind,
-                            row.telegram_message_id,
-                        )
-                        s.commit()
-                        _log_notification_transition(*transition)
-                    if retry_after:
-                        # Capped so a long retry_after cannot trip the watchdog.
-                        self._sleep(min(float(retry_after), RETRY_AFTER_MAX_S))
-                        self._bater()
-                        return sent
-            self._sleep(SEND_SPACING_S)
-        return sent
+                self._registrar_recusa(s, row, data)
+            transition = (row.id, row.status, row.seller_error_kind, row.telegram_message_id)
+            s.commit()
+            _log_notification_transition(*transition)
+
+    def _registrar_recusa(self, session, row: Notification, data: dict) -> None:
+        """Count the refusal and decide between giving up and trying again."""
+        row.attempts += 1
+        erro = str(data.get("description") or "falha")
+        row.error = erro
+        if _falha_e_do_topico(erro) and row.topic_id is not None:
+            row.status = "failed"
+            self._alarme_de_topico(session, row)
+        elif _falha_e_permanente_de_chat(erro):
+            row.status = "failed"
+        elif (
+            data.get("error_code") in _CODIGOS_DE_RECUSA
+            and row.attempts >= MAX_TENTATIVAS_RECUSADAS
+        ):
+            row.status = "failed"
+            if row.reason != "ops":
+                # No ops alert for an ops row, to avoid a loop.
+                notify_ops(
+                    session,
+                    f"Telegram recusou {MAX_TENTATIVAS_RECUSADAS} vezes o "
+                    f"alerta {row.id} ({erro}); desisti dele.",
+                )
+        else:
+            row.status = "pending"
 
     def _reserve(self, notification_id: int) -> NotificationPayload | None:
         with self._sf() as s:

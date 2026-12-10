@@ -8,9 +8,7 @@ JSON file next to the database; if that write fails, nothing is deleted.
 
 from __future__ import annotations
 
-import html
 import json
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +26,7 @@ from app.models import (
     Seller,
     Silencio,
 )
+from app.revisao import _busca_dict, texto_limpo
 
 # SQLite caps the number of bound parameters per query.
 _LOTE = 500
@@ -57,11 +56,6 @@ def _em_lotes(ids: list):
         yield ids[i : i + _LOTE]
 
 
-def _texto_limpo(texto: str | None) -> str:
-    """Strip Telegram HTML from an alert text."""
-    return html.unescape(re.sub(r"<[^>]+>", "", texto or ""))
-
-
 def _item(listing: Listing | None, search: Search | None, **extra) -> dict:
     return {
         "search_id": search.id if search else None,
@@ -76,19 +70,18 @@ def _item(listing: Listing | None, search: Search | None, **extra) -> dict:
     }
 
 
-def arquivar_comentarios(session, familia: list[int]) -> str | None:
-    """Save the family's commented alerts and marked silences to JSON.
-
-    Returns the file path, or None when there is nothing to save.
-    """
-    alertas = session.execute(
+def _alertas_comentados(session, familia: list[int]) -> list:
+    return session.execute(
         select(Notification, Listing, Search)
         .outerjoin(Listing, Listing.id == Notification.listing_id)
         .outerjoin(Search, Search.id == Notification.search_id)
         .where(Notification.search_id.in_(familia), Notification.comentario.is_not(None))
         .order_by(Notification.id)
     ).all()
-    calados = session.execute(
+
+
+def _silencios_marcados(session, familia: list[int]) -> list:
+    return session.execute(
         select(Silencio, Listing, Search)
         .join(Listing, Listing.id == Silencio.listing_id)
         .join(Search, Search.id == Silencio.search_id)
@@ -98,6 +91,56 @@ def arquivar_comentarios(session, familia: list[int]) -> str | None:
         )
         .order_by(Silencio.id)
     ).all()
+
+
+def _item_enviado(n: Notification, lst: Listing | None, srch: Search | None) -> dict:
+    return _item(
+        lst,
+        srch,
+        notification_id=n.id,
+        preco_no_alerta=n.price_at,
+        score=n.score,
+        motivo=n.motivo,
+        texto=texto_limpo(n.text),
+        enviado_em=n.sent_at,
+        comentario=n.comentario,
+        comentado_em=n.comentado_em,
+        tem_foto=n.foto_status == "ok",
+    )
+
+
+def _item_calado(x: Silencio, lst: Listing, srch: Search) -> dict:
+    return _item(
+        lst,
+        srch,
+        silencio_id=x.id,
+        preco_no_alerta=x.price_at,
+        score=x.score,
+        motivo=x.motivo,
+        devia_avisar=x.devia_avisar,
+        comentario=x.comentario,
+        comentado_em=x.comentado_em,
+    )
+
+
+def _gravar_arquivo(session, nome: str, dados: dict) -> str:
+    """Write the JSON in the archive folder next to the database."""
+    pasta = Path(session.get_bind().url.database).parent / "comentarios-arquivados"
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / nome
+    destino.write_text(
+        json.dumps(dados, ensure_ascii=False, indent=1, default=str), encoding="utf-8"
+    )
+    return str(destino)
+
+
+def arquivar_comentarios(session, familia: list[int]) -> str | None:
+    """Save the family's commented alerts and marked silences to JSON.
+
+    Returns the file path, or None when there is nothing to save.
+    """
+    alertas = _alertas_comentados(session, familia)
+    calados = _silencios_marcados(session, familia)
     if not alertas and not calados:
         return None
     agora = utcnow()
@@ -105,68 +148,15 @@ def arquivar_comentarios(session, familia: list[int]) -> str | None:
     dados = {
         "gerado_em": agora.isoformat(),
         "motivo": "busca apagada",
-        "buscas": [
-            {
-                "id": b.id,
-                "nome": b.name,
-                "perfil": b.profile_key,
-                "teto_eur": b.teto_eur,
-                "margem_pct": b.margem_pct,
-                "min_score": b.min_score,
-                "variantes_permitidas": b.variantes_permitidas,
-                "regras": b.regras,
-            }
-            for b in buscas
-        ],
-        "enviados": [
-            _item(
-                lst,
-                srch,
-                notification_id=n.id,
-                preco_no_alerta=n.price_at,
-                score=n.score,
-                motivo=n.motivo,
-                texto=_texto_limpo(n.text),
-                enviado_em=n.sent_at,
-                comentario=n.comentario,
-                comentado_em=n.comentado_em,
-                tem_foto=n.foto_status == "ok",
-            )
-            for n, lst, srch in alertas
-        ],
-        "calados_marcados": [
-            _item(
-                lst,
-                srch,
-                silencio_id=x.id,
-                preco_no_alerta=x.price_at,
-                score=x.score,
-                motivo=x.motivo,
-                devia_avisar=x.devia_avisar,
-                comentario=x.comentario,
-                comentado_em=x.comentado_em,
-            )
-            for x, lst, srch in calados
-        ],
+        "buscas": [_busca_dict(b) for b in buscas],
+        "enviados": [_item_enviado(n, lst, srch) for n, lst, srch in alertas],
+        "calados_marcados": [_item_calado(x, lst, srch) for x, lst, srch in calados],
     }
-    pasta = Path(session.get_bind().url.database).parent / "comentarios-arquivados"
-    pasta.mkdir(parents=True, exist_ok=True)
-    destino = pasta / f"busca-{familia[0]}-{agora:%Y%m%d-%H%M%S}.json"
-    destino.write_text(
-        json.dumps(dados, ensure_ascii=False, indent=1, default=str), encoding="utf-8"
-    )
-    return str(destino)
+    return _gravar_arquivo(session, f"busca-{familia[0]}-{agora:%Y%m%d-%H%M%S}.json", dados)
 
 
-def apagar_busca(session, search_id: int) -> Apagado | None:
-    """Delete the search family and commit. Returns None if it does not exist."""
-    if session.get(Search, search_id) is None:
-        return None
-    familia = ids_da_familia(session, search_id)
-    r = Apagado(buscas=len(familia))
-    r.arquivo = arquivar_comentarios(session, familia)
-
-    # Listings no search outside the family covers.
+def _anuncios_exclusivos(session, familia: list[int]) -> list:
+    """Listings no search outside the family covers."""
     da_familia = set(
         session.execute(
             select(ListingSearch.listing_id).where(ListingSearch.search_id.in_(familia))
@@ -181,10 +171,12 @@ def apagar_busca(session, search_id: int) -> Apagado | None:
         .scalars()
         .all()
     )
-    exclusivos = sorted(da_familia - de_fora)
+    return sorted(da_familia - de_fora)
 
+
+def _vendedores_dos_anuncios(session, anuncios: list) -> list:
     vendedores = set()
-    for lote in _em_lotes(exclusivos):
+    for lote in _em_lotes(anuncios):
         vendedores.update(
             session.execute(
                 select(Listing.seller_id).where(
@@ -194,7 +186,11 @@ def apagar_busca(session, search_id: int) -> Apagado | None:
             .scalars()
             .all()
         )
+    return sorted(vendedores)
 
+
+def _apagar_dependentes(session, familia: list[int], exclusivos: list, r: Apagado) -> None:
+    """Delete the rows that point at the family or at its exclusive listings."""
     # Alerts of removed listings may have a NULL or stale search_id.
     r.avisos += session.execute(
         delete(Notification).where(Notification.search_id.in_(familia))
@@ -216,22 +212,42 @@ def apagar_busca(session, search_id: int) -> Apagado | None:
             delete(PricePoint).where(PricePoint.listing_id.in_(lote))
         ).rowcount
 
-    r.vinculos = session.execute(
-        delete(ListingSearch).where(ListingSearch.search_id.in_(familia))
-    ).rowcount
-    for lote in _em_lotes(exclusivos):
-        r.anuncios += session.execute(delete(Listing).where(Listing.id.in_(lote))).rowcount
 
+def _apagar_vendedores_orfaos(session, vendedores: list) -> int:
+    """Delete the given sellers that have no listing left; returns how many."""
     orfaos = []
-    for lote in _em_lotes(sorted(vendedores)):
+    for lote in _em_lotes(vendedores):
         ainda_usados = set(
             session.execute(select(Listing.seller_id).where(Listing.seller_id.in_(lote)))
             .scalars()
             .all()
         )
         orfaos.extend(v for v in lote if v not in ainda_usados)
+    apagados = 0
     for lote in _em_lotes(orfaos):
-        r.vendedores += session.execute(delete(Seller).where(Seller.id.in_(lote))).rowcount
+        apagados += session.execute(delete(Seller).where(Seller.id.in_(lote))).rowcount
+    return apagados
+
+
+def apagar_busca(session, search_id: int) -> Apagado | None:
+    """Delete the search family and commit. Returns None if it does not exist."""
+    if session.get(Search, search_id) is None:
+        return None
+    familia = ids_da_familia(session, search_id)
+    r = Apagado(buscas=len(familia))
+    r.arquivo = arquivar_comentarios(session, familia)
+
+    exclusivos = _anuncios_exclusivos(session, familia)
+    # Read before the listings go away.
+    vendedores = _vendedores_dos_anuncios(session, exclusivos)
+    _apagar_dependentes(session, familia, exclusivos, r)
+
+    r.vinculos = session.execute(
+        delete(ListingSearch).where(ListingSearch.search_id.in_(familia))
+    ).rowcount
+    for lote in _em_lotes(exclusivos):
+        r.anuncios += session.execute(delete(Listing).where(Listing.id.in_(lote))).rowcount
+    r.vendedores = _apagar_vendedores_orfaos(session, vendedores)
 
     session.execute(delete(Search).where(Search.id.in_(familia[1:])))
     session.execute(delete(Search).where(Search.id == search_id))

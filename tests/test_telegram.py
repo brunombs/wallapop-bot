@@ -755,3 +755,30 @@ def test_mensagens_recusadas_desistem_e_nao_seguram_o_alerta_novo(sf):
         assert [n.status for n in ruins] == ["failed"] * 5
         assert all(n.attempts == 3 for n in ruins)
         assert s.query(Notification).filter_by(reason="ops", chat_id="-ops").count() >= 1
+
+
+def test_aviso_de_ops_recusado_desiste_sem_gerar_outro_aviso(sf):
+    with sf() as s:
+        set_setting(s, "telegram_token", "tok")
+        set_setting(s, "error_chat_id", "-9")
+        s.add(Notification(chat_id="-9", reason="ops", text="x"))
+        s.commit()
+    recusa = {"ok": False, "error_code": 400, "description": "Bad Request: can't parse entities"}
+    sender = TelegramSender(sf, http=FakeHttp([_R(recusa)] * 3), sleep=lambda _s: None)
+
+    for _ in range(3):
+        assert sender.step() == 0
+
+    with sf() as s:
+        row = s.query(Notification).one()
+        assert (row.status, row.attempts) == ("failed", 3)
+
+
+def test_sender_pula_aviso_que_saiu_da_fila_antes_da_reserva(sf, monkeypatch):
+    _sender_setup(sf, photo=False)
+    http = FakeHttp([])
+    sender = TelegramSender(sf, http=http, sleep=lambda _s: None)
+    monkeypatch.setattr(sender, "_reserve", lambda _id: None)
+
+    assert sender.step() == 0
+    assert http.calls == []
