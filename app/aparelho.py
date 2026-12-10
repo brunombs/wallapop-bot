@@ -1,36 +1,28 @@
-"""Travas de aparelho Apple que a tela (`app/tela.py`) nao cobre.
+"""Apple device checks not covered by the screen check (`app/tela.py`).
 
-Regra do dono (06/12/2026), para iPhone:
-- vidro trincado vale dos DOIS lados, mas com peso diferente (tarde de
-  06/12): traseira rachada ainda interessa, pagando menos (o portao baixa o
-  teto); vidro rachado sem dizer o lado cala, porque pode ser a tela;
-- Face ID ou camera com defeito nunca avisa;
-- iCloud preso, aparelho bloqueado por operadora, IMEI reportado ou MDM nunca
-  avisam, em perfil Apple nenhum;
-- o modelo escrito no TITULO vence a leitura da IA: "iPhone 14 Pro Max" lido
-  como 15 Pro Max nao entra na busca do 15.
+- Cracked back glass lowers the price ceiling; cracked glass with no side
+  given blocks the alert, since it may be the screen.
+- Faulty Face ID or camera blocks the alert.
+- iCloud, carrier, IMEI or MDM locks block the alert on every Apple profile.
+- The model written in the title wins over the model the LLM extracted.
 
-Bateria e armazenamento NAO sao trava (decisao do dono).
-
-Le so o texto do vendedor e os `defects` que a IA copiou dele. Modulo PURO:
-o portao depende dele.
+Battery and storage are not checks. Pure module: reads only seller text.
 """
 
 from __future__ import annotations
 
 import re
 
-# Perfis em que bloqueio de ativacao/operadora existe.
+# Profiles where activation and carrier locks exist.
 PERFIS_APPLE = frozenset({"iphone", "ipad", "watch", "macbook"})
 
-# Ponto e virgula entre digitos nao separam: "la camara del 0,5 no enfoca".
+# A dot or comma between digits does not split: "la camara del 0,5 no enfoca".
 _FRASES = re.compile(
     r"(?:(?<!\d)[.,]|[.,](?!\d)|[!?;()\n\r•|*])+"
     r"|\s[-–—]\s|✅|⚠️|❌|🚫|📱|📌"
 )
 
-# Negacao pouco antes da palavra do problema: "sin roturas", "ni la trasera
-# rota", "no esta bloqueado".
+# Negation shortly before the defect word: "sin roturas", "no esta bloqueado".
 _NEGACAO = re.compile(
     r"\b(?:sin|ni|no|nunca|tampoco|nada|ning[úu]n[ao]?|jam[áa]s|cero|libre|not|sem"
     r"|nem|n[ãa]o)\b"
@@ -42,11 +34,9 @@ def _negado(frase: str, inicio: int) -> bool:
     return bool(_NEGACAO.search(frase[max(0, inicio - 30) : inicio]))
 
 
-# --- Vidro traseiro ---------------------------------------------------------
+# --- Back glass ---------------------------------------------------------------
 
-# "cristal trasero" (masculino) e "tapa" sozinha tambem sao a traseira: no
-# iPhone a tapa e o vidro de tras ("Estado estetico: tapa rota, pantalla
-# perfecta", 06/12/2026). "tapa de la camara" e a lente.
+# A bare "tapa" is the back glass on an iPhone; "tapa de la camara" is the lens.
 _TRASEIRA = (
     r"(?:(?:tapa|parte|cristal|vidrio|cara|carcasa)\s+(?:de\s+)?"
     r"(?:traser[ao]|posterior|atr[áa]s|detr[áa]s)|traser[ao]|"
@@ -59,8 +49,7 @@ _DANO = (
     r"|estallad|quebrad|fisura|\bpartid[oa]s?\b|trencad|astillad"
     r"|resquebrajad)"
 )
-# Camera e protetor nao sao o vidro: "camara trasera rota" e outro defeito,
-# "protector trasero roto" nao e defeito nenhum.
+# "camara trasera rota" is a camera defect; "protector trasero roto" is none.
 _NAO_E_VIDRO = re.compile(
     r"(?:c[áa]maras?|lentes?|objetivos?|protector(?:es)?|funda|templado)"
     r"\s+(?:de\s+(?:la\s+)?)?(?:traser[ao]s?|de\s+atr[áa]s|posterior(?:es)?)"
@@ -75,12 +64,11 @@ _REGRAS_TRASEIRA = tuple(
         rf"{_TRASEIRA}",
     )
 )
-# "cristal roto" sem lado: no iPhone, qualquer lado cala. Mas so quando a frase
-# nao fala de camera ou protetor: "la camara tiene el cristal roto" e a lente.
+# Glass with no side, unless the sentence is about the camera or a protector.
 _VIDRO_SEM_LADO = re.compile(rf"(?:cristal|vidrio)\s+(?:est[áa]\s+)?{_DANO}")
 _OUTRO_VIDRO = re.compile(r"c[áa]mara|objetivo|lente|protector|templado|funda|mica|l[áa]mina")
 _ALVO_DANO = re.compile(_DANO)
-# "la rotura es del protector": o vidro esta inteiro.
+# "la rotura es del protector": the glass itself is fine.
 _CULPA_DO_PROTETOR = re.compile(
     r"\b(?:es|son|del|de\s+la|en\s+el)\s+(?:s[óo]lo\s+)?(?:el\s+|la\s+)?"
     r"(?:protector|cristal\s+(?:templado|protector)|vinilo|funda)"
@@ -88,12 +76,12 @@ _CULPA_DO_PROTETOR = re.compile(
 
 
 def vidro_trincado(*textos: str | None) -> str | None:
-    """Trecho que declara vidro (traseiro ou sem lado) trincado, ou None."""
+    """Sentence declaring cracked back or unspecified glass, or None."""
     return _vidro(textos, traseira=True, sem_lado=True)
 
 
 def vidro_sem_lado(*textos: str | None) -> str | None:
-    """Trecho de "cristal roto" que nao diz o lado (pode ser a tela), ou None."""
+    """Sentence declaring cracked glass with no side given, or None."""
     return _vidro(textos, traseira=False, sem_lado=True)
 
 
@@ -119,10 +107,9 @@ def _vidro(textos, traseira: bool, sem_lado: bool) -> str | None:
     return None
 
 
-# --- Face ID e camera -------------------------------------------------------
+# --- Face ID and camera -------------------------------------------------------
 
-# Regra do dono (06/12/2026, tarde): Face ID ou camera com defeito nao avisa.
-# Lente rachada conta como camera com defeito, mesmo "pero hace fotos".
+# A cracked lens counts as a faulty camera, even "pero hace fotos".
 _FACE_ID = re.compile(
     r"face\s*id\s+(?:ya\s+)?(?:no\s+(?:funciona|va\b|furula|est[áa]\s+operativo)"
     r"|non\s+funziona|(?:est[áa]\s+)?(?:roto|estropeado|desactivado|averiado"
@@ -138,14 +125,14 @@ _DEFEITO_CAMERA = (
     r"(?:no\s+(?:funciona|va\b|enfoca|abre|graba)|desenfoc"
     r"|(?:problemas?|fallos?)\s+(?:de|al|con)\s+(?:el\s+)?(?:enfoque|enfocar)"
     r"|\bvibra\b|tiembla|temblor|parpade|estropead"
-    # "muestra un tono violeta" e defeito; "acabado en tono rosa" e cor
+    # "muestra un tono violeta" is a defect; "acabado en tono rosa" is a color
     r"|(?:muestra|sale|se\s+ve|aparece)n?\s+(?:un\s+)?tono\s+(?:violeta|morad|rosa)"
     r"|averiad|\brot[oa]s?\b|rotura|rajad|agrietad|\bda[ñn]ad|\bfalla\b"
     r"|(?:se\s+ve|sale|queda|pantalla)\s+en\s+negro"
     r"|borros|sucia\s+por\s+dentro|polvo\s+(?:dentro|interno)|manch)"
 )
-# Entre a camera e o defeito, nada de outra peca: "las camaras funcionan y la
-# tapa trasera rota" e da traseira.
+# No other part between camera and defect: "las camaras funcionan y la tapa
+# trasera rota" is about the back.
 _OUTRA_PECA_CAMERA = (
     r"\sy\s|\bpero\b|\baunque\b|tapa|parte|carcasa|marco|borde"
     r"|cristal\s+trasero|pantalla|bater|protector|funda|templad"
@@ -155,7 +142,7 @@ _REGRAS_CAMERA = tuple(
     re.compile(p)
     for p in (
         rf"{_CAMERA}(?:(?!{_OUTRA_PECA_CAMERA})[^\n]){{0,40}}?{_DEFEITO_CAMERA}",
-        # "le falla la camara delantera" (10/12/2026): verbo antes da peca
+        # "le falla la camara delantera": verb before the part
         rf"\bfall(?:a|an|[óo])\s+(?:la\s+|las\s+|el\s+)?{_CAMERA}",
         rf"(?:\brot[oa]|rajad[oa]|da[ñn]ad[oa]|estropead[oa])\s+(?:el\s+|la\s+)?"
         rf"(?:cristal\s+de\s+(?:la\s+)?)?{_CAMERA}",
@@ -171,10 +158,9 @@ _PARENTESE_CURTO = re.compile(r"\(([\w\s]{1,15})\)")
 
 
 def camera_ou_face_id(*textos: str | None) -> str | None:
-    """Trecho que declara Face ID ou camera com defeito, ou None."""
+    """Sentence declaring a faulty Face ID or camera, or None."""
     for texto in textos:
-        # "la camara frontal (selfie) muestra...": parentese de uma palavra
-        # nao separa frase
+        # A short parenthesis like "(selfie)" does not split the sentence.
         texto = _PARENTESE_CURTO.sub(r" \1 ", (texto or "").lower())
         for frase in _FRASES.split(texto):
             if _FACE_ID.search(frase):
@@ -194,7 +180,7 @@ def camera_ou_face_id(*textos: str | None) -> str | None:
     return None
 
 
-# --- Bloqueio: iCloud, operadora, IMEI, MDM ---------------------------------
+# --- Locks: iCloud, carrier, IMEI, MDM ----------------------------------------
 
 _OPERADORAS = (
     r"(?:operador[ao]?|compa[ñn][íi]a|movistar|vodafone|orange"
@@ -221,9 +207,7 @@ _BLOQUEIO = re.compile(
     r"|c[óo]digo)\s+(?:de(?:l)?\s+)?(?:icloud|id|apple)"
     r"|cuenta\s+(?:de\s+)?icloud\s+(?:de(?:l)?\s+)?(?:anterior|otr[oa]"
     r"|due[ñn]o|propietari)"
-    # Sem a senha da conta ou do aparelho o comprador fica preso ao iCloud
-    # (06/12/2026): "No se tiene acceso de la nube", "me olvide la contrasena
-    # de icloud", "No recuerdo la clave pin".
+    # Without the account or device password the buyer is stuck with iCloud.
     r"|\bno\s+(?:se\s+)?(?:tengo|tiene|tenemos|hay)\s+acceso\s+(?:a|de)\s+"
     r"(?:la\s+)?(?:nube|icloud|cuenta)"
     r"|(?:olvid\w*|no\s+recuerdo|no\s+me\s+acuerdo\s+de)\s+(?:la\s+|el\s+|mi\s+|su\s+)?"
@@ -235,21 +219,17 @@ _BLOQUEIO = re.compile(
 )
 
 
-# Lista negada inteira: "libre de iCloud, MDM y bloqueos", "libre de icloud y
-# bloqueos (mdm)". A virgula e o parentese cortam a frase, e o "mdm" ficava
-# sozinho, sem o "libre" que o nega. Vocabulario fechado de proposito, para o
-# apagamento nao engolir o resto da frase. Medido no acervo de MacBook
-# (06/12/2026): 4 dos 9 vetos por bloqueio eram anuncios assim.
+# A negated list such as "libre de iCloud, MDM y bloqueos" is removed before
+# splitting, or "mdm" would end up alone without its negation. The vocabulary
+# is closed so the removal does not eat the rest of the sentence.
 _LISTA_NEGADA = re.compile(
     r"\b(?:libres?|sin|ni|cero|ning[úu]n)\s+(?:de\s+)?"
     r"(?:(?:icloud|mdm|bloqueos?|cuentas?|apple|id|sim|imei|operador[ao]?|activaci[óo]n|de|del|y|o|e"
-    # "ningun" antes de "ni": senao o "ni" comia o comeco dela (10/12/2026,
-    # "sin ningun tipo de bloqueo de iCloud" cortava em "ngun")
+    # "ningun" must come before "ni", or "ni" matches its first letters.
     r"|ning[úu]n|ni\b|tipo|otro|restricci[óo]n(?:es)?|gesti[óo]n|remota|empresa|perfil(?:es)?)"
     r"[\s,()/]*)+"
 )
-# Negacao DEPOIS da palavra: "MDM: ausente", "bloqueo de activacion
-# desactivado".
+# Negation after the word: "MDM: ausente", "bloqueo de activacion desactivado".
 _NEGACAO_DEPOIS = re.compile(
     r"\w*\s*(?::|est[áa]|ha\s+sido|fue)?\s*(?:desactivad|ausente|quitad|eliminad"
     r"|removid|desvinculad|borrad|fuera\b|off\b|no\b|libre)"
@@ -257,7 +237,7 @@ _NEGACAO_DEPOIS = re.compile(
 
 
 def bloqueio(*textos: str | None) -> str | None:
-    """Trecho que declara iCloud/operadora/IMEI/MDM preso, ou None."""
+    """Sentence declaring an iCloud, carrier, IMEI or MDM lock, or None."""
     for texto in textos:
         texto = _LISTA_NEGADA.sub(" ", (texto or "").lower())
         for frase in _FRASES.split(texto):
@@ -270,17 +250,16 @@ def bloqueio(*textos: str | None) -> str | None:
     return None
 
 
-# --- Modelo do titulo -------------------------------------------------------
+# --- Model in the title --------------------------------------------------------
 
 _MODELO_TITULO = re.compile(r"\biphone\s*(\d{1,2}|xs|xr|x|se)\b")
 _GERACAO_CHAVE = re.compile(r"^iphone_(\d{1,2}|xs|xr|x|se)(?:_|$)")
 
 
 def titulo_contradiz_modelo(titulo: str | None, chave: str | None) -> bool:
-    """O titulo nomeia OUTRA geracao de iPhone que a chave lida pela IA?
+    """True if the title names a different iPhone generation than the key.
 
-    Usa so a primeira mencao do titulo: "iPhone 14 Pro Max (cambio por 15)"
-    vale como 14. Titulo sem geracao, ou chave sem geracao, nao contradiz.
+    Only the first mention counts: "iPhone 14 Pro Max (cambio por 15)" is a 14.
     """
     achado = _MODELO_TITULO.search((titulo or "").lower())
     da_chave = _GERACAO_CHAVE.match(str(chave or "").lower())

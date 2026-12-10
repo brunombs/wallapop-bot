@@ -1,4 +1,4 @@
-"""Uma foto reduzida por alerta, em ARQUIVO ao lado do banco (nunca no banco)."""
+"""One small photo per alert, stored as a file next to the database."""
 
 import logging
 import os
@@ -18,9 +18,9 @@ log = logging.getLogger(__name__)
 
 PASTA = "fotos"
 HOST_DO_CDN = "cdn.wallapop.com"
-MAX_BYTES = 400_000  # W640 medido: 41-214 KB; acima disso e resposta estranha
+MAX_BYTES = 400_000  # W640 images are 41-214 KB; larger means a bad response
 TIMEOUT_S = 8
-JANELA_DE_DOWNLOAD_H = 48  # alerta mais velho que isso nao baixa mais
+JANELA_DE_DOWNLOAD_H = 48
 DIAS_DE_FOTO = 60
 POR_VOLTA = 2
 CHAVE_ULTIMA_LIMPEZA = "fotos_ultima_limpeza"
@@ -28,7 +28,6 @@ TMP_VELHO_S = 3600
 
 
 def pasta_de_fotos(cfg) -> Path:
-    # ao lado do banco: em producao /app/data/fotos
     return Path(cfg.db_path).resolve().parent / PASTA
 
 
@@ -37,8 +36,7 @@ def caminho_da_foto(cfg, notification_id: int) -> Path:
 
 
 def url_permitida(url: str | None) -> bool:
-    # So o CDN de imagens do Wallapop: o painel redireciona para ela e o
-    # worker baixa dela; qualquer outro host fica de fora.
+    # Only Wallapop's image CDN is allowed.
     if not url:
         return False
     p = urlparse(url)
@@ -46,7 +44,6 @@ def url_permitida(url: str | None) -> bool:
 
 
 def uso_em_disco(cfg) -> tuple[int, int]:
-    # (arquivos, bytes) dos .jpg da pasta; (0, 0) se ela nao existe
     pasta = pasta_de_fotos(cfg)
     if not pasta.is_dir():
         return (0, 0)
@@ -55,7 +52,7 @@ def uso_em_disco(cfg) -> tuple[int, int]:
 
 
 def cliente_padrao() -> httpx.Client:
-    # ponto unico de criacao (o conftest troca por um sem rede)
+    # Replaced in tests by a client without network.
     return httpx.Client(
         timeout=TIMEOUT_S, follow_redirects=False, headers={"User-Agent": "Mozilla/5.0"}
     )
@@ -76,20 +73,20 @@ def _baixar(http, url, destino: Path) -> bool:
                     return False
     except (httpx.HTTPError, OSError):
         return False
-    if not corpo.startswith(b"\xff\xd8\xff"):  # so JPEG
+    if not corpo.startswith(b"\xff\xd8\xff"):
         return False
     try:
         destino.parent.mkdir(parents=True, exist_ok=True)
         tmp = destino.with_suffix(".tmp")
         tmp.write_bytes(corpo)
-        os.replace(tmp, destino)  # escrita atomica
+        os.replace(tmp, destino)
     except OSError:
         return False
     return True
 
 
 def baixar_pendentes(sf, cfg, http, limite: int = POR_VOLTA, agora=None) -> int:
-    """Baixa a foto dos alertas ja ENVIADOS. Nunca segura sessao durante a rede."""
+    """Download photos of sent alerts, without holding a session during I/O."""
     agora = agora or utcnow()
     with sf() as s:
         linhas = s.execute(
@@ -117,7 +114,7 @@ def baixar_pendentes(sf, cfg, http, limite: int = POR_VOLTA, agora=None) -> int:
 
 
 def limpar_fotos(sf, cfg, agora=None) -> int:
-    """Uma vez por dia: foto velha sem comentario, orfas e .tmp esquecido."""
+    """Daily cleanup of old uncommented, orphaned and leftover .tmp photos."""
     agora = agora or utcnow()
     with sf() as s:
         if espaco.em_repouso(s, CHAVE_ULTIMA_LIMPEZA, 24):

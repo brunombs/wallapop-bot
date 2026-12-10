@@ -1,4 +1,4 @@
-"""Engine SQLite (WAL), sessoes e helpers de tempo."""
+"""SQLite engine (WAL), sessions and time helpers."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ MADRID = ZoneInfo("Europe/Madrid")
 
 
 def utcnow() -> datetime:
-    """Agora em UTC, naive (padrao de persistencia do projeto)."""
+    """Current UTC time as a naive datetime, the format stored in the database."""
     return datetime.now(UTC).replace(tzinfo=None)
 
 
@@ -35,57 +35,32 @@ def make_engine(db_path: str):
     @event.listens_for(engine, "connect")
     def _pragmas(dbapi_conn, _record):
         cur = dbapi_conn.cursor()
-        # PRIMEIRO de todos, e a ordem nao e estilo. `auto_vacuum` so pode ser
-        # trocado enquanto o banco nao tem pagina nenhuma, e `journal_mode=WAL`
-        # ja escreve o cabecalho: com a linha do WAL antes desta, o pragma e
-        # aceito, devolve sucesso e e SILENCIOSAMENTE ignorado (medido: fica em
-        # 0, "none"). Sem ele o arquivo do SQLite nunca encolhe, so cresce, e a
-        # purga da retencao viraria espaco reservado que ninguem devolve ao SO.
-        # Em banco que ja existe o pragma tambem e no-op: quem conserta esses e
-        # a revisao 010, que roda um VACUUM depois de liga-lo.
+        # Must run before `journal_mode=WAL`: auto_vacuum only applies to an
+        # empty file, and setting WAL writes the header, after which this
+        # pragma is silently ignored. Existing databases get it from migration 010.
         cur.execute("PRAGMA auto_vacuum=INCREMENTAL")
         cur.execute("PRAGMA journal_mode=WAL")
         cur.execute("PRAGMA synchronous=NORMAL")
-        # 15 s (era 5 s, e o `timeout: 30` do connect e sobrescrito aqui):
-        # desde a onda 9 o laco do Wallapop e o de IA escrevem ao mesmo tempo,
-        # e a transacao mais longa (lote da purga) nao pode virar
-        # `database is locked` no outro laco.
+        # Overrides the connect timeout. Two threads write concurrently and the
+        # longest transaction (a purge batch) must not cause "database is locked".
         cur.execute("PRAGMA busy_timeout=15000")
         cur.execute("PRAGMA foreign_keys=ON")
-        # Sem teto o arquivo -wal fica para sempre do tamanho do maior pico
-        # (uma purga, uma leitura longa do painel).
+        # Without a limit the -wal file keeps the size of its largest peak.
         cur.execute("PRAGMA journal_size_limit=67108864")
         cur.close()
 
     return engine
 
 
-# Paginas devolvidas ao sistema por chamada. 2.000 paginas de 4 KB sao ~8 MB,
-# custo de milissegundos, e a purga chama isto uma vez por lote.
+# ~8 MB of 4 KB pages per call; the purge calls this once per batch.
 PAGINAS_POR_DEVOLUCAO = 2000
 
 
 def devolver_paginas(session, paginas: int = PAGINAS_POR_DEVOLUCAO) -> None:
-    """Devolve ao sistema operacional as paginas que a purga liberou.
+    """Return pages freed by deletes to the OS via `incremental_vacuum`.
 
-    O `DELETE` do SQLite manda a pagina para a lista livre do proprio arquivo,
-    e o arquivo NAO encolhe sozinho: sem esta chamada, apagar 3 GB de acervo
-    deixa 3 GB de espaco reservado que o `du` continua contando e que o teto
-    continua vendo cheio. Com `auto_vacuum=INCREMENTAL` ligado (ver `_pragmas`)
-    o `PRAGMA incremental_vacuum` corta essas paginas do fim do arquivo, e ao
-    contrario do `VACUUM` completo ele nao reescreve o banco inteiro nem exige
-    o dobro do tamanho em disco livre.
-
-    CURSOR CRU E `fetchall()`, e as duas coisas sao necessarias, nao enfeite:
-
-    - `session.execute(text(...))` estoura com `ResourceClosedError`, porque o
-      pragma nao devolve colunas e o SQLAlchemy ja fechou o resultado.
-    - sem o `fetchall()`, o pysqlite avanca o statement UMA vez e para. Medido:
-      `incremental_vacuum(2000)` sem consumir o cursor devolveu 1 pagina de
-      3.007 livres. O laco nao quebra e nao ha erro, o espaco simplesmente nao
-      volta, que e a pior forma de uma faxina falhar.
-
-    No-op em qualquer dialeto que nao seja SQLite.
+    Uses a raw cursor because SQLAlchemy raises `ResourceClosedError` on this
+    pragma, and `fetchall()` because pysqlite otherwise frees a single page.
     """
     if session.get_bind().dialect.name != "sqlite":
         return

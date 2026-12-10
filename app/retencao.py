@@ -1,42 +1,11 @@
-"""O acervo tem prazo, o payload tem prazo mais curto, e o banco tem teto.
+"""Retention: listings expire, raw payloads expire sooner, the database has a cap.
 
-Porte do ADR 0034 do scrapper-olx-ai para o SQLite. Mora fora de `app/worker.py`
-porque tem mais de um chamador (o ciclo do worker e, no futuro, o painel e o
-CLI) e fora de `app/api/` porque quem apaga e o worker, nao a tela.
-
-TUDO AQUI APAGA, e o erro so tem uma direcao: perda permanente. Por isso as
-tres travas abaixo sao explicitas, e nenhuma delas depende de o chamador
-lembrar de aplica-la.
-
-**Trava 1, o piso.** Nada com menos de `max(piso_retencao_dias,
-ref_window_days)` dias cai, nunca, nem sob pressao de disco.
-`reference_prices` (app/ai/score.py) monta a mediana com
-`Listing.first_seen_at > now - ref_window_days`: apagar dentro dessa janela
-encolheria a base de comparaveis em silencio, e uma regua de preco que perde
-amostra nao da erro, da nota errada. `retencao_dias` e editavel pelo painel;
-`piso_retencao_dias` so existe em env, exatamente para que um clique distraido
-nao possa furar a janela (ver `espaco.prazo_de_retencao`).
-
-**Trava 2, so o inativo.** Cai anuncio `status="gone"` ou descartado. Anuncio
-ativo carrega o dedup em `notifications`: apaga-lo faria a varredura seguinte
-redescobri-lo como novidade, gastar uma analise de IA e reavisar no Telegram
-algo que o dono ja viu.
-
-**Trava 3, o lote.** Escritor unico e WAL nao dispensam lote pequeno: uma
-transacao que apagasse dezenas de milhares de linhas seguraria o banco inteiro
-enquanto a varredura tenta escrever. 500 anuncios por transacao, commit por
-lote, e uma devolucao de paginas ao sistema depois de cada um.
-
-POR QUE 120 DIAS NAO CUSTA PRECISAO, e isto e aritmetica e nao opiniao:
-`ref_window_days` e 90. Do dia 91 em diante o anuncio nao entra em mediana,
-nao vira comparavel e nao afeta nota nenhuma; ele ja estava morto para o motor
-e so ocupava disco. Os 30 dias restantes sao margem para quem subir a janela
-da regua sem lembrar deste numero.
-
-O QUE SE PERDE JUNTO, e por que e aceitavel: o `price_history` do anuncio (a
-serie de um anuncio que nao existe mais) e a linha de `notifications` (a
-memoria de "isto voce ja viu"). Se o Wallapop reapresentar o mesmo id depois
-de 120 dias invisivel, e anuncio novo de verdade e merece ser avisado.
+Everything here deletes permanently, so three guards apply:
+- Floor: nothing newer than the price reference window is ever deleted.
+  Losing comparables would silently skew scores.
+- Only inactive listings: active ones carry the alert dedup in `notifications`,
+  so deleting them would re-alert.
+- Small batches, so the sweep is never blocked on a long transaction.
 """
 
 from __future__ import annotations
@@ -67,55 +36,33 @@ from app.telegram import notify_ops
 
 log = logging.getLogger(__name__)
 
-# 500 e nao os 2.000 da poda: la cada linha e um UPDATE de uma coluna, aqui
-# cada anuncio arrasta quatro tabelas satelites, ou seja algumas milhares de
-# linhas apagadas por transacao. Lote pequeno mantem curta a janela em que a
-# varredura poderia esbarrar no mesmo banco.
+# Each listing cascades into satellite tables, so batches stay small.
 LOTE_RETENCAO = 500
-# 10.000 anuncios por rodada diaria. Vence o passivo sem monopolizar o ciclo.
-#
-# O TETO E EM ANUNCIOS, e nao em numero de lotes, e a diferenca ja foi um
-# defeito de verdade neste arquivo: o guardiao pede uma meta pequena (3
-# anuncios), e um teto em lotes traduzia isso para "um lote", que e 500.
-# Contando lotes, todo orcamento menor que um lote virava um lote inteiro.
+# Limits count listings, not batches, so a small target is not rounded up.
 MAX_RETENCAO_POR_RODADA = 10000
-# Um UPDATE de uma coluna nao tem cascata: o lote pode ser maior.
+# A single-column UPDATE has no cascade, so batches can be larger.
 LOTE_PAYLOAD = 2000
 MAX_PAYLOAD_POR_RODADA = 20000
 
-# Repouso das faxinas. Nada aqui e urgente: um anuncio que passou de 120 dias
-# pode esperar mais um.
+# Cooldown between cleanup runs.
 REPOUSO_HORAS = 24
-# Teto de anuncios por passagem do guardiao. Mesmo sob pressao, apagar mais que
-# isto de uma vez e sinal de que a conta esta errada, nao de que o disco encheu.
+# Hard limit per size guard run, even under pressure.
 TETO_MAX_POR_PASSAGEM = 20000
 
 
 def _inativo():
-    """O predicado de "nao esta mais a venda", identico ao de
-    `app.ai.analyze._fechar_sem_ia`: fora do ar ou descartado na mao.
-
-    Quem decide que um anuncio sumiu e a varredura completa (app/sweeps.py). A
-    retencao nao reabre essa decisao, ela reage a ela.
-    """
+    """Predicate for listings no longer for sale."""
     return or_(Listing.status == "gone", Listing.discarded.is_(True))
 
 
-# --- poda de payload --------------------------------------------------------
+# --- payload pruning ----------------------------------------------------------
 
 
 def _podar_coluna(session: Session, coluna, idade, corte, maximo: int | None) -> int:
-    """Zera UMA coluna de payload, em lotes, ate acabar ou bater o orcamento.
+    """Null one payload column in batches, up to `maximo` rows.
 
-    O `UPDATE` do SQLite nao aceita `LIMIT` na compilacao padrao, dai a
-    subconsulta: ela escolhe os ids do lote e o UPDATE age so sobre eles.
-
-    `null()` e nao `None`, e a diferenca ja custou caro no projeto irmao: em
-    coluna JSON o SQLAlchemy trata `None` como o VALOR JSON `null`, a coluna
-    deixa de ser SQL NULL, `IS NOT NULL` continua verdadeiro, o lote seguinte
-    reencontra as mesmas linhas e o laco nunca termina. Aqui as colunas sao
-    `Text` e `None` bastaria, mas o `null()` diz a intencao e sobrevive a
-    alguem trocar o tipo da coluna. O teste pergunta ao BANCO, nao ao Python.
+    A subquery picks the ids since SQLite's UPDATE has no LIMIT. `null()` writes
+    SQL NULL even if the column becomes JSON, where `None` would loop forever.
     """
     total = 0
     while maximo is None or total < maximo:
@@ -144,29 +91,11 @@ def _podar_coluna(session: Session, coluna, idade, corte, maximo: int | None) ->
 def podar_payloads(
     session: Session, cfg: Config, maximo: int | None = MAX_PAYLOAD_POR_RODADA
 ) -> int:
-    """Zera o JSON cru do Wallapop (`raw` e `detail_raw`) ja maduro.
+    """Drop old raw API payloads; listing rows stay.
 
-    A LINHA do anuncio nao e tocada: some so o payload guardado para
-    reprocessar sem gastar requisicao. Sete dias e nao zero porque quando um
-    anuncio novo extrai errado, o payload cru e a unica forma de saber se a
-    culpa foi do Wallapop ou do parser.
-
-    `title`, `description` e `attrs` continuam de fora, e isso nao e
-    esquecimento: sao eles que alimentam `derive` a cada rescore e as regras do portao
-    (`app/lixo.py`, `app/tela.py`) a cada queda de preco. Zera-los
-    degradaria nota em silencio, meses depois.
-
-    CADA COLUNA ENVELHECE PELO PROPRIO CARIMBO, e trocar os dois criaria um
-    defeito permanente:
-
-    - `raw` por `first_seen_at`, porque e write-once no INSERT (app/sweeps.py
-      grava e nunca reescreve).
-    - `detail_raw` por `detail_fetched_at`, porque o redetalhe o REGRAVA em
-      anuncio antigo que ainda esta vivo (`REDETALHE_DIAS`, app/sweeps.py).
-      Julgado por `first_seen_at`, ele seria zerado toda manha e regravado
-      toda tarde, para sempre.
-
-    Devolve quantas colunas foram zeradas (soma das duas passagens).
+    `title`, `description` and `attrs` are kept since rescoring reads them. `raw`
+    ages by `first_seen_at`, but `detail_raw` by `detail_fetched_at`, because live
+    listings are re-detailed. Returns the number of columns cleared.
     """
     corte = utcnow() - timedelta(days=cfg.poda_payload_dias)
     n_raw = _podar_coluna(session, Listing.raw, Listing.first_seen_at, corte, maximo)
@@ -178,32 +107,19 @@ def podar_payloads(
     return n_raw + n_detail
 
 
-# --- retencao do acervo -----------------------------------------------------
+# --- listing retention --------------------------------------------------------
 
 
-# Tudo que pendura em `listings`, na ordem em que tem que cair. Uma tupla e
-# nao uma sequencia de chamadas soltas porque ela e a FONTE UNICA da lista:
-# `tests/test_retencao.py` compara este conjunto com as FKs que o proprio
-# SQLite declara apontar para `listings`, entao uma tabela nova que referencie
-# anuncio quebra o teste ate alguem vir aqui e decidir o que fazer com ela.
+# Tables referencing `listings`. A test compares this with the schema's foreign
+# keys, so a new table cannot be forgotten.
 SATELITES = (PricePoint, Analysis, Notification, ListingSearch, SegundaOlhada, Silencio)
 
 
 def apagar_anuncios(session: Session, alvo) -> int:
-    """Apaga anuncios NA ORDEM QUE O BANCO EXIGE, sem commit.
+    """Delete listings and their satellite rows, without committing.
 
-    Nenhuma FK deste projeto tem `ondelete`, e `PRAGMA foreign_keys=ON` esta
-    ligado em toda conexao (app/db.py): apagar `listings` antes dos satelites
-    estoura com `IntegrityError`. Os filhos primeiro, portanto, e a ordem entre
-    eles e livre porque nenhum referencia o outro.
-
-    Sem CASCADE de proposito. Com cascata, um caminho futuro que esquecesse uma
-    tabela a apagaria em silencio; assim ele estoura, que e o unico jeito de um
-    apagador defeituoso avisar antes de virar rotina.
-
-    `alvo` e qualquer coisa que sirva a um `IN`: a lista de ids que o lote
-    materializa, ou um `select` de quem nao quer materializar. Devolve quantos
-    ANUNCIOS foram apagados.
+    No foreign key uses CASCADE, so a table missing from `SATELITES` fails loudly.
+    `alvo` is anything usable in `IN`. Returns the number of listings deleted.
     """
     opcoes = {"synchronize_session": False}
     for satelite in SATELITES:
@@ -216,34 +132,23 @@ def apagar_anuncios(session: Session, alvo) -> int:
 
 
 def _apagar_lote(session: Session, criterio, ordem, tamanho: int) -> int:
-    """Um lote: escolhe, apaga, commita e devolve as paginas ao sistema.
+    """Delete one batch, commit and return freed pages.
 
-    A lista de ids e materializada em Python e reusada nos CINCO deletes, em
-    vez de repetir a subconsulta com LIMIT em cada um. Duas execucoes da mesma
-    subconsulta podem devolver conjuntos diferentes se a varredura escrever no
-    meio, e ai sobra satelite de anuncio ja apagado ou o delete de `listings`
-    estoura na FK.
+    Ids are materialized once so every delete targets the same set.
     """
     ids = session.scalars(select(Listing.id).where(*criterio).order_by(ordem).limit(tamanho)).all()
     if not ids:
         return 0
     n = apagar_anuncios(session, list(ids))
     session.commit()
-    # O `synchronize_session=False` deixa os apagados vivos no mapa de
-    # identidade da sessao, e ai um `session.get` seguinte devolveria uma linha
-    # que nao existe mais no banco. Detachar e barato e fecha essa janela.
+    # Deleted rows linger in the identity map with synchronize_session=False.
     session.expunge_all()
     devolver_paginas(session)
     return n
 
 
 def apagar_em_lotes(session: Session, criterio, ordem, maximo: int | None) -> int:
-    """Repete `_apagar_lote` ate esgotar o criterio ou gastar o orcamento.
-
-    `maximo` conta ANUNCIOS, e o ultimo lote e aparado para caber nele: o
-    guardiao de teto calcula metas pequenas, e um orcamento medido em lotes
-    arredondaria uma meta de 3 para o lote inteiro de 500.
-    """
+    """Delete in batches until done or `maximo` listings (not batches) are removed."""
     total = 0
     while maximo is None or total < maximo:
         tamanho = LOTE_RETENCAO if maximo is None else min(LOTE_RETENCAO, maximo - total)
@@ -258,9 +163,7 @@ DIAS_DE_REVISAO = 60
 
 
 def _fora_da_revisao():
-    """O anuncio que o dono vai revisar fica: alerta comentado, calado marcado,
-    ou alerta enviado ha menos de DIAS_DE_REVISAO. Sem ele a revisao perde o
-    titulo, a descricao e o preco que explicam o comentario."""
+    """Exclude listings still needed for manual review (commented, marked or recent)."""
     corte = utcnow() - timedelta(days=DIAS_DE_REVISAO)
     comentado = (
         select(1)
@@ -288,22 +191,10 @@ def _fora_da_revisao():
 
 
 def _criterio_da_retencao(cfg: Config):
-    """Inativo, nao visto ha mais que o prazo do acervo e fora da janela.
+    """Inactive and unseen for longer than the retention period.
 
-    `last_seen_at` para a idade do acervo: o que importa aqui e ha quanto tempo
-    o anuncio nao e VISTO, nao ha quanto tempo ele foi cadastrado.
-
-    O SEGUNDO CORTE, por `first_seen_at`, e redundante hoje e esta aqui de
-    proposito. Hoje `last_seen_at >= first_seen_at` sempre (a varredura carimba
-    os dois juntos no nascimento e so avanca o segundo, app/sweeps.py) e
-    `prazo_de_retencao` nunca desce de `ref_window_days`, entao quem cai pelo
-    primeiro corte ja esta fora da janela pelo segundo. Mas essa invariante e
-    convencao de codigo, nao restricao do banco: uma importacao futura que
-    preenchesse `first_seen_at` a partir de `posted_at`, ou um relogio torto,
-    bastariam para quebra-la. Sem esta linha, a quebra apagaria comparaveis
-    vivos que `reference_prices` (app/ai/score.py) ainda consulta, e uma regua
-    de preco que perde amostra nao da erro: da nota errada. Uma condicao a mais
-    numa consulta que ja tem indice e barata; o defeito e permanente.
+    The extra `first_seen_at` cut is redundant today but protects comparables if a
+    future import or a bad clock breaks `last_seen_at >= first_seen_at`.
     """
     corte = utcnow() - timedelta(days=espaco.prazo_de_retencao(cfg))
     piso = utcnow() - timedelta(days=espaco.piso_de_seguranca(cfg))
@@ -318,11 +209,7 @@ def _criterio_da_retencao(cfg: Config):
 def aplicar_retencao(
     session: Session, cfg: Config, maximo: int | None = MAX_RETENCAO_POR_RODADA
 ) -> int:
-    """Apaga anuncios inativos nao vistos ha mais que o prazo do acervo.
-
-    Do mais velho para o mais novo (`order_by last_seen_at`), para que um
-    orcamento esgotado deixe para tras sempre o acervo menos antigo.
-    """
+    """Delete expired inactive listings, oldest first."""
     n = apagar_em_lotes(session, _criterio_da_retencao(cfg), Listing.last_seen_at, maximo)
     espaco.carimbar(session, espaco.CHAVE_ULTIMA_RETENCAO)
     session.commit()
@@ -335,12 +222,12 @@ def aplicar_retencao(
     return n
 
 
-# --- guardiao de teto -------------------------------------------------------
+# --- size guard ---------------------------------------------------------------
 
 
 @dataclass
 class PassagemDoTeto:
-    """O que o guardiao fez, para o worker poder avisar o dono."""
+    """What the size guard did, so the worker can report it."""
 
     banco_bytes: int
     teto_bytes: int
@@ -352,31 +239,11 @@ class PassagemDoTeto:
 
 
 def guardiao_de_teto(session: Session, cfg: Config) -> PassagemDoTeto:
-    """Se o banco passou do teto, apaga do mais antigo para o mais novo.
+    """Delete oldest inactive listings when the database exceeds its cap.
 
-    Rede de seguranca, nao mecanismo principal: com a retencao de 120 dias o
-    acervo estabiliza sozinho bem abaixo dos 5 GB. O guardiao existe para o dia
-    em que o numero de buscas dobrar sem ninguem refazer a conta.
-
-    POR PASSAGEM E NAO POR LACO, e essa e a decisao que define a funcao. O
-    orcamento e calculado UMA vez, com teto de 20.000 anuncios, e no maximo uma
-    passagem por dia. Um laco "apaga um lote, remede, repete ate baixar do
-    teto" e a armadilha: o arquivo so encolhe quando o checkpoint do WAL passa,
-    entao a medicao seguinte ainda mostraria o numero velho e o laco comeria o
-    acervo inteiro perseguindo um efeito que ainda nao apareceu.
-
-    Dois filtros no que pode cair, por razoes DIFERENTES:
-
-    - `first_seen_at < now - piso`, e nao `last_seen_at` como na retencao. Aqui
-      a coluna certa e a que `reference_prices` usa: por `last_seen_at`
-      escaparia anuncio recem-cadastrado que ja morreu e ainda conta na
-      mediana.
-    - inativo, pelo mesmo motivo da retencao: anuncio ativo carrega o dedup.
-
-    Se a piscina elegivel acabar antes da meta, o guardiao NAO desce o piso e
-    NAO encosta em anuncio ativo: marca `piso_bloqueou` e a varredura segue.
-    Parar de varrer nao e opcao, e o teto de 5 GB foi escolhido com folga de
-    disco suficiente para essa escolha ser segura.
+    The target is computed once, at most once a day. Deleting until the size drops
+    could wipe everything, since the file only shrinks after a WAL checkpoint.
+    The floor is never lowered; `piso_bloqueou` reports when it stops the guard.
     """
     banco = espaco.tamanho_do_banco(cfg.db_path)
     teto = cfg.teto_banco_mb * espaco.MB
@@ -389,12 +256,9 @@ def guardiao_de_teto(session: Session, cfg: Config) -> PassagemDoTeto:
 
     total = session.scalar(select(func.count()).select_from(Listing)) or 0
     if total == 0:
-        # Banco acima do teto sem nenhum anuncio nao e problema de acervo, e
-        # nao ha por anuncio para dividir. Sair aqui tambem evita carimbar um
-        # repouso de 24 h por uma passagem que nao fez nada.
+        # Not a listings problem; return without starting the cooldown.
         return PassagemDoTeto(banco_bytes=banco, teto_bytes=teto, acima_do_teto=True)
-    # 20% a mais que o estritamente necessario, para a passagem valer mais que
-    # um dia de entrada e o guardiao nao virar rotina diaria permanente.
+    # 20% extra so the guard does not need to run every day.
     por_anuncio = banco / total
     meta = min(ceil((banco - teto) / por_anuncio * 1.2), TETO_MAX_POR_PASSAGEM)
 
@@ -423,13 +287,11 @@ def guardiao_de_teto(session: Session, cfg: Config) -> PassagemDoTeto:
     )
 
 
-# --- a faxina inteira, do jeito que o worker chama --------------------------
+# --- full cleanup, as called by the worker ------------------------------------
 
 
 def _tamanho_legivel(b: int) -> str:
-    """Bytes com ponto de milhar e a unidade ao lado. O numero exato nunca e
-    substituido pela aproximacao: foi comparando bytes que o projeto irmao
-    descobriu onde o peso estava."""
+    """Exact byte count followed by a rounded unit."""
     exato = f"{b:,}".replace(",", ".")
     if b >= 1024 * espaco.MB:
         return f"{exato} bytes ({b / (1024 * espaco.MB):.1f} GB)".replace(".", ",", 1)
@@ -437,21 +299,13 @@ def _tamanho_legivel(b: int) -> str:
 
 
 def _avisar_virada_de_faixa(session: Session, faixa_agora: str, banco: int, cfg: Config) -> None:
-    """Avisa quando a faixa MUDA, e so entao.
-
-    O estado mora em `settings` e nao em memoria pelo mesmo motivo do repouso
-    do guardiao: cada deploy reinicia o worker, e um estado em memoria faria
-    toda subida reenviar o aviso de faixa como se fosse novidade.
-
-    O anti-spam aqui e a propria virada: uma travessia de faixa nao tem como
-    inundar o chat.
-    """
+    """Notify only when the size band changes; the state survives restarts."""
     anterior = espaco.lido_em(session, espaco.CHAVE_FAIXA_VIGENTE)
     if anterior == faixa_agora:
         return
     set_setting(session, espaco.CHAVE_FAIXA_VIGENTE, faixa_agora)
     if anterior is None:
-        return  # primeira medicao da instalacao: nao e virada, e o comeco
+        return  # first measurement, not a change
     if faixa_agora == "atencao":
         notify_ops(
             session,
@@ -475,22 +329,14 @@ def _avisar_virada_de_faixa(session: Session, faixa_agora: str, banco: int, cfg:
             ),
         )
     else:
-        # Voltou ao verde. Existe porque o dono precisa saber que funcionou: um
-        # sistema que so fala quando piora ensina que toda mensagem dele e ma
-        # noticia, e ai ninguem le as que importam.
+        # Back to normal: report recovery too.
         notify_ops(session, f"🟢 Banco de dados de volta ao normal: {_tamanho_legivel(banco)}.")
 
 
 def faxina_de_espaco(session: Session, cfg: Config) -> None:
-    """A rodada inteira: poda, retencao, faixa e guardiao. Chamada pelo worker.
+    """Prune, apply retention, report the band and run the size guard.
 
-    Ordem deliberada. A poda antes da retencao porque e mais barata (UPDATE de
-    uma coluna contra DELETE em cinco tabelas), e as duas antes da medicao
-    porque o guardiao so deve entrar em acao pelo que sobrou depois delas.
-
-    Poda e retencao tem repouso de 24 h com carimbo no banco; a medicao nao
-    tem, porque custa tres `os.stat` e e ela que da o aviso de virada de faixa.
-    O repouso que limita a ACAO do guardiao mora dentro dele.
+    Pruning and retention run once a day; measuring is cheap and runs every time.
     """
     if not espaco.em_repouso(session, espaco.CHAVE_ULTIMA_PODA, REPOUSO_HORAS):
         podar_payloads(session, cfg)

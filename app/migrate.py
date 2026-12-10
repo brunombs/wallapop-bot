@@ -1,4 +1,4 @@
-"""Migracoes. Banco pre-Alembic (create_all puro) e carimbado, nunca recriado."""
+"""Migrations. A pre-Alembic database is stamped, never recreated."""
 
 import os
 import sqlite3
@@ -29,14 +29,10 @@ def _cfg(engine) -> AlembicConfig:
 
 
 def _carimbo_do_banco_sem_versao(insp) -> str:
-    """Revisao que descreve um banco pre-Alembic (criado por create_all puro).
+    """Revision matching a database created by `create_all` without Alembic.
 
-    O banco da VPS nasceu do create_all da versao que rodava la, e aquela
-    versao ainda tinha listings.search_id: e o schema da 002, entao carimbar
-    a baseline e deixar as revisoes seguintes rodarem esta certo. Um banco
-    criado pelo create_all de hoje ja e o da N:N (sem search_id, com
-    listing_searches); carimbar 001 nele mandaria a 003 recriar o que ja
-    existe, entao ele e carimbado direto no topo.
+    An old schema still has `listings.search_id` and gets the baseline; a
+    current one is stamped at head so later revisions do not run twice.
     """
     if not insp.has_table("listings"):
         return BASELINE
@@ -59,11 +55,8 @@ def create_pre_migration_backup(db_path: str, backup_dir: str) -> Path:
     temporary = directory / f".pre-migration-{token}.tmp"
     final = directory / f"pre-migration-wallapop-{stamp}-{token}.db"
     try:
-        # `closing`, e nao o `with` da conexao: o do sqlite3 so faz commit e
-        # deixa a conexao aberta. O banco de producao e WAL e a copia herda o
-        # modo; aberta, ela mantinha `.tmp-wal`/`.tmp-shm` ao lado e eles
-        # sobravam na pasta depois do rename. Voltar a copia para DELETE
-        # (checkpoint e apaga os dois) faz do backup um arquivo so.
+        # `closing` because sqlite3's own context manager does not close the
+        # connection. Switching the copy out of WAL leaves a single file.
         with (
             closing(sqlite3.connect(db_path)) as source,
             closing(sqlite3.connect(temporary)) as target,
@@ -92,9 +85,8 @@ def run_migrations(engine: Engine, backup_dir: str | None = None) -> Path | None
         try:
             scripts.get_revision(current)
         except CommandError as exc:
-            # Uma imagem antiga diante de um banco mais novo nao tem migracao
-            # alguma a executar. Falhar antes do backup evita copiar o banco
-            # inteiro a cada reinicio automatico do container.
+            # Old image, newer database: fail before the backup, or every
+            # container restart would copy the whole database.
             raise RuntimeError(
                 f"Banco usa revisao Alembic desconhecida por esta versao do aplicativo: {current}"
             ) from exc

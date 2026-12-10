@@ -1,32 +1,9 @@
-"""Revisao dos alertas pelo dono: consultas das telas, relatorio e export.
+"""Alert review: queries for the review pages, report and export.
 
-Sem FastAPI (as rotas moram em `app/api/rotas_revisao.py`). Tambem roda como
-`python -m app.revisao --dias 60`, porque a imagem de producao copia so `app/`.
-
-FORMATO DO EXPORT (`exportar`), o mesmo que `apagar_busca` usa para arquivar
-comentarios antes de apagar uma busca (chamando `exportar(session, dias=...,
-search_id=<id>)`):
-
-    {"gerado_em": iso, "dias": int,
-     "buscas": [{id, nome, perfil, teto_eur, margem_pct, min_score,
-                 variantes_permitidas, regras}],
-     "enviados": [{notification_id, search_id, busca, listing_id, titulo,
-                   descricao, preco_no_alerta, preco_atual,
-                   status_do_anuncio, score, motivo, texto, web_url,
-                   enviado_em, comentario, comentado_em, revisao, tem_foto}],
-     "calados_marcados": [{silencio_id, search_id, busca, listing_id, titulo,
-                           descricao, preco_gravado, preco_atual,
-                           status_do_anuncio, score, motivo, web_url,
-                           atualizado_em, comentario, comentado_em,
-                           devia_avisar}],
-     "calados_resumo": [{busca, motivo, n}]}
-
-`enviados` traz TODOS os alertas da janela. Alerta sem comentario tem
-`revisao == "nao revisado"` (nunca "acerto"): so quem o dono comentou foi
-revisado. `calados_marcados` so traz os silencios comentados ou marcados
-"devia avisar"; os demais entram so na contagem de `calados_resumo`.
-Com `search_id`, tudo e restrito a essa busca e a janela `dias` nao corta
-os itens comentados (comentario nao pode se perder).
+Also runs as `python -m app.revisao --dias 60`, since the production image only
+ships `app/`. In the export, uncommented alerts are marked "nao revisado", only
+commented or marked silences are listed (the rest are counted), and with
+`search_id` the `dias` window does not drop commented items.
 """
 
 from __future__ import annotations
@@ -50,7 +27,7 @@ NAO_REVISADO = "nao revisado"
 
 
 def _avisou_o_par():
-    """EXISTS: o par (anuncio, busca) do silencio ja teve alerta em fila ou enviado."""
+    """EXISTS: the silence's (listing, search) pair already has a queued or sent alert."""
     return exists().where(
         Notification.listing_id == Silencio.listing_id,
         Notification.search_id == Silencio.search_id,
@@ -150,7 +127,7 @@ def resumo_por_busca(session, dias=30) -> list[dict]:
     saida = []
     for sid, busca in nomes.items():
         e, c = env.get(sid, (0, 0)), cal.get(sid, (0, 0, 0))
-        # busca arquivada ou parada so aparece se teve movimento na janela
+        # Archived or paused searches show only if active in the window.
         if (busca.archived or not busca.active) and not (e[0] or c[0]):
             continue
         saida.append(
@@ -193,7 +170,7 @@ def resumo_por_motivo(session, dias=30) -> dict:
 
 
 def totais_do_resumo(session, dias=30) -> dict:
-    """Os tres numeros do topo do Resumo (soma do `resumo_por_busca`)."""
+    """Totals shown at the top of the summary."""
     linhas = resumo_por_busca(session, dias=dias)
     return {
         "enviados": sum(b["enviados"] for b in linhas),
@@ -203,7 +180,7 @@ def totais_do_resumo(session, dias=30) -> dict:
 
 
 def texto_limpo(html_text: str | None) -> str:
-    # o texto do alerta e HTML do Telegram: tira as tags e desfaz o escape
+    # Alert text is Telegram HTML.
     return html.unescape(re.sub(r"<[^>]+>", "", html_text or ""))
 
 
@@ -342,7 +319,7 @@ def main(argv=None, cfg=None) -> int:
         from app.config import load_config
 
         cfg = load_config()
-    # NAO roda migracao: so le o banco que o app ja migrou
+    # Read only: no migrations here.
     sf = make_session_factory(make_engine(cfg.db_path))
     with sf() as s:
         print(json.dumps(exportar(s, dias=args.dias), ensure_ascii=False, indent=1, default=str))

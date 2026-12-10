@@ -1,11 +1,7 @@
-"""Silencio: anuncio na faixa do teto que NAO alertou, e por que.
+"""Silences: listings near the price ceiling that did not alert, and why.
 
-O dono revisa (aba Calados) o que o portao calou perto do que ele paga. So a
-faixa de preco que interessa deixa rastro; o resto do acervo nao grava nada.
-
-Este modulo e folha: importa so models, db, sqlalchemy e `app.ai.portao`
-(puro). NUNCA importar `app.telegram` nem `app.ai.analyze` (eles importam
-este modulo).
+Imports only models, db and the pure `app.ai.portao`: `app.telegram` and
+`app.ai.analyze` import this module, so it must not import them.
 """
 
 from __future__ import annotations
@@ -31,7 +27,7 @@ MOTIVO_SEM_DESTINO = "busca sem chat de destino"
 MOTIVO_JA_NA_FILA = "alerta ja na fila"
 MOTIVO_MESMO_PRECO = "ja avisado neste preco"
 
-# Estado de passagem ou decisao do proprio dono: nao e silencio a revisar.
+# Transient states and manual decisions are not recorded.
 NAO_REGISTRA = frozenset(
     {
         MOTIVO_SENSOR,
@@ -46,7 +42,7 @@ DIAS_DO_SILENCIO = 60
 
 
 def na_faixa_do_teto(search, listing, analysis) -> bool:
-    """Preco ate o teto mais a margem (com o teto reduzido da traseira)."""
+    """Price within the ceiling plus margin (reduced for a cracked back)."""
     if search.teto_eur is None or not listing.price or listing.price <= 0:
         return False
     teto, margem = teto_e_margem(search, listing, analysis)
@@ -56,7 +52,7 @@ def na_faixa_do_teto(search, listing, analysis) -> bool:
 
 
 def registrar_silencio(session, listing, search, analysis, motivo) -> bool:
-    """Upsert do par. Sem commit (quem chama commita). Devolve se gravou."""
+    """Upsert the pair without committing. Returns whether it wrote."""
     if (
         not motivo
         or motivo in NAO_REGISTRA
@@ -86,7 +82,7 @@ def registrar_silencio(session, listing, search, analysis, motivo) -> bool:
             "score": stmt.excluded.score,
             "atualizado_em": stmt.excluded.atualizado_em,
         },
-        # So reescreve se mudou algo, e NUNCA a linha que o dono ja marcou.
+        # Rewrite only on change, and never a reviewed row.
         where=and_(
             t.c.comentario.is_(None),
             t.c.devia_avisar.is_(None),
@@ -101,7 +97,7 @@ def registrar_silencio(session, listing, search, analysis, motivo) -> bool:
 
 
 def apagar_silencios_velhos(session, agora=None) -> int:
-    """Sem comentario nem marca e mais velho que DIAS_DO_SILENCIO. Sem commit."""
+    """Delete old unreviewed silences, without committing."""
     agora = agora or utcnow()
     corte = agora - timedelta(days=DIAS_DO_SILENCIO)
     return session.execute(

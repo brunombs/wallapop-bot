@@ -1,4 +1,4 @@
-"""Enriquece alertas em sessoes curtas, com tentativas e prazo persistidos."""
+"""Seller lookup queue for pending alerts, with persisted retries and deadlines."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 
 def _log_notification_transition(row: Notification, seller_result: str) -> None:
-    """Correlaciona a liberacao da fila sem gravar texto ou dados do vendedor."""
+    """Log line correlating a queue release, without seller data."""
     log.info(
         "notification transition notification_id=%s status=%s "
         "seller_result=%s telegram_message_id=%s",
@@ -53,8 +53,7 @@ def _apply_result(sf, notification_id: int, result: ResultadoVendedor, agora: da
         if row is None or row.status != "waiting_seller":
             return
         if result.estado == "temporary_failure" and agora < row.seller_deadline_at:
-            # Os instantes sao relativos ao enqueue, mesmo depois de restart
-            # ou de uma chamada lenta que atravesse mais de uma tentativa.
+            # Times are relative to enqueue, even across restarts or slow calls.
             row.seller_next_attempt_at = _next_attempt(row, agora)
             row.seller_error_kind = result.estado
             s.commit()
@@ -73,7 +72,7 @@ def _apply_result(sf, notification_id: int, result: ResultadoVendedor, agora: da
         row.seller_deadline_at = None
         motivo = None
         if listing is not None and search is not None and analysis is not None:
-            # `not_found`: conta apagada nao avisa (07/12/2026).
+            # `not_found`: a deleted account never alerts.
             motivo = (
                 MOTIVO_CONTA_APAGADA
                 if result.estado == "not_found"
@@ -120,7 +119,7 @@ def _release_expired(sf, agora: datetime) -> int:
 
 
 def processar_fila_vendedores(sf, client, agora: datetime | None = None, limite: int = 5) -> int:
-    """Processa primeiro os vencidos, depois ate `limite` consultas ao vivo."""
+    """Handle expired rows first, then up to `limite` live lookups."""
     agora_consulta = agora
     agora = agora or utcnow()
     processed = _release_expired(sf, agora)
@@ -149,8 +148,7 @@ def processar_fila_vendedores(sf, client, agora: datetime | None = None, limite:
             vencido = instante >= row.seller_deadline_at
             if not vencido:
                 row.seller_attempts += 1
-                # Se o processo cair durante a rede, o restart respeita a
-                # tentativa ja consumida e o proximo instante persistido.
+                # Persisted before the request, so a crash still counts the attempt.
                 row.seller_next_attempt_at = _next_attempt(row, instante)
             s.commit()
         processed += 1
@@ -162,8 +160,7 @@ def processar_fila_vendedores(sf, client, agora: datetime | None = None, limite:
                 sf, client, seller_id, prioridade="alerta", agora=agora_consulta
             )
         except WallapopBlocked:
-            # Mesmo se a rede atravesse o prazo, o bloqueio preserva a espera
-            # neste ciclo; o worker registra o freio antes de qualquer outra chamada.
+            # On a block, keep waiting this cycle; the worker records the cooldown.
             with sf() as s:
                 row = s.get(Notification, nid)
                 if row is not None and row.status == "waiting_seller":
@@ -171,7 +168,7 @@ def processar_fila_vendedores(sf, client, agora: datetime | None = None, limite:
                     s.commit()
             raise
         _apply_result(sf, nid, result, agora_consulta or utcnow())
-    # Uma consulta lenta tambem pode vencer linhas fora do lote limitado.
+    # A slow lookup may also expire rows outside the batch.
     return processed + _release_expired(sf, agora_consulta or utcnow())
 
 
@@ -189,7 +186,7 @@ def segundos_ate_proximo_vendedor(sf, agora: datetime | None = None) -> float | 
 
 
 def backfill_um_vendedor(sf, client, agora: datetime | None = None) -> int:
-    """Completa um vendedor do acervo, preservando a prioridade dos alertas."""
+    """Fill in one stored seller, after the alert queue."""
     agora_consulta = agora
     agora = agora or utcnow()
     if segundos_ate_proximo_vendedor(sf, agora) == 0:

@@ -1,27 +1,9 @@
-"""Apagar uma busca DE VEZ, com tudo o que so existe por causa dela.
+"""Permanently delete a search and everything that only exists because of it.
 
-Arquivar (`/searches/{id}/archive`) esconde a busca e guarda o historico.
-Apagar e para quando o dono desistiu do produto e quer o banco limpo.
-
-O que sai:
-- a busca e as versoes locais dela (`Search.origem_id`), que sao a mesma
-  familia e nao tem sentido sem a mae;
-- os vinculos anuncio-busca (`listing_searches`), os avisos e os silencios
-  (calados) delas;
-- os anuncios que NENHUMA outra busca cobre, com historico de preco,
-  analises, avisos e segunda olhada;
-- os vendedores que so apareciam nesses anuncios (cache do vendedor).
-
-O que fica: anuncio que outra busca tambem cobre (ele e global; so perde o
-vinculo com a busca apagada) e vendedor que ainda tem anuncio no banco.
-
-ANTES de apagar, os alertas comentados e os calados marcados da familia vao
-para `<pasta do banco>/comentarios-arquivados/busca-<id>-<data>.json` (mesmo
-formato do export da revisao): apagar a busca nao pode perder o que o dono
-escreveu. Sem comentario nem marca, nao ha arquivo. Se a gravacao falhar, nada
-e apagado.
-
-Tudo numa transacao so: ou sai tudo, ou nada.
+Removes the search family (the search and its local variants), their links,
+alerts and silences, the listings no other search covers, and sellers left
+without listings. Commented alerts and marked silences are first saved to a
+JSON file next to the database; if that write fails, nothing is deleted.
 """
 
 from __future__ import annotations
@@ -47,7 +29,7 @@ from app.models import (
     Silencio,
 )
 
-# SQLite limita o numero de parametros por consulta; lotes evitam o teto.
+# SQLite caps the number of bound parameters per query.
 _LOTE = 500
 
 
@@ -65,7 +47,7 @@ class Apagado:
 
 
 def ids_da_familia(session, search_id: int) -> list[int]:
-    """A busca e as versoes locais dela (mae primeiro)."""
+    """The search and its local variants, parent first."""
     filhas = session.execute(select(Search.id).where(Search.origem_id == search_id)).scalars().all()
     return [search_id, *filhas]
 
@@ -76,7 +58,7 @@ def _em_lotes(ids: list):
 
 
 def _texto_limpo(texto: str | None) -> str:
-    """O texto do alerta e HTML do Telegram; o arquivo guarda so o texto."""
+    """Strip Telegram HTML from an alert text."""
     return html.unescape(re.sub(r"<[^>]+>", "", texto or ""))
 
 
@@ -95,10 +77,9 @@ def _item(listing: Listing | None, search: Search | None, **extra) -> dict:
 
 
 def arquivar_comentarios(session, familia: list[int]) -> str | None:
-    """Grava em JSON os alertas comentados e os calados marcados da familia.
+    """Save the family's commented alerts and marked silences to JSON.
 
-    Devolve o caminho do arquivo, ou None se nao havia nada a guardar. Roda
-    ANTES de qualquer delete; se falhar, a excecao sobe e nada e apagado.
+    Returns the file path, or None when there is nothing to save.
     """
     alertas = session.execute(
         select(Notification, Listing, Search)
@@ -178,16 +159,14 @@ def arquivar_comentarios(session, familia: list[int]) -> str | None:
 
 
 def apagar_busca(session, search_id: int) -> Apagado | None:
-    """Apaga a busca e o que e so dela. Devolve as contagens, ou None se
-    a busca nao existe. Faz o commit."""
+    """Delete the search family and commit. Returns None if it does not exist."""
     if session.get(Search, search_id) is None:
         return None
     familia = ids_da_familia(session, search_id)
     r = Apagado(buscas=len(familia))
-    # Antes de qualquer delete: o que o dono escreveu nao pode se perder.
     r.arquivo = arquivar_comentarios(session, familia)
 
-    # Anuncios da familia que nenhuma busca de FORA cobre.
+    # Listings no search outside the family covers.
     da_familia = set(
         session.execute(
             select(ListingSearch.listing_id).where(ListingSearch.search_id.in_(familia))
@@ -216,12 +195,11 @@ def apagar_busca(session, search_id: int) -> Apagado | None:
             .all()
         )
 
-    # Avisos: os da familia (mesmo de anuncio que fica) e os dos anuncios
-    # que saem (podem ter search_id NULL ou de busca ja apagada).
+    # Alerts of removed listings may have a NULL or stale search_id.
     r.avisos += session.execute(
         delete(Notification).where(Notification.search_id.in_(familia))
     ).rowcount
-    # Silencios tem FK para listing e search: saem antes de ambos.
+    # Silences reference both listing and search, so they go first.
     r.silencios += session.execute(delete(Silencio).where(Silencio.search_id.in_(familia))).rowcount
     for lote in _em_lotes(exclusivos):
         r.avisos += session.execute(
@@ -244,7 +222,6 @@ def apagar_busca(session, search_id: int) -> Apagado | None:
     for lote in _em_lotes(exclusivos):
         r.anuncios += session.execute(delete(Listing).where(Listing.id.in_(lote))).rowcount
 
-    # Vendedor so sai se nao sobrou anuncio nenhum dele no banco.
     orfaos = []
     for lote in _em_lotes(sorted(vendedores)):
         ainda_usados = set(
@@ -256,7 +233,6 @@ def apagar_busca(session, search_id: int) -> Apagado | None:
     for lote in _em_lotes(orfaos):
         r.vendedores += session.execute(delete(Seller).where(Seller.id.in_(lote))).rowcount
 
-    # Filhas antes da mae (nao ha FK em origem_id, mas a ordem e a natural).
     session.execute(delete(Search).where(Search.id.in_(familia[1:])))
     session.execute(delete(Search).where(Search.id == search_id))
     session.commit()

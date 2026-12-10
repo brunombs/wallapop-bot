@@ -1,16 +1,9 @@
-"""O anuncio nao e uma venda que interesse: pecas, conserto, foto ou procura.
+"""Listings that are not a useful sale: parts, repair, photo only, or wanted ads.
 
-Entrou no lugar do juiz premium (11/2026), que vetava cerca de 2% do que lia.
-Regra do dono: um pouco de lixo no Telegram e aceitavel, calar anuncio bom nao.
-Por isso a lista e curta, so com frases sem leitura dupla. Cada padrao foi
-conferido contra os 4.272 anuncios que o juiz tinha lido: o que casou entre os
-aprovados por ele tambem era venda para pecas ou conserto. Defeito que se
-conserta (camera, traseira, bateria) continua passando.
-
-Vale para o titulo e a descricao INTEIRA, em qualquer perfil. Complementa a
-`grave_defect_rx` dos perfis, que ja zera a nota de "no enciende" e afins.
-
-Modulo PURO: o portao depende dele.
+Some noise in alerts is acceptable, silencing a good listing is not, so only
+unambiguous phrases are listed. Fixable defects (camera, back, battery) pass.
+Applies to title and description on every profile; complements each profile's
+`grave_defect_rx`. Pure module.
 """
 
 from __future__ import annotations
@@ -19,10 +12,10 @@ import re
 
 _PECAS = (
     r"\bpara\s+(?:piezas|repuestos?|despiece)\b"
-    # "libre de golpes o piezas cambiadas" e elogio
+    # "libre de golpes o piezas cambiadas" is praise
     r"|\b(?:solo|como)\s+piezas\b(?!\s+(?:cambiad|original|nuev))"
     r"|\bpara\s+reparar\s+o\s+(?:para\s+)?piezas\b"
-    # "para reparar" solto nao serve: "ideal para reparar la tapa"
+    # A bare "para reparar" is not enough: "ideal para reparar la tapa"
     r"|\b(?:se\s+vende|vendo|l[oa]\s+vendo)\s+para\s+(?:reparar|reparaci[óo]n)"
     r"|\bno\s+llega\s+a\s+(?:arrancar|encender)\b"
 )
@@ -34,8 +27,8 @@ _SO_FOTO = (
     r"|\bcaja\s+vac[íi]a\b"
 )
 
-# Quem escreve quer COMPRAR. So no comeco de uma frase, e "busco cambio" e
-# vendedor aceitando troca.
+# The poster wants to buy. Only at the start of a sentence; "busco cambio" is
+# a seller open to trades.
 _PROCURA = (
     r"(?:\A|[.!?]\s+|\n\s*)(?:compro|busco|se\s+busca|se\s+compra)\b"
     r"(?!\s+(?:cambi|comprador|interesad|vender))"
@@ -47,40 +40,34 @@ _REGRAS = (
     ("anuncio de quem quer comprar", re.compile(_PROCURA)),
 )
 
-# "Cambio o vendo ... busco ps5": venda que aceita troca, o "busco" e o que o
-# vendedor quer em troca (10/12/2026).
+# "Cambio o vendo ... busco ps5": a sale open to trades, not a wanted ad.
 _VENDE_OU_TROCA = re.compile(
     r"\b(?:cambio\s+o\s+vendo|vendo\s+o\s+cambio|vendo\s*/\s*cambio"
     r"|cambio\s*/\s*vendo|acepto\s+cambios?)\b"
 )
 
-# So no TITULO (06/12/2026): o titulo e o resumo do vendedor, e "para reparar"
-# ou "averiado" ali e o estado do aparelho, nao um detalhe ("ideal para reparar
-# la tapa" na descricao continua passando).
+# Title only: there "para reparar" or "averiado" describes the whole device.
 _TITULO_ESTRAGADO = re.compile(
     r"\bpara\s+(?:reparar|arreglar)\b|\baveriad[oa]s?\b|\bda[ñn]ad[oa]s?\b"
-    # O plural vale igual: e como se escreve de um par de oculos ("Ray-Ban Meta
-    # Gen2 Wayfarer no funcionan", avisado em 30/11/2026).
+    # Plural forms cover glasses: "Ray-Ban Meta Gen2 Wayfarer no funcionan".
     r"|\bno\s+(?:funcionan?|encienden?|cargan?|va)\b"
 )
 
-# "caja dañada", "funda algo dañada": o estrago e do acessorio, nao do
-# aparelho (09/12/2026). So vale colado, sem virgula no meio: "dañado, con caja"
-# continua sendo o aparelho.
+# "caja dañada": the damage is to an accessory. Only when adjacent, so
+# "dañado, con caja" still refers to the device.
 _ACESSORIO_ANTES = re.compile(
     r"\b(?:caja|funda|cargador|cable|correa|estuche|protector)\b[^,.;:!?()\n]{0,15}$"
 )
 
-# Replica, imitacao ou clone, so no TITULO (06/12/2026): na descricao "copia
-# de la factura" e documento, e "no es copia" e elogio.
+# Replicas, title only: in descriptions "copia de la factura" is a document.
 _TITULO_REPLICA = re.compile(r"\b(?:r[ée]plica|imitaci[óo]n|clon(?:e|ico)?|copia|fake)\b")
 
-# "No es para piezas", "sin caja vacia": a negacao logo antes inverte a frase.
+# "No es para piezas": a negation right before flips the meaning.
 _NEGACAO = re.compile(r"\b(?:no|ni|nunca|sin|jam[áa]s|nada)\b[^.,;!?\n]{0,20}$")
 
 
 def motivo_de_lixo(titulo: str | None, descricao: str | None) -> str | None:
-    """Por que este anuncio nao interessa, ou None."""
+    """Reason the listing is not worth alerting, or None."""
     titulo_min = (titulo or "").lower()
     for achado in _TITULO_ESTRAGADO.finditer(titulo_min):
         antes = titulo_min[max(0, achado.start() - 25) : achado.start()]

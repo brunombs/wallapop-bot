@@ -1,19 +1,8 @@
-"""As regras do DONO sobre um anuncio, ligadas por busca (`Search.regras`).
+"""Per-search rules over a listing (`Search.regras`): vetoes and points.
 
-O perfil de produto sabe o que o anuncio diz; aqui mora o que o dono acha
-disso: o que descarta, quanto cada fato vale, quao rodado e demais e quao longe
-e demais. `Analysis.score` continua sendo so preco contra mediana; a nota da
-busca e ela mais o ajuste daqui.
-
-Quem decide ONDE as regras valem e a busca, e nao um `if` de marca ou ano: a
-URL dela ja filtra o carro. Outro gosto (moto, outra cidade) e outro conjunto
-em `CONJUNTOS`.
-
-Calculado na hora, do texto e dos atributos guardados: mudar um peso vale no
-alerta seguinte, sem IA e sem repontuar o acervo.
-
-Modulo PURO (so importa `app.veiculo_fatos`, que tambem e): o portao depende
-dele.
+The product profile says what a listing claims; these rules say what it is
+worth. Computed on the fly from stored text and attributes, so changing a
+weight needs no LLM call or rescoring. Pure module.
 """
 
 from __future__ import annotations
@@ -28,16 +17,16 @@ from app import veiculo_fatos as f
 @dataclass(frozen=True)
 class Regras:
     nome: str
-    # fato -> motivo escrito no descarte
+    # fact -> reason shown when rejected
     vetos: dict[str, str]
-    # fato -> (rotulo, pontos). Positivos somam ate `teto_bonus`.
+    # fact -> (label, points); positive points are capped at `teto_bonus`
     pontos: dict[str, tuple[str, int]]
     teto_bonus: int
-    # (acima de quantos km, pontos), da faixa mais alta para a mais baixa
+    # (mileage above, points), highest first
     km_rodados: tuple[tuple[int, int], ...]
     cidade: str
     centro: tuple[float, float]
-    # (ate quantos km do centro, pontos), da mais perto para a mais longe
+    # (distance from center up to km, points), nearest first
     distancia: tuple[tuple[int, int], ...]
     alem: int
 
@@ -81,14 +70,14 @@ class Avaliacao:
     km_rodados: int | None
 
     def nota(self, score: int | None) -> int | None:
-        """Nota da busca. Sem nota de preco nao ha nota; sucata continua 0."""
+        """Search score. No price score gives none; a 0 stays 0."""
         if score is None or score == 0:
             return score
         return max(0, min(100, score + self.ajuste))
 
 
 def distancia_km(a: tuple[float, float], b: tuple[float, float]) -> float:
-    """Linha reta entre dois pontos (formula de haversine)."""
+    """Great-circle distance (haversine)."""
     lat1, lon1, lat2, lon2 = map(radians, (*a, *b))
     h = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2) ** 2
     return 2 * 6371 * asin(sqrt(h))
@@ -109,7 +98,7 @@ def _numero(valor) -> float | None:
 
 
 def avaliar(search, listing, analysis) -> Avaliacao | None:
-    """As regras da busca sobre este anuncio, ou None se a busca nao tem."""
+    """Apply the search rules to a listing; None if the search has none."""
     regras = CONJUNTOS.get(getattr(search, "regras", None) or "")
     if regras is None:
         return None

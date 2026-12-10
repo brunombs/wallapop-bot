@@ -1,14 +1,7 @@
-"""O portao de confianca: o que o bot TERIA alertado, sem mandar nada.
+"""Dry run: what the bot would have alerted, without sending anything.
 
-Passo 6 da secao "Operacao" da spec dos alvos de compra, e a trava contra
-repetir os 296 alertas errados da busca `iphone 15 pro`. Le o banco, roda a
-MESMA `app.ai.portao.explica_alvo` que o worker usa, e devolve linhas para
-alguem ler. Nao escreve nada, nao enfileira nada, nao chama rede.
-
-A regra NAO e reescrita aqui, de proposito. Uma versao em SQL deste filtro
-seria a segunda copia da regua — o defeito que a spec inteira existe para
-evitar — e ela erraria em silencio, aprovando no relatorio o que o bot depois
-faria diferente.
+Reuses `app.ai.portao.explica_alvo` so the report cannot drift from the
+worker's rule.
 """
 
 from __future__ import annotations
@@ -23,7 +16,7 @@ from app.models import Analysis, Listing, ListingSearch, Notification, Search
 
 @dataclass(frozen=True)
 class LinhaSimulada:
-    """Um par (anuncio, busca) e o veredito do portao sobre ele."""
+    """The gate's verdict on one (listing, search) pair."""
 
     search_id: int
     search_name: str
@@ -39,7 +32,7 @@ class LinhaSimulada:
 
 @dataclass(frozen=True)
 class LinhaHistorico:
-    """Um alerta que JA SAIU, medido contra a configuracao nova."""
+    """A sent alert checked against the current settings."""
 
     listing_id: str
     title: str
@@ -51,11 +44,7 @@ class LinhaHistorico:
 
 
 def _ultima_analise(session, listing_id: str) -> Analysis | None:
-    """A analise vigente do anuncio: a mais recente concluida.
-
-    Mesmo criterio do `handle_price_drop` e do `notificar_vinculo_novo` — o
-    simulador tem de olhar exatamente o que o worker olharia.
-    """
+    """Latest finished analysis, the same one the worker would use."""
     return (
         session.execute(
             select(Analysis)
@@ -69,11 +58,7 @@ def _ultima_analise(session, listing_id: str) -> Analysis | None:
 
 
 def simular_busca(session, search: Search) -> list[LinhaSimulada]:
-    """Todo anuncio vinculado a esta busca, com o veredito do portao.
-
-    Devolve TUDO, inclusive o que cala: e a lista dos que calam, agrupada por
-    motivo, que mostra se a lista de variantes esta apertada demais.
-    """
+    """Verdict for every listing of the search, including silenced ones."""
     linhas: list[LinhaSimulada] = []
     ids = (
         session.execute(
@@ -107,7 +92,7 @@ def simular_busca(session, search: Search) -> list[LinhaSimulada]:
 
 
 def simular(session) -> dict[int, list[LinhaSimulada]]:
-    """Todas as buscas ativas e nao arquivadas, uma entrada por busca."""
+    """Simulate every active, non-archived search."""
     buscas = (
         session.execute(
             select(Search)
@@ -121,7 +106,7 @@ def simular(session) -> dict[int, list[LinhaSimulada]]:
 
 
 def resumo(linhas: list[LinhaSimulada]) -> dict[str, int]:
-    """Quantos anuncios por motivo. E a leitura rapida do relatorio."""
+    """Listing count per reason."""
     contagem: dict[str, int] = {}
     for linha in linhas:
         contagem[linha.motivo] = contagem.get(linha.motivo, 0) + 1
@@ -129,13 +114,7 @@ def resumo(linhas: list[LinhaSimulada]) -> dict[str, int]:
 
 
 def revisar_historico(session) -> list[LinhaHistorico]:
-    """Os alertas JA ENVIADOS, medidos contra a configuracao de hoje.
-
-    E a comparacao que da sentido as 395 linhas de `notifications` preservadas
-    no passo 2 da operacao: quantos dos alertas antigos a regra nova mataria.
-    Por isso arquivar venceu deletar — o DELETE levaria junto a propria medicao
-    que justifica a reforma.
-    """
+    """Check which sent alerts would still alert today."""
     buscas = (
         session.execute(select(Search).where(Search.active.is_(True), Search.archived.is_(False)))
         .scalars()
