@@ -1,0 +1,78 @@
+{
+ "buscas": [
+  {
+   "id": 1,
+   "margem_pct": 25,
+   "min_score": 70,
+   "nome": "b-ref",
+   "perfil": "generico",
+   "regras": "",
+   "teto_eur": 300,
+   "variantes_permitidas": ""
+  }
+ ],
+ "calados_marcados": [
+  {
+   "atualizado_em": "2026-12-04T08:00:00",
+   "busca": "b-ref",
+   "comentado_em": "2026-12-04T09:00:00",
+   "comentario": "devia",
+   "descricao": "",
+   "devia_avisar": true,
+   "listing_id": "ref3",
+   "motivo": "tela da frente com problema",
+   "preco_atual": 250.0,
+   "preco_gravado": 250.0,
+   "score": null,
+   "search_id": 1,
+   "silencio_id": 1,
+   "status_do_anuncio": "active",
+   "titulo": "Tres",
+   "web_url": "https://x/ref3"
+  }
+ ],
+ "calados_resumo": [],
+ "dias": 36500,
+ "enviados": [
+  {
+   "busca": "b-ref",
+   "comentado_em": null,
+   "comentario": null,
+   "descricao": "d1",
+   "enviado_em": "2026-12-01T10:00:00",
+   "listing_id": "ref1",
+   "motivo": "preco abaixo do teto",
+   "notification_id": 1,
+   "preco_atual": 100.0,
+   "preco_no_alerta": 100.0,
+   "revisao": "nao revisado",
+   "score": 80,
+   "search_id": 1,
+   "status_do_anuncio": "active",
+   "tem_foto": false,
+   "texto": "iPhone barato & bom",
+   "titulo": "Um",
+   "web_url": "https://x/ref1"
+  },
+  {
+   "busca": "b-ref",
+   "comentado_em": "2026-12-03T09:00:00",
+   "comentario": "bom negocio",
+   "descricao": "",
+   "enviado_em": "2026-12-02T10:00:00",
+   "listing_id": "ref2",
+   "motivo": null,
+   "notification_id": 2,
+   "preco_atual": 200.0,
+   "preco_no_alerta": 200.0,
+   "revisao": "comentado",
+   "score": 80,
+   "search_id": 1,
+   "status_do_anuncio": "active",
+   "tem_foto": false,
+   "texto": "iPhone barato & bom",
+   "titulo": "Dois",
+   "web_url": "https://x/ref2"
+  }
+ ]
+}

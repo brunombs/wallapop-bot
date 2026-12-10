@@ -1,73 +1,100 @@
 {% extends "base.html" %}
 {% block titulo %}Calados{% endblock %}
 {% block content %}
+{# Mesmo desenho de Enviados. A caixa "devia ter avisado" salva ao marcar (JS);
+   sem JS ela vai junto com o Salvar. #}
 {% set aba = "calados" %}{% include "_subnav_revisar.html" %}
 {% set u = request.url.remove_query_params("msg") %}
-<div class="page-head">
-  <div>
-    <h1>Calados {{ dica("calados") }}</h1>
-    <p class="sub">Anúncios na faixa de preço da busca que o bot não avisou. Página {{ pagina }}.
-      <a href="/revisao">Resumo</a> · <a href="/revisao/export.json?dias=60">Exportar JSON (60 dias)</a></p>
-  </div>
+{% set volta_base = u.path ~ ("?" ~ u.query if u.query else "") %}
+<div class="r-topo">
+  <h1>Calados {{ dica("calados") }}
+    <span class="total">{{ linhas|length }} nesta página{% if pagina > 1 %} · página {{ pagina }}{% endif %}</span></h1>
 </div>
 
-<div class="card">
-  <strong>Motivos nos últimos 7 dias</strong>
-  <p class="meta">{% for m, n in contagem %}<a href="/calados?motivo={{ m|urlencode }}&variante=1">{{ m }}</a>: {{ n }}{{ " · " if not loop.last }}{% else %}nada calado ainda.{% endfor %}</p>
-</div>
-
-<form method="get" action="/calados" class="card filtros">
+{% set motivos_da_lista = contagem|map(attribute=0)|list %}
+<form method="get" action="/calados" class="r-filtros" id="r-filtros">
   <div class="campo"><label for="f-busca">Busca</label>
     <select id="f-busca" name="busca">
       <option value="0">todas as buscas</option>
       {% for b in buscas %}<option value="{{ b.id }}" {% if b.id == busca %}selected{% endif %}>{{ b.name }}</option>{% endfor %}
     </select></div>
-  <div class="campo"><label for="f-motivo">Motivo (exato)</label>
-    <input id="f-motivo" name="motivo" value="{{ motivo }}"></div>
-  <div class="campo"><label for="f-marca">Marca</label>
+  <div class="campo"><label for="f-marca">Revisão</label>
     <select id="f-marca" name="marca">
+      <option value="sem" {% if marca == "sem" %}selected{% endif %}>sem revisão</option>
       <option value="todos" {% if marca == "todos" %}selected{% endif %}>todos</option>
       <option value="comentados" {% if marca == "comentados" %}selected{% endif %}>comentados</option>
-      <option value="sem" {% if marca == "sem" %}selected{% endif %}>sem revisão</option>
       <option value="devia" {% if marca == "devia" %}selected{% endif %}>devia ter avisado</option>
     </select></div>
-  <div class="campo"><label><input type="checkbox" name="variante" value="1" {% if variante %}checked{% endif %}> mostrar variante fora da lista</label></div>
-  <button class="primario">Filtrar</button>
-  <a class="btn" href="/calados">Limpar</a>
+  <button type="submit" class="primario">Filtrar</button>
+  <details class="secao r-mais"{% if variante or (motivo and motivo not in motivos_da_lista) %} open{% endif %}>
+    <summary>Mais filtros</summary>
+    <div class="corpo campos">
+      <div class="campo"><label for="f-motivo">Motivo (exato)</label>
+        <input id="f-motivo" name="motivo" value="{{ motivo }}"></div>
+      <label class="check"><input type="checkbox" name="variante" value="1" {% if variante %}checked{% endif %}> mostrar variante fora da lista</label>
+    </div>
+  </details>
 </form>
 
-<div class="card" style="padding:6px 8px">
-<div class="table-wrap">
-<table>
-<thead><tr><th></th><th>Anúncio</th><th>Busca</th><th class="num">Preço</th><th>Motivo</th><th>Revisão</th></tr></thead>
-<tbody>
+<nav class="r-motivos" aria-label="Motivos dos últimos 7 dias">
+  <span class="fraco">Últimos 7 dias:</span>
+  {% for m, n in contagem %}<span class="m"><a href="/calados?motivo={{ m|urlencode }}&amp;marca=todos{{ '&amp;busca=' ~ busca if busca }}"{% if m == motivo %} aria-current="true" class="ativo"{% endif %}><span class="r-nome">{{ m }}</span><span class="r-qtd"> {{ n }}</span></a>{% if not loop.last %}<span class="sep" aria-hidden="true">·</span>{% endif %}</span>{% else %}<span class="fraco">nada calado ainda.</span>{% endfor %}
+  {% if motivo %}<a href="/calados?marca={{ marca|urlencode }}{{ '&amp;busca=' ~ busca if busca }}">× tirar motivo</a>{% endif %}
+</nav>
+
+{% if linhas %}
+<ul class="lista-linhas r-lista" data-filtro="{{ marca }}">
 {% for x, l, b in linhas %}
-<tr id="s{{ x.id }}">
-  <td style="width:68px">{% if l.image_url %}<img class="thumb" src="{{ l.image_url }}" loading="lazy" alt="">{% else %}<div class="thumb-vazia"></div>{% endif %}</td>
-  <td><a href="{{ l.web_url }}" target="_blank" rel="noopener"><strong>{{ l.title }}</strong></a>
-      <div class="meta"><a href="/listings/{{ l.id }}">detalhe</a></div></td>
-  <td>{{ b.name }}{% if b.teto_eur is not none %}<div class="meta">teto {{ b.teto_eur }}€</div>{% endif %}</td>
-  <td class="num">{% if x.price_at is not none %}{{ "%.0f"|format(x.price_at) }}€{% endif %}
-    {% if x.price_at is not none and l.price != x.price_at %}<div class="meta">agora {{ "%.0f"|format(l.price) }}€</div>{% endif %}</td>
-  <td>{{ x.motivo }}<div class="meta">{{ x.atualizado_em|ha }}</div></td>
-  <td style="min-width:220px">
-    <form method="post" action="/calados/{{ x.id }}">
-      <input type="hidden" name="volta" value="{{ u.path }}{% if u.query %}?{{ u.query }}{% endif %}#s{{ x.id }}">
-      <div class="campo"><textarea name="comentario" rows="2" aria-label="Comentário">{{ x.comentario or "" }}</textarea></div>
-      <div class="campo"><label><input type="checkbox" name="devia_avisar" value="1" {% if x.devia_avisar %}checked{% endif %}> devia ter avisado</label></div>
-      <div class="acoes"><button type="submit">Salvar</button></div>
-    </form>
-  </td>
-</tr>
-{% else %}
-<tr><td colspan="6" class="vazio">Nenhum anúncio calado com esses filtros.</td></tr>
+  <li class="r-item{{ ' revisado' if (x.comentario or x.devia_avisar) }}" id="s{{ x.id }}">
+    {% if l.image_url %}<img class="r-foto" src="{{ l.image_url }}" width="64" height="64" loading="lazy" alt="">{% else %}<span class="r-foto vazia" aria-hidden="true"></span>{% endif %}
+    <div class="r-corpo">
+      <div class="r-principal">
+        <span class="r-titulo">{{ l.title }}</span>
+        <a class="r-ext" href="{{ l.web_url }}" target="_blank" rel="noopener" aria-label="Abrir no Wallapop (outra aba): {{ l.title }}">↗</a>
+        <span class="r-estado"><span class="ponto ok"></span>revisado</span>
+      </div>
+      <div class="r-meta">
+        <span>{{ b.name }}</span>
+        {% if x.price_at is not none %}<span class="r-preco">{{ "%.0f"|format(x.price_at) }}€{% if l.price != x.price_at %} <span class="fraco">agora {{ "%.0f"|format(l.price) }}€</span>{% endif %}</span>{% endif %}
+        {% if x.score is not none %}<span class="r-nota"><span class="vis-oculto">nota </span>{{ x.score }}</span>{% endif %}
+        <span title="{{ x.atualizado_em.strftime('%d/%m/%Y %H:%M') }} (UTC)">{{ x.atualizado_em|ha }}</span>
+      </div>
+      <div class="r-motivo">{{ x.motivo }}</div>
+      <details class="r-det">
+        <summary>Detalhes</summary>
+        <div class="r-links">
+          <a href="/listings/{{ l.id }}">detalhe do anúncio</a>
+          {% if b.teto_eur is not none %}<span class="fraco">teto da busca {{ b.teto_eur }}€</span>{% endif %}
+          {% if l.status == "gone" %}<span class="badge">fora do ar</span>{% endif %}
+        </div>
+      </details>
+      <form class="r-form" method="post" action="/calados/{{ x.id }}">
+        <input type="hidden" name="volta" value="{{ volta_base }}#s{{ x.id }}">
+        <label class="check r-devia"><input type="checkbox" name="devia_avisar" value="1" {% if x.devia_avisar %}checked{% endif %}> devia ter avisado</label>
+        <div class="r-atalhos" hidden>
+          <button type="button" data-atalho="certo calar" data-devia="0">certo calar</button>
+          <button type="button" data-atalho="devia avisar" data-devia="1">devia avisar</button>
+        </div>
+        <label class="vis-oculto" for="c-s{{ x.id }}">Comentário</label>
+        <textarea id="c-s{{ x.id }}" name="comentario" rows="2" maxlength="2000" placeholder="Comentário (Ctrl+Enter salva)">{{ x.comentario or "" }}</textarea>
+        <div class="acoes"><button type="submit" class="primario">Salvar</button>
+          <span class="r-status" role="status"></span></div>
+      </form>
+    </div>
+  </li>
 {% endfor %}
-</tbody>
-</table>
-</div>
-</div>
-<p>
-  {% if pagina > 1 %}<a class="btn" href="{{ u.include_query_params(pagina=pagina - 1) }}">anterior</a>{% endif %}
-  {% if linhas|length >= por_pagina %}<a class="btn" href="{{ u.include_query_params(pagina=pagina + 1) }}">próxima</a>{% endif %}
+</ul>
+{% else %}
+<p class="vazio-msg a-vazio">
+  {% if marca == "sem" %}Nenhum calado sem revisão{{ " com esses filtros" if (busca or motivo) }}. <a href="{{ u.include_query_params(marca='todos', pagina=1) }}">Ver todos</a>
+  {% else %}Nenhum anúncio calado com esses filtros.{% endif %}
 </p>
+{% endif %}
+
+{% if pagina > 1 or linhas|length >= por_pagina %}
+<nav class="a-paginas" aria-label="Páginas">
+  {% if pagina > 1 %}<a class="btn" href="{{ u.include_query_params(pagina=pagina - 1) }}" rel="prev">← anteriores</a>{% endif %}
+  {% if linhas|length >= por_pagina %}<a class="btn" href="{{ u.include_query_params(pagina=pagina + 1) }}" rel="next">próximos →</a>{% endif %}
+</nav>
+{% endif %}
 {% endblock %}

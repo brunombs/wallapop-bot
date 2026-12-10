@@ -153,6 +153,14 @@ def resumo_por_motivo(session, dias=30) -> dict:
             "calados": [tuple(r) for r in cal]}
 
 
+def totais_do_resumo(session, dias=30) -> dict:
+    """Os tres numeros do topo do Resumo (soma do `resumo_por_busca`)."""
+    linhas = resumo_por_busca(session, dias=dias)
+    return {"enviados": sum(b["enviados"] for b in linhas),
+            "nao_revisados": sum(b["enviados"] - b["comentados"] for b in linhas),
+            "devia_avisar": sum(b["devia_avisar"] for b in linhas)}
+
+
 def texto_limpo(html_text: str | None) -> str:
     # o texto do alerta e HTML do Telegram: tira as tags e desfaz o escape
     return html.unescape(re.sub(r"<[^>]+>", "", html_text or ""))

@@ -96,6 +96,11 @@ def _calcular(request: Request) -> dict:
     return {"nivel": nivel, "problemas": problemas, "sem_revisao": sem_revisao}
 
 
+def invalidar_cache(request: Request) -> None:
+    """Joga fora o cache de 15 s: o proximo menu le o banco (ex.: apos comentar)."""
+    request.app.state.menu_cache = None
+
+
 def resumo_do_menu(request: Request) -> dict:
     """Nivel de saude, problemas e `sem_revisao`, com cache de 15 s.
 

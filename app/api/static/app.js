@@ -410,3 +410,103 @@
     if (c.name === "search_id" || c.name === "dias" || c.name === "status") form.submit();
   });
 })();
+
+// ---------------------------------------------------------- onda 5: revisar
+// Enviados e Calados: atalhos de comentario (aparecem so com JS), Salvar por
+// fetch com Accept: application/json (o cartao ganha "revisado" sem recarregar)
+// e o filtro de Busca/Revisao que envia sozinho. Sem JS e POST + redirect.
+(function () {
+  "use strict";
+  var lista = document.querySelector(".r-lista");
+  var filtros = document.getElementById("r-filtros");
+  if (filtros) {
+    filtros.addEventListener("change", function (ev) {
+      if (ev.target.tagName === "SELECT") filtros.submit();
+    });
+  }
+  if (!lista) return;
+
+  Array.prototype.forEach.call(lista.querySelectorAll(".r-atalhos"), function (a) { a.hidden = false; });
+
+  function status(form, texto, tipo) {
+    var el = form.querySelector(".r-status");
+    el.textContent = texto;
+    el.className = "r-status" + (tipo ? " " + tipo : "");
+  }
+
+  function atualizaMenu(n) {
+    var link = document.querySelector('.tabs a[href="/enviados"]');
+    if (!link || typeof n !== "number") return;
+    var conta = link.querySelector(".conta");
+    if (n <= 0) {
+      if (conta) conta.remove();
+      link.removeAttribute("aria-label");
+      return;
+    }
+    if (!conta) {
+      conta = document.createElement("span");
+      conta.className = "conta";
+      link.appendChild(document.createTextNode(" "));
+      link.appendChild(conta);
+    }
+    conta.textContent = String(n);
+    link.setAttribute("aria-label", "Revisar, " + n + (n === 1 ? " alerta sem comentário" : " alertas sem comentário"));
+  }
+
+  var enviando = new WeakSet();
+  function salvar(form) {
+    if (enviando.has(form)) return;
+    enviando.add(form);
+    var item = form.closest(".r-item");
+    status(form, "salvando…", "");
+    fetch(form.getAttribute("action"), {
+      method: "POST", credentials: "same-origin",
+      headers: { "Accept": "application/json",
+                 "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+      body: new URLSearchParams(new FormData(form)).toString()
+    }).then(function (r) {
+      return r.json().then(function (j) { return { http: r.status, json: j }; },
+                           function () { return { http: r.status, json: null }; });
+    }).then(function (res) {
+      var j = res.json;
+      if (j && j.ok) {
+        item.classList.toggle("revisado", !!j.revisado);
+        status(form, j.revisado ? "salvo" : "comentário removido", "ok");
+        atualizaMenu(j.sem_revisao);
+      } else {
+        status(form, "não salvou: " + ((j && j.msg) || "o servidor respondeu " + res.http), "erro");
+      }
+    }, function () {
+      status(form, "não salvou: sem conexão com o servidor", "erro");
+    }).then(function () { enviando.delete(form); });
+  }
+
+  lista.addEventListener("click", function (ev) {
+    var botao = ev.target.closest("button[data-atalho]");
+    if (!botao) return;
+    var form = botao.closest("form"), caixa = form.elements.comentario;
+    var texto = botao.dataset.atalho, atual = caixa.value.trim();
+    if (atual.split("; ").indexOf(texto) === -1) {
+      caixa.value = atual ? atual + "; " + texto : texto;
+    }
+    var devia = form.elements.devia_avisar;
+    if (devia && botao.dataset.devia) devia.checked = botao.dataset.devia === "1";
+    salvar(form);
+  });
+
+  lista.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    salvar(ev.target);
+  });
+
+  lista.addEventListener("change", function (ev) {
+    if (ev.target.name === "devia_avisar") salvar(ev.target.form);
+  });
+
+  lista.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey) && ev.target.tagName === "TEXTAREA") {
+      ev.preventDefault();
+      salvar(ev.target.form);
+    }
+  });
+})();

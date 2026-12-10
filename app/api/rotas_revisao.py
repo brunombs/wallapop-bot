@@ -8,7 +8,8 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from sqlalchemy import select
 
 from app import fotos, revisao
-from app.api.comum import _sf, templates
+from app.api.comum import _sf, quer_json, templates
+from app.api.menu import _sem_revisao, invalidar_cache
 from app.db import utcnow
 from app.models import Notification, Search, Silencio
 
@@ -23,8 +24,20 @@ def _voltar(volta: str, msg: str, padrao: str) -> RedirectResponse:
     destino = padrao
     if volta and volta.startswith(PREFIXOS_DE_VOLTA) and "//" not in volta[:2]:
         destino = volta
+    # a ancora (#n12) vai por ultimo: depois dela o msg nao chegaria ao servidor
+    destino, _, ancora = destino.partition("#")
     sep = "&" if "?" in destino else "?"
-    return RedirectResponse(f"{destino}{sep}msg={quote(msg)}", status_code=303)
+    fim = f"#{ancora}" if ancora else ""
+    return RedirectResponse(f"{destino}{sep}msg={quote(msg)}{fim}", status_code=303)
+
+
+def _resposta(request: Request, volta: str, msg: str, padrao: str, *,
+              ok: bool = True, status: int | None = None, **extra):
+    """Redirect de sempre (sem JS) ou JSON `{ok, msg, ...}` (fetch do painel)."""
+    if quer_json(request):
+        return JSONResponse({"ok": ok, "msg": msg, **extra},
+                            status_code=status or (200 if ok else 400))
+    return _voltar(volta, msg, padrao)
 
 
 def _comentario(texto: str) -> str | None:
@@ -36,7 +49,7 @@ def _buscas(s):
 
 
 @router.get("/enviados")
-def enviados_page(request: Request, busca: int = 0, comentario: str = "todos",
+def enviados_page(request: Request, busca: int = 0, comentario: str = "sem",
                   pagina: int = 1, msg: str = ""):
     with _sf(request)() as s:
         linhas = revisao.enviados(s, search_id=busca or None,
@@ -56,12 +69,18 @@ def comentar_enviado(request: Request, nid: int, comentario: str = Form(""),
     with _sf(request)() as s:
         n = s.get(Notification, nid)
         if n is None:
-            return _voltar(volta, "Erro: alerta nao encontrado.", "/enviados")
+            return _resposta(request, volta, "Erro: alerta nao encontrado.",
+                             "/enviados", ok=False, status=404)
         n.comentario = texto
         n.comentado_em = utcnow() if texto else None
         s.commit()
-    return _voltar(volta, "Comentario salvo." if texto else "Comentario removido.",
-                   "/enviados")
+        # a contagem "Revisar N" do menu tem cache de 15 s: refaz ja
+        invalidar_cache(request)
+        sem_revisao = _sem_revisao(s, utcnow())
+    return _resposta(
+        request, volta, "Comentario salvo." if texto else "Comentario removido.",
+        "/enviados", id=nid, comentario=texto, revisado=texto is not None,
+        sem_revisao=sem_revisao)
 
 
 @router.get("/enviados/{nid}/foto")
@@ -83,7 +102,7 @@ def foto_do_alerta(request: Request, nid: int):
 
 @router.get("/calados")
 def calados_page(request: Request, busca: int = 0, motivo: str = "",
-                 marca: str = "todos", variante: int = 0, pagina: int = 1,
+                 marca: str = "sem", variante: int = 0, pagina: int = 1,
                  msg: str = ""):
     with _sf(request)() as s:
         linhas = revisao.calados(s, search_id=busca or None,
@@ -106,12 +125,16 @@ def comentar_calado(request: Request, sid: int, comentario: str = Form(""),
     with _sf(request)() as s:
         x = s.get(Silencio, sid)
         if x is None:
-            return _voltar(volta, "Erro: silencio nao encontrado.", "/calados")
+            return _resposta(request, volta, "Erro: silencio nao encontrado.",
+                             "/calados", ok=False, status=404)
         x.comentario = texto
         x.devia_avisar = True if devia_avisar == "1" else None
         x.comentado_em = utcnow() if (texto or x.devia_avisar) else None
         s.commit()
-    return _voltar(volta, "Revisao salva.", "/calados")
+        devia = bool(x.devia_avisar)
+    return _resposta(request, volta, "Revisao salva.", "/calados", id=sid,
+                     comentario=texto, devia_avisar=devia,
+                     revisado=bool(texto or devia))
 
 
 @router.get("/revisao")
@@ -120,11 +143,13 @@ def revisao_page(request: Request, dias: int = 30, msg: str = ""):
     with _sf(request)() as s:
         por_busca = revisao.resumo_por_busca(s, dias=dias)
         por_motivo = revisao.resumo_por_motivo(s, dias=dias)
+        totais = revisao.totais_do_resumo(s, dias=dias)
     arquivos, tamanho = fotos.uso_em_disco(request.app.state.cfg)
     return templates.TemplateResponse(
         request=request, name="revisao.html",
         context={"msg": msg, "dias": dias, "por_busca": por_busca,
-                 "por_motivo": por_motivo, "fotos_arquivos": arquivos,
+                 "por_motivo": por_motivo, "totais": totais,
+                 "fotos_arquivos": arquivos,
                  "fotos_mb": tamanho / 1_000_000})
 
 
