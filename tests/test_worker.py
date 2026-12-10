@@ -657,15 +657,27 @@ def test_backlog_de_ia_avisa_como_rotina(sf, cfg, monkeypatch):
     assert avisos == [True]
 
 
-def test_backup_diario_uma_vez(sf, cfg):
-    with sf() as s:
-        s.commit()
+def _relogio_de_madri(monkeypatch, hora: int) -> None:
+    agora = datetime(2026, 12, 9, hora, 0, tzinfo=MADRID)
+    monkeypatch.setattr("app.worker.now_madrid", lambda: agora)
+    monkeypatch.setattr("app.worker.today_madrid", lambda: agora.strftime("%Y-%m-%d"))
+
+
+def test_backup_diario_uma_vez(sf, cfg, monkeypatch):
+    _relogio_de_madri(monkeypatch, 10)
     worker, _t = _worker(sf, cfg)
     worker.loop_once()
     worker.loop_once()
-    from pathlib import Path
 
     assert len(list(Path(cfg.backup_dir).glob("wallapop-*.db"))) == 1
+
+
+def test_backup_espera_a_hora_do_backup(sf, cfg, monkeypatch):
+    _relogio_de_madri(monkeypatch, 2)
+    worker, _t = _worker(sf, cfg)
+    worker.loop_once()
+
+    assert list(Path(cfg.backup_dir).glob("wallapop-*.db")) == []
 
 
 def test_pool_de_ia_reconstruido_so_quando_a_assinatura_muda(sf, cfg):
