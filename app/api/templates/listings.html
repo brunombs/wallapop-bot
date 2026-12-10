@@ -1,62 +1,86 @@
 {% extends "base.html" %}
 {% block titulo %}Anúncios{% endblock %}
-{% macro score_badge(a) -%}
-{% if a and a.score is not none %}<span class="score {{ 'hot' if a.score >= 85 else ('good' if a.score >= 70 else 'meh') }}">{{ a.score }}</span>
-{%- else %}<span class="badge">sem analise</span>{% endif %}
-{%- endmacro %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>Anúncios</h1>
-    <p class="sub">{{ rows|length }} resultado(s){{ " (mostrando os 200 mais recentes)" if rows|length >= 200 }}.</p>
-  </div>
+{# Sem JS tudo funciona: o formulario e um GET e o botao Filtrar fica a vista.
+   Com JS, mudar Busca, Periodo ou Situacao envia sozinho (app.js). #}
+<div class="anuncios-topo">
+  <h1>Anúncios <span class="total">{{ rows|length }} nesta página{% if pagina %} · página {{ pagina + 1 }}{% endif %}</span></h1>
 </div>
 
-<form method="get" action="/listings" class="card filtros">
-  <div class="campo"><label for="f-busca">Busca</label>
-    <select id="f-busca" name="search_id">
-      <option value="0">todas as buscas</option>
-      {% for s in searches %}<option value="{{ s.id }}" {% if s.id == search_id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
-    </select></div>
-  <div class="campo"><label for="f-status">Status</label>
-    <select id="f-status" name="status">
-      <option value="">qualquer status</option>
-      <option value="active" {% if status == "active" %}selected{% endif %}>ativos</option>
-      <option value="gone" {% if status == "gone" %}selected{% endif %}>vendidos/removidos</option>
-    </select></div>
-  <div class="campo curto"><label for="f-score">Score mín.</label>
-    <input id="f-score" name="min_score" type="number" value="{{ min_score or '' }}"></div>
-  <div class="campo"><label for="f-q">Título</label>
-    <input id="f-q" name="q" placeholder="filtrar por título" value="{{ q }}"></div>
-  <button class="primario">Filtrar</button>
-  {% if search_id or status or min_score or q %}<a class="btn" href="/listings">Limpar</a>{% endif %}
+<form method="get" action="/listings" class="a-filtros" id="a-filtros">
+  <div class="a-linha-filtros">
+    <div class="campo"><label for="f-busca">Busca</label>
+      <select id="f-busca" name="search_id">
+        <option value="0">todas as buscas</option>
+        {% for s in searches %}<option value="{{ s.id }}" {% if s.id == search_id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+      </select></div>
+    <fieldset class="periodo">
+      <legend>Período</legend>
+      <div class="opcoes">
+        {% for valor, rotulo in periodos %}
+        <label class="op"><input type="radio" name="dias" value="{{ valor }}" {% if valor == dias %}checked{% endif %}><span>{{ rotulo }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <div class="campo"><label for="f-q">Procurar no título</label>
+      <input id="f-q" name="q" type="search" autocomplete="off" value="{{ q }}"></div>
+    <div class="a-botoes">
+      <button type="submit" class="primario">Filtrar</button>
+      {% if filtrado %}<a class="btn" href="{{ url_limpar }}">Limpar</a>{% endif %}
+    </div>
+  </div>
+  <details class="secao a-mais"{% if status or min_score %} open{% endif %}>
+    <summary>Mais filtros</summary>
+    <div class="corpo campos">
+      <div class="campo"><label for="f-status">Situação</label>
+        <select id="f-status" name="status">
+          <option value="">qualquer</option>
+          <option value="active" {% if status == "active" %}selected{% endif %}>ativos</option>
+          <option value="gone" {% if status == "gone" %}selected{% endif %}>vendidos ou removidos</option>
+        </select></div>
+      <div class="campo"><label for="f-score">Nota mínima {{ dica("score") }}</label>
+        <input id="f-score" name="min_score" type="number" inputmode="numeric" min="0" max="100" value="{{ min_score or '' }}"></div>
+    </div>
+  </details>
 </form>
 
-<div class="card" style="padding:6px 8px">
-<div class="table-wrap">
-<table>
-<thead><tr><th></th><th>Título</th><th class="num">Preço</th><th>Score {{ dica("score") }}</th><th>Status</th><th>Visto em</th></tr></thead>
-<tbody>
-{% for listing, analysis in rows %}
-<tr>
-  <td style="width:68px">{% if listing.image_url %}<img class="thumb" src="{{ listing.image_url }}" loading="lazy" alt="">{% else %}<div class="thumb-vazia"></div>{% endif %}</td>
-  <td><a href="/listings/{{ listing.id }}"><strong>{{ listing.title }}</strong></a>
-      <div class="meta" style="margin-top:4px">
-      {% if listing.reserved %}<span class="badge warn">reservado</span>{% endif %}
-      {% if listing.discarded %}<span class="badge">descartado</span>{% endif %}
-      {% if listing.id in dropped %}<span class="badge info">queda de preco {{ dica("queda_preco") }}</span>{% endif %}
-      {% if listing.city %}<span>{{ listing.city }}</span>{% endif %}
-      </div></td>
-  <td class="num"><strong>{{ "%.0f"|format(listing.price) }}€</strong></td>
-  <td>{{ score_badge(analysis) }}</td>
-  <td>{% if listing.status == "active" %}<span class="badge ok">ativo</span>{% else %}<span class="badge">{{ listing.status }}</span>{% endif %}</td>
-  <td class="mono">{{ listing.first_seen_at.strftime("%d/%m %H:%M") }}</td>
-</tr>
-{% else %}
-<tr><td colspan="6" class="vazio">Nenhum anúncio com esses filtros.</td></tr>
+{% if rows %}
+<ul class="lista-linhas a-lista">
+{% for r in rows %}
+  <li class="a-item">
+    {% if r.image_url %}<img class="a-foto" src="{{ r.image_url }}" width="56" height="56" loading="lazy" alt="">{% else %}<span class="a-foto vazia" aria-hidden="true"></span>{% endif %}
+    <div class="a-corpo">
+      <div class="a-principal">
+        <a class="a-titulo" href="/listings/{{ r.id }}">{{ r.title }}</a>
+        <span class="a-preco">{{ "%.0f"|format(r.price) }}€</span>
+        {% if r.score is not none %}<span class="nota {{ 'quente' if r.score >= 85 else ('boa' if r.score >= 70 else 'fraca') }}"><span class="vis-oculto">nota </span>{{ r.score }}</span>{% else %}<span class="nota sem">sem nota</span>{% endif %}
+      </div>
+      <div class="a-meta">
+        {% if r.city %}<span>{{ r.city }}</span>{% endif %}
+        <span title="{{ r.first_seen_at.strftime('%d/%m/%Y %H:%M') }} (UTC)">{{ r.first_seen_at|ha }}</span>
+        {% if r.reserved %}<span class="badge warn">reservado</span>{% endif %}
+        {% if r.queda %}<span class="badge info">queda de preço {{ dica("queda_preco") }}</span>{% endif %}
+        {% if r.discarded %}<span class="badge">descartado</span>{% endif %}
+        {% if r.status != "active" %}<span class="badge">vendido ou removido</span>{% endif %}
+      </div>
+    </div>
+  </li>
 {% endfor %}
-</tbody>
-</table>
-</div>
-</div>
+</ul>
+{% else %}
+<p class="vazio-msg a-vazio">
+  {% if pagina %}Não há mais anúncios nesta página.
+  {% elif dias == 0 %}Nenhum anúncio com esses filtros.
+  {% elif dias == 30 %}Nada nos últimos {{ dias }} dias{{ " com esses filtros" if filtrado }}. Tente <b>todos</b>.
+  {% else %}Nada nos últimos {{ dias }} dias{{ " com esses filtros" if filtrado }}. Tente <b>30 dias</b> ou <b>todos</b>.{% endif %}
+  {% if filtrado %}<a href="{{ url_limpar }}">Limpar filtros</a>{% endif %}
+</p>
+{% endif %}
+
+{% if url_anterior or url_proxima %}
+<nav class="a-paginas" aria-label="Páginas">
+  {% if url_anterior %}<a class="btn" href="{{ url_anterior }}" rel="prev">← anteriores</a>{% endif %}
+  {% if url_proxima %}<a class="btn" href="{{ url_proxima }}" rel="next">próximos →</a>{% endif %}
+</nav>
+{% endif %}
 {% endblock %}

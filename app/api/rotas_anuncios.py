@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
+from urllib.parse import urlencode, urlparse
 
 from fastapi import APIRouter, Request
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, select
 
 from app.api.comum import _redirect, _sf, templates
+from app.db import utcnow
 from app.models import (
     Analysis,
     Listing,
@@ -48,41 +50,131 @@ def price_svg(points: list[tuple[datetime, float]],
             f'<polyline points="{pontos}"/>{bolinhas}{rotulos}</svg>')
 
 
+# Periodos do filtro de data (dias); 0 = todos. O primeiro e o padrao.
+PERIODOS = ((7, "7 dias"), (15, "15 dias"), (30, "30 dias"), (0, "todos"))
+POR_PAGINA = 50
+_PAGINA_MAXIMA = 10_000
+
+
+def _ultima_nota(corr):
+    """Nota da ultima analise CONCLUIDA do anuncio `corr` (subconsulta
+    correlacionada; usa `ix_analyses_listing_status_id`)."""
+    a = Analysis.__table__.alias()
+    return (select(a.c.score)
+            .where(a.c.listing_id == corr, a.c.status == "done")
+            .order_by(a.c.id.desc()).limit(1).scalar_subquery())
+
+
+def consulta_de_anuncios(*, search_id: int = 0, status: str = "",
+                         min_score: int = 0, q: str = "", dias: int = 7,
+                         pagina: int = 0):
+    """A consulta da lista, sem executar (o teste de plano usa esta).
+
+    So colunas (nunca a entidade: `raw` e `detail_raw` pesam ~8 KB por linha),
+    e o LIMIT acontece ANTES das subconsultas de nota e de queda, que por isso
+    rodam em no maximo 51 linhas.
+    """
+    inner = select(Listing.id, Listing.title, Listing.price, Listing.image_url,
+                   Listing.reserved, Listing.discarded, Listing.city,
+                   Listing.status, Listing.first_seen_at)
+    if dias:
+        inner = inner.where(
+            Listing.first_seen_at >= utcnow() - timedelta(days=dias))
+    if search_id:
+        # EXISTS pela PK de listing_searches: o anuncio pode estar em varias
+        # buscas e a linha nao se duplica.
+        inner = inner.where(exists().where(
+            ListingSearch.listing_id == Listing.id,
+            ListingSearch.search_id == search_id))
+    if status:
+        inner = inner.where(Listing.status == status)
+    if q:
+        inner = inner.where(Listing.title.icontains(q, autoescape=True))
+    if min_score:
+        inner = inner.where(_ultima_nota(Listing.id) >= min_score)
+    pg = (inner.order_by(Listing.first_seen_at.desc())
+          .limit(POR_PAGINA + 1).offset(pagina * POR_PAGINA).subquery("pg"))
+    pp = PricePoint.__table__.alias("pp")
+    return (select(pg, _ultima_nota(pg.c.id).label("score"),
+                   exists(select(1).where(pp.c.listing_id == pg.c.id)
+                          .limit(1).offset(1)).label("queda"))
+            .order_by(pg.c.first_seen_at.desc()))
+
+
+def pagina_de_anuncios(session, *, search_id: int = 0, status: str = "",
+                       min_score: int = 0, q: str = "", dias: int = 7,
+                       pagina: int = 0):
+    """Uma pagina da lista: `(linhas, tem_proxima)`. Sem COUNT: a 51a linha so
+    diz se existe proxima pagina."""
+    linhas = session.execute(consulta_de_anuncios(
+        search_id=search_id, status=status, min_score=min_score, q=q,
+        dias=dias, pagina=pagina)).all()
+    return linhas[:POR_PAGINA], len(linhas) > POR_PAGINA
+
+
+def _inteiro(valor, padrao: int, minimo: int = 0, maximo: int | None = None) -> int:
+    """Inteiro tolerante: lixo, negativo ou grande demais cai no padrao."""
+    try:
+        n = int(str(valor).strip())
+    except (TypeError, ValueError):
+        return padrao
+    if n < minimo or (maximo is not None and n > maximo):
+        return padrao
+    return n
+
+
+def _url_da_lista(filtros: dict, **troca) -> str:
+    """`/listings?...` com os filtros atuais, trocando o que for passado.
+    Vazio e zero ficam de fora (padrao), menos `dias`, que tem 0 = todos."""
+    dados = {**filtros, **troca}
+    partes = {k: v for k, v in dados.items()
+              if k != "dias" and v not in ("", 0, None)}
+    partes["dias"] = dados["dias"]
+    return "/listings?" + urlencode(partes)
+
+
 @router.get("/listings")
-def listings_page(request: Request, msg: str = "", search_id: int = 0,
-                  status: str = "", min_score: int = 0, q: str = ""):
+def listings_page(request: Request, msg: str = "", search_id: str = "",
+                  status: str = "", min_score: str = "", q: str = "",
+                  dias: str = "", pagina: str = ""):
+    search_id = _inteiro(search_id, 0)
+    min_score = _inteiro(min_score, 0, maximo=100)
+    status = status if status in ("active", "gone") else ""
+    q = q.strip()[:100]
+    dias = _inteiro(dias, 7) if dias.strip() in {"0", "7", "15", "30"} else 7
+    pagina = _inteiro(pagina, 0, maximo=_PAGINA_MAXIMA)
     with _sf(request)() as s:
-        searches = s.execute(select(Search).where(Search.archived.is_(False))
-                             .order_by(Search.created_at)).scalars().all()
-        latest = (select(Analysis.listing_id,
-                         func.max(Analysis.id).label("aid"))
-                  .where(Analysis.status == "done")
-                  .group_by(Analysis.listing_id).subquery())
-        query = (select(Listing, Analysis)
-                 .outerjoin(latest, latest.c.listing_id == Listing.id)
-                 .outerjoin(Analysis, Analysis.id == latest.c.aid))
-        if search_id:
-            # O filtro passa pela associacao: o anuncio pode estar em varias
-            # buscas, e o in_ evita duplicar a linha na listagem.
-            query = query.where(Listing.id.in_(
-                select(ListingSearch.listing_id)
-                .where(ListingSearch.search_id == search_id)))
-        if status:
-            query = query.where(Listing.status == status)
-        if q:
-            query = query.where(Listing.title.ilike(f"%{q}%"))
-        if min_score:
-            query = query.where(Analysis.score >= min_score)
-        rows = s.execute(query.order_by(Listing.first_seen_at.desc())
-                         .limit(200)).all()
-        dropped = set(s.execute(
-            select(PricePoint.listing_id).group_by(PricePoint.listing_id)
-            .having(func.count() > 1)).scalars())
+        searches = s.execute(
+            select(Search.id, Search.name).where(Search.archived.is_(False))
+            .order_by(Search.created_at)).all()
+        rows, tem_proxima = pagina_de_anuncios(
+            s, search_id=search_id, status=status, min_score=min_score, q=q,
+            dias=dias, pagina=pagina)
+    filtros = {"search_id": search_id, "status": status,
+               "min_score": min_score, "q": q, "dias": dias}
     return templates.TemplateResponse(
         request=request, name="listings.html",
         context={"msg": msg, "rows": rows, "searches": searches,
-                 "dropped": dropped, "search_id": search_id,
-                 "status": status, "min_score": min_score, "q": q})
+                 "periodos": PERIODOS, "dias": dias, "pagina": pagina,
+                 "search_id": search_id, "status": status,
+                 "min_score": min_score, "q": q,
+                 "tem_proxima": tem_proxima,
+                 "filtrado": bool(search_id or status or min_score or q),
+                 "url_anterior": (_url_da_lista(filtros, pagina=pagina - 1)
+                                  if pagina else ""),
+                 "url_proxima": (_url_da_lista(filtros, pagina=pagina + 1)
+                                 if tem_proxima else ""),
+                 "url_limpar": _url_da_lista(
+                     {"search_id": 0, "status": "", "min_score": 0, "q": "",
+                      "dias": dias})})
+
+
+def _volta_para(request: Request) -> str:
+    """Volta para a lista com os filtros, so se o Referer for do proprio painel."""
+    ref = urlparse(request.headers.get("referer", ""))
+    if ref.netloc == request.url.netloc and ref.path == "/listings":
+        return "/listings" + (f"?{ref.query}" if ref.query else "")
+    return "/listings"
 
 
 @router.get("/listings/{listing_id}")
@@ -93,24 +185,33 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
             return _redirect("/listings", "Anuncio nao encontrado.")
         analyses = s.execute(
             select(Analysis).where(Analysis.listing_id == listing_id)
-            .order_by(Analysis.created_at.desc())).scalars().all()
+            .order_by(Analysis.created_at.desc(), Analysis.id.desc())
+        ).scalars().all()
         points = s.execute(
-            select(PricePoint).where(PricePoint.listing_id == listing_id)
-            .order_by(PricePoint.observed_at, PricePoint.id)).scalars().all()
+            select(PricePoint.observed_at, PricePoint.price)
+            .where(PricePoint.listing_id == listing_id)
+            .order_by(PricePoint.observed_at, PricePoint.id)).all()
         searches = s.execute(
-            select(Search)
+            select(Search.name)
             .join(ListingSearch, ListingSearch.search_id == Search.id)
             .where(ListingSearch.listing_id == listing_id)
             .order_by(Search.created_at, Search.id)).scalars().all()
     chart = price_svg([(p.observed_at, p.price) for p in points])
-    attrs = json.loads(listing.attrs or "{}")
+    try:
+        attrs = json.loads(listing.attrs or "{}")
+    except ValueError:
+        attrs = {}
     analyses_view = [{"a": a, "defects": defeitos_extraidos(a)}
                      for a in analyses]
+    # a nota que vale e a da ultima analise concluida; as outras ficam recolhidas
+    atual = next((v for v in analyses_view if v["a"].status == "done"), None)
+    anteriores = [v for v in analyses_view if v is not atual]
     return templates.TemplateResponse(
         request=request, name="listing.html",
         context={"msg": msg, "l": listing, "attrs": attrs, "searches": searches,
-                 "analyses": analyses_view,
-                 "chart": chart})
+                 "atual": atual, "anteriores": anteriores,
+                 "chart": chart, "n_precos": len(points),
+                 "voltar": _volta_para(request)})
 
 
 @router.post("/listings/{listing_id}/discard")

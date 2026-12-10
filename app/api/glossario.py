@@ -208,4 +208,5 @@ def ha(quando) -> str:
         return f"há {segundos // 60} min"
     if segundos < 86400:
         return f"há {segundos // 3600} h"
-    return f"há {segundos // 86400} dias"
+    dias = segundos // 86400
+    return f"há {dias} dia" if dias == 1 else f"há {dias} dias"

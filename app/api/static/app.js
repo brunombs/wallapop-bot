@@ -4,6 +4,7 @@
 //    proprios campos. O botao Salvar de UMA secao nunca grava outra; se houver
 //    outra secao alterada, o painel pergunta antes de enviar.
 // 3. Botao "copiar" ao lado dos segredos.
+// 4. Anuncios: o filtro envia sozinho ao mudar Busca, Periodo ou Situacao.
 (function () {
   "use strict";
 
@@ -395,4 +396,17 @@
   sugerir();
   avisarTeto();
   mostraRaio();
+})();
+
+// ------------------------------------------------------------------ anuncios
+// Lista de Anuncios: mudar Busca, Periodo ou Situacao envia o filtro sozinho.
+// O texto e a nota minima continuam pelo botao Filtrar (nao enviar a cada tecla).
+(function () {
+  "use strict";
+  var form = document.getElementById("a-filtros");
+  if (!form) return;
+  form.addEventListener("change", function (ev) {
+    var c = ev.target;
+    if (c.name === "search_id" || c.name === "dias" || c.name === "status") form.submit();
+  });
 })();

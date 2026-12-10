@@ -212,6 +212,8 @@ Index("ix_listings_model_key", Listing.model_key)
 # Onda C (revisao 033). O backfill de vendedor pega o ativo mais novo a cada
 # 2 min; os dois parciais cobrem so quem ainda tem payload cru para a poda.
 Index("ix_listings_status_first_seen", Listing.status, Listing.first_seen_at)
+# A lista de Anuncios ordena por data (revisao 035).
+Index("ix_listings_first_seen", Listing.first_seen_at)
 Index("ix_listings_raw_pendente", Listing.first_seen_at,
       sqlite_where=text("raw IS NOT NULL"))
 Index("ix_listings_detail_raw_pendente", Listing.detail_fetched_at,
@@ -396,6 +398,10 @@ Index("ix_analyses_repontuacao", Analysis.status, Analysis.score_version,
 # A ultima analise de cada anuncio (`_ULTIMA_ANALISE`, app/ai/score.py). Sem
 # ele a regua lia a tabela inteira por comparavel (revisao 021).
 Index("ix_analyses_listing_id", Analysis.listing_id, Analysis.id)
+# A nota da ultima analise CONCLUIDA de cada anuncio na lista de Anuncios.
+# Sem o `status` no meio o SQLite preferia `ix_analyses_status` (revisao 035).
+Index("ix_analyses_listing_status_id", Analysis.listing_id, Analysis.status,
+      Analysis.id)
 # As duas chaves sao o agrupamento da mediana: sem indice, cada anuncio
 # analisado varre a tabela inteira duas vezes para achar os comparaveis dele.
 Index("ix_analyses_variant_key", Analysis.variant_key)

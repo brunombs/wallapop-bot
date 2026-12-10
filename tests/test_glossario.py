@@ -44,3 +44,4 @@ def test_ha_em_texto_curto():
     assert ha(agora - timedelta(minutes=3)) == "há 3 min"
     assert ha(agora - timedelta(hours=5)) == "há 5 h"
     assert ha(agora - timedelta(days=2)) == "há 2 dias"
+    assert ha(agora - timedelta(days=1, hours=3)) == "há 1 dia"
