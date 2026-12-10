@@ -1,7 +1,6 @@
-"""Decodifica o cursor JWT de paginação (base64url do 2º segmento, sem segredo).
+"""Decode the pagination cursor, a JWT whose payload is unsigned base64url.
 
-Ausência vira None, nunca 0: 'não sei o total' e 'total zero' são estados
-diferentes e o painel precisa distinguir (ADR 0024 da OLX).
+Missing values become None, never 0: "unknown total" and "zero" differ.
 """
 
 from __future__ import annotations

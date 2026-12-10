@@ -1,9 +1,6 @@
-"""Orquestrador da fila de IA: escolhe quem entra no lote e o que sai dele.
+"""AI queue orchestration: who enters a batch and what happens to the result.
 
-A extracao propriamente dita mora em `app/ai/extract.py`; aqui fica so a
-politica: quem esta pronto para ser analisado, em que ordem, em lotes de que
-tamanho, e o que acontece com o resultado (nota, portao e notificacao por busca
-vinculada).
+Extraction itself lives in `app/ai/extract.py`.
 """
 
 from __future__ import annotations
@@ -43,62 +40,41 @@ from app.silencios import (
 
 logger = logging.getLogger(__name__)
 
-# Quanto o anuncio espera pelo detalhe antes de ser analisado sem ele. O
-# detalhe (descricao completa e atributos) melhora muito a extracao, mas o
-# orcamento anti-ban e finito e num pico de anuncios novos ele nao alcanca
-# todos no mesmo ciclo. Sem este limite, o anuncio que ficou de fora do
-# orcamento esperaria para sempre, calado: analisar so com titulo e preco e
-# pior que analisar com detalhe, e MUITO melhor que nunca analisar.
-# Poucos minutos bastam: a incremental e a completa so detalham o anuncio
-# CRIADO, na mesma volta que o criou (~90 s com 20 detalhes). Passada a volta
-# o detalhe nao vem mais, e esperar 15 min so atrasava o alerta.
+# How long a listing waits for its detail before being analyzed without it. The
+# request budget may not cover every new listing, and sweeps only fetch details
+# right after creating them, so waiting longer just delays the alert.
 ESPERA_POR_DETALHE_MIN = 3
 
-# Teto de analises que o repontuador acorda por ciclo (ver
-# `repontuar_pendentes`). A repontuacao nao gasta cota nenhuma, mas o ciclo do
-# worker roda a cada 5 s e o acervo de producao tem dezenas de milhares de
-# linhas: sem teto, este passo sozinho passaria o ciclo inteiro no banco.
+# Rescores per cycle: free of quota, but the database is large and cycles are short.
 REPONTUACAO_POR_CICLO = 50
 REPONTUACAO_COOLDOWN = timedelta(hours=6)
 
-# Volta atual do revezamento entre perfis, para deslocar quem comeca. So importa
-# quando o limite e menor que o numero de perfis (orcamento quase esgotado): sem
-# o deslocamento, a ordem alfabetica entregaria todas as sobras ao mesmo perfil
-# para sempre.
+# Rotates which profile starts, so leftovers do not always go to the same one
+# when the limit is smaller than the number of profiles.
 _volta = 0
 
 
 def _do_perfil(base, chave: str | None):
-    """`base` restrito a um perfil. NULL nao casa com `==`, entao tem ramo."""
+    """`base` restricted to one profile (NULL needs its own branch)."""
     if chave is None:
         return base.where(Analysis.profile_key.is_(None))
     return base.where(Analysis.profile_key == chave)
 
 
 def perfis_com_fila(session, base) -> list[str | None]:
-    """Os perfis que TEM trabalho nesta fila.
+    """Profiles with work in this queue.
 
-    Publico porque quem dimensiona o lote precisa do mesmo numero que o
-    repartidor usa para calcular a cota: enquanto os dois contam por conta
-    propria, o limite e a divisao podem divergir, e a divergencia aparece como
-    lote menor do que o provedor aceita. Silencio puro, porque o lote pequeno
-    funciona, so custa N vezes mais caro (a cota e por REQUISICAO).
+    Shared with batch sizing so the limit and the split never diverge.
     """
     coluna = base.with_only_columns(Analysis.profile_key).order_by(None)
     return list(session.execute(coluna.distinct()).scalars().all())
 
 
 def fila_por_perfil(session, base, ordenacao, limite: int, lote: int = 1) -> list[Analysis]:
-    """Ate `limite` analises de `base`, repartidas entre os perfis que tem fila.
+    """Up to `limite` analyses from `base`, split fairly between profiles.
 
-    A fila era por data e nada mais, o que era justo por acidente enquanto havia
-    um perfil so. Deixa de ser no momento em que uma busca e muito maior que as
-    outras: ordenados por data, os milhares de anuncios de uma busca larga ficam
-    na frente e o perfil pequeno nao recebe requisicao nenhuma nesse periodo.
-
-    A regra e simples: divide o limite do ciclo entre os perfis que TEM
-    trabalho, e o que um nao usa o outro aproveita. Ninguem fica parado, e
-    ninguem monopoliza.
+    Ordering by date alone lets one large search starve the others. Unused
+    share goes to profiles that still have work.
     """
     global _volta
     if limite <= 0:
@@ -115,8 +91,6 @@ def fila_por_perfil(session, base, ordenacao, limite: int, lote: int = 1) -> lis
     desloc = _volta % len(ordem)
     ordem = ordem[desloc:] + ordem[:desloc]
 
-    # Divisao inteira arredonda para baixo de proposito: e melhor sobrar para a
-    # segunda passada (que distribui por demanda real) do que estourar o teto.
     cota = max(1, limite // len(ordem))
     escolhidas: list[Analysis] = []
     vistas: set[int] = set()
@@ -127,9 +101,7 @@ def fila_por_perfil(session, base, ordenacao, limite: int, lote: int = 1) -> lis
             escolhidas.append(analysis)
             vistas.add(analysis.id)
 
-    # Segunda passada: a cota que um perfil nao tinha como usar vira trabalho de
-    # quem tem fila. Sem ela, o revezamento deixaria requisicao parada com
-    # anuncio esperando, que e o oposto do que ele existe para fazer.
+    # Second pass: hand unused share to profiles with queued work.
     sobra = limite - len(escolhidas)
     if sobra > 0:
         escolhidas.extend(
@@ -138,22 +110,15 @@ def fila_por_perfil(session, base, ordenacao, limite: int, lote: int = 1) -> lis
             ).scalars()
         )
 
-    # `cota` arredonda para CIMA quando o limite e menor que o numero de perfis
-    # (o `max(1, ...)`), entao a soma pode passar do teto. O corte aqui e o que
-    # mantem o orcamento sendo um teto de verdade.
+    # `max(1, ...)` can push the sum over the limit; cut back to it.
     return escolhidas[:limite]
 
 
 def _fila_em_lotes_cheios(session, base, ordenacao, limite: int, lote: int) -> list[Analysis]:
-    """A mesma justica entre perfis, so que contada em CHAMADAS, nao anuncios.
+    """Same fairness counted in calls, not listings.
 
-    Dividir `limite` anuncios entre os perfis dava lote de 3 quando havia tres
-    perfis com fila (22/11/2026: 3,5 anuncios por chamada com o lote em 8). A
-    cota e por requisicao, entao lote pela metade custa o dobro. Aqui o ciclo
-    paga `ceil(limite / lote)` chamadas, cada perfil da vez recebe um lote
-    inteiro, e o revezamento (`_volta`) passa a vez para o proximo no ciclo
-    seguinte. Chamada que sobra (poucos perfis com fila) vira mais um lote de
-    quem ainda tem anuncio esperando.
+    Quota is per request, so a half-full batch costs double: each profile gets
+    a whole batch and rotation passes the turn on the next cycle.
     """
     global _volta
     chamadas = max(1, -(-limite // lote))
@@ -187,14 +152,10 @@ def _fila_em_lotes_cheios(session, base, ordenacao, limite: int, lote: int) -> l
 
 
 def envio_dispensado_em_sql():
-    """Condicao SQL: alguma busca que cobre este anuncio dispensa envio.
+    """SQL condition: some search covering this listing does not require shipping.
 
-    E a mesma pergunta de `sweeps.alguma_busca_dispensa_envio`, escrita em SQL
-    porque aqui ela entra no WHERE de uma fila, e nao numa checagem por anuncio
-    com a sessao na mao. As duas formas TEM de concordar: se uma passar a
-    aceitar o anuncio e a outra nao, o anuncio entra na fila e nunca sai, ou
-    sai da fila e nunca alerta — que e exatamente o defeito que a migracao 018
-    existiu para matar, so que um passo adiante no funil.
+    Must agree with `sweeps.alguma_busca_dispensa_envio`, or a listing gets
+    queued and never leaves, or leaves and never alerts.
     """
     return (
         select(1)
@@ -206,16 +167,9 @@ def envio_dispensado_em_sql():
 
 
 def _fila_pendente():
-    """As analises que estao prontas para entrar num lote.
+    """Analyses ready for a batch: detail fetched, or waited too long for it.
 
-    "Pronta" e ter o detalhe do anuncio OU ja ter esperado por ele demais (ver
-    `ESPERA_POR_DETALHE_MIN`).
-
-    A trava do envio aqui e a SEGUNDA copia dela no funil (a primeira e
-    `sweeps.enfileirar_analise`), e por isso ela tambem virou por-busca na
-    migracao 018. Enquanto so a primeira tinha mudado, os 1321 anuncios de BMW
-    entravam na fila e ficavam nela para sempre, com `attempts=0`: enfileirados
-    por uma trava e barrados pela outra, sem erro e sem log.
+    The shipping filter must match the one in `sweeps.enfileirar_analise`.
     """
     limite_de_espera = utcnow() - timedelta(minutes=ESPERA_POR_DETALHE_MIN)
     return (
@@ -232,7 +186,7 @@ def _fila_pendente():
 
 
 def buscas_vinculadas(session, listing_id: str) -> list[Search]:
-    """Buscas vivas que cobrem o anuncio, na ordem em que foram criadas."""
+    """Live searches covering the listing, oldest first."""
     return list(
         session.execute(
             select(Search)
@@ -250,7 +204,7 @@ def buscas_vinculadas(session, listing_id: str) -> list[Search]:
 
 
 def _analise_pode_notificar_busca(session, analysis: Analysis, search: Search) -> bool:
-    """Baseline sensor nunca converte outro acervo de baseline em alerta."""
+    """A baseline sensor never turns another baseline's listings into alerts."""
     if analysis.trigger != "sensor_baseline":
         return True
     vinculo = session.get(ListingSearch, (analysis.listing_id, search.id))
@@ -258,21 +212,11 @@ def _analise_pode_notificar_busca(session, analysis: Analysis, search: Search) -
 
 
 def _vendedor_liberado(session, listing: Listing, search: Search) -> bool:
-    """A trava do vendedor suspeito, que nasce LIGADA em toda busca.
+    """Suspicious-seller filter, on by default for every search.
 
-    Ligada por padrao desde 24/11/2026 (combinado em 22/11): o dono viu a mao
-    e preferiu calar; a busca que quiser ver tudo desliga. Ligada, ela cala o
-    anuncio de conta suspeita (`app.ai.vendedor`).
-
-    Chama `avalia_vendedor` com a data DO ANUNCIO, e nao a de hoje nem a
-    coluna `Seller.veredito`: o veredito sobre um anuncio nao pode mudar so
-    porque o tempo passou (a conta do golpista "envelhecia" e virava
-    estabelecida 30 dias depois). A coluna existe so para quem filtra dentro
-    do SQL (a mediana).
-
-    `desconhecido` NUNCA cala. A coleta e melhor esforco e falha por motivos
-    banais (balde do dia cheio, timeout, conta que sumiu); calar o que nao se
-    mediu transformaria uma falha de rede em alerta perdido, em silencio.
+    Judged at the listing date, not from `Seller.veredito`, so the verdict does
+    not change as the account ages. Unknown never silences: collection is best
+    effort and a network failure must not lose an alert.
     """
     if not search.bloquear_vendedor_suspeito:
         return True
@@ -287,58 +231,32 @@ def _vendedor_liberado(session, listing: Listing, search: Search) -> bool:
 
 
 def motivo_do_silencio(session, listing: Listing, search: Search, analysis: Analysis) -> str | None:
-    """Por que o par (anuncio, busca) NAO alerta; `None` = pode alertar.
+    """Why the (listing, search) pair does not alert; None means it can.
 
-    Fonte unica do motivo: `should_notify` e so `motivo_do_silencio is None`.
-    Decisao por par (anuncio, busca): cada busca tem seu corte e seu chat.
-
-    O gate sensor/alerta (T1.15, porte do ADR 0006 do scrapper-olx-ai) mora SO
-    aqui: a varredura, a persistencia e a pontuacao seguem identicas para uma
-    busca sensor, so o enfileiramento da Notification e cortado.
-
-    Recebe a ANALISE inteira, e nao so o score: desde a spec dos alvos de
-    compra (30/08/2026) a pergunta "este anuncio interessa a esta busca?" e do
-    `app.ai.portao.no_alvo`, e ela olha tambem preco, variante e teto. Um score
-    solto nao teria como responder — e `score is None` deixou de significar
-    "cala": significa "nao sei o preco de mercado", e abaixo do teto ha o que
-    dizer mesmo assim.
+    The only source of the reason (`should_notify` just checks for None).
+    Silent "sensor" searches are cut here only; sweeping and scoring still run.
     """
-    # TERCEIRA copia da trava do envio, e a ultima do funil. Aqui a pergunta e
-    # facil, porque a busca ESPECIFICA esta na mao: nao ha por que consultar as
-    # outras buscas do anuncio. Uma busca que exige envio nunca alerta anuncio
-    # sem ele; uma busca de carro alerta.
     if listing.shipping is not True and search.exige_envio:
         return MOTIVO_SEM_ENVIO
-    if not search.notify_enabled:  # sensor: alimenta a mediana em silencio
+    if not search.notify_enabled:  # sensor search: feeds the median silently
         return MOTIVO_SENSOR
     if not search.baseline_done and not search.notify_backlog:
-        # acervo anterior ao fim da propria baseline fica calado por padrao;
-        # depois da baseline (baseline_done=True) este ramo nunca mais barra.
+        # Listings from before the baseline finished stay silent by default.
         return MOTIVO_ANTES_DA_BASELINE
     if listing.discarded:
         return MOTIVO_DESCARTADO_NA_MAO
     if listing.reserved:
         return MOTIVO_RESERVADO
     if listing.status not in (None, "active"):
-        # Anuncio que ja sumiu do Wallapop nao avisa: a repontuacao do acervo
-        # (subida de SCORE_VERSION) passa por milhares deles (12/2026).
+        # Rescoring the history visits many listings that are already gone.
         return MOTIVO_SUMIU
     ok, motivo = explica_alvo(search, listing, analysis)
     if not ok:
         return motivo
     if not _vendedor_liberado(session, listing, search):
         return MOTIVO_VENDEDOR_SUSPEITO
-    # "Tem destino?" e pergunta do ROTEAMENTO, nao da coluna crua: desde que o
-    # forum existe, `chat_id` vazio e a configuracao NORMAL (a busca fala no
-    # chat global, no topico dela) e ate a recomendada pelo painel. Testar
-    # `search.chat_id` aqui barrava justamente essa configuracao, em silencio
-    # — sem erro, sem log, sem alarme, so um topico eternamente vazio.
-    # `resolve_route` e a fonte unica da regra de destino (chat proprio, ou
-    # chat global; e o topico que so cai para o global junto com o chat), e
-    # por isso e ela quem responde.
-    #
-    # Import local, e nao no topo, para nao arriscar ciclo com `app.telegram`.
-    # Mesmo padrao dos `from app.telegram import enqueue_alert` locais abaixo.
+    # Ask the router, not `search.chat_id`: an empty chat_id is normal (global
+    # chat, per-search topic). Local import avoids a cycle with app.telegram.
     from app.telegram import resolve_route
 
     if not resolve_route(session, search)[0]:
@@ -370,31 +288,20 @@ def motivo_do_silencio(session, listing: Listing, search: Search, analysis: Anal
 
 
 def should_notify(session, listing: Listing, search: Search, analysis: Analysis) -> bool:
-    """True quando `motivo_do_silencio` nao acha motivo para calar."""
+    """True when `motivo_do_silencio` finds no reason to stay silent."""
     return motivo_do_silencio(session, listing, search, analysis) is None
 
 
 def _price_drop_action(
     status: str | None, drop_pct: float, realert_pct: float, discarded_manual: bool
 ) -> str:
-    """O que fazer com a linha de Notification do par (anuncio, busca) quando
-    o preco cai. Porte de reaberturas.py:_price_drop_action da OLX (T1.16).
+    """What to do with the pair's Notification when the price drops.
 
-    - descarte manual -> "skip", SEMPRE: e veredito humano e final (o dono
-      clicou em descartar), e nenhuma queda de preco o revoga, nem quando o
-      par nunca tinha sido notificado.
-    - status None (o par nunca teve linha) -> "enqueue": segue o caminho
-      normal de notificacao, sem exigir limiar nenhum de queda (quem nunca
-      viu o anuncio nao precisa de uma queda GRANDE para ve-lo agora, so de
-      nota suficiente).
-    - "failed" -> "reopen": a falha foi de ENVIO, nao decisao sobre o
-      anuncio, e por isso reabre mesmo com queda pequena.
-    - "sent" com queda >= `realert_pct` (o `Search.price_drop_pct` daquela
-      busca) -> "realert": quem ja recebeu o anuncio ve o preco novo, com o
-      cabecalho de queda.
-    - qualquer outro caso (linha pendente, ou queda pequena em cima de um
-      envio ja feito) -> "skip": a repontuacao de graca ja aconteceu antes
-      desta funcao ser chamada, so a mensagem fica de fora.
+    - manually discarded: "skip", always;
+    - never notified (status None): "enqueue", no drop threshold needed;
+    - "failed": "reopen", the failure was in sending;
+    - "sent" and drop >= the search's `price_drop_pct`: "realert";
+    - anything else: "skip".
     """
     if discarded_manual:
         return "skip"
@@ -408,20 +315,10 @@ def _price_drop_action(
 
 
 def _queda_do_par(notif: Notification | None, listing: Listing, drop_global: float) -> float:
-    """Quanto o preco caiu DESDE O ULTIMO ENVIO daquele par (anuncio, busca).
+    """Price drop since the last message sent for this (listing, search) pair.
 
-    A regua tinha de ser essa e nao era: medida contra o preco imediatamente
-    anterior, a rebaixa gradual (-6%, -6%, -6%, um comportamento comum de
-    vendedor) acumula -17% sobre o preco que o dono viu e nunca cruza os 10% em
-    passo nenhum. Quem ja recebeu o anuncio a 100 quer saber quanto ele caiu
-    desde os 100, nao desde ontem.
-
-    A regua vale nos dois sentidos: o vendedor que subiu para 200 e depois
-    "baixou" para 150 nao gera realerta para quem viu 100, porque a conta do
-    par da negativa.
-
-    Sem linha enviada (par nunca notificado, ou pendente/falho) fica a queda
-    global, que e a regua que aqueles estados usam.
+    Measured from what the user last saw, so gradual cuts add up. Without a
+    sent message, falls back to the global drop.
     """
     if notif is None or notif.status != "sent" or not notif.price_at:
         return drop_global
@@ -450,7 +347,7 @@ def _ultima_concluida(session, listing_id):
 def prepare_price_drop(
     session, cfg: Config, listing: Listing, previous_price: float | None
 ) -> PriceDropWork | None:
-    """Registra trabalho sem rede; sem retrato, a coleta pode pedir extracao."""
+    """Record the work without network; with no extraction yet, request one."""
     if (
         not previous_price
         or listing.price >= previous_price
@@ -464,7 +361,7 @@ def _candidaturas_da_queda(session, listing, analysis, previous_price):
     drop_pct = 100 * (previous_price - listing.price) / previous_price
     candidatos = []
     for search in buscas_vinculadas(session, listing.id):
-        if not search.notify_enabled:  # sensor nunca realerta (T1.15)
+        if not search.notify_enabled:  # sensor searches never realert
             continue
         notif = (
             session.execute(
@@ -507,14 +404,14 @@ def _repontuar_queda(sf, cfg, work, pontuar):
 def finish_price_drops(
     sf, cfg: Config, works: list[PriceDropWork], *, enqueue=None, pontuar=None
 ) -> int:
-    """Repontua, fecha a sessao e reavalia cada par antes de avisar."""
+    """Rescore, close the session and re-check each pair before notifying."""
     if enqueue is None:
         from app.telegram import enqueue_alert as enqueue
     if pontuar is None:
         pontuar = score_analysis
     count = 0
-    # Uma pagina pode repetir o mesmo anuncio. O primeiro preco anterior e
-    # a origem da queda; cada par so e enfileirado uma vez.
+    # A page may repeat a listing: the first old price is the origin of the
+    # drop, and each pair is queued once.
     por_anuncio = {}
     for work in works:
         por_anuncio.setdefault(work.listing_id, work)
@@ -551,10 +448,10 @@ def finish_price_drops(
 def handle_price_drop(
     session, cfg: Config, listing: Listing, prev_price: float, enqueue=None, pontuar=None
 ) -> int | None:
-    """Adaptador legado: persiste e fecha a coleta antes de repontuar.
+    """Legacy adapter: persist and close before rescoring.
 
-    Chamadores que acumulam anuncios devem usar prepare/finish_price_drops.
-    Sem retrato pronto continua devolvendo None, para pedir extracao.
+    Batch callers should use prepare/finish_price_drops. Returns None when
+    there is no extraction yet.
     """
     work = prepare_price_drop(session, cfg, listing, prev_price)
     if work is None:
@@ -566,19 +463,10 @@ def handle_price_drop(
 
 
 def notificar_vinculo_novo(sf, listing_id: str, search_id: int, enqueue=None) -> bool:
-    """Aplica uma busca nova ao retrato existente, sem repetir a extracao.
-
-    A extracao e por anuncio e ja aconteceu na busca que o viu primeiro.
-
-    O filtro `Analysis.score.is_not(None)` saiu daqui: ele era um portao
-    escondido dentro de uma consulta, e desde a spec dos alvos de compra
-    "sem nota" nao e mais sinonimo de "cala". Quem decide e o `should_notify`
-    logo abaixo, que e o unico lugar onde a decisao deve morar.
-    """
+    """Apply a new search to an existing extraction, without calling the LLM."""
     if enqueue is None:
         from app.telegram import enqueue_alert as enqueue
-    # Para esta busca o anuncio e novidade, qualquer que tenha sido o gatilho da
-    # analise que a outra busca ja pagou.
+    # The listing is new to this search, whatever triggered the analysis.
     with sf() as session:
         analysis = _ultima_concluida(session, listing_id)
         listing = session.get(Listing, listing_id)
@@ -587,7 +475,7 @@ def notificar_vinculo_novo(sf, listing_id: str, search_id: int, enqueue=None) ->
             return False
         motivo = motivo_do_silencio(session, listing, search, analysis)
         if motivo is not None:
-            # Sem este commit a linha do silencio se perderia ao fechar a sessao.
+            # Without this commit the silence record would be lost.
             registrar_silencio(session, listing, search, analysis, motivo)
             session.commit()
             return False
@@ -597,12 +485,10 @@ def notificar_vinculo_novo(sf, listing_id: str, search_id: int, enqueue=None) ->
 
 
 def reavaliar_anuncio(sf, listing_id: str, enqueue=None) -> int:
-    """Reserva que caiu, ou anuncio que voltou do gone com retrato.
+    """Re-check after a reservation drops or a gone listing returns.
 
-    O portao calou na hora da analise por um estado que depois mudou, e nada
-    voltava a pergunta. Reaplica o `should_notify` em toda busca vinculada.
-    Par que ja tem alerta vivo ou enviado fica de fora: aqui o gatilho e a
-    mudanca de estado, nao um fato novo que justifique falar de novo.
+    Pairs with a pending or sent alert are skipped: a state change alone does
+    not justify a second message.
     """
     if enqueue is None:
         from app.telegram import enqueue_alert as enqueue
@@ -637,13 +523,9 @@ def reavaliar_anuncio(sf, listing_id: str, enqueue=None) -> int:
 
 
 def veredito_em_sql(analise):
-    """Condicao SQL: esta linha de `analise` e um veredito que a volta ao ar
-    nao apaga (o retrato, a recusa da IA ou um corte pelo titulo).
+    """SQL condition: `analise` is a verdict that returning online does not erase.
 
-    Fonte unica para as varreduras (`sweeps._tem_veredito`, que decide se o
-    anuncio volta a fila) e para a fila (`_fechar_repeticoes`, que fecha a
-    repeticao que ja estava nela). Recebe a entidade (ou um `aliased`) para
-    poder ser usada numa subconsulta sobre a propria tabela.
+    Shared by sweeps and the queue. Takes the entity or an alias for subqueries.
     """
     return or_(
         analise.status == "done",
@@ -661,13 +543,10 @@ MOTIVO_REPETICAO = "pulado: anuncio ja tinha veredito"
 
 
 def _fechar_repeticoes(session, heartbeat=None) -> int:
-    """Fecha sem IA a pendente de anuncio que JA tem veredito.
+    """Close, without the LLM, pending analyses of listings that already have a verdict.
 
-    O codigo novo nao cria mais essa repeticao (`sweeps._tem_veredito`), mas a
-    fila de producao chegou a 3.213 pendentes assim em 23/11/2026, cerca de
-    tres dias de cota gastos para ouvir de novo "nao e o produto". A unica
-    reabertura legitima, o titulo novo depois de uma recusa, leva a marca
-    `VEREDITO_TITULO_NOVO` e passa.
+    The one legitimate reopening, a new title after a refusal, is marked
+    `VEREDITO_TITULO_NOVO` and passes.
     """
     anterior = aliased(Analysis)
     pendentes = (
@@ -695,7 +574,7 @@ def _fechar_repeticoes(session, heartbeat=None) -> int:
 
 
 def _fechar_sem_ia(session, motivo: str, heartbeat=None) -> int:
-    """Anuncio descartado ou fora do ar sai da fila sem gastar requisicao."""
+    """Discarded or gone listings leave the queue without spending a request."""
     pendentes = (
         session.execute(
             select(Analysis)
@@ -718,12 +597,7 @@ def _fechar_sem_ia(session, motivo: str, heartbeat=None) -> int:
 
 
 def _lotes(analises: list[Analysis], tamanho: int) -> list[list[str]]:
-    """Os ids do ciclo, agrupados por perfil e fatiados no tamanho do lote.
-
-    Um lote pertence a UM perfil, sempre: o prompt carrega as regras e o schema
-    daquele produto, e misturar perfis significaria mandar as regras de MacBook
-    junto com um anuncio de oculos.
-    """
+    """Ids grouped by profile and chunked: the prompt carries one profile's rules."""
     por_perfil: dict[str | None, list[str]] = {}
     for analysis in analises:
         por_perfil.setdefault(analysis.profile_key, []).append(analysis.listing_id)
@@ -735,13 +609,12 @@ def _lotes(analises: list[Analysis], tamanho: int) -> list[list[str]]:
 
 
 def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar, heartbeat=None) -> None:
-    """Pontua e notifica o que o lote acabou de extrair."""
+    """Score and notify what the batch just extracted."""
     ids = sorted(set(ids))
     for analysis_id in ids:
         if heartbeat is not None:
             heartbeat()
-        # A estatistica consulta o banco, mas nenhuma transacao de escrita
-        # atravessa a pontuacao do proximo anuncio.
+        # No write transaction spans the scoring of the next listing.
         with sf() as s:
             analysis = s.get(Analysis, analysis_id)
             if analysis is None or analysis.status != "done":
@@ -789,31 +662,12 @@ def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar, heartbeat=None)
 def repontuar_pendentes(
     sf, cfg: Config, limite: int = REPONTUACAO_POR_CICLO, enqueue=None, pontuar=None, heartbeat=None
 ) -> int:
-    """Acorda a "espera por comparaveis" quando a base cresce (T1.22, F7).
+    """Rescore analyses still waiting for comparables, as the sample grows.
 
-    `compute_reference` promete que a analise sem amostra suficiente ESPERA
-    ("eles estao vindo", `ref_kind="none"`), mas nada re-executava a
-    pontuacao: `rescore` nao tinha chamador e `score_analysis` so roda na
-    extracao e na queda de preco. Na pratica, os primeiros anuncios de TODA
-    variante nova, e o acervo inteiro das primeiras semanas de producao,
-    ficavam com `score=None` para sempre, salvo se o proprio preco caisse. O
-    contador do painel ("2 de 5") existia; a espera e que nunca terminava.
-
-    Barato por construcao: a repontuacao e PURA (sem rede, sem IA), entao o que
-    este passo custa e consulta de banco. O `carona` entra junto com o `none`
-    porque uma busca nova criada depois muda a resposta dos dois.
-
-    TETO por ciclo e ordem por `scored_at` ASC: o ciclo do worker roda a cada
-    5 s e nao pode virar uma varredura do acervo inteiro. Como cada passagem
-    reescreve `scored_at`, o rodizio cobre todo o backlog. Sem nota, cada
-    analise espera seis horas antes de tentar novamente.
-
-    O ramo por VERSAO existe porque `ref_kind="ambiguous"` (o anuncio que o
-    catalogo da epoca nao soube identificar) nunca era alcancado pelos dois
-    outros valores, e e justamente ele que uma abertura de escopo re-deriva —
-    foi o caso do iPhone 12 Pro. E limitado por construcao: `score_analysis`
-    grava `SCORE_VERSION` em TODOS os seus caminhos de saida, entao cada
-    aumento de versao custa UMA passagem pelo acervo afetado e depois cala.
+    Pure database work. `carona` is included with `none` because a new search
+    changes both answers. Capped per cycle, oldest `scored_at` first; without a
+    score each analysis waits six hours. The version branch re-derives old
+    results (including `ambiguous`) once after a SCORE_VERSION bump.
     """
     if enqueue is None:
         from app.telegram import enqueue_alert as enqueue
@@ -821,9 +675,8 @@ def repontuar_pendentes(
         pontuar = rescore
     cutoff = utcnow() - REPONTUACAO_COOLDOWN
     with sf() as s:
-        # Tres consultas disjuntas em vez de um OR so: com o OR o SQLite lia
-        # TODAS as analises `done` a cada volta (~5 s). Cada ramo anda no
-        # `ix_analyses_repontuacao`. A ordem vale dentro de cada ramo.
+        # Three disjoint queries instead of one OR, which made SQLite read every
+        # done analysis. Each uses `ix_analyses_repontuacao`.
         ramos = (
             (Analysis.score_version.is_(None),),
             (Analysis.score_version < SCORE_VERSION,),
@@ -850,10 +703,8 @@ def repontuar_pendentes(
             )
     if not ids:
         return 0
-    # O MESMO funil da extracao: pontua e so entao notifica. Uma nota que nasce
-    # aqui tem de valer exatamente o que vale uma que nasce no lote.
-    # Com heartbeat, como a fila de IA: sem ele, 50 repontuacoes lentas
-    # somadas passavam dos 600 s do watchdog (ciclo de reinicios de 11/2026).
+    # Same path as extraction, with heartbeat so slow rescores do not trip the
+    # watchdog.
     _resolver(sf, cfg, ids, enqueue, pontuar, heartbeat=heartbeat)
     return len(ids)
 
@@ -861,12 +712,9 @@ def repontuar_pendentes(
 def process_pending(
     sf, pool, cfg: Config, limit: int = 10, enqueue=None, pontuar=None, heartbeat=None
 ) -> int:
-    """Um ciclo da fila de IA. `limit` e o teto de ANUNCIOS, arredondado para
-    cima em lotes inteiros (`cfg.ai_batch_size`): o que o ciclo paga e
-    `ceil(limit / lote)` requisicoes, cada uma com um lote cheio quando ha fila.
+    """One AI queue cycle. `limit` caps listings, rounded up to whole batches.
 
-    Devolve quantas analises sairam de `pending` (extraidas, recusadas ou
-    fechadas sem IA).
+    Returns how many analyses left `pending` (extracted, refused or closed).
     """
     if enqueue is None:
         from app.telegram import enqueue_alert as enqueue
@@ -878,16 +726,13 @@ def process_pending(
         escolhidas = fila_por_perfil(
             s,
             _fila_pendente(),
-            # Mais recente primeiro: oferta boa some em minutos, e o anuncio
-            # novo nao pode esperar atras de um acumulado (22/11/2026: 1.910
-            # pendentes antigos na frente de tudo). Quem ja falhou vai para o
-            # fim, como antes.
+            # Newest first: good offers vanish in minutes. Failed ones go last.
             [Analysis.attempts, Analysis.created_at.desc(), Analysis.id.desc()],
             limit,
             lote=max(1, cfg.ai_batch_size),
         )
-        # Guarda os IDs exatos escolhidos antes da extracao. Reconsultar por
-        # anuncio depois incluiria analises irmas ja concluidas fora do limite.
+        # Keep the exact ids chosen; re-querying by listing would include
+        # sibling analyses beyond the limit.
         lotes = [
             (ids, [a.id for a in escolhidas if a.listing_id in ids])
             for ids in _lotes(escolhidas, cfg.ai_batch_size)
@@ -899,8 +744,7 @@ def process_pending(
         try:
             feitos += extract_batch(sf, pool, cfg, anuncios, heartbeat=heartbeat)
         except AllProvidersExhausted:
-            # Ninguem atendeu: a fila fica intacta, sem tentativa queimada, e o
-            # proximo ciclo remonta o mesmo lote quando a cota renovar.
+            # Nobody answered: leave the queue intact, no attempt spent.
             break
         _resolver(sf, cfg, analysis_ids, enqueue, pontuar, heartbeat=heartbeat)
     return feitos

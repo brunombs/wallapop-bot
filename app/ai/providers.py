@@ -1,8 +1,6 @@
-"""Cadeias de modelos gratuitos do Gemini com cotas persistidas.
+"""Free Gemini model chains with daily quotas persisted in the database.
 
-O Groq saiu em 25/11/2026: era a reserva da analise e devolvia 39% das
-respostas fora do formato, queimando a tentativa do anuncio (dados de `ai_uso`).
-Quando todo o Gemini falha, o lote volta para a fila sem tentativa gasta.
+When every model fails, the batch returns to the queue without spending an attempt.
 """
 
 from __future__ import annotations
@@ -32,32 +30,27 @@ GEMINI_URL = (
 
 logger = logging.getLogger(__name__)
 
-# Em 03/09/2026, 60s e valor de arbitrio, nao uma medicao. A frequencia real
-# do castigo e desconhecida: _disabled_until vive na memoria do processo,
-# zera a cada restart e nao houve uma linha de 429 nos logs das ultimas 24h.
+# Arbitrary default, not measured.
 _BACKOFF_PADRAO_S = 60.0
 _BACKOFF_MIN_S = 1.0
 
-# Chave revogada ou invalida nao merece retentativa apressada; por isso o teto
-# de 900s para 401/403 e maior e proposital.
+# A revoked or invalid key does not deserve a quick retry.
 _BACKOFF_AUTENTICACAO_S = 900.0
 
-# Modelo sobrecarregado (503, 500, timeout) dobra o recuo a cada falha seguida:
-# o Google cobra essas chamadas do limite diario, entao insistir de minuto em
-# minuto gasta cota a toa. O teto e curto porque anuncio parado atrasa alerta.
+# Overload (5xx, timeout) doubles the backoff on each consecutive failure:
+# Google still charges these calls against the daily quota. The cap is short
+# because a stalled listing delays its alert.
 _SOBRECARGA = {"http_500", "http_503", "timeout"}
 _BACKOFF_SOBRECARGA_MAX_S = 300.0
 
-# cada provedor zera a cota diaria a meia-noite do seu proprio fuso, nao no
-# fuso de quem opera o bot (Madri): usar o dia de Madri aqui faria a cota
-# resetar cedo ou tarde demais, dependendo da epoca do ano
+# Each provider resets its daily quota at midnight in its own timezone.
 _FUSO_DA_COTA = {
     "gemini": ZoneInfo("America/Los_Angeles"),
 }
 
 
 def dia_da_cota(provider: str, agora: datetime | None = None) -> str:
-    """Dia (YYYY-MM-DD) vigente no fuso em que a cota do provedor reseta."""
+    """Current quota day (YYYY-MM-DD) in the provider's reset timezone."""
     if agora is None:
         agora = datetime.now(UTC)
     elif agora.tzinfo is None:
@@ -71,32 +64,28 @@ class ProviderError(Exception):
 
 
 class AllProvidersExhausted(ProviderError):
-    """Ninguem atendeu, com a causa de cada modelo da cadeia.
-
-    Sem as causas, chave invalida e cota esgotada chegam iguais em quem chama:
-    o botao de teste do painel dizia "a cota de hoje acabou" para uma chave
-    errada, que e justamente o erro mais provavel daquela tela.
+    """No model answered. Carries the cause per model, so an invalid key is
+    not reported as an exhausted quota.
     """
 
     def __init__(self, message: str = "", motivos: dict | None = None):
         super().__init__(message or "nenhum modelo de IA disponivel agora")
-        # modelo -> (causa, detalhe); causa e "cota" ou "provedor"
+        # model -> (cause, detail); cause is "cota" or "provedor"
         self.motivos: dict[str, tuple[str, str]] = dict(motivos or {})
 
     @property
     def falhas_de_provedor(self) -> dict[str, str]:
-        """Modelos que falharam por erro do provedor (chave, rede, 5xx)."""
+        """Models that failed due to a provider error (key, network, 5xx)."""
         return {
             modelo: detalhe for modelo, (causa, detalhe) in self.motivos.items() if causa != "cota"
         }
 
 
 class MalformedResponse(ProviderError):
-    """Resposta paga que nao serve.
+    """A paid response that is unusable.
 
-    `motivo` e a chave do contador (`ai_uso.resultado`): "malformada" (sem JSON
-    valido ou fora do schema), "cortada" (finishReason=MAX_TOKENS) ou
-    "sem_texto" (SAFETY, RECITATION...). `uso` sao os tokens que ela custou.
+    `motivo` is the usage counter key: "malformada" (invalid JSON or schema),
+    "cortada" (MAX_TOKENS) or "sem_texto" (SAFETY, RECITATION...).
     """
 
     def __init__(
@@ -113,11 +102,10 @@ class _QuotaExceeded(Exception):
 
 
 class _Transient(Exception):
-    """Falha que tira o modelo de cena por um tempo (recuo em memoria).
+    """Failure that sidelines the model for a while (in-memory backoff).
 
-    `motivo` e a chave do contador: "timeout", "rede", "http_429_minuto" ou
-    "http_<status>". A mensagem leva a frase curta do provedor, porque "HTTP
-    503" sozinho nao separa sobrecarga de modelo desligado.
+    The message keeps the provider's short text: "HTTP 503" alone does not
+    distinguish overload from a disabled model.
     """
 
     def __init__(
@@ -136,13 +124,13 @@ class _Transient(Exception):
         self.motivo = motivo
 
 
-# Tamanho maximo do detalhe que vai para o log e para `ai_uso`.
+# Max detail length stored in logs and `ai_uso`.
 _DETALHE_MAX = 160
 _CHAVE_NA_URL_RE = re.compile(r"key=[^&\s'\"]+")
 
 
 def _limpar_detalhe(texto, segredos=()) -> str:
-    """Uma linha curta, sem chave de API (a do Gemini vai na URL)."""
+    """One short line, without the API key (Gemini puts it in the URL)."""
     limpo = _CHAVE_NA_URL_RE.sub("key=***", " ".join(str(texto or "").split()))
     for segredo in segredos:
         if segredo:
@@ -151,10 +139,10 @@ def _limpar_detalhe(texto, segredos=()) -> str:
 
 
 def _mensagem_do_provedor(resp) -> str:
-    """A frase curta de erro do provedor (`error.message`)."""
+    """Provider's short error message (`error.message`)."""
     try:
         dados = resp.json()
-    except Exception:  # noqa: BLE001 - corpo de erro pode ser qualquer coisa
+    except Exception:  # noqa: BLE001 - error body can be anything
         dados = None
     mensagem = ""
     if isinstance(dados, dict):
@@ -169,8 +157,7 @@ def _mensagem_do_provedor(resp) -> str:
 
 
 def _erro_de_rede(exc: Exception) -> _Transient:
-    # So o NOME da excecao: o texto do httpx pode trazer a URL, e a URL do
-    # Gemini traz a chave.
+    # Exception name only: httpx messages may include the URL, which holds the key.
     motivo = "timeout" if isinstance(exc, httpx.TimeoutException) else "rede"
     return _Transient(f"rede: {type(exc).__name__}", motivo=motivo)
 
@@ -194,7 +181,7 @@ def _gravar_uso(
     detalhe: str | None,
     anuncios: int = 0,
 ) -> None:
-    """Soma uma chamada em `ai_uso` (upsert atomico: worker e painel gravam)."""
+    """Add one call to `ai_uso` (atomic upsert; worker and panel both write)."""
     uso = uso or {}
     agora = utcnow()
     stmt = sqlite_insert(AiUso).values(
@@ -235,9 +222,9 @@ def _gravar_uso(
 
 
 def uso_de_ia_hoje(session, provedores: dict[str, str]) -> dict[str, dict]:
-    """Resultado de hoje por modelo (todas as cadeias somadas).
+    """Today's results per model across all chains.
 
-    `provedores` e modelo -> provedor, para cada modelo ler o SEU dia de cota.
+    `provedores` maps model -> provider, so each model uses its own quota day.
     """
     saida: dict[str, dict] = {}
     for modelo, provedor in provedores.items():
@@ -292,21 +279,19 @@ class ModelSpec:
     interval_s: float
     provider: str = "gemini"
     chain_id: str = field(default="default", compare=False)
-    # nivel de raciocinio (`thinkingLevel` do Gemini); None = padrao do modelo
+    # Gemini `thinkingLevel`; None = model default
     pensamento: str | None = field(default=None, compare=False)
 
 
-# Os niveis que o Gemini aceita em `thinkingLevel` (o substituto do
-# `thinking_budget`, aviso do Google de 10/2026).
+# Values Gemini accepts for `thinkingLevel`.
 NIVEIS_DE_PENSAMENTO = ("minimal", "low", "medium", "high")
 
 
 def parse_chain(raw: str, provider: str = "gemini", chain_id: str = "default") -> list[ModelSpec]:
-    """`modelo:rpd:intervalo[:nivel]`, separados por virgula.
+    """Parse `model:rpd:interval[:level]`, comma separated.
 
-    O quarto campo e o nivel de raciocinio. Numero ali e o formato da OLX (o
-    lote) e e ignorado; texto fora de `NIVEIS_DE_PENSAMENTO` e erro, para um
-    erro de digitacao no painel nao virar "sem nivel" calado.
+    A numeric fourth field is a legacy format and ignored; unknown text is an
+    error so a typo in the panel does not silently mean "no level".
     """
     specs: list[ModelSpec] = []
     for part in raw.split(","):
@@ -393,11 +378,9 @@ def _tempo_de_recuo(exc: _Transient) -> tuple[float, str]:
 
 
 def _valores_json(text: str) -> list:
-    """Todos os valores JSON completos do texto, na ordem, pulando o resto.
+    """Every complete JSON value in the text, in order, skipping anything else.
 
-    Le valor a valor (`raw_decode`), a partir de cada `{` ou `[`: o que vem
-    antes, entre e depois (cerca de codigo, frase, lixo) fica de fora. Um
-    delimitador que nao abre JSON valido e pulado e a busca segue dele.
+    Decodes from each `{` or `[`; delimiters that do not start valid JSON are skipped.
     """
     decoder = json.JSONDecoder()
     valores: list = []
@@ -416,16 +399,11 @@ def _valores_json(text: str) -> list:
 
 
 def _extract_json(text: str):
-    """O objeto OU a lista JSON do texto, mesmo com cerca de codigo.
+    """The JSON object or array in the text, even inside a code fence.
 
-    A lista existe porque a extracao em lote pede um array de objetos, um por
-    anuncio. Vale o valor que comeca PRIMEIRO: procurar `{` antes de `[` faria
-    um array de objetos ser lido como o primeiro objeto dele, ou seja, o lote
-    inteiro viraria um anuncio so, calado.
-
-    Varios OBJETOS seguidos sao um por anuncio (o Gemma responde assim, um por
-    linha) e viram a lista. Antes, `json.loads` do texto inteiro parava em
-    "Extra data". Qualquer outra sobra depois do primeiro valor e ignorada.
+    Whichever value starts first wins, so an array of objects is not read as
+    its first object. Several consecutive objects (one per line, as Gemma
+    answers) become a list.
     """
     valores = _valores_json(text)
     if not valores:
@@ -435,18 +413,15 @@ def _extract_json(text: str):
     return valores[0]
 
 
-# As chaves com que um modelo sem `responseSchema` costuma embrulhar a lista
-# que se pediu. A ordem e a da OLX (medida em producao la).
+# Keys a model without `responseSchema` commonly wraps the requested list in.
 _CHAVES_DE_EMBRULHO = ("items", "results", "data", "anuncios", "ads")
 
 
 def _desembrulhar(parsed):
-    """A lista pedida, esteja ela nua ou dentro de um objeto.
+    """The requested list, bare or wrapped in an object.
 
-    Objeto SEM nenhuma chave conhecida nao e "nenhum anuncio", e a diferenca
-    custa caro: devolver `[]` aqui faria quem chama tratar o lote como omitido
-    inteiro e queimar a tentativa dos N anuncios de uma vez, empurrando todos
-    para `failed` em tres ciclos. Levantar deixa o lote voltar para a fila.
+    An object with no known key raises instead of returning [], so the batch
+    goes back to the queue rather than burning an attempt for every listing.
     """
     if isinstance(parsed, list):
         return parsed
@@ -459,13 +434,10 @@ def _desembrulhar(parsed):
 
 
 def _validar_schema(valor, schema: dict, caminho: str = "$") -> None:
-    """Valida o subconjunto de JSON Schema usado pelos contratos do projeto.
+    """Validate the JSON Schema subset used by the project's contracts.
 
-    O schema enviado ao Gemini ajuda a guiar o modelo, mas nao substitui a
-    validacao local: o modelo pode ignorar o schema e devolver um payload
-    incompleto. Sem esta conferencia, um
-    campo obrigatorio ausente chega ao dominio como `None`; em `is_target`, por
-    exemplo, isso virava `False` e recusava o anuncio silenciosamente.
+    The model may ignore `responseSchema`; a missing required field would
+    otherwise reach the domain as None (e.g. `is_target` becoming False).
     """
     tipo = schema.get("type")
     tipos_python = {
@@ -496,12 +468,10 @@ def _validar_schema(valor, schema: dict, caminho: str = "$") -> None:
             _validar_schema(item, schema["items"], f"{caminho}[{indice}]")
 
 
-# Uma trava por MODELO, do processo inteiro (e nao do pool): a IA e chamada de
-# threads diferentes (o laco de IA e o teste do painel), e o pool
-# e reconstruido quando a chave muda no painel. Sem ela, duas threads liam
-# `_last_call` juntas e saiam juntas (intervalo violado, 429 do provedor), e a
-# conta da cota (`ProviderState.used`: ler, somar, gravar) perdia chamada.
-# RLock porque `_count` tambem trava sozinho e e chamado de dentro do trecho.
+# One lock per model for the whole process, not per pool: the LLM is called
+# from several threads and the pool is rebuilt when the key changes. Without
+# it, two threads could break the call interval and lose quota counts.
+# RLock because `_count` also takes it and is called inside the section.
 _TRAVAS_POR_MODELO: dict[str, threading.RLock] = {}
 _TRAVA_DAS_TRAVAS = threading.Lock()
 
@@ -523,12 +493,12 @@ class ProviderPool:
         self._wall_clock = wall_clock or (lambda: datetime.now(UTC))
         self._last_call: dict[str, float] = {}
         self._disabled_until: dict[tuple[str, str], float] = {}
-        # falhas de sobrecarga seguidas, para o recuo crescer
+        # consecutive overload failures, so the backoff grows
         self._seguidas: dict[tuple[str, str], int] = {}
 
     @property
     def cfg(self) -> Config:
-        """A config com que este pool foi montado (o worker compara a assinatura)."""
+        """The config this pool was built with (the worker compares signatures)."""
         return self._cfg
 
     def _client(self):
@@ -570,8 +540,7 @@ class ProviderPool:
         return state
 
     def _available(self, spec: ModelSpec) -> bool:
-        """So a cota do dia: o recuo em memoria e conferido por complete_json,
-        que precisa separar uma coisa da outra ao relatar a causa."""
+        """Daily quota only; the in-memory backoff is checked by complete_json."""
         with self._sf() as s:
             state = self._state_today(s, spec)
             available = state.used < spec.rpd
@@ -601,18 +570,13 @@ class ProviderPool:
         anuncios: int = 0,
         max_saida: int | None = None,
     ) -> tuple:
-        """Primeiro modelo da cadeia que responder JSON valido.
+        """First model in the chain that returns valid JSON.
 
-        `response_schema` e o schema JSON da resposta. Quem o aceita recebe a
-        trava de verdade (`responseSchema` do Gemini); quem nao aceita recebe a
-        mesma exigencia por instrucao no prompt, e a resposta e desembrulhada
-        aqui. Schema de array devolve `list`, e nao `dict`.
-
-        `rotulo` (o perfil) e `anuncios` (o tamanho do lote) so servem ao
-        contador `ai_uso`. `max_saida` e o teto de tokens da resposta.
+        Models that support it get `response_schema` as Gemini's
+        `responseSchema`; the rest get it through the prompt. An array schema
+        returns a list. `rotulo` and `anuncios` only feed the usage counter.
         """
-        # por que cada modelo ficou de fora, para quem chama poder distinguir
-        # "acabou a cota" de "o provedor recusou a chave"
+        # Why each model was skipped, so callers can tell quota from a bad key.
         motivos: dict[str, tuple[str, str]] = {}
         ultima_malformada: MalformedResponse | None = None
         espera_lista = (response_schema or {}).get("type") == "array"
@@ -624,16 +588,14 @@ class ProviderPool:
             if self._disabled_until.get(backoff_key, 0.0) > self._clock():
                 motivos[spec.name] = ("provedor", "em recuo por erro recente")
                 continue
-            # Conferir a cota, esperar o intervalo e contar e um trecho so por
-            # modelo; a chamada HTTP fica FORA da trava (ate 90 s), para a
-            # outra thread poder usar outro modelo nesse meio tempo.
+            # Quota check, interval wait and count happen under the lock; the
+            # HTTP call (up to 90 s) does not, so another thread can use another model.
             with _trava_do_modelo(spec.name):
                 if not self._available(spec):
                     motivos[spec.name] = ("cota", "cota do dia esgotada")
                     continue
                 self._respect_interval(spec)
-                # conta ANTES de chamar, e nao devolve em 503/timeout: o
-                # Google cobra essas chamadas do limite diario (medido)
+                # Count before calling: Google charges 503s and timeouts too.
                 self._count(spec)
             t0 = self._clock()
             try:
@@ -664,8 +626,7 @@ class ProviderPool:
                 motivos[spec.name] = ("provedor", str(exc) or "erro no provedor")
                 continue
             except MalformedResponse as exc:
-                # Corpo HTTP 200 sem o envelope esperado tambem e falha deste
-                # modelo, nao motivo para impedir os seguintes de responder.
+                # A 200 without the expected envelope only fails this model.
                 self._falhou(spec, exc.motivo, t0, str(exc), uso=exc.uso, **conta)
                 ultima_malformada = exc
                 motivos[spec.name] = ("provedor", str(exc))
@@ -677,8 +638,7 @@ class ProviderPool:
                 if response_schema is not None:
                     _validar_schema(resultado, response_schema)
             except ValueError as exc:
-                # O comeco da resposta vai junto: sem ele nao havia como saber
-                # o que o modelo devolveu (vai para o log e para `error`).
+                # Include the start of the response in the log and `error`.
                 inicio = " ".join(text.split())[:160]
                 ultima_malformada = MalformedResponse(
                     spec.name,
@@ -691,10 +651,9 @@ class ProviderPool:
                 continue
             self._anotar(spec, "ok", t0, uso=uso, **conta)
             return resultado, spec.name
-        # Preserva o contrato de quem chama: uma resposta paga mas invalida
-        # conta como `MalformedResponse` somente depois de o pool inteiro
-        # falhar. A extracao pode entao manter o item pendente e registrar a
-        # tentativa, sem confundir o caso com simples falta de cota.
+        # A paid but invalid response is reported only after the whole chain
+        # fails, so callers can keep the item pending instead of treating it
+        # as a quota problem.
         if ultima_malformada is not None:
             raise ultima_malformada
         raise AllProvidersExhausted("nenhum modelo de IA disponivel agora", motivos=motivos)
@@ -713,7 +672,7 @@ class ProviderPool:
         rotulo: str | None = None,
         anuncios: int = 0,
     ) -> None:
-        """Soma a chamada em `ai_uso`. Nunca derruba a chamada de IA."""
+        """Record the call in `ai_uso`. Never breaks the LLM call."""
         try:
             _gravar_uso(
                 self._sf,
@@ -726,7 +685,7 @@ class ProviderPool:
                 uso=uso,
                 detalhe=detalhe,
             )
-        except Exception as exc:  # noqa: BLE001 - contador e acessorio
+        except Exception as exc:  # noqa: BLE001 - counter is best effort
             logger.warning("Contador de uso de IA falhou (%s): %s", spec.name, type(exc).__name__)
 
     def _falhou(
@@ -741,7 +700,7 @@ class ProviderPool:
         rotulo: str | None = None,
         anuncios: int = 0,
     ) -> None:
-        """Uma linha de log por falha, com o motivo, e a soma no contador."""
+        """Log one line per failure, with its reason, and count it."""
         segundos = self._clock() - t0
         detalhe = _limpar_detalhe(detalhe, self._segredos())
         logger.warning(
@@ -767,18 +726,15 @@ class ProviderPool:
         text = f"{system}\n\n{user}" if is_gemma else user
         body: dict = {
             "contents": [{"role": "user", "parts": [{"text": text}]}],
-            # Sem `temperature`/`top_p`/`top_k`: desde o 3.6 Flash eles nao
-            # tem efeito, e o Google avisou (10/2026) que os proximos modelos
-            # devolvem erro com eles.
+            # No temperature/top_p/top_k: newer Gemini models reject them.
             "generationConfig": {"responseMimeType": "application/json"},
         }
         if spec.pensamento:
             body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": spec.pensamento}
-        # O raciocinio sai do mesmo teto: com nivel acima de `minimal` ele
-        # cortaria resposta boa.
+        # Thinking tokens share this cap, so only set it for minimal thinking.
         if max_saida and spec.pensamento in (None, "minimal"):
             body["generationConfig"]["maxOutputTokens"] = max_saida
-        # O Gemma nao tem instrucao de sistema: ela vai no proprio texto, acima.
+        # Gemma has no system instruction; it is prepended to the text above.
         if not is_gemma:
             body["system_instruction"] = {"parts": [{"text": system}]}
         if schema is not None:
@@ -800,8 +756,7 @@ class ProviderPool:
                 motivo="http_429_minuto",
             )
         if resp.status_code != 200:
-            # 400/401/403 entram aqui: a rotacao segue igual, mas o detalhe vai
-            # junto para o painel poder dizer "confira a chave" em vez de "cota"
+            # 400/401/403 land here; the detail lets the panel say "check the key".
             espera, origem = _dica_de_recuo(resp, self._wall_clock())
             raise _Transient(
                 _com_mensagem(f"HTTP {resp.status_code}", resp),
@@ -824,16 +779,15 @@ class ProviderPool:
                 spec.name, "resposta do Gemini sem texto", motivo="sem_texto", uso=uso
             ) from None
         uso["fim"] = fim
-        # TODAS as partes de texto, pulando as de raciocinio: no modelo que
-        # "pensa", a parte 0 e o pensamento e o JSON vem depois. Ler so
-        # `parts[0]` dava "sem JSON no texto" (a OLX ja tinha corrigido isto).
+        # Join all text parts except thoughts: in thinking models part 0 is the
+        # thought and the JSON comes later.
         texto = "".join(
             p["text"]
             for p in partes
             if isinstance(p, dict) and isinstance(p.get("text"), str) and not p.get("thought")
         )
         if fim == "MAX_TOKENS":
-            # Sem isto, o JSON cortado chegava como um "Expecting ','" generico.
+            # Otherwise truncated JSON shows up as a generic "Expecting ','".
             raise MalformedResponse(
                 spec.name,
                 f"{spec.name}: resposta cortada no limite de tokens "
@@ -865,17 +819,16 @@ def _uso_gemini(data) -> dict:
         "entrada": _inteiro(meta.get("promptTokenCount")),
         "saida": _inteiro(meta.get("candidatesTokenCount")),
         "pensamento": _inteiro(meta.get("thoughtsTokenCount")),
-        # parte de `entrada` que o Google serviu do cache implicito
+        # part of `entrada` served from Google's implicit cache
         "cache": _inteiro(meta.get("cachedContentTokenCount")),
     }
 
 
 def pool_efetivo(sf, cfg: Config | None = None, **kw) -> ProviderPool:
-    """Pool com a configuracao que vale: o painel por cima do `.env`.
+    """Pool built from the effective config (panel settings over `.env`).
 
-    Existe para que ninguem monte o pool com o `Config` cru do processo: quem
-    fizer isso continua batendo com a chave do arquivo depois de o dono ter
-    trocado a chave pela tela.
+    Building it from the raw process config would keep using an old key after
+    it was changed in the panel.
     """
     from app.config_dinamica import config_efetiva
 

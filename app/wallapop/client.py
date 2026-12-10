@@ -1,4 +1,4 @@
-"""Cliente da API interna do Wallapop. Toda chamada ao Wallapop passa por aqui."""
+"""Client for Wallapop's internal API. Every call to Wallapop goes through here."""
 
 from __future__ import annotations
 
@@ -10,22 +10,16 @@ from app.config import Config
 
 API_SEARCH = "https://api.wallapop.com/api/v3/search"
 API_ITEM = "https://api.wallapop.com/api/v3/items/{item_id}"
-# Perfil e contadores do vendedor. Sondados ao vivo em 03/09/2026: os dois
-# respondem 200 sem autenticacao, com os mesmos headers da busca. Sao a UNICA
-# fonte de `register_date` e de vendas concluidas — nem o item da busca nem o
-# detalhe trazem qualquer coisa sobre o vendedor alem do `user_id`.
-# `GET /api/v1/review.json/user/{id}/received`, citado na pesquisa de
-# 06/08/2026 (docs/pesquisa/2026-08-06-wallapop-api-antibot.md:62), esta MORTO:
-# devolve 404. Nao ressuscitar sem sondar de novo.
+# Seller profile and counters: no auth needed, same headers as search. They are
+# the only source of `register_date` and completed sales. The old
+# /api/v1/review.json/user/{id}/received endpoint returns 404.
 API_USER = "https://api.wallapop.com/api/v3/users/{user_id}"
 API_USER_STATS = "https://api.wallapop.com/api/v3/users/{user_id}/stats"
 _RETRY_WAITS = (0, 5, 15)
 
 
 def build_headers(device_id: str, mpid: str) -> dict[str, str]:
-    # Headers endurecidos com a identidade da sessao (deviceid/mpid), gerada
-    # uma vez por instancia de WallapopClient e mantida estavel enquanto o
-    # objeto existir (rotacao por sessao, nao por request).
+    # device_id/mpid are generated once per client and stay stable for its lifetime.
     return {
         "accept": "application/json, text/plain, */*",
         "accept-language": "es,es-ES;q=0.9",
@@ -40,8 +34,8 @@ def build_headers(device_id: str, mpid: str) -> dict[str, str]:
     }
 
 
-# Medido em 26/11/2026: duas baselines seguiram o `next_page` para esta secao e
-# coletaram ~27 mil acessorios cada, esgotando a cota de IA e o teto de paginas.
+# After the real results the API continues into "similar items"; following
+# next_page there collects tens of thousands of unrelated accessories.
 _SECAO_DOS_PARECIDOS = "similar_items_search_results"
 
 
@@ -58,22 +52,16 @@ class WallapopSchemaError(WallapopError):
 
 
 class WallapopNotFound(WallapopError):
-    """404: o recurso NAO EXISTE MAIS, e isso e resposta, nao falha.
+    """404: the resource no longer exists. An answer, not a failure.
 
-    Subclasse de WallapopError de proposito: `_fetch_detail_safe`
-    (app/sweeps.py) captura WallapopError e pula o anuncio, e um 404 de item
-    apagado tem de seguir sendo pulado como sempre foi. Quem quer distinguir
-    (o perfil do vendedor, para gravar "conta sumiu" em vez de "nao consegui")
-    captura a subclasse antes.
+    Subclasses WallapopError so generic handlers keep skipping deleted items;
+    callers that care (seller profile: "account gone") catch it first.
     """
 
 
 def _shipping_tri(shipping: dict | None) -> bool | None:
-    # Tres estados. "user_allows_shipping" e a escolha do vendedor e manda:
-    # na fixture real ha itens com "item_is_shippable" verdadeiro e o vendedor
-    # com envio desligado. "item_is_shippable" (capacidade da plataforma) so
-    # entra como reserva, e a ausencia dos dois vira desconhecido (None),
-    # nunca falso.
+    # Tri-state. The seller's choice (user_allows_shipping) wins over platform
+    # capability (item_is_shippable); neither present means unknown, not False.
     if not isinstance(shipping, dict):
         return None
     if "user_allows_shipping" in shipping:
@@ -84,12 +72,11 @@ def _shipping_tri(shipping: dict | None) -> bool | None:
 
 
 def atributos_de_veiculo(raw: dict[str, Any]) -> dict[str, Any]:
-    """Ano, km, portas e coordenadas de um anuncio de carro ou moto.
+    """Year, km, doors and coordinates of a car or motorbike listing.
 
-    Viram parte de `listings.attrs` porque `raw` e `detail_raw` sao zerados
-    pela faxina em poucos dias. Serve a busca (valor solto) e ao detalhe
-    (`{"value": ...}`); a busca nao traz `doors`. Item sem `year` nem `km` nao
-    e veiculo e nao ganha chave nenhuma.
+    Copied into `listings.attrs` because raw payloads are purged after a few
+    days. Accepts both search (bare value) and detail (`{"value": ...}`)
+    shapes. Items with neither year nor km are not vehicles and return {}.
     """
     tipo = raw.get("type_attributes") or {}
 
@@ -114,7 +101,7 @@ def atributos_de_veiculo(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def coordenadas(raw: dict[str, Any]) -> dict[str, float]:
-    """`{"lat", "lon"}` do anuncio, ou vazio. Servem a distancia no alerta."""
+    """`{"lat", "lon"}` of the listing, or empty."""
     local = raw.get("location") or {}
     lat, lon = local.get("latitude"), local.get("longitude")
     if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
@@ -149,20 +136,14 @@ def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
         "image_url": urls.get("medium") or urls.get("small"),
         "veiculo": atributos_de_veiculo(raw),
         "coordenadas": coordenadas(raw),
-        # O payload CRU segue junto para ser guardado: a normalizacao de hoje
-        # descarta campos que uma regra de amanha vai querer (taxonomia,
-        # contadores, bandeiras novas da API), e sem o cru so um re-scrape os
-        # traz de volta, ao preco do orcamento anti-ban.
+        # Keep the raw payload so future rules can use fields we drop today
+        # without re-scraping.
         "raw": raw,
     }
 
 
 def _extract_description(value: Any) -> str:
-    # No detalhe do item, a API real embrulha a descricao em
-    # {"original": "..."} (visto na fixture gravada), ao contrario do item
-    # de busca, onde description ja vem como string solta. "translated" nao
-    # foi observado, mas e tentado como fallback razoavel (mesmo padrao
-    # de campo com nome traduzido usado em outras APIs de i18n).
+    # Detail wraps it as {"original": ...}; search sends a plain string.
     if isinstance(value, str):
         return value
     if isinstance(value, dict):
@@ -186,10 +167,7 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
         return value.get("value") if isinstance(value, dict) else None
 
     counters = raw.get("counters") or {}
-    # O detalhe traz o preco embrulhado em {"cash": {...}}, formato diferente do
-    # item de busca. E a leitura mais nova que existe do preco, e e ela que a
-    # re-busca periodica de detalhe (T1.17) usa para corrigir o valor gravado.
-    # Ausente vira None, nunca zero: "nao veio" nao e "de graca".
+    # Detail wraps the price in {"cash": {...}}. Missing is None, never 0 (not free).
     preco = ((raw.get("price") or {}).get("cash") or {}).get("amount")
     try:
         preco = float(preco) if preco is not None else None
@@ -199,20 +177,8 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
     for key in ("brand", "model", "storage_capacity", "color", "condition"):
         if attr(key):
             attrs[key] = str(attr(key))
-    # O MENU DE ESTADO tem duas leituras, e as duas precisam sobreviver: `text`
-    # e o que a pessoa le ("Como nuevo", "Lo ha dado todo") e `value` e o que o
-    # codigo compara (`as_good_as_new`, `has_given_it_all`).
-    #
-    # Guardar so o texto deixava MORTA a unica porta que cruza a declaracao de
-    # DEFEITO do vendedor com a descricao (`declarou_defeito`, em
-    # app/products/base.py): nenhuma string de exibicao casa com o valor de
-    # maquina, entao a porta nunca abria e o anuncio que o proprio vendedor
-    # marcou como defeituoso seguia "excelente", com bonus na nota.
-    #
-    # Chave DEDICADA em vez de trocar o conteudo de `condition`: quem exibe
-    # (`listings.condition`, a linha de specs do painel) continua com a frase em
-    # espanhol, e quem decide passa a ter o valor fechado. Um so campo obrigaria
-    # a escolher entre um painel ilegivel e uma porta morta.
+    # `condition` keeps the display text ("Como nuevo"); `condition_value` keeps
+    # the machine value (`has_given_it_all`) that defect checks compare against.
     if valor_de_maquina("condition"):
         attrs["condition_value"] = str(valor_de_maquina("condition"))
     attrs.update(coordenadas(raw))
@@ -230,20 +196,14 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
         "price": preco,
         "views": views,
         "favorites": favorites,
-        # Mesma regra do item de busca, e aqui pesa mais: o detalhe e a
-        # requisicao cara, e `attrs` guarda so cinco chaves do
-        # `type_attributes` inteiro.
         "raw": raw,
     }
 
 
 def _contador(counters: Any, tipo: str) -> int | None:
-    """Le um contador da lista `counters` do /stats.
+    """Read a counter from /stats, which is a list of {"type", "value"}, not a dict.
 
-    A API entrega LISTA de {"type", "value"}, e nao objeto: `counters["sells"]`
-    levanta TypeError contra o payload real. Ausente devolve None, nunca zero —
-    "a API nao disse" e "nunca vendeu" sao coisas diferentes, e e justamente
-    sobre o zero que a regra do vendedor suspeito decide.
+    Missing returns None, never 0: the suspicious-seller rule decides on zero.
     """
     if not isinstance(counters, list):
         return None
@@ -264,9 +224,7 @@ def normalize_user_profile(raw: dict[str, Any]) -> dict[str, Any]:
         registro = None
     return {
         "id": str(raw["id"]),
-        # Milissegundos de epoch, mesmo formato do `created_at` do item. Fica
-        # CRU aqui e vira datetime em quem grava: normalizar fuso no cliente
-        # espalharia a regra de tempo por dois modulos.
+        # Epoch milliseconds; converted to datetime by the caller that stores it.
         "registrado_em_ms": registro,
         "tipo": raw.get("type"),
         "featured": bool(raw.get("featured")),
@@ -282,9 +240,7 @@ def normalize_user_stats(raw: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, ValueError):
         nota = None
     return {
-        # `sells` (vendas concluidas), e nao `publish` (anuncios publicados):
-        # golpista publica muito e vende zero, entao contar publicacao mediria
-        # exatamente o lado errado.
+        # Completed sales, not `publish`: scammers publish a lot and sell nothing.
         "vendas": _contador(counters, "sells"),
         "avaliacoes": _contador(counters, "reviews"),
         "denuncias": _contador(counters, "reports_received"),
@@ -301,11 +257,8 @@ class WallapopClient:
 
         self._cfg = cfg
         self._sleep = sleep
-        # A FILA UNICA do processo. Sem ela, cada cliente espacava por conta
-        # propria e a soma do worker com a previa do painel chegava no Wallapop
-        # mais rapido do que qualquer um dos dois sozinho. O `gate` injetado e o
-        # compartilhado (`app.state.gate`); o proprio so existe para o cliente
-        # avulso de um teste ou de um script.
+        # Process-wide request queue shared with the web panel; a private one
+        # is only for standalone clients (tests, scripts).
         self._gate = gate or RequestGate(cfg.request_delay_min, cfg.request_delay_max, sleep=sleep)
         device_id = str(uuid.uuid4())
         mpid = str(-(uuid.uuid4().int >> 65))
@@ -317,12 +270,11 @@ class WallapopClient:
         for wait in _RETRY_WAITS:
             if wait:
                 self._sleep(wait)
-            # Cada TENTATIVA pede a vez: uma retentativa e uma requisicao de
-            # verdade e conta no espacamento como qualquer outra.
+            # Retries are real requests and must be spaced too.
             self._gate.wait()
             try:
                 resp = self._session.get(url, params=params, headers=self._headers, timeout=30)
-            except Exception as exc:  # rede caiu, timeout, etc
+            except Exception as exc:  # network error, timeout
                 last_error = exc
                 continue
             if resp.status_code in (403, 429):
@@ -330,8 +282,7 @@ class WallapopClient:
             if resp.status_code >= 500:
                 last_error = WallapopError(f"HTTP {resp.status_code}")
                 continue
-            # 404 e definitivo: retentar so gastaria tres vezes o orcamento
-            # anti-ban para ouvir a mesma coisa.
+            # 404 is final; retrying would only burn the request budget.
             if resp.status_code == 404:
                 raise WallapopNotFound(f"HTTP 404 em {url}")
             if resp.status_code != 200:
@@ -354,8 +305,7 @@ class WallapopClient:
             raw_items = secao["payload"]["items"]
         except (KeyError, TypeError):
             raise WallapopSchemaError("busca sem data.section.payload.items") from None
-        # Acabados os resultados, vem os "parecidos": para quem varre, a busca
-        # terminou. So o nome conhecido corta; secao desconhecida segue.
+        # Only the known section name ends the search; unknown sections continue.
         if secao.get("type") == _SECAO_DOS_PARECIDOS:
             return [], None
         items = [normalize_search_item(item) for item in raw_items]

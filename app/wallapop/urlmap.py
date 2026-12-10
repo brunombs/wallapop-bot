@@ -1,8 +1,4 @@
-"""Converte a URL de busca do site em parametros da API interna.
-
-A varredura completa e a baseline removem time_filter: se ficasse, a busca
-so veria a ultima semana e marcaria como vendido tudo que e mais antigo.
-"""
+"""Translate a wallapop.com search URL into internal API parameters."""
 
 from __future__ import annotations
 
@@ -16,19 +12,16 @@ DEFAULT_LAT = "40.4168"
 DEFAULT_LON = "-3.7038"
 
 _DROP = {"filters_source"}
-# acima disto a API responde 400
+# The API answers 400 above this.
 RAIO_MAXIMO_KM = 2000
 
 logger = logging.getLogger(__name__)
 
 
 def centro(cfg: Config | None = None) -> tuple[str, str]:
-    """Centro regional da busca, com Madri como ultimo recurso.
+    """Regional search center, falling back to Madrid.
 
-    O `cfg` que chega aqui vem de `config_efetiva`, entao o centro salvo no
-    painel vence o do `.env`. Campo apagado cai para Madri, e nunca para vazio:
-    sem latitude e longitude o Wallapop devolve resultado torto, entao toda
-    requisicao precisa sair com as duas.
+    Never empty: without latitude and longitude the API returns skewed results.
     """
     lat = (getattr(cfg, "center_lat", "") or "").strip() or DEFAULT_LAT
     lon = (getattr(cfg, "center_lon", "") or "").strip() or DEFAULT_LON
@@ -57,8 +50,7 @@ def search_url_to_params(url: str, cfg: Config | None = None) -> dict[str, str]:
     for key, value in parse_qsl(parsed.query, keep_blank_values=False):
         if key not in _DROP:
             params[key] = value
-    # A API real so aceita category_id (singular); category_ids (plural) e
-    # ignorado em silencio, entao nunca pode ser enviado adiante.
+    # The API only honors category_id (singular); category_ids is silently ignored.
     category_ids = params.pop("category_ids", None)
     if category_ids is not None:
         first, _, rest = category_ids.partition(",")
@@ -69,14 +61,10 @@ def search_url_to_params(url: str, cfg: Config | None = None) -> dict[str, str]:
                 first,
             )
         params.setdefault("category_id", first)
-    # O `shipping=true` que o site poe na URL NAO filtra nada na API: medido
-    # ao vivo em 22/11/2026, 32 itens e 23 com envio, igual a sem filtro. O
-    # filtro de verdade e `is_shippable=true` (23 de 23). E e ele que diz se a
-    # busca exige envio (`Search.exige_envio`).
+    # The site's `shipping=true` filters nothing in the API; `is_shippable=true` does.
     if params.pop("shipping", "").lower() == "true":
         params["is_shippable"] = "true"
-    # `distance` (em metros) e ignorado em silencio pela API: so o
-    # `distance_in_km` filtra o raio. Quem vier em km vence.
+    # `distance` (meters) is silently ignored; only `distance_in_km` filters.
     metros = params.pop("distance", None)
     if metros is not None and "distance_in_km" not in params:
         km = _km(metros)
@@ -86,20 +74,18 @@ def search_url_to_params(url: str, cfg: Config | None = None) -> dict[str, str]:
         raise ValueError("a busca precisa ter palavras-chave ou categoria")
     params.setdefault("source", "search_box")
     lat, lon = centro(cfg)
-    # a lat/long colada na URL manda: quem escolheu outro ponto na tela do
-    # Wallapop quis aquele ponto, nao o centro geral do bot
+    # Coordinates pasted in the URL win over the bot's default center.
     params.setdefault("latitude", lat)
     params.setdefault("longitude", lon)
     return params
 
 
 def params_for_sweep(params: dict[str, str], incremental: bool) -> dict[str, str]:
+    """Full and baseline sweeps drop time_filter, or older listings would look sold."""
     result = dict(params)
     result["order_by"] = "newest"
     if incremental:
-        # incremental sempre forca "today", mesmo sobrescrevendo o que veio
-        # da URL colada (ex.: lastWeek); efeito colateral: com time_filter
-        # valido a pagina retorna cheia.
+        # Overrides whatever the pasted URL had (e.g. lastWeek).
         result["time_filter"] = "today"
     else:
         result.pop("time_filter", None)
