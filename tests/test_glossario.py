@@ -15,7 +15,7 @@ def test_chave_inexistente_quebra_em_vez_de_virar_icone_vazio():
 def test_icone_traz_o_texto_so_no_atributo():
     html = str(dica("baseline"))
     assert 'data-dica="' in html
-    # o "?" vem do CSS: o texto do elemento fica vazio e nao suja a pagina
+    # the "?" comes from CSS: the element text stays empty and does not clutter the page
     assert re.search(r">\s*</span>$", html)
 
 

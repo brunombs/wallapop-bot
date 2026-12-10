@@ -1,8 +1,9 @@
-"""Onda 9: o laco do Wallapop e o laco de IA andam sem esperar um pelo outro.
+"""The Wallapop loop and the AI loop run without waiting for each other.
 
-Cada teste reproduz um defeito que so existe com duas threads: contador que
-perde soma, intervalo do modelo violado, alerta duplicado que derruba o lote,
-watchdog cego para um laco parado e coleta presa atras da IA (ou o contrario).
+Each test reproduces a defect that only exists with two threads: a counter that
+loses increments, a violated model interval, a duplicate alert that breaks the
+batch, a watchdog blind to a stuck loop, and collection blocked behind the AI
+(or the reverse).
 """
 
 from __future__ import annotations
@@ -38,16 +39,16 @@ def _worker(sf, cfg, client=None, **kw):
 
 
 def _laco(worker):
-    """O laco de IA ja liberado, como depois da primeira volta do worker."""
+    """The AI loop already released, as after the worker's first pass."""
     worker.config_pronta.set()
     return LacoIA(worker, stop_event=worker.stop_event, intervalo_s=0.01)
 
 
-# ----------------------------------------------------------- cota da IA ----
+# ------------------------------------------------------------ AI quota ----
 
 
 class _HttpQueAnota:
-    """Responde sempre o mesmo JSON e anota QUANDO cada chamada saiu."""
+    """Always answers the same JSON and records when each call went out."""
 
     def __init__(self):
         self.inicios: list[float] = []
@@ -65,12 +66,10 @@ class _HttpQueAnota:
 
 
 def test_duas_threads_no_mesmo_modelo_respeitam_o_intervalo_e_somam_a_cota(sf, cfg):
-    """Sem trava, as duas threads leem `_last_call` juntas e saem juntas.
+    """Two threads on the same model respect the interval and both count quota.
 
-    E o caso real da onda 9: a fila de IA e outra chamada (que roda
-    dentro da varredura) chamando o mesmo modelo ao mesmo tempo. Alem do
-    intervalo, a conta da cota (`ProviderState.used`, ler-somar-gravar) nao
-    pode perder chamada.
+    Without a lock both threads read `_last_call` together and fire together,
+    and the read-add-write on `ProviderState.used` loses a call.
     """
     http = _HttpQueAnota()
     pool = ProviderPool(
@@ -97,16 +96,15 @@ def test_duas_threads_no_mesmo_modelo_respeitam_o_intervalo_e_somam_a_cota(sf, c
         assert s.get(ProviderState, "g").used == 4
 
 
-# --------------------------------------------------- fila do Telegram ------
+# ------------------------------------------------------ Telegram queue ----
 
 
 def test_mesmo_par_enfileirado_por_duas_sessoes_nao_derruba_a_segunda(sf):
-    """IA e queda de preco enfileirando o mesmo (anuncio, busca) juntas.
+    """AI and price drop enqueueing the same (listing, search) at once.
 
-    A segunda sessao nao viu a linha da primeira (ainda sem commit), tentou um
-    INSERT cego e estourava o indice unico: o rollback levava junto o resto do
-    lote do `_resolver`. O upsert tem de esperar a primeira e reaproveitar a
-    linha dela.
+    The second session cannot see the first one's uncommitted row; a blind
+    INSERT would hit the unique index and the rollback would drop the rest of
+    the `_resolver` batch. The upsert must wait and reuse the first row.
     """
     with sf() as s:
         search = make_search(s)
@@ -119,9 +117,9 @@ def test_mesmo_par_enfileirado_por_duas_sessoes_nao_derruba_a_segunda(sf):
     def carrega(s):
         return (s.get(Listing, ids[0]), s.get(Analysis, ids[2]), s.get(type(search), ids[1]))
 
-    # Duas conexoes ja abertas no pool, como em producao. Conexao NOVA roda
-    # os PRAGMAs de abertura (`app.db._pragmas`), e eles esperam a trava de
-    # escrita: a segunda sessao ficaria parada ali, e nao no ponto da corrida.
+    # Two connections already open in the pool, as in production. A new
+    # connection runs the opening PRAGMAs (`app.db._pragmas`), which wait for the
+    # write lock and would block before the race point.
     aquece = [sf(), sf()]
     for sessao in aquece:
         sessao.execute(text("SELECT 1"))
@@ -131,7 +129,7 @@ def test_mesmo_par_enfileirado_por_duas_sessoes_nao_derruba_a_segunda(sf):
     primeira = sf()
     lst, ana, bus = carrega(primeira)
     enqueue_alert(primeira, lst, ana, reason="new", search=bus)
-    primeira.flush()  # segura a trava de escrita do SQLite, sem commit
+    primeira.flush()  # holds the SQLite write lock, without commit
 
     erros: list[BaseException] = []
 
@@ -141,12 +139,12 @@ def test_mesmo_par_enfileirado_por_duas_sessoes_nao_derruba_a_segunda(sf):
                 lst2, ana2, bus2 = carrega(s)
                 enqueue_alert(s, lst2, ana2, reason="new", search=bus2)
                 s.commit()
-        except BaseException as exc:  # noqa: BLE001 - o teste quer o erro
+        except BaseException as exc:  # noqa: BLE001 - the test wants the error
             erros.append(exc)
 
     t = threading.Thread(target=segunda)
     t.start()
-    time.sleep(0.5)  # a segunda ja leu "nao existe" e esta na fila do SQLite
+    time.sleep(0.5)  # the second session already read "missing" and waits on SQLite
     primeira.commit()
     primeira.close()
     t.join(timeout=10)
@@ -170,7 +168,7 @@ def test_watchdog_encerra_quando_o_laco_de_ia_para_de_bater(sf, cfg):
     dog.check()
     assert exits == []
 
-    # o laco do Wallapop segue batendo; so a IA travou
+    # the Wallapop loop keeps beating; only the AI is stuck
     laco.last_beat_at = utcnow() - timedelta(seconds=601)
     dog.check()
     assert exits == [1]
@@ -190,17 +188,17 @@ def test_health_fica_nao_saudavel_com_o_laco_de_ia_parado(web):
     assert data["laco_mais_atrasado"] == "ia"
 
 
-# ------------------------------------------------- um nao espera o outro ---
+# ------------------------------------------------ neither waits on the other ---
 
 
 def test_coleta_roda_com_a_ia_presa_numa_chamada(sf, cfg, monkeypatch):
-    """A IA presa (chamada de 90 s, Gemini com 503) nao segura a varredura."""
+    """A stuck AI call (90 s, Gemini 503) does not hold the sweep."""
     presa = threading.Event()
     solta = threading.Event()
 
     def ia_presa(*_a, **_kw):
         presa.set()
-        # bem mais que o prazo da coleta: quem espera a IA nao termina a tempo
+        # far longer than the collection deadline: waiting on the AI would fail
         solta.wait(30)
         return 0
 
@@ -226,14 +224,14 @@ def test_coleta_roda_com_a_ia_presa_numa_chamada(sf, cfg, monkeypatch):
 
 
 def test_ia_anda_com_a_varredura_presa_no_wallapop(sf, cfg, monkeypatch):
-    """Uma varredura longa (completa da manha) nao segura a fila de IA."""
+    """A long sweep (the morning full sweep) does not hold the AI queue."""
     rodou_ia = threading.Event()
     monkeypatch.setattr(worker_mod, "process_pending", lambda *_a, **_kw: rodou_ia.set() or 0)
     solta = threading.Event()
 
     class _ClientePreso(FakeWallapopClient):
         def search_page(self, params, next_page=None):
-            # bem mais que o prazo da IA: se ela esperasse a coleta, falharia
+            # far longer than the AI deadline: waiting on the sweep would fail
             solta.wait(30)
             return super().search_page(params, next_page)
 
@@ -267,12 +265,12 @@ def test_volta_do_wallapop_nao_chama_a_ia_quando_separada(sf, cfg, monkeypatch):
     worker.volta()
 
     assert chamadas == []
-    # e a IA e acordada para olhar o que a varredura acabou de enfileirar
+    # and the AI is woken to look at what the sweep just enqueued
     assert worker.acordar_ia.is_set()
 
 
 def test_loop_once_continua_rodando_tudo(sf, cfg, monkeypatch):
-    """`loop_once` e a volta inteira (testes e scripts), separada ou nao."""
+    """`loop_once` is still the full pass (tests and scripts)."""
     chamadas = []
     monkeypatch.setattr(
         worker_mod, "process_pending", lambda *_a, **_kw: chamadas.append("ia") or 0
@@ -296,7 +294,7 @@ def test_laco_de_ia_sai_com_o_stop_event(sf, cfg, monkeypatch):
 
 
 def test_laco_de_ia_sobrevive_a_um_erro(sf, cfg, monkeypatch):
-    """Excecao numa volta (ex.: `database is locked`) nao mata a thread."""
+    """An exception in one pass (e.g. `database is locked`) does not kill the thread."""
     voltas = []
 
     def explode(*_a, **_kw):
@@ -319,15 +317,14 @@ def test_laco_de_ia_sobrevive_a_um_erro(sf, cfg, monkeypatch):
         laco.join(timeout=ESPERA_S)
 
 
-# --------------------------------------------- vendedor entre as buscas ----
+# ------------------------------------------------ seller between searches ----
 
 
 def test_vendedor_que_vence_no_meio_da_varredura_sai_antes_da_proxima_busca(sf, cfg):
-    """Sem a IA no laco, a espera do vendedor vira o tempo de UMA busca.
+    """With the AI out of the loop, the seller wait is one search long.
 
-    O alerta entra em `waiting_seller` enquanto a primeira busca varre; a
-    consulta do vendedor tem de sair antes da pagina da segunda busca, e nao
-    so na proxima volta do laco.
+    The alert enters `waiting_seller` while the first search sweeps; the seller
+    lookup must go out before the second search's page, not on the next pass.
     """
     ordem: list[str] = []
     with sf() as s:
@@ -381,7 +378,7 @@ def test_busy_timeout_de_15_segundos(cfg):
 
 
 def test_laco_de_ia_espera_a_primeira_leitura_da_config(sf, cfg, monkeypatch):
-    """A primeira volta da IA usa a config do banco, nunca a do `.env`."""
+    """The first AI pass uses the database config, never the `.env` one."""
     rodou = threading.Event()
     monkeypatch.setattr(worker_mod, "process_pending", lambda *_a, **_kw: rodou.set() or 0)
     worker = _worker(sf, cfg, ia_separada=True)
@@ -397,13 +394,12 @@ def test_laco_de_ia_espera_a_primeira_leitura_da_config(sf, cfg, monkeypatch):
 
 
 def test_irma_ja_avisou_com_reserva_concorrente_nao_deixa_linha_provisoria(sf):
-    """A checagem da irma (busca local x nacional) vem ANTES da reserva.
+    """The sibling check (local vs national search) comes before the reservation.
 
-    Enquanto a primeira sessao realerta a nacional (segurando a trava de
-    escrita), a segunda tenta avisar a local do mesmo anuncio. A irma ja
-    avisou, entao a segunda sai cedo. Com a reserva antes da checagem, ela
-    esperaria a trava, gravaria a linha provisoria (`status="filtered"`, texto
-    pela metade) e sairia, deixando-a no banco.
+    While the first session re-alerts the national search (holding the write
+    lock), the second tries to alert the local one for the same listing. The
+    sibling already alerted, so it returns early. Reserving first would wait on
+    the lock, write a provisional row (`status="filtered"`) and leave it behind.
     """
     from tests.test_alerta_irmas import _avisa, _familia
 
@@ -425,7 +421,7 @@ def test_irma_ja_avisou_com_reserva_concorrente_nao_deixa_linha_provisoria(sf):
     primeira = sf()
     lst, ana, bus = carrega(primeira, ids[2])
     enqueue_alert(primeira, lst, ana, reason="price_drop", search=bus, realert=True)
-    primeira.flush()  # a nacional realertada segura a trava de escrita
+    primeira.flush()  # the re-alerted national search holds the write lock
 
     erros: list[BaseException] = []
 
@@ -435,7 +431,7 @@ def test_irma_ja_avisou_com_reserva_concorrente_nao_deixa_linha_provisoria(sf):
                 lst2, ana2, bus2 = carrega(s, ids[3])
                 enqueue_alert(s, lst2, ana2, reason="new", search=bus2)
                 s.commit()
-        except BaseException as exc:  # noqa: BLE001 - o teste quer o erro
+        except BaseException as exc:  # noqa: BLE001 - the test wants the error
             erros.append(exc)
 
     t = threading.Thread(target=segunda)

@@ -1,4 +1,4 @@
-"""Resposta malformada do LLM: nada derruba o lote nem trava a fila."""
+"""Malformed LLM response: nothing breaks the batch or blocks the queue."""
 
 import json
 
@@ -24,7 +24,7 @@ def _roda(sf, cfg, ids, *respostas, **kw):
     return extract_batch(sf, FakePool(list(respostas)), cfg, _anuncios(sf, ids), **kw)
 
 
-# --- forma da resposta -------------------------------------------------------
+# --- response shape -----------------------------------------------------------
 
 
 def test_objeto_solto_no_lugar_da_lista_vale_para_o_lote_de_um(sf, cfg):
@@ -75,7 +75,7 @@ def test_derivacao_que_quebra_nao_derruba_o_resto_do_lote(sf, cfg, monkeypatch):
     quebrada = _analise(sf, ids[0])
     assert (quebrada.status, quebrada.attempts) == ("pending", 1)
     assert quebrada.error == "derivacao quebrou"
-    # nada pela metade: o payload gravado antes da quebra foi descartado
+    # nothing half-done: the payload stored before the failure was discarded
     assert payload(quebrada) == {} and quebrada.analyzed_at is None
     assert _analise(sf, ids[1]).status == "done"
 
@@ -107,7 +107,7 @@ def test_heartbeat_bate_durante_o_lote_e_na_resposta_malformada(sf, cfg):
     assert batidas
 
 
-# --- tipos dos campos --------------------------------------------------------
+# --- field types --------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

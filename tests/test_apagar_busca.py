@@ -1,4 +1,4 @@
-"""Apagar uma busca de vez: sai o que e so dela, fica o que outra busca usa."""
+"""Deleting a search for good: what is only its own goes, what another search uses stays."""
 
 import json
 from pathlib import Path
@@ -21,7 +21,7 @@ from tests.factories import make_listing, make_search
 
 
 def _cenario(s):
-    """PS5 com versao local; iPhone dividindo um anuncio com o PS5."""
+    """PS5 with a local version; iPhone sharing a listing with the PS5."""
     ps5 = make_search(s, name="PS5 Slim", telegram_topic_id=7)
     local = make_search(s, name="PS5 Slim · Cáceres", origem_id=ps5.id, telegram_topic_id=7)
     iphone = make_search(s, name="iPhone")
@@ -61,7 +61,7 @@ def test_apaga_busca_familia_e_o_que_e_so_dela(sf):
 
         assert (r.buscas, r.anuncios, r.vendedores) == (2, 2, 1)
         assert [b.id for b in s.query(Search).all()] == [iphone]
-        # o anuncio dividido fica, so perde o vinculo com o PS5
+        # the shared listing stays and only loses its link to the PS5
         assert {a.id for a in s.query(Listing).all()} == {dividido, do_iphone}
         assert {(v.listing_id, v.search_id) for v in s.query(ListingSearch).all()} == {
             (dividido, iphone),
@@ -70,11 +70,11 @@ def test_apaga_busca_familia_e_o_que_e_so_dela(sf):
         assert {a.listing_id for a in s.query(Analysis).all()} == {dividido, do_iphone}
         assert s.query(PricePoint).count() == 2
         assert s.query(SegundaOlhada).count() == 0
-        # sobra so o aviso do iPhone
+        # only the iPhone notice is left
         assert [(n.listing_id, n.search_id) for n in s.query(Notification).all()] == [
             (dividido, iphone)
         ]
-        # vendedor com anuncio de outra busca fica
+        # a seller with a listing from another search stays
         assert [v.id for v in s.query(Seller).all()] == ["v_compartilhado"]
 
 
@@ -98,7 +98,7 @@ def test_rota_apaga_e_encerra_o_topico(web, monkeypatch):
 
     assert resp.status_code == 303
     assert "apagada" in resp.headers["location"]
-    # irma no mesmo topico nao segura o encerramento; fecha uma vez so
+    # a sibling in the same topic does not hold the closing; it closes once
     assert chamadas == [(("tok", "-100999", 7), {"apagar": True})]
     with app.state.sf() as s:
         assert [b.id for b in s.query(Search).all()] == [iphone]
@@ -127,7 +127,7 @@ def test_apagar_busca_leva_os_silencios(sf):
 
         assert apagar_busca(s, ps5) is not None
 
-        # sobra so o silencio da busca que ficou
+        # only the remaining search's silence is left
         assert [(x.listing_id, x.search_id) for x in s.query(Silencio).all()] == [
             (do_iphone, iphone)
         ]
@@ -148,7 +148,7 @@ def test_apagar_busca_arquiva_comentarios_antes_de_apagar(sf, cfg):
                 comentario="devia ter avisado",
             )
         )
-        # sem comentario nem marca: nao precisa ser arquivado
+        # no comment or mark: no need to archive
         s.add(Silencio(listing_id=do_iphone, search_id=ps5, motivo="outro"))
         s.commit()
 

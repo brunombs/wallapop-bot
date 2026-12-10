@@ -1,22 +1,19 @@
-"""Testes do perfil iPad (`app/products/ipad.py`): quatro linhas, quatro cortes.
+"""Tests for the iPad profile (`app/products/ipad.py`): four lines, four cutoffs.
 
-O iPad e o primeiro perfil com LINHAS de corte diferentes no mesmo catalogo, e
-cada uma pediu emprestado o molde de um perfil que ja existia:
+Each line borrows the cutoff style of an existing profile:
 
-- base e mini cortam por NUMERO de geracao (molde iPhone: base >= 10, mini >= 7);
-- pro corta por CHIP (molde MacBook: M1 em diante; a era Intel/A-series fica fora);
-- air corta por geracao COM alias de chip ("iPad Air M2" e o Air 6), que e o
-  hibrido dos dois.
+- base and mini cut by generation number (like iPhone: base >= 10, mini >= 7);
+- pro cuts by chip (like MacBook: M1 onwards; Intel/A-series are out);
+- air cuts by generation with a chip alias ("iPad Air M2" is the Air 6).
 
-Tres destinos para um modelo, e a diferenca entre eles e o que o painel mostra:
+Three outcomes for a model:
 
-- iPad reconhecido abaixo do corte (iPad 9, Air 4, mini 6, Pro de 2018): CALADO;
-- geracao ou chip acima do conhecido: tratado como real, vira chave, sem aviso;
-- qualquer outra coisa (galaxy tab, lixo): aviso de catalogo incompleto.
+- recognized iPad below the cutoff (iPad 9, Air 4, mini 6, 2018 Pro): silent;
+- generation or chip above the known ones: treated as real, becomes a key;
+- anything else (galaxy tab, junk): incomplete catalog warning.
 
-A chave carrega a CONECTIVIDADE (wifi/cell) porque ela muda o preco; o tamanho
-de tela NAO entra, por decisao do planejamento (risco aceito e registrado no
-modulo).
+The key carries connectivity (wifi/cell) because it changes the price; screen
+size is left out (accepted risk, noted in the module).
 """
 
 import subprocess
@@ -56,7 +53,7 @@ IPAD = get_profile("ipad")
 
 
 def _chave(data, strong, weak=""):
-    """Do payload do LLM ate a chave, passando pela corroboracao."""
+    """From the LLM payload to the key, through corroboration."""
     eff, ev = _corroborate(data, strong, weak)
     variante, _fallback, assumidos = IPAD.build_keys(eff)
     return variante, assumidos, ev
@@ -66,16 +63,15 @@ class TestRegistro:
     def test_identidade_do_perfil(self):
         assert PROFILE.key == "ipad"
         assert PROFILE.display_name == "iPad"
-        # O plural e DECLARADO (colar "s" no display_name e o bug que o campo
-        # existe para evitar).
+        # The plural is declared: appending "s" to display_name is what the
+        # field avoids.
         assert PROFILE.display_name_plural == "iPads"
         assert PROFILE.noun == "iPad"
         assert PROFILE.example_url.startswith("https://es.wallapop.com/")
 
     def test_piso_de_preco(self):
-        # Decisao 3 da spec: iPad tem piso proprio de 60 EUR (a linha comeca
-        # mais barata que iPhone e MacBook, e o piso padrao de 100 apagaria
-        # comparavel legitimo).
+        # iPad has its own 60 EUR floor: the line starts cheaper than iPhone and
+        # MacBook, and the default 100 would drop legitimate comparables.
         assert PROFILE.ref_price_floor_eur == 60
 
     def test_spec_props_do_wallapop(self):
@@ -88,7 +84,7 @@ class TestRegistro:
         assert r.stdout.strip() == "ipad"
 
     def test_hooks_ligados_no_perfil(self):
-        # Escrever a funcao nao basta: ela precisa estar ligada no perfil.
+        # Writing the function is not enough: it must be wired into the profile.
         assert PROFILE.corroborate is not None
         assert PROFILE.text_flags is not None
         assert PROFILE.grave_defect_rx is not None
@@ -124,8 +120,8 @@ class TestCatalogoCoerente:
         assert _AIR_CHIP_ALIAS == {"m1": 5, "m2": 6, "m3": 7}
 
     def test_toda_entrada_do_catalogo_sobrevive_a_normalizacao(self):
-        # O catalogo nao pode conter chave que o proprio parser rejeite: seria
-        # um modelo afirmado no prompt e depois recusado no codigo.
+        # The catalog must not hold a key the parser rejects: a model stated in
+        # the prompt and then refused in code.
         for chave in _MODELOS:
             assert _normalize_model(chave) == chave, chave
 
@@ -167,13 +163,13 @@ class TestNormalizacao:
 
     @pytest.mark.parametrize("bruto", ["ipad", "iPad Air", "iPad Pro", "iPad mini"])
     def test_linha_sem_geracao_nao_vira_modelo(self, bruto):
-        # "Se o anuncio disser so iPad, OMITA": chutar a geracao aqui seria
-        # inventar o comparavel, que e onde o dinheiro mora.
+        # "If the listing only says iPad, omit": guessing the generation would
+        # invent the comparable.
         assert _normalize_model(bruto) is None
 
 
 class TestCortePorLinha:
-    """A fronteira do dinheiro, linha por linha."""
+    """The cutoff, line by line."""
 
     @pytest.mark.parametrize("dentro", ["ipad_10", "iPad 10", "ipad_11"])
     def test_base_entra_da_decima_em_diante(self, dentro):
@@ -200,7 +196,7 @@ class TestCortePorLinha:
         ["iPad Pro 2018", "iPad Pro 2020", "iPad Pro 12.9 A12X", "ipad pro a12z"],
     )
     def test_pro_da_era_anterior_ao_m1_fica_fora(self, fora):
-        # O corte do Pro e por CHIP (molde MacBook): sem chip M, sem chave.
+        # The Pro cutoff is by chip: no M chip, no key.
         assert _normalize_model(fora) is None
 
     @pytest.mark.parametrize("dentro", ["ipad_mini_7", "iPad mini 7"])
@@ -213,8 +209,8 @@ class TestCortePorLinha:
 
 
 class TestFuturoPorRegra:
-    """A Apple lanca iPad novo com frequencia: o modelo seguinte tem que
-    funcionar sem ninguem abrir este arquivo (a licao do iPhone)."""
+    """Apple releases new iPads often: the next model must work without
+    touching this file."""
 
     @pytest.mark.parametrize(
         "bruto,esperado",
@@ -272,7 +268,7 @@ class TestCapacidadeBase:
 
 
 class TestChaves:
-    """A chave da secao 8: linha + geracao/chip + capacidade + celular sim/nao."""
+    """Key: line + generation/chip + capacity + cellular yes/no."""
 
     def test_tudo_informado(self):
         vk, fb, assumed = IPAD.build_keys(
@@ -283,8 +279,8 @@ class TestChaves:
         assert assumed == []
 
     def test_conectividade_ausente_assume_wifi(self):
-        # WiFi e a configuracao mais barata: se o preco e bom no pior caso, e
-        # bom de verdade.
+        # WiFi is the cheapest configuration: a good price in the worst case is
+        # a good price.
         vk, _, assumed = IPAD.build_keys({"model": "ipad_air_6", "storage_gb": 256})
         assert vk == "ipad_air_6_256_wifi"
         assert assumed == ["conectividade"]
@@ -315,9 +311,8 @@ class TestChaves:
         ],
     )
     def test_capacidade_abaixo_da_base_sobe_para_a_base(self, modelo, gb, esperado):
-        # Capacidade que a Apple nunca vendeu naquele modelo nao e configuracao
-        # rara, e dado errado, e a chave fantasma vira preco de referencia de si
-        # mesma (o `iphone_17_128` medido na OLX).
+        # A capacity Apple never sold for that model is bad data, and the ghost
+        # key would become its own reference price.
         vk, _, assumed = IPAD.build_keys({"model": modelo, "storage_gb": gb})
         assert vk == esperado
         assert "capacidade" in assumed
@@ -329,7 +324,7 @@ class TestChaves:
         assert "capacidade" not in assumed
 
     def test_acima_da_base_nunca_e_rebaixado(self):
-        # So o lado de BAIXO e decidivel sem tabela nova.
+        # Only the lower side can be decided without a new table.
         assert IPAD.build_keys({"model": "ipad_10", "storage_gb": 1024})[0] == ("ipad_10_1024_wifi")
 
     @pytest.mark.parametrize("fora", ["ipad_9", "iPad Air 4", "iPad mini 6", "iPad Pro 2018"])
@@ -354,9 +349,8 @@ class TestChaves:
         ],
     )
     def test_nenhuma_chave_nasce_com_capacidade_nula(self, modelo):
-        # Linha do catalogo que ficasse sem nenhum modelo conhecido produziria
-        # uma chave "ipad_x_None_wifi", que agrupa comparavel de verdade sob um
-        # nome inventado. Barato de checar, caro de descobrir depois.
+        # A catalog line with no known model would produce "ipad_x_None_wifi",
+        # grouping real comparables under an invented name.
         vk, _, _ = IPAD.build_keys({"model": modelo})
         assert vk and "None" not in vk
 
@@ -384,8 +378,8 @@ class TestLabel:
 
 
 class TestCorroboracao:
-    """Modelo exige eco no texto; capacidade sem eco cai para a base; celular
-    so e verdade com a palavra do vendedor."""
+    """The model needs an echo in the text; capacity without echo falls back to
+    the base; cellular is only true with the seller's word."""
 
     @pytest.mark.parametrize(
         "modelo,texto",
@@ -407,10 +401,9 @@ class TestCorroboracao:
         assert ev.get("model") == "text"
 
     def test_o_ano_prova_o_chip_do_pro(self):
-        # Sem isto a tabela de ano do Pro seria letra morta: "iPad Pro 2021" e
-        # como meio Wallapop anuncia, viraria ipad_pro_m1 na normalizacao e
-        # perderia a chave por falta de eco, saindo sem comparavel e sem
-        # alerta, calado, que e o pior jeito de errar neste sistema.
+        # Otherwise the Pro year table would be dead: "iPad Pro 2021" is how
+        # Wallapop listings are written; it would normalize to ipad_pro_m1 and
+        # lose the key for lack of echo, silently.
         vk, _, ev = _chave({"model": "ipad_pro_m1"}, "vendo ipad pro 2021 11 pulgadas")
         assert ev.get("model") == "text"
         assert vk == "ipad_pro_m1_128_wifi"
@@ -450,8 +443,8 @@ class TestCorroboracao:
         assert eff.get("storage_gb") == 2048
 
     def test_tera_arredondado_pelo_llm_tambem_prova(self):
-        # A IA escreve 2000 para "2TB"; o eco tem que ser procurado no degrau
-        # CANONICO, senao 2000 // 1024 da 1 e a busca vira "1 tb".
+        # The AI writes 2000 for "2TB"; the echo must be searched at the
+        # canonical tier, or 2000 // 1024 gives 1 and the search becomes "1 tb".
         eff, _ = _corroborate({"model": "ipad_pro_m4", "storage_gb": 2000}, "ipad pro m4 2tb", "")
         assert IPAD.build_keys(eff)[0] == "ipad_pro_m4_2048_wifi"
 
@@ -463,7 +456,7 @@ class TestCorroboracao:
             "ipad 10 lte",
             "ipad 10 con ranura sim",
             "ipad 10 cellular",
-            # A guarda contra a negacao longa nao pode comer o anuncio bom:
+            # The long-negation guard must not eat the good listing:
             "ipad 10 wifi + cellular 64gb",
             "ipad 10 con tarjeta sim incluida",
             "ipad 10 impecable, funciona con cualquier operadora, tiene 5g",
@@ -480,10 +473,9 @@ class TestCorroboracao:
             "ipad 10 wifi, sin sim",
             "ipad 10 no tiene ranura sim",
             "ipad 10 sin 5g",
-            # A frase longa, que e como o vendedor realmente escreve: entre a
-            # negacao e a palavra "sim" cabem 29 caracteres, mais do que a
-            # janela de 25 da tabela compartilhada (calibrada para defeito
-            # colado na negacao, "sin true tone", "nunca cambiada").
+            # The long phrase, as sellers really write it: 29 characters fit
+            # between the negation and "sim", more than the 25-character window
+            # of the shared table (tuned for "sin true tone", "nunca cambiada").
             "ipad 10 no tiene ranura para tarjeta sim",
             "ipad 10 no viene con ranura para la tarjeta sim",
             "ipad 10 no incluye ranura para tarjeta sim, es wifi",
@@ -492,16 +484,16 @@ class TestCorroboracao:
         ],
     )
     def test_celular_negado_no_texto_nao_confirma(self, texto):
-        # O anuncio de iPad WiFi diz "sin sim", e ler aquele "sim" como eco
-        # mediria o aparelho contra a mediana do celular, que e mais alta: o
-        # preco normal viraria desconto e o desconto viraria alerta falso.
+        # WiFi iPad listings say "sin sim"; reading that "sim" as an echo would
+        # price the device against the higher cellular median and turn a normal
+        # price into a false alert.
         eff, _ = _corroborate({"model": "ipad_10", "cellular": True}, texto, "")
         assert eff.get("cellular") is None
         assert IPAD.build_keys(eff)[0].endswith("_wifi")
 
     def test_celular_sem_eco_vira_wifi_com_suposicao(self):
-        # Celular custa mais caro: sem a palavra do vendedor, o comparavel e o
-        # WiFi (mais barato), que e o pior caso para quem compra.
+        # Cellular costs more: without the seller's word, the comparable is WiFi
+        # (cheaper), the worst case for the buyer.
         vk, assumed, _ = _chave(
             {"model": "ipad_10", "storage_gb": 64, "cellular": True},
             "ipad 10 64gb impecable",
@@ -544,15 +536,15 @@ class TestForaDeEscopoPeloTitulo:
         assert _out_of_scope(titulo) is False
 
     def test_dois_modelos_no_titulo_segue(self):
-        # "Cambio por iPad Air 4" num anuncio do Air 6 e comum, e pular
-        # descartaria o anuncio bom.
+        # "Cambio por iPad Air 4" in an Air 6 listing is common; skipping would
+        # drop the good listing.
         assert _out_of_scope("iPad Air 6, cambio por iPad Air 4") is False
 
     @pytest.mark.parametrize(
         "titulo", ["iPad seminuevo con funda", "Apple iPad con factura", "tablet apple"]
     )
     def test_titulo_sem_geracao_segue_o_caminho_normal(self, titulo):
-        # Na duvida, gasta a requisicao: e mais barato que perder o negocio.
+        # When in doubt, spend the request: cheaper than losing the deal.
         assert _out_of_scope(titulo) is False
 
     def test_titulo_vazio(self):
@@ -578,8 +570,8 @@ class TestSilencioDoEscopo:
 
     @pytest.mark.parametrize("bruto", ["ipad", "iPad Air", "iPad Pro", "iPad mini"])
     def test_linha_sem_geracao_sai_calada_e_sem_chave(self, bruto):
-        # O contrato do brief: sem chave, sem aviso e sem alerta. Falta de dado
-        # nao e catalogo incompleto.
+        # No key, no warning and no alert. Missing data is not an incomplete
+        # catalog.
         assert _unknown_spec({"model": bruto}) is None
         assert IPAD.build_keys({"model": bruto}) == (None, None, [])
 
@@ -616,7 +608,7 @@ class TestFrase:
         assert "iPad mini 6" not in frase
 
     def test_modelo_novo_aparece_sozinho(self):
-        # O ponto da derivacao: ninguem precisa editar prosa.
+        # The point of deriving it: nobody has to edit prose.
         frase = _frase_modelos_reais({"ipad_air_8": (2026, 128)})
         assert "iPad Air 8 M4 (2026)" in frase
 
@@ -629,8 +621,8 @@ class TestPrompt:
 
     def test_declara_o_idioma_e_o_escopo(self):
         assert "ESPANHOL" in _PROMPT_RULES
-        # O corte de cada linha tem que estar escrito, senao a IA devolve
-        # `model` de iPad antigo com a mesma conviccao dos que interessam.
+        # Each line's cutoff must be written, or the AI returns old iPad models
+        # with the same confidence as the ones that matter.
         for termo in ("ipad_air_6", "ipad_pro_m1", "10a", "M1 (2021)", "mini a partir do 7"):
             assert termo in _PROMPT_RULES
 
@@ -713,8 +705,8 @@ class TestRecusaContraditoria:
 
 
 class TestSinais:
-    """A tabela espanhola e compartilhada; o que muda por perfil e QUAIS sinais
-    valem e QUANTO eles pesam."""
+    """The Spanish table is shared; each profile chooses which signals count
+    and how much they weigh."""
 
     @pytest.mark.parametrize(
         "texto,flag",
@@ -738,17 +730,17 @@ class TestSinais:
         assert flag in _text_flags(texto)
 
     def test_face_id_nao_e_sinal_de_ipad(self):
-        # A maioria dos iPads nao tem Face ID, e a flag sairia do nada.
+        # Most iPads have no Face ID; the flag would come from nowhere.
         assert _text_flags("face id no funciona") == []
         assert "face_id_inoperante" not in _FLAGS
 
     def test_trasera_nao_e_sinal_de_ipad(self):
-        # A traseira do iPad e aluminio: ela amassa, nao racha.
+        # The iPad back is aluminium: it dents, it does not crack.
         assert "trasera_rota" not in _FLAGS
 
     def test_trinco_sem_lado_vai_para_a_pantalla(self):
-        # Sem lado declarado, assume o pior: descontar demais custa um alerta a
-        # menos, descontar de menos custa um alerta errado.
+        # No side declared means assume the worst: over-discounting costs one
+        # alert, under-discounting costs a wrong one.
         assert "pantalla_rota" in _text_flags("tablet con el cristal roto")
 
     @pytest.mark.parametrize(
@@ -786,8 +778,7 @@ class TestSinais:
         "recuperavel", ["pantalla rota", "pantalla cambiada", "bateria cambiada"]
     )
     def test_o_que_nao_zera(self, recuperavel):
-        # Vira desconto, nao veto: na revenda o defeito recuperavel e
-        # oportunidade.
+        # A discount, not a veto: a recoverable defect is a resale opportunity.
         assert not _GRAVE_RX.search(recuperavel), recuperavel
 
 
@@ -815,8 +806,8 @@ class TestPesos:
         }
 
     def test_a_tela_do_ipad_doi_mais_que_a_do_iphone(self):
-        # Inversao deliberada: num iPad a tela e cara, entao a quebrada pesa
-        # MAIS que a trocada (no iPhone e o contrario).
+        # Inverted on purpose: an iPad screen is expensive, so a broken one
+        # weighs more than a replaced one (the opposite of iPhone).
         assert IPAD.score_penalty({"flags": ["pantalla_rota"]}) < IPAD.score_penalty(
             {"flags": ["pantalla_cambiada"]}
         )
@@ -825,7 +816,7 @@ class TestPesos:
         assert IPAD.score_penalty({"flags": ["pantalla_rota", "camara_o_audio"]}) == -15
 
     def test_flag_grave_nao_tem_peso(self):
-        # Grave zera pela condicao; somar peso descontaria duas vezes o mesmo.
+        # Severe zeroes via condition; adding weight would discount twice.
         assert IPAD.score_penalty({"flags": ["icloud_bloqueado"]}) == 0
         assert IPAD.score_penalty({"flags": ["no_enciende"]}) == 0
 
@@ -834,20 +825,19 @@ class TestPesos:
         assert IPAD.score_penalty({}) == 0
 
     def test_todo_peso_tem_sinal_correspondente(self):
-        # Peso de flag que o perfil nao produz e desconto que nunca acontece.
+        # A weight for a flag the profile never produces is a dead discount.
         assert set(_PESOS) <= set(_FLAGS)
 
 
 class TestTabelaCompartilhada:
-    """Uma fonte so para os sinais espanhois dos perfis Apple."""
+    """A single source for the Spanish signals of the Apple profiles."""
 
     def test_o_ipad_usa_a_tabela_compartilhada(self):
         assert _GRAVE_RX is senales_es.GRAVE_RX
         for nome in _FLAGS:
             assert nome in senales_es.SINAIS, nome
-        # `is` numa regex nao prova nada (o `re` devolve o mesmo objeto para
-        # dois `compile` do mesmo padrao), entao quem prova a fonte unica e a
-        # PROCEDENCIA da funcao: ela so pode ter nascido da fabrica.
+        # `is` on a regex proves nothing (`re` caches compiled patterns), so the
+        # single source is proven by the function's origin: the factory.
         assert _text_flags.__qualname__ == "construir_text_flags.<locals>.text_flags"
 
     def test_o_iphone_usa_a_mesma_fonte(self):
@@ -858,8 +848,8 @@ class TestTabelaCompartilhada:
         assert "face_id_inoperante" in senales_es.SINAIS
 
     def test_nome_de_sinal_inexistente_quebra_no_import(self):
-        # Um erro de digitacao num nome de flag produziria um sinal que nunca
-        # dispara e um peso que nunca desconta, em silencio, para sempre.
+        # A typo in a flag name would give a signal that never fires and a
+        # weight that never discounts, silently.
         with pytest.raises(KeyError):
             senales_es.construir_text_flags(("pantalla_rota", "sinal_que_nao_existe"))
 
@@ -875,5 +865,5 @@ class TestAnoParaChipDoPro:
         assert _ANO_PARA_CHIP_PRO == {2021: "m1", 2022: "m2", 2024: "m4", 2025: "m5"}
 
     def test_o_chip_dito_ganha_do_ano(self):
-        # "iPad Pro M4 (2022)" e erro de vendedor: o chip e o dado forte.
+        # "iPad Pro M4 (2022)" is a seller mistake: the chip is the strong data.
         assert _normalize_model("ipad pro m4 2022") == "ipad_pro_m4"

@@ -1,4 +1,4 @@
-"""Telas Enviados, Calados e Revisao, export e CLI (onda B, lote 3)."""
+"""Sent, Silenced and Review pages, export and CLI."""
 
 import json
 from datetime import timedelta
@@ -269,7 +269,7 @@ def test_export_json(web):
     assert "<b>" not in e["texto"] and "&amp;" not in e["texto"]
     assert "iPhone barato & bom" in e["texto"]
     assert e["descricao"] == "desc aqui"
-    # sem comentario = nao revisado, nunca acerto
+    # no comment = not reviewed, never a hit
     assert e["comentario"] is None and e["revisao"] == "nao revisado"
     c = next(x for x in d["enviados"] if x["comentario"] == "bom")
     assert c["revisao"] == "comentado"

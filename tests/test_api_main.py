@@ -63,12 +63,12 @@ def test_import_do_modulo_nao_cria_banco(tmp_path, monkeypatch):
 
 
 def test_app_nao_registra_segredos_presentes_em_urls_http(cfg, caplog):
-    """O log HTTP nao pode copiar token do Telegram nem chave do Gemini."""
+    """The HTTP log must not copy the Telegram token or the Gemini key."""
     telegram_secret = "telegram-secret-for-test"
     gemini_secret = "gemini-secret-for-test"
 
-    # Respostas locais: o httpx ainda produz seu registro INFO normal, mas
-    # nenhuma requisicao sai do processo.
+    # Local responses: httpx still writes its normal INFO record, but no request
+    # leaves the process.
     transport = httpx.MockTransport(
         lambda request: httpx.Response(200, json={"ok": True}, request=request)
     )

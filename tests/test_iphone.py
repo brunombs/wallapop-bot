@@ -1,19 +1,17 @@
-"""Testes do perfil iPhone (`app/products/iphone.py`): catalogo derivado, corte >= 13.
+"""Tests for the iPhone profile (`app/products/iphone.py`): derived catalog, cutoff >= 13.
 
-O catalogo e uma REGRA, nao uma tabela: o corte (geracao 13 em diante) e
-decisao comercial do dono, e o SE inteiro fica fora por CONSEQUENCIA (nenhum
-SE tem geracao >= 13), nao por uma linha propria de exclusao.
+The catalog is a rule, not a table: the cutoff is generation 13 onwards, and the
+whole SE line falls out as a consequence (no SE has generation >= 13).
 
-Tres destinos para um modelo, e a diferenca entre eles e o que o painel mostra:
+Outcomes for a model:
 
-- geracao 12 ou anterior (e todo SE): reconhecido e CALADO de proposito;
-- geracao plausivelmente acima da conhecida: vira chave, nada a avisar;
-- geracao absurdamente distante: aviso de catalogo incompleto;
-- qualquer outra coisa (galaxy, lixo): aviso de catalogo incompleto.
+- generation 12 or older (and every SE): recognized and silent;
+- generation plausibly above the known ones: becomes a key, no warning;
+- generation absurdly far ahead: incomplete catalog warning;
+- anything else (galaxy, junk): incomplete catalog warning.
 
-A bateria segue a do perfil equivalente da OLX, adaptada: aqui o vocabulario e
-ESPANHOL (Wallapop) e o formulario da plataforma oferece valores exatos, nao
-faixas, entao a corroboracao nao tem rotulo de faixa a apagar.
+Vocabulary is Spanish, and the platform form gives exact values, not ranges, so
+corroboration has no range label to strip.
 """
 
 import subprocess
@@ -47,15 +45,15 @@ class TestRegistro:
     def test_identidade_do_perfil(self):
         assert PROFILE.key == "iphone"
         assert PROFILE.display_name == "iPhone"
-        # O plural e DECLARADO (colar "s" no display_name e o bug que o campo
-        # existe para evitar).
+        # The plural is declared: appending "s" to display_name is what the
+        # field avoids.
         assert PROFILE.display_name_plural == "iPhones"
         assert PROFILE.noun == "iPhone"
         assert PROFILE.example_url.startswith("https://es.wallapop.com/")
 
     def test_piso_de_preco(self):
-        # Decisao 3 da spec: iPhone mantem o piso de 100 EUR (nada da linha
-        # custa menos; abaixo disso e preco simbolico, o "escribeme").
+        # iPhone keeps the 100 EUR floor: nothing in the line costs less, and
+        # below that the price is symbolic ("escribeme").
         assert PROFILE.ref_price_floor_eur == 100
 
     def test_spec_props_do_wallapop(self):
@@ -68,16 +66,16 @@ class TestRegistro:
         )
 
     def test_importar_o_pacote_basta_para_registrar(self):
-        # O `register` roda no import do modulo, e quem dispara e o
-        # `app/products/__init__.py`. Sem a linha de import la, o perfil so
-        # existiria para quem importasse `app.products.iphone` na mao.
+        # `register` runs on module import, triggered by
+        # `app/products/__init__.py`. Without that import line the profile would
+        # only exist for code importing `app.products.iphone` directly.
         codigo = "import app.products as p; print(p.get_profile('iphone').key)"
         r = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == "iphone"
 
     def test_hooks_ligados_no_perfil(self):
-        # Escrever a funcao nao basta: ela precisa estar ligada no perfil.
+        # Writing the function is not enough: it must be wired into the profile.
         assert PROFILE.corroborate is not None
         assert PROFILE.text_flags is not None
         assert PROFILE.grave_defect_rx is not None
@@ -111,7 +109,7 @@ class TestNormalizacao:
 
 
 class TestEscopoDaGeracao12:
-    """Só Pro e Pro Max entram (decisão do dono, spec de 30/08/2026)."""
+    """Only Pro and Pro Max are in scope for generation 12."""
 
     def test_12_pro_e_12_pro_max_viram_chave(self):
         assert _normalize_model("iPhone 12 Pro") == "iphone_12_pro"
@@ -123,8 +121,8 @@ class TestEscopoDaGeracao12:
         assert _normalize_model("iPhone 12 mini") is None
 
     def test_12_e_12_mini_saem_CALADOS_e_nao_como_catalogo_incompleto(self):
-        """Silêncio deliberado: sem isto, todo iPhone 12 viraria aviso no
-        painel e afogaria o alerta que o ADR 0018 criou."""
+        """Silent on purpose: otherwise every iPhone 12 would become a panel
+        warning and drown the real alerts."""
         assert _unknown_spec({"model": "iPhone 12"}) is None
         assert _unknown_spec({"model": "iPhone 12 mini"}) is None
 
@@ -133,9 +131,9 @@ class TestEscopoDaGeracao12:
         assert _base_storage("iphone_12_pro_max") == 128
 
     def test_titulo_de_12_pro_nao_e_descartado_antes_do_detalhe(self):
-        """A armadilha: `_out_of_scope` lê só o título. Enquanto ele achar que
-        "iPhone 12 Pro" é modelo antigo, o alvo inteiro nasce mudo — sem erro,
-        sem log, sem nunca ter pedido o detalhe."""
+        """`_out_of_scope` reads only the title. If it treats "iPhone 12 Pro" as
+        an old model, the whole target goes silent without ever fetching the
+        detail."""
         assert _out_of_scope("iPhone 12 Pro 128GB impecable") is False
         assert _out_of_scope("iPhone 12 Pro Max 256GB") is False
         assert _out_of_scope("iPhone 12 128GB") is True
@@ -143,8 +141,8 @@ class TestEscopoDaGeracao12:
 
 
 class TestCorteNaGeracao13:
-    """A fronteira do dinheiro: 13 entra, 12 fica fora, SE fica fora por
-    consequencia (nenhum SE tem geracao >= 13)."""
+    """13 is in, 12 is out, SE is out as a consequence (no SE has generation
+    >= 13)."""
 
     @pytest.mark.parametrize(
         "modelo",
@@ -171,8 +169,8 @@ class TestCorteNaGeracao13:
 
     @pytest.mark.parametrize("se", ["iphone_se", "iphone_se_2", "iphone_se_3", "iPhone SE 3"])
     def test_todo_se_fica_fora_por_consequencia(self, se):
-        # Na OLX o SE 3 entrava como nominal. Aqui NAO ha entrada nominal de
-        # SE, entao a linha inteira cai fora do corte, sem regra propria.
+        # There is no nominal SE entry, so the whole line falls below the cutoff
+        # without a rule of its own.
         assert _normalize_model(se) is None
 
 
@@ -202,7 +200,7 @@ class TestCapacidadeBase:
 
 
 class TestGeracaoFutura:
-    """iPhone novo plausivel funciona sem deploy; numero absurdo nao."""
+    """A plausible new iPhone works without a deploy; an absurd number does not."""
 
     def test_geracao_acima_da_conhecida_herda_a_base(self):
         futura = _GEN_MAX_CONHECIDA + 1
@@ -253,17 +251,15 @@ class TestChaves:
         assert IPHONE.build_keys({"model": "iphone_se_3"})[0] is None
 
     def test_degraus_de_armazenamento(self):
-        # O 17 Pro Max tem 2 TB; 32 GB nao existe em nenhum modelo do escopo.
+        # The 17 Pro Max has 2 TB; 32 GB does not exist on any model in scope.
         assert 2048 in _STORAGES
         assert 32 not in _STORAGES
-        assert 64 in _STORAGES  # continua como degrau de ARREDONDAMENTO
+        assert 64 in _STORAGES  # still a rounding step
 
 
 class TestPisoDeCapacidadePorModelo:
-    """Capacidade abaixo da base do modelo nao e configuracao rara, e dado
-    errado, e o estrago e na REGUA: a chave inexistente vira variante propria e
-    passa a ser preco de referencia de si mesma (o `iphone_17_128` fantasma
-    medido na OLX em 02/08/2026)."""
+    """A capacity below the model's base is bad data, and it breaks the ruler:
+    the non-existent key becomes its own variant and its own reference price."""
 
     @pytest.mark.parametrize(
         "modelo,gb,esperado",
@@ -321,9 +317,9 @@ class TestLabel:
 
 
 class TestCorroboracao:
-    """Modelo exige eco; capacidade sem eco cai para a base do modelo. O campo
-    `storage_capacity` do Wallapop e valor exato, nao faixa como na OLX, mas
-    continua auto-preenchivel e mentiroso, entao o eco continua obrigatorio."""
+    """The model needs an echo; capacity without echo falls back to the model's
+    base. Wallapop's `storage_capacity` is an exact value, but it is
+    auto-filled and unreliable, so the echo is still required."""
 
     def test_modelo_com_eco_no_texto_forte(self):
         eff, ev = IPHONE.corroborate(
@@ -368,7 +364,7 @@ class TestCorroboracao:
         )
 
         assert ev.get("storage_gb") == "conflict"
-        # A capacidade e duvida, o modelo nao (A5, 09/12/2026).
+        # The capacity is in doubt, the model is not.
         assert IPHONE.build_keys(eff) == (None, "iphone_13", [])
         assert IPHONE.unknown_spec(eff) is not None
 
@@ -390,9 +386,8 @@ class TestCorroboracao:
         assert ev.get("storage_gb") is None
 
     def test_tera_arredondado_pelo_llm_tambem_prova(self):
-        # A IA escreve 2000 para "2TB"; o eco tem que ser procurado no degrau
-        # CANONICO, senao 2000 // 1024 da 1 e a busca vira "1 tb", que nao
-        # existe no anuncio.
+        # The AI writes 2000 for "2TB"; the echo must be searched at the
+        # canonical tier, or 2000 // 1024 gives 1 and the search becomes "1 tb".
         eff, _ = IPHONE.corroborate(
             {"model": "iphone_17_pro_max", "storage_gb": 2000},
             "iphone 17 pro max 2tb",
@@ -409,7 +404,7 @@ class TestCorroboracao:
         assert eff.get("storage_gb") == 1024
 
     def test_capacidade_arredondada_pelo_llm_prova_pelo_eco_em_gb(self):
-        # O vendedor escreve o degrau real ("512 gb") e a IA devolve 500.
+        # The seller writes the real tier ("512 gb") and the AI returns 500.
         eff, _ = IPHONE.corroborate(
             {"model": "iphone_15_pro_max", "storage_gb": 500},
             "iphone 15 pro max 512 gb",
@@ -419,12 +414,10 @@ class TestCorroboracao:
 
 
 class TestEcoDeModeloSemSufixoExigeIphoneColado:
-    """Fix pos-decisao do dono (T1.7): modelo sem sufixo (iphone_13, iphone_14,
-    ...) degenerava para regex de numero solto (`\\b13\\b`), e qualquer numero
-    avulso do anuncio (garantia, fotos, meses) corroborava o modelo. Provado
-    pelos tres probes da revisao; a correcao exige "iphone" colado ao numero e
-    nega o eco quando o numero e seguido de um sufixo conhecido (evidencia de
-    OUTRO modelo, nao do base)."""
+    """A model without suffix (iphone_13, iphone_14, ...) used to degrade to a
+    bare number regex (`\\b13\\b`), so any stray number (warranty, photos,
+    months) corroborated it. The echo needs "iphone" next to the number and is
+    denied when the number is followed by a known suffix (another model)."""
 
     def test_numero_solto_em_outro_contexto_nao_corrobora(self):
         eff, ev = IPHONE.corroborate(
@@ -507,8 +500,8 @@ class TestForaDeEscopoPeloTitulo:
         assert _out_of_scope(titulo) is False
 
     def test_seminuevo_nao_casa_o_ramo_do_se(self):
-        # O `\b` depois do "se" continua vital: "seminuevo" e das palavras mais
-        # comuns do Wallapop, e sem a fronteira o anuncio morreria em silencio.
+        # The `\b` after "se" matters: "seminuevo" is one of the most common
+        # Wallapop words, and without the boundary the listing would go silent.
         assert _out_of_scope("iPhone seminuevo con caja") is False
 
     @pytest.mark.parametrize(
@@ -516,12 +509,12 @@ class TestForaDeEscopoPeloTitulo:
         ["iPhone seminuevo barato", "Apple iPhone con factura", "iPhone impecable"],
     )
     def test_titulo_sem_modelo_segue_o_caminho_normal(self, titulo):
-        # Na duvida, gasta: e mais barato que perder o negocio.
+        # When in doubt, spend: cheaper than losing the deal.
         assert _out_of_scope(titulo) is False
 
     def test_dois_modelos_no_titulo_segue(self):
-        # "Cambio por iPhone 11" num anuncio de 13 e comum, e pular descartaria
-        # o anuncio do 13.
+        # "Cambio por iPhone 11" in an iPhone 13 listing is common; skipping
+        # would drop the 13 listing.
         assert _out_of_scope("iPhone 13, cambio por iphone 11") is False
 
     def test_numero_solto_nao_confunde(self):
@@ -533,8 +526,8 @@ class TestForaDeEscopoPeloTitulo:
 
 
 class TestSilencioDoEscopo:
-    """Modelo antigo (ate a 12, e todo SE) e reconhecido e calado; so o que o
-    catalogo NAO reconhece dispara o aviso de catalogo incompleto."""
+    """Old models (up to 12, and every SE) are recognized and silent; only what
+    the catalog does not recognize triggers the incomplete catalog warning."""
 
     @pytest.mark.parametrize(
         "antigo",
@@ -583,7 +576,7 @@ class TestFrase:
         assert "iPhone 11" not in frase
 
     def test_modelo_novo_aparece_sozinho(self):
-        # O ponto da derivacao: ninguem precisa editar prosa.
+        # The point of deriving it: nobody has to edit prose.
         frase = _frase_modelos_reais({18: 2026}, {})
         assert "iPhone 18 Pro Max (2026)" in frase
 
@@ -609,7 +602,7 @@ class TestPrompt:
 
 class TestRecusaContraditoria:
     def test_devolve_o_modelo_que_a_ia_negou_em_espanhol(self):
-        # O contrato do brief: negacao a 20 caracteres do modelo devolve a chave.
+        # A negation within 20 characters of the model returns the key.
         data = {
             "is_target": False,
             "model": "iphone_17",
@@ -618,7 +611,7 @@ class TestRecusaContraditoria:
         assert _denied_spec(data) == "iphone_17"
 
     def test_negacao_em_portugues_tambem_conta(self):
-        # O prompt e escrito em pt-BR, entao a IA pode responder na mesma lingua.
+        # The prompt is in pt-BR, so the AI may answer in that language.
         data = {
             "is_target": False,
             "model": "iphone_17_pro",
@@ -636,8 +629,8 @@ class TestRecusaContraditoria:
         assert _denied_spec(data) == f"iphone_{futura}"
 
     def test_recusa_legitima_passa(self):
-        # "Galaxy S24 no es un iPhone" esta certo, e proteger isso
-        # transformaria a trava em defensora de clone.
+        # "Galaxy S24 no es un iPhone" is correct; protecting it would make the
+        # guard defend clones.
         data = {
             "is_target": False,
             "model": "galaxy_s24",
@@ -646,8 +639,8 @@ class TestRecusaContraditoria:
         assert _denied_spec(data) is None
 
     def test_modelo_fora_do_corte_nao_e_protegido(self):
-        # Recusar um iPhone 12 nao e contradicao: ele esta fora por decisao, e
-        # devolver a fila so queimaria tentativa.
+        # Refusing an iPhone 12 is not a contradiction: it is out of scope, and
+        # requeueing would only burn an attempt.
         data = {
             "is_target": False,
             "model": "iphone_12",
@@ -684,8 +677,8 @@ class TestRecusaContraditoria:
 
 
 class TestModeloOmitidoPelaIA:
-    """Producao, 12/2026: a IA devolvia so `storage_gb` e o anuncio "iPhone 15
-    Pro Max 256GB" caia como fora da variante (508 iPhones em 7 dias)."""
+    """The AI sometimes returns only `storage_gb`, and "iPhone 15 Pro Max 256GB"
+    fell outside the variant."""
 
     @pytest.mark.parametrize(
         "texto,esperado",

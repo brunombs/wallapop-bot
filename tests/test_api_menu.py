@@ -1,4 +1,4 @@
-"""Menu do painel (onda 1 do frontend novo): abas, saude e contagem de Revisar."""
+"""Panel menu: tabs, health and the Review count."""
 
 import re
 from datetime import timedelta
@@ -15,7 +15,7 @@ from tests.factories import make_listing, make_search
 
 @pytest.fixture(autouse=True)
 def _sem_cache(monkeypatch):
-    """Cada chamada recalcula, salvo nos testes que mexem no relogio."""
+    """Every call recomputes, except in tests that move the clock."""
     t = {"agora": 1000.0}
     monkeypatch.setattr(menu, "_relogio", lambda: t["agora"])
     return t
@@ -59,7 +59,7 @@ def _nav(html):
     return re.search(r'<nav class="tabs".*?</nav>', html, re.S).group(0)
 
 
-# ------------------------------------------------------------------ abas
+# ------------------------------------------------------------------ tabs
 
 
 def test_menu_tem_as_quatro_abas_e_nada_de_fonte_externa(web):
@@ -296,12 +296,12 @@ def test_sem_revisao_conta_so_enviados_sem_comentario_dos_ultimos_7_dias(web):
     _client, app = web
     with app.state.sf() as s:
         b = make_search(s)
-        _notif(s, b, make_listing(s, b), dias=0)  # conta
-        _notif(s, b, make_listing(s, b), dias=6)  # conta
-        _notif(s, b, make_listing(s, b), dias=8)  # velho
-        _notif(s, b, make_listing(s, b), comentario="ok")  # comentado
-        _notif(s, b, make_listing(s, b), status="pending")  # nao enviado
-        _notif(s, b, make_listing(s, b), status="failed")  # falhou
+        _notif(s, b, make_listing(s, b), dias=0)  # counts
+        _notif(s, b, make_listing(s, b), dias=6)  # counts
+        _notif(s, b, make_listing(s, b), dias=8)  # old
+        _notif(s, b, make_listing(s, b), comentario="ok")  # commented
+        _notif(s, b, make_listing(s, b), status="pending")  # not sent
+        _notif(s, b, make_listing(s, b), status="failed")  # failed
         s.commit()
         assert menu._sem_revisao(s, utcnow()) == 2
     assert _resumo(app)["sem_revisao"] == 2
@@ -328,5 +328,5 @@ def test_saude_agora_ignora_o_cache_do_menu(web):
         b = make_search(s)
         _notif(s, b, make_listing(s, b), status="delivery_unknown")
         s.commit()
-    assert menu.resumo_do_menu(req)["nivel"] == "ok"  # ainda o cache
+    assert menu.resumo_do_menu(req)["nivel"] == "ok"  # still cached
     assert menu.saude_agora(req)["nivel"] == "atencao"

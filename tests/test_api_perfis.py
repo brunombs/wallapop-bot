@@ -1,8 +1,7 @@
-"""Perfis no painel depois de 24/11/2026.
+"""Profiles in the panel.
 
-A aba Perfis saiu: criar, mudar ou remover um perfil virou trabalho de codigo
-(um arquivo em app/products/, com teste). A saude de cada perfil mora na aba
-Status.
+There is no Profiles tab: creating, changing or removing a profile is code (a
+file in app/products/, with tests). Profile health lives in the Status tab.
 """
 
 import pytest
@@ -50,20 +49,20 @@ def test_sistema_mostra_saude_de_cada_perfil(web):
         make_comparaveis(s, ativa, [300.0, 310.0, 320.0])
         s.commit()
 
-    # a secao Perfis e carregada sob demanda (onda 4): o corpo vem do fragmento
+    # the Profiles section loads on demand: the body comes from the fragment
     page = client.get("/system/secao/perfis?fragmento=1")
     assert page.status_code == 200
     texto = page.text
     assert "<table>" in texto
     assert "mude o código" in texto
-    # uma linha por perfil de codigo, mesmo zerado
+    # one row per code profile, even with zero counts
     for nome in ("iPhone", "MacBook", "iPad", "Ray-Ban"):
         assert nome in texto
 
     linha = texto.split("<td>iPhone")[1].split("</tr>")[0]
     numeros = [c.split(">")[-1] for c in linha.split("</td>")[1:-1]]
-    # buscas ativas (pausada e arquivada nao contam), coletados, analisados,
-    # com chave, com referencia, cortados pelo titulo
+    # active searches (paused and archived do not count), collected, analyzed,
+    # with key, with reference, cut by title
     assert numeros[0] == "1"
     assert numeros[1] == "3"
     assert numeros[2] == "3"

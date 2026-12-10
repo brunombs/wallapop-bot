@@ -35,20 +35,20 @@ def test_normalize_search_item_contra_fixture_real():
     assert isinstance(item["bumped"], bool)
     assert item["title"]
     assert item["web_slug"]
-    # A API real embrulha is_refurbished em {"flag": bool}, igual reserved e
-    # shipping. Este item nao e refurbished; trava a extracao correta do
-    # sinalizador (e nao a mera presenca da chave no payload).
+    # The real API wraps is_refurbished in {"flag": bool}, like reserved and
+    # shipping. This item is not refurbished; checks the flag value, not just
+    # the key's presence.
     assert raw["is_refurbished"] == {"flag": False}
     assert item["refurbished"] is False
     assert item["reserved"] == bool((raw.get("reserved") or {}).get("flag"))
-    # Envio segue a escolha do vendedor (user_allows_shipping), nao a
-    # capacidade da plataforma (item_is_shippable).
+    # Shipping follows the seller's choice (user_allows_shipping), not the
+    # platform capability (item_is_shippable).
     assert item["shipping"] == raw["shipping"]["user_allows_shipping"]
 
 
 def test_shipping_da_fixture_real_diverge_de_item_is_shippable():
-    # Na fixture real ha itens com item_is_shippable=true e
-    # user_allows_shipping=false: ler o campo errado inverteria o envio deles.
+    # The real fixture has items with item_is_shippable=true and
+    # user_allows_shipping=false: reading the wrong field would flip them.
     itens = load("search_page_full.json")["data"]["section"]["payload"]["items"]
     divergentes = [
         i
@@ -61,7 +61,7 @@ def test_shipping_da_fixture_real_diverge_de_item_is_shippable():
 
 
 def _item_bruto(**kw) -> dict:
-    """Item cru minimo da busca (id, title e price sao os campos exigidos)."""
+    """Minimal raw search item (id, title and price are required)."""
     base = {"id": "abc123", "title": "iPhone 13 Pro", "price": {"amount": 250.0, "currency": "EUR"}}
     base.update(kw)
     return base
@@ -93,9 +93,8 @@ def test_normalize_detail_contra_fixture_real():
     assert det["id"]
     assert isinstance(det["attrs"], dict)
     assert isinstance(det["views"], int)
-    # Na API real, o detalhe do item traz description como
-    # {"original": "..."} (nao como string solta, ao contrario do item de
-    # busca). O contrato exige description: str.
+    # In the real API the item detail has description as {"original": "..."},
+    # unlike the search item. The contract requires description: str.
     assert isinstance(raw["description"], dict)
     assert isinstance(det["description"], str)
     assert det["description"]
@@ -124,7 +123,7 @@ def test_build_headers_contem_valores_exatos_esperados():
     assert headers["trackinguserid"] == headers["mpid"]
     assert headers["referer"] == "https://es.wallapop.com/"
     assert headers["origin"] == "https://es.wallapop.com"
-    # Conjunto exato de chaves: nenhum header residual ou faltante passa.
+    # Exact key set: no leftover or missing header gets through.
     assert set(headers.keys()) == {
         "accept",
         "accept-language",
@@ -222,7 +221,7 @@ def test_search_page_extrai_itens_e_next_page(cfg):
     items, next_page = client.search_page({"keywords": "iphone"})
     assert len(items) >= 35
     assert next_page == payload["meta"]["next_page"]
-    # segunda pagina envia o token
+    # the second page sends the token
     client._session.responses = [_Resp(200, payload)]
     client.search_page({"keywords": "iphone"}, next_page="tok123")
     assert client._session.calls[-1]["params"]["next_page"] == "tok123"
@@ -254,16 +253,15 @@ def test_formato_inesperado_vira_schema_error(cfg):
 
 
 def test_normalize_detail_preserva_o_valor_de_maquina_do_estado():
-    """O menu de estado tem DUAS leituras, e as duas precisam sobreviver.
+    """The condition menu has two readings and both must survive.
 
-    `text` e o que a pessoa le no painel ("Como nuevo"); `value` e o que o
-    codigo compara (`as_good_as_new`, `has_given_it_all`). Guardar so o texto
-    matava a unica porta que cruza a declaracao de DEFEITO com a descricao,
-    porque nenhuma string de exibicao casa com o valor de maquina.
+    `text` is what the panel shows ("Como nuevo"); `value` is what code compares
+    (`as_good_as_new`, `has_given_it_all`). No display string matches the
+    machine value.
     """
     raw = load("item_detail.json")
     attrs = normalize_detail(raw)["attrs"]
-    assert attrs["condition"] == "Como nuevo"  # exibicao, intacta
+    assert attrs["condition"] == "Como nuevo"  # display text, untouched
     assert attrs["condition_value"] == "as_good_as_new"
 
 
@@ -284,10 +282,10 @@ class _GateFalso:
 
 
 def test_toda_requisicao_pede_a_vez_a_fila_unica(cfg):
-    """O espacamento nao mora mais no cliente: ele pede a vez ao portao.
+    """Every request waits its turn at the single gate.
 
-    Sem a fila unica, worker e prévia do painel espacavam cada um por sua
-    conta e a soma dos dois batia no Wallapop mais rapido que qualquer um.
+    Without it, the worker and the panel preview would each space requests on
+    their own, and together hit Wallapop faster than either alone.
     """
     gate = _GateFalso()
     client = make_client(cfg, [_Resp(200, load("search_page_full.json"))])
@@ -304,7 +302,7 @@ def test_cada_retentativa_tambem_pede_a_vez(cfg):
     assert gate.vezes == 2
 
 
-# --------------------------------------------------- perfil do vendedor
+# --------------------------------------------------- seller profile
 
 
 def test_normalize_user_profile_contra_fixture_real():
@@ -312,15 +310,15 @@ def test_normalize_user_profile_contra_fixture_real():
     perfil = normalize_user_profile(raw)
     assert perfil["id"] == raw["id"]
     assert perfil["tipo"] == raw["type"]
-    # `register_date` vem em MILISSEGUNDOS de epoch, como `created_at` do item.
+    # `register_date` comes in epoch milliseconds, like the item's `created_at`.
     assert perfil["registrado_em_ms"] == raw["register_date"] > 1_000_000_000_000
     assert perfil["featured"] is False
     assert perfil["raw"] is raw
 
 
 def test_normalize_user_profile_sem_register_date_e_none_nunca_zero():
-    # "Nao veio" nao e "registrado na epoch": zero aqui viraria uma conta de
-    # 1970, ou seja, velhissima — exatamente o veredito oposto ao seguro.
+    # "Missing" is not "registered at epoch": zero would mean a 1970 account,
+    # very old, the opposite of the safe verdict.
     perfil = normalize_user_profile({"id": "u1", "type": "normal"})
     assert perfil["registrado_em_ms"] is None
 
@@ -333,8 +331,8 @@ def test_normalize_user_profile_rejeita_sem_id():
 def test_normalize_user_stats_contra_fixture_real():
     raw = load("user_stats.json")
     stats = normalize_user_stats(raw)
-    # A API entrega os contadores como LISTA de {"type", "value"}, e nao como
-    # objeto: ler `raw["counters"]["sells"]` levantaria TypeError em producao.
+    # The API returns counters as a list of {"type", "value"}, not an object:
+    # `raw["counters"]["sells"]` would raise TypeError.
     assert isinstance(raw["counters"], list)
     assert stats["vendas"] == 0
     assert stats["avaliacoes"] == 0
@@ -343,7 +341,7 @@ def test_normalize_user_stats_contra_fixture_real():
 
 
 def test_normalize_user_stats_le_contadores_de_um_vendedor_movimentado():
-    # Formato real medido em 03/09/2026 no vendedor kp6113q42g65.
+    # Real shape, from seller kp6113q42g65.
     raw = {
         "counters": [
             {"type": "publish", "value": 25},
@@ -360,8 +358,8 @@ def test_normalize_user_stats_le_contadores_de_um_vendedor_movimentado():
 
 
 def test_normalize_user_stats_contador_ausente_e_none_nunca_zero():
-    # `None` significa "a API nao disse"; `0` significa "nunca vendeu". Confundir
-    # os dois faz a regra do vendedor suspeito acusar quem ela nao mediu.
+    # `None` means "the API did not say"; `0` means "never sold". Mixing them up
+    # makes the suspicious-seller rule flag someone it never measured.
     stats = normalize_user_stats({"counters": [], "rating_average": None})
     assert stats["vendas"] is None
     assert stats["avaliacoes"] is None
@@ -384,10 +382,8 @@ def test_user_stats_monta_url_e_normaliza(cfg):
 
 
 def test_404_vira_excecao_propria_e_nao_e_retentado(cfg):
-    # Conta apagada ou banida devolve 404, e isso NAO e raro: o vendedor do
-    # primeiro item da fixture de busca (gravada em 06/08/2026) ja tinha sumido
-    # em 03/09/2026. Retentar um 404 gastaria tres vezes o orcamento anti-ban
-    # para receber a mesma resposta definitiva.
+    # Deleted or banned accounts return 404, and that is common. Retrying a 404
+    # would spend three times the anti-ban budget for the same final answer.
     client = make_client(cfg, [_Resp(404, {})])
     with pytest.raises(WallapopNotFound):
         client.user_profile("sumido")
@@ -395,9 +391,9 @@ def test_404_vira_excecao_propria_e_nao_e_retentado(cfg):
 
 
 def test_wallapop_not_found_e_um_wallapop_error(cfg):
-    # `_fetch_detail_safe` (app/sweeps.py) captura WallapopError e devolve None.
-    # Se o 404 deixasse de ser um WallapopError, um item apagado passaria a
-    # derrubar a varredura inteira em vez de ser pulado.
+    # `_fetch_detail_safe` (app/sweeps.py) catches WallapopError and returns None.
+    # If 404 stopped being a WallapopError, a deleted item would crash the whole
+    # sweep instead of being skipped.
     assert issubclass(WallapopNotFound, WallapopError)
     assert not issubclass(WallapopNotFound, WallapopBlocked)
 

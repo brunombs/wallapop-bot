@@ -1,6 +1,6 @@
-"""Quando os resultados da busca acabam, o Wallapop emenda os "parecidos"
-(`similar_items_search_results`). Em 26/11/2026 duas baselines seguiram o
-`next_page` para dentro deles e coletaram ~27 mil acessorios cada."""
+"""When search results end, Wallapop appends "similar" items
+(`similar_items_search_results`). Following `next_page` into them collects tens
+of thousands of accessories."""
 
 import copy
 
@@ -33,13 +33,13 @@ def test_ultima_pagina_da_busca_nao_aponta_para_os_parecidos(cfg):
 
 
 def test_pagina_de_parecidos_nao_traz_anuncio_nenhum(cfg):
-    # retomada de um cursor gravado ja dentro deles: encerra a varredura
+    # resuming from a cursor already inside them ends the sweep
     itens, token = _cliente(cfg, PARECIDOS, PARECIDOS).search_page({}, "salvo")
     assert (itens, token) == ([], None)
 
 
 @pytest.mark.parametrize("secao, proxima", [(None, None), ("secao_nova", "outra_nova")])
 def test_secao_ausente_ou_desconhecida_nao_corta_a_busca(cfg, secao, proxima):
-    # cortar por engano marcaria como vendido o que esta nas paginas seguintes
+    # cutting by mistake would mark the following pages as sold
     itens, token = _cliente(cfg, secao, proxima).search_page({})
     assert itens and token == "token"

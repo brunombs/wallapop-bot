@@ -16,8 +16,8 @@ from app.settings_store import get_setting, set_setting, set_settings
 
 
 def _texto(html: str) -> str:
-    """O texto visivel da pagina, sem tags e com espacos colapsados: os
-    numeros moram em cartoes (rotulo e valor em elementos separados)."""
+    """Visible page text, without tags and with collapsed spaces: numbers live
+    in cards (label and value in separate elements)."""
     return " ".join(re.sub(r"<[^>]+>", " ", html).split())
 
 
@@ -30,7 +30,7 @@ def test_pagina_sistema_renderiza(web):
 
 
 def test_pagina_sistema_mostra_cota_de_vendedores_e_filas(web):
-    """O operador ve a cota e as filas que podem atrasar um alerta."""
+    """The operator sees the quota and the queues that can delay an alert."""
     client, app = web
     with app.state.sf() as s:
         limites.registrar_consumo(s, vendedores=800)
@@ -59,7 +59,7 @@ def test_pagina_sistema_mostra_cota_de_vendedores_e_filas(web):
 
 
 def test_pagina_sistema_mostra_cota_de_vendedores_desligada(web):
-    """Desligar a coleta no painel nao aparece como um limite fantasma."""
+    """Turning collection off in the panel does not show up as a ghost limit."""
     client, app = web
     with app.state.sf() as s:
         limites.definir_teto(s, limites.CHAVE_VENDEDORES_DIA, 0)
@@ -98,7 +98,7 @@ def test_backup_manual(web):
     assert resp.status_code == 303
     backups = list(Path(app.state.cfg.backup_dir).glob("wallapop-*.db"))
     assert len(backups) == 1
-    # a lista de backups mora na secao Banco, carregada sob demanda
+    # the backup list lives in the Database section, loaded on demand
     page = client.get("/system/secao/banco?fragmento=1")
     assert backups[0].name in page.text
 
@@ -124,7 +124,7 @@ def test_avisos_ops_renderizam_sem_escape_duplo(web):
     ],
 )
 def test_system_resolve_envio_incerto(web, action, expected):
-    """A escolha do operador leva cada entrega incerta ao estado correto."""
+    """The operator's choice moves each uncertain delivery to the right state."""
     client, app = web
     with app.state.sf() as s:
         row = Notification(chat_id="-1", reason="new", text="x", status="delivery_unknown")
@@ -144,7 +144,7 @@ def test_system_resolve_envio_incerto(web, action, expected):
 
 
 def test_system_registra_resolucao_de_envio_incerto_sem_texto(web, caplog):
-    """A acao manual entra na mesma trilha de correlacao sem vazar payload."""
+    """The manual action joins the same correlation trail without leaking payload."""
     client, app = web
     with app.state.sf() as s:
         row = Notification(
@@ -178,7 +178,7 @@ def test_system_registra_resolucao_de_envio_incerto_sem_texto(web, caplog):
 def test_system_rejeita_resolucao_invalida_sem_mudar_notificacao(
     web, status, action, expected_status, expected_code
 ):
-    """Apenas entregas incertas aceitam as duas acoes explicitas."""
+    """Only uncertain deliveries accept the two explicit actions."""
     client, app = web
     with app.state.sf() as s:
         row = Notification(
@@ -202,7 +202,7 @@ def test_system_rejeita_resolucao_invalida_sem_mudar_notificacao(
 
 
 def test_pagina_sistema_mostra_acoes_apenas_para_envios_incerto(web):
-    """A fila manual nao oferece reenvio para uma entrega que nao e incerta."""
+    """The manual queue offers no resend for a delivery that is not uncertain."""
     client, app = web
     with app.state.sf() as s:
         incerto = Notification(
@@ -221,7 +221,7 @@ def test_pagina_sistema_mostra_acoes_apenas_para_envios_incerto(web):
     assert f"/system/notifications/{pending_id}/resolve" not in page.text
 
 
-# ------------------------------------------------------- config de IA (painel)
+# ------------------------------------------------------- AI config (panel)
 
 
 def test_pagina_sistema_mostra_procedencia_dos_campos_de_ia(web):
@@ -304,9 +304,9 @@ def test_salvar_ia_cadeia_invalida_nao_grava(web):
 
 
 def test_salvar_ia_aceita_um_modelo_por_linha(web):
-    """O campo de uma linha so mostrava 60 caracteres: em 23/11/2026 o dono
-    trocou o intervalo do ultimo Gemma e nao viu o do meio. A caixa aceita
-    um modelo por linha e grava no formato de sempre, com virgula."""
+    """A one-line field only showed 60 characters, hiding the middle of the
+    chain. The textarea takes one model per line and stores the usual
+    comma-separated format."""
     client, app = web
     client.post(
         "/system/ia",
@@ -346,8 +346,8 @@ def test_salvar_ia_rejeita_coordenada_invalida(web):
 def test_salvar_ia_so_grava_o_que_mudou(web):
     client, app = web
     cfg = app.state.cfg
-    # formulario devolvido inteiro, com os valores efetivos, e so o centro
-    # alterado: os demais campos nao podem virar "salvo aqui"
+    # the whole form comes back with effective values and only the center
+    # changed: the other fields must not become "salvo aqui"
     client.post(
         "/system/ia",
         data={
@@ -368,7 +368,7 @@ def test_salvar_ia_so_grava_o_que_mudou(web):
 def test_salvar_ia_campo_ausente_nao_apaga_o_salvo(web):
     client, app = web
     client.post("/system/ia", data={"gemini_analyze_models": "modelo-x:20:12"})
-    client.post("/system/ia", data={"center_lat": "41.3874"})  # sem a cadeia
+    client.post("/system/ia", data={"center_lat": "41.3874"})  # without the chain
     with app.state.sf() as s:
         assert get_setting(s, "gemini_analyze_models") == "modelo-x:20:12"
 
@@ -428,17 +428,16 @@ def test_ia_test_endpoint_tem_cooldown_para_nao_queimar_cota(web):
     resp = client.post("/system/ia/test", follow_redirects=False)
     assert "Espere" in resp.headers["location"]
     assert len(pool.calls) == 1
-    app.state.ia_test_last = 0.0  # cooldown vencido
+    app.state.ia_test_last = 0.0  # cooldown expired
     client.post("/system/ia/test", follow_redirects=False)
     assert len(pool.calls) == 2
 
 
 def test_system_mostra_as_cadeias_da_config_e_nao_um_pool_velho(web):
-    """A tabela de uso sai da config que vale AGORA (banco por cima do .env).
+    """The usage table comes from the config in effect now (database over .env).
 
-    Antes ela lia o pool do worker, que so e reconstruido no ciclo seguinte:
-    logo depois de trocar a cadeia, a pagina mostrava modelos que ninguem mais
-    chama. Nem o pool do worker nem o do startup podem aparecer.
+    The worker's pool is only rebuilt on the next cycle, so reading it would show
+    models nobody calls anymore right after a chain change.
     """
     client, app = web
 
@@ -472,7 +471,7 @@ def test_system_mostra_as_cadeias_da_config_e_nao_um_pool_velho(web):
 
 
 def test_tabela_de_uso_so_lista_modelos_das_cadeias_em_uso(web):
-    """Modelo que so sobrou em `provider_state` (cadeia antiga) nao aparece."""
+    """A model left only in `provider_state` (old chain) is not listed."""
     from app.ai.providers import dia_da_cota
     from app.models import ProviderState
 
@@ -503,8 +502,8 @@ def test_sistema_usa_a_mesma_tabela_das_cadeias(web):
 
 
 def test_pagina_mostra_os_segredos_em_texto(web):
-    """Nada oculto (fase de desenvolvimento, painel atras do Tailscale): a
-    chave e o token aparecem inteiros, com a procedencia."""
+    """Nothing hidden (the panel sits behind Tailscale): the key and token show
+    in full, with their source."""
     client, app = web
     with app.state.sf() as s:
         set_settings(s, {"gemini_api_key": "AIza-chave-visivel"})
@@ -517,8 +516,8 @@ def test_pagina_mostra_os_segredos_em_texto(web):
 
 
 def test_salvar_telegram_nao_toca_em_campo_de_outra_secao(web):
-    """Cada secao do /system tem o proprio formulario: o Salvar do bot nao
-    manda (e nao pode apagar) os campos do chat de ops."""
+    """Each /system section has its own form: saving the bot does not send (and
+    cannot erase) the ops chat fields."""
     client, app = web
     with app.state.sf() as s:
         set_setting(s, "error_chat_id", "-100ops")
@@ -535,12 +534,11 @@ def test_salvar_telegram_nao_toca_em_campo_de_outra_secao(web):
 
 
 def test_pagina_desatualizada_nao_regrava_campo_que_o_dono_nao_tocou(web):
-    """Caso real de 23/11/2026: o Salvar de uma aba antiga regravou os
-    topicos de ops com os valores velhos. Campo cujo valor e igual ao que a
-    pagina mostrou ao abrir (`orig_*`) nao e gravado."""
+    """Saving from a stale tab must not overwrite untouched fields. A field
+    whose value equals what the page showed on open (`orig_*`) is not saved."""
     client, app = web
     with app.state.sf() as s:
-        set_setting(s, "error_topic_id", "7")  # gravado depois de a aba abrir
+        set_setting(s, "error_topic_id", "7")  # saved after the tab was opened
         s.commit()
     client.post(
         "/system/telegram",
@@ -562,7 +560,7 @@ def test_pagina_desatualizada_nao_regrava_campo_que_o_dono_nao_tocou(web):
 def test_salvar_ia_ignora_campo_intocado_e_diz_o_que_salvou(web):
     client, app = web
     with app.state.sf() as s:
-        set_settings(s, {"center_lat": "41.0"})  # gravado depois de a aba abrir
+        set_settings(s, {"center_lat": "41.0"})  # saved after the tab was opened
     resp = client.post(
         "/system/ia",
         data={
@@ -587,7 +585,7 @@ def test_salvar_ia_ignora_campo_intocado_e_diz_o_que_salvou(web):
 def test_cada_secao_tem_o_proprio_formulario(web):
     client, _app = web
     page = client.get("/system").text
-    assert 'data-secao="Groq"' not in page  # o Groq saiu em 25/11/2026
+    assert 'data-secao="Groq"' not in page  # Groq was removed
     for secao in (
         "Gemini",
         "Centro regional",
@@ -595,7 +593,7 @@ def test_cada_secao_tem_o_proprio_formulario(web):
         "Telegram: chat de ops",
     ):
         assert f'data-secao="{secao}"' in page
-    # o token mora no formulario do bot, os topicos de ops no do chat de ops
+    # the token lives in the bot form, the ops topics in the ops chat form
     bot = page.split('data-secao="Telegram: bot e grupo principal"')[1].split("</form>")[0]
     ops = page.split('data-secao="Telegram: chat de ops"')[1].split("</form>")[0]
     assert 'name="telegram_token"' in bot and 'name="error_topic_id"' not in bot

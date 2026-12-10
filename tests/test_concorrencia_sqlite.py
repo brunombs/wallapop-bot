@@ -1,4 +1,4 @@
-"""Regressao integrada para o lock entre o aceite HTTP e o commit do Telegram."""
+"""Integration regression for the lock between the HTTP accept and the Telegram commit."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ class _Response:
 
 
 class BlockingFakeTelegram:
-    """Devolve o aceite somente depois de outro escritor reter o SQLite."""
+    """Returns the accept only after another writer holds SQLite."""
 
     def __init__(self, writer_locked: threading.Event):
         self.calls = []
@@ -35,7 +35,7 @@ class BlockingFakeTelegram:
 
 
 def sqlite_session_factory(path, timeout: float):
-    """Factory curta para fazer o SQLite devolver ``database is locked`` logo."""
+    """Short-timeout factory so SQLite raises ``database is locked`` quickly."""
     engine = create_engine(
         f"sqlite:///{path}",
         connect_args={"check_same_thread": False, "timeout": timeout},
@@ -63,7 +63,7 @@ def seed_pending_notification(sf) -> int:
 
 
 def hold_write_lock_until_persist_fails(sf, http, persist_locked, release_lock, writer_released):
-    """Retem uma escrita ate o sender realmente observar o lock do SQLite."""
+    """Hold a write until the sender actually sees the SQLite lock."""
 
     def hold_lock():
         assert http.accepted.wait(1), "o Telegram nao aceitou a mensagem"
@@ -81,7 +81,7 @@ def hold_write_lock_until_persist_fails(sf, http, persist_locked, release_lock, 
 
 
 def test_writers_concorrentes_nao_duplicam_telegram(tmp_path):
-    """Remover a confirmacao separada reintroduz o POST duplicado deste caso."""
+    """Concurrent writers do not duplicate the Telegram POST."""
     sf, engine = sqlite_session_factory(tmp_path / "stress.db", timeout=0.05)
     notification_id = seed_pending_notification(sf)
     writer_locked = threading.Event()

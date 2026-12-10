@@ -1,4 +1,4 @@
-"""Operacao anti-ban: autofreio, tetos, fila unica de requisicoes e jitter."""
+"""Anti-ban operation: self-brake, caps, single request gate and jitter."""
 
 import threading
 from datetime import datetime, timedelta
@@ -12,7 +12,7 @@ from app.settings_store import get_setting, set_setting
 AGORA = datetime(2026, 8, 7, 12, 0, 0)
 
 
-# --------------------------------------------------------------- autofreio
+# --------------------------------------------------------------- self-brake
 
 
 def test_sem_bloqueio_o_freio_esta_cheio(sf):
@@ -31,7 +31,7 @@ def test_bloqueio_corta_trinta_pontos_e_carimba(sf):
     with sf() as s:
         assert limites.fator_do_freio(s) == 70
         assert limites.freio_desde(s) == AGORA
-        # o teto efetivo encolhe junto, arredondado
+        # the effective cap shrinks too, rounded
         assert limites.teto(s, limites.CHAVE_PAGINAS_DIA) == 3500
         assert limites.teto(s, limites.CHAVE_PAGINAS_HORA) == 280
 
@@ -40,7 +40,7 @@ def test_dois_bloqueios_param_no_piso_de_quarenta(sf):
     with sf() as s:
         limites.registrar_bloqueio(s, AGORA)
         assert limites.registrar_bloqueio(s, AGORA) == 40
-        assert limites.registrar_bloqueio(s, AGORA) == 40  # piso, nunca abaixo
+        assert limites.registrar_bloqueio(s, AGORA) == 40  # floor, never below
         s.commit()
     with sf() as s:
         assert limites.fator_do_freio(s) == limites.PISO_DO_FREIO
@@ -56,7 +56,7 @@ def test_volta_so_depois_de_seis_horas_limpas(sf):
         assert limites.relaxar_freio(s, AGORA + timedelta(hours=6)) == 80
         s.commit()
     with sf() as s:
-        # o carimbo anda com a volta: o proximo degrau conta desde agora
+        # the stamp moves with each step: the next step counts from now
         assert limites.freio_desde(s) == AGORA + timedelta(hours=6)
         assert limites.relaxar_freio(s, AGORA + timedelta(hours=6)) is None
 
@@ -68,7 +68,7 @@ def test_freio_cheio_nao_escreve_nada(sf):
 
 
 def test_carimbo_no_futuro_da_a_janela_por_vencida(sf):
-    """Banco restaurado de maquina adiantada nao pode travar o freio por dias."""
+    """A database restored from a machine with a clock ahead must not lock the brake for days."""
     with sf() as s:
         set_setting(s, limites.CHAVE_FATOR, "40")
         set_setting(s, limites.CHAVE_DESDE, (AGORA + timedelta(days=2)).isoformat())
@@ -93,7 +93,7 @@ def test_freio_nunca_zera_o_teto(sf):
         set_setting(s, limites.CHAVE_FATOR, "40")
         s.commit()
     with sf() as s:
-        # 10 * 40% = 4; e mesmo com um teto de 1 o freio devolveria 1, nunca 0
+        # 10 * 40% = 4; even with a cap of 1 the brake returns 1, never 0
         assert limites.teto(s, limites.CHAVE_DETALHES_DIA) == 4
         assert limites._com_freio(1, 40) == 1
 
@@ -144,22 +144,22 @@ def test_estado_freio_para_o_painel(sf):
         estado = limites.estado_freio(s, agora=AGORA)
         assert (estado["fator"], estado["ativo"], estado["critico"]) == (40, True, True)
         assert estado["desde"] == AGORA.isoformat()
-        # 6 degraus de 10 ate os 100: o primeiro em 6h, o ultimo em 36h
+        # 6 steps of 10 up to 100: the first at 6h, the last at 36h
         assert estado["proximo_degrau"] == (AGORA + timedelta(hours=6)).isoformat()
         assert estado["teto_cheio_em"] == (AGORA + timedelta(hours=36)).isoformat()
 
 
-# ------------------------------------------------------- consumo e sobra
+# ------------------------------------------------------- usage and remainder
 
 
 def test_consumo_gasta_o_teto_do_dia_e_da_hora(sf):
     with sf() as s:
-        assert limites.resta_paginas(s, AGORA) == 400  # o horario e o mais apertado
+        assert limites.resta_paginas(s, AGORA) == 400  # the hourly cap is the tightest
         limites.registrar_consumo(s, paginas=100, agora=AGORA)
         s.commit()
     with sf() as s:
         assert limites.resta_paginas(s, AGORA) == 300
-        # uma hora depois a janela horaria zera, mas a diaria lembra
+        # an hour later the hourly window resets, but the daily one remembers
         assert limites.resta_paginas(s, AGORA + timedelta(hours=1)) == 400
         limites.definir_teto(s, limites.CHAVE_PAGINAS_DIA, 500)
         s.commit()
@@ -178,7 +178,7 @@ def test_consumo_de_detalhes_tem_balde_proprio(sf):
     with sf() as s:
         assert limites.resta_detalhes(s, AGORA) == 0
         assert limites.resta_paginas(s, AGORA) == 390
-        # o dia vira e os dois baldes voltam
+        # the day turns and both buckets come back
         assert limites.resta_detalhes(s, AGORA + timedelta(days=1)) == 2000
 
 
@@ -193,21 +193,21 @@ def test_sobra_nunca_e_negativa(sf):
 
 def test_o_freio_encolhe_a_sobra(sf):
     with sf() as s:
-        limites.registrar_bloqueio(s, AGORA)  # fator 70
+        limites.registrar_bloqueio(s, AGORA)  # factor 70
         s.commit()
     with sf() as s:
         assert limites.resta_paginas(s, AGORA) == 280
         assert limites.resta_detalhes(s, AGORA) == 1400
 
 
-# --------------------------------------------------- bloqueio por busca
+# --------------------------------------------------- per-search block
 
 
 def test_escala_de_bloqueio_por_busca():
     assert limites.espera_do_bloqueio(0) == 300
     assert limites.espera_do_bloqueio(1) == 900
     assert limites.espera_do_bloqueio(2) == 3600
-    assert limites.espera_do_bloqueio(9) == 3600  # nao passa do teto
+    assert limites.espera_do_bloqueio(9) == 3600  # does not exceed the cap
 
 
 def test_bloqueio_da_busca_sobe_de_nivel_e_a_varredura_limpa_zera():
@@ -237,20 +237,20 @@ def test_ruido_do_intervalo_e_deterministico_e_cabe_em_vinte_porcento():
 
 def test_ruido_muda_entre_buscas_e_entre_horas():
     por_busca = {limites.ruido_do_intervalo(i, AGORA) for i in range(1, 20)}
-    assert len(por_busca) > 10  # buscas nao disparam alinhadas
+    assert len(por_busca) > 10  # searches do not fire in lockstep
     por_hora = {limites.ruido_do_intervalo(1, AGORA.replace(hour=h)) for h in range(24)}
     assert len(por_hora) > 10
-    # o ciclo e a hora: dentro dela o ruido nao se mexe
+    # the cycle is the hour: within it the noise stays fixed
     assert limites.ruido_do_intervalo(1, AGORA) == limites.ruido_do_intervalo(
         1, AGORA + timedelta(minutes=59)
     )
 
 
-# -------------------------------------------------- fila unica (gate)
+# -------------------------------------------------- single gate
 
 
 class _Relogio:
-    """Relogio e sono injetados: o tempo anda quando alguem dorme, nao sozinho."""
+    """Injected clock and sleep: time moves when someone sleeps, not on its own."""
 
     def __init__(self):
         self.t = 0.0
@@ -285,10 +285,10 @@ def test_espera_desconta_o_tempo_ja_passado():
     relogio = _Relogio()
     gate = _gate(relogio)
     gate.wait()
-    relogio.t += 1.5  # a requisicao demorou 1,5 s
+    relogio.t += 1.5  # the request took 1.5 s
     gate.wait()
     assert relogio.dormidas == [0.5]
-    relogio.t += 10.0  # demorou mais que o espacamento: nao dorme nada
+    relogio.t += 10.0  # took longer than the spacing: no sleep
     gate.wait()
     assert relogio.dormidas == [0.5]
 
@@ -302,8 +302,8 @@ def test_espacamento_sorteado_na_faixa_configurada():
 
 
 def test_gate_soma_a_espera_so_da_thread_que_esperou():
-    """O worker desconta do log de etapa lenta a espera DELE na fila; a da
-    thread do painel nao entra na conta do worker."""
+    """The worker subtracts its own gate wait from the slow-step log; the panel
+    thread's wait does not count for the worker."""
     relogio = _Relogio()
     gate = _gate(relogio)
     gate.wait()
@@ -318,7 +318,7 @@ def test_gate_soma_a_espera_so_da_thread_que_esperou():
 
 
 def test_gate_serializa_worker_e_dashboard():
-    """A fila e UNICA: duas threads nunca estao dentro do espacamento juntas."""
+    """The gate is single: two threads are never inside the spacing together."""
     inicio = threading.Barrier(5)
     primeira_entrou = threading.Event()
     liberar_primeira = threading.Event()
@@ -350,7 +350,7 @@ def test_gate_serializa_worker_e_dashboard():
         clock=lambda: 0.0,
         sleep=_dorme,
     )
-    gate.wait()  # deixa todas as chamadas concorrentes precisando esperar
+    gate.wait()  # makes every concurrent call need to wait
     threads = [threading.Thread(target=_espera_em_conjunto) for _ in range(4)]
     for t in threads:
         t.start()
@@ -364,7 +364,7 @@ def test_gate_serializa_worker_e_dashboard():
     assert maximo_dentro == 1
 
 
-# ------------------------------------------- reserva para as incrementais
+# ------------------------------------------- reserve for incremental sweeps
 
 
 def test_reserva_de_paginas_acompanha_o_que_falta_da_hora():

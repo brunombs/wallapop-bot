@@ -1,4 +1,4 @@
-"""Dubles de teste com a mesma interface dos objetos reais."""
+"""Test doubles with the same interface as the real objects."""
 
 import base64
 import json
@@ -13,11 +13,10 @@ from app.wallapop.client import (
 
 
 def token_de_cursor(remaining: int | None = None) -> str:
-    """Um cursor JWT como o do `/search/section`, sem assinatura de verdade.
+    """A JWT cursor like the one from `/search/section`, without a real signature.
 
-    `app.wallapop.cursor` le o segundo segmento sem validar nada, entao o duble
-    so precisa do corpo em base64url. E dele que sai o `remaining_documents`
-    que a varredura persiste em `Search.total_remoto`.
+    `app.wallapop.cursor` reads the second segment without validating it, so the
+    double only needs a base64url body carrying `remaining_documents`.
     """
     pointers = {"ORGANIC": {"remaining_documents": remaining}} if remaining is not None else {}
     corpo = {"params": {"nextPageParams": {"pointers": pointers}}}
@@ -48,11 +47,8 @@ def item(i: str, price: float = 250.0, **kw) -> dict:
 
 
 def detail(i: str, **kw) -> dict:
-    # normalize_detail sempre emite shipping (None quando desconhecido), entao
-    # o duble tambem emite: sem a chave, nenhum teste exercitava o ramo de
-    # envio de apply_detail.
-    # `price` acompanha `normalize_detail`, que tambem o emite (None quando o
-    # payload nao traz): e ele que corrige o preco na re-busca de detalhe.
+    # normalize_detail always emits shipping and price (None when unknown), so the
+    # double does too; otherwise the shipping branch of apply_detail goes untested.
     base = dict(
         id=i,
         description="Perfecto estado, con caja y factura",
@@ -75,11 +71,10 @@ class FakeWallapopClient:
     def __init__(self, pages=None, details=None, tokens=None, sellers=None, seller_stats=None):
         self.pages = pages or []  # list[list[dict]]
         self.details = details or {}  # id -> dict
-        self.sellers = sellers or {}  # user_id -> perfil normalizado
-        self.seller_stats = seller_stats or {}  # user_id -> stats normalizados
-        # token devolvido por cada pagina; sem isto o duble usa o proprio
-        # indice como token. Quem quer exercitar o cursor de verdade (total
-        # remoto, retomada) passa `token_de_cursor(...)` aqui.
+        self.sellers = sellers or {}  # user_id -> normalized profile
+        self.seller_stats = seller_stats or {}  # user_id -> normalized stats
+        # token returned by each page; without it the double uses the page index.
+        # Pass `token_de_cursor(...)` to exercise the real cursor (remote total, resume).
         self.tokens = tokens
         self.search_calls = []
         self.detail_calls = []
@@ -114,10 +109,9 @@ class FakeWallapopClient:
             return self.details[item_id]
         raise WallapopError("detalhe indisponivel")
 
-    # Vendedor DESCONHECIDO por padrao (WallapopNotFound), e nao um perfil
-    # inventado: assim toda varredura testada exercita o caminho em que a
-    # coleta nao respondeu, que e o caminho que nunca pode calar um alerta.
-    # Quem testa o carimbo enche `sellers`/`seller_stats`.
+    # Unknown seller by default (WallapopNotFound): every tested sweep goes through
+    # the path where seller collection failed, which must never silence an alert.
+    # Fill `sellers`/`seller_stats` to test the seller badge.
     def user_profile(self, user_id):
         self.seller_calls.append(user_id)
         if user_id in self.sellers:
@@ -133,15 +127,14 @@ class FakeWallapopClient:
 
 
 def extraido(listing_id: str, **kw) -> dict:
-    """Um objeto da resposta do lote, indexado pelo id do anuncio."""
+    """One object of the batch response, keyed by listing id."""
     base = dict(id=listing_id, is_target=True, confidence=0.9)
     base.update(kw)
     return base
 
 
 def nota_fixa(valor: int):
-    """A nota de verdade vem da estatistica (app/ai/score.py); aqui ela e fixa
-    porque o que se testa e a ORQUESTRACAO, nao a regua de preco."""
+    """Fixed score: the real one comes from app/ai/score.py; here we test the orchestration."""
 
     def pontuar(_session, _cfg, _listing, analysis):
         analysis.score = valor
@@ -151,18 +144,18 @@ def nota_fixa(valor: int):
 
 
 class FakePool:
-    """Mesma interface de ProviderPool.complete_json; respostas em ordem.
+    """Same interface as ProviderPool.complete_json; replies in order.
 
-    A extracao e em LOTE, entao a resposta util aqui e uma lista de objetos. O
-    duble ainda guarda os ids do lote (lidos do proprio prompt, pelo separador
-    `### id=`), que e como os testes conferem o fatiamento sem espiar o modulo.
+    Extraction is batched, so a useful reply is a list of objects. The double
+    records the batch ids (parsed from the prompt by the `### id=` separator) so
+    tests can check the batching.
     """
 
     def __init__(self, responses, quotas=None):
-        self.responses = list(responses)  # list/dict ou Exception
+        self.responses = list(responses)  # list/dict or Exception
         self.calls = []
         self.chain_analyze = ["fake-analyze"]
-        # cota por modelo, no formato de ProviderPool.quotas_today
+        # per-model quota, same shape as ProviderPool.quotas_today
         self._quotas = quotas or []
 
     def complete_json(

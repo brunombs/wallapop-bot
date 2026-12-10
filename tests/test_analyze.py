@@ -1,4 +1,4 @@
-"""Orquestrador da fila de IA: quem entra no lote, em que ordem, e o que sai."""
+"""AI queue orchestrator: who enters the batch, in which order, and what comes out."""
 
 import json
 from contextlib import contextmanager
@@ -45,12 +45,11 @@ def _extraido(listing_id, **kw) -> dict:
     return base
 
 
-# O payload de um anuncio JA extraido, para quem precisa de uma analise pronta
-# sem passar pelo lote. O repontuador re-DERIVA as chaves a partir daqui, entao
-# `extracted` vazio (o atalho tentador) provaria o contrario do que se quer.
-# `storage_gb` (o nome que o perfil le de verdade) e confianca cheia para o
-# resultado cair no MESMO ponto de curva que test_score.py ja confere: mediana
-# 400 EUR, anuncio a 320, desconto de 20%, nota 84.
+# Payload of an already extracted listing, for tests that need a finished
+# analysis without going through the batch. The rescorer re-derives the keys
+# from here, so an empty `extracted` would prove the opposite. `storage_gb` and
+# full confidence land on the same curve point test_score.py checks: median
+# 400 EUR, listing at 320, 20% off, score 84.
 PAYLOAD_IPHONE = json.dumps(
     {"is_target": True, "confidence": 1.0, "model": "iphone 13 pro", "storage_gb": 128}
 )
@@ -77,7 +76,7 @@ def test_lote_extrai_e_a_analise_fica_pronta(sf, cfg):
     _sid, listing_id = _pendente(sf)
     pool = FakePool([[_extraido(listing_id, condition="excelente")]])
     assert process_pending(sf, pool, cfg, enqueue=EnqueueRecorder()) == 1
-    assert len(pool.calls) == 1  # um lote, uma requisicao
+    assert len(pool.calls) == 1  # one batch, one request
     with sf() as s:
         analysis = s.query(Analysis).one()
         assert (analysis.status, analysis.is_product) == ("done", True)
@@ -86,13 +85,13 @@ def test_lote_extrai_e_a_analise_fica_pronta(sf, cfg):
 
 
 def test_process_pending_respeita_ids_selecionados_sem_reabrir_irma_done(sf, cfg):
-    # a fila entrega o mais recente primeiro: o criado por ultimo e o escolhido
+    # the queue serves the newest first: the last one created is picked
     _sid, fora_do_limite = _pendente(sf)
     _sid, listing_id = _pendente(sf)
     with sf() as s:
         pendente = s.query(Analysis).filter_by(listing_id=listing_id).one()
-        # pendente ao lado de uma irma `done` so existe como reabertura
-        # marcada; sem a marca, a fila a fecharia como repeticao
+        # a pending row next to a `done` sibling only exists as a flagged
+        # reopening; without the flag the queue would close it as a repeat
         from app.products.base import VEREDITO_TITULO_NOVO
 
         pendente.verdict = VEREDITO_TITULO_NOVO
@@ -123,8 +122,8 @@ def test_process_pending_respeita_ids_selecionados_sem_reabrir_irma_done(sf, cfg
 
 
 def test_fila_fecha_sem_ia_a_repeticao_de_quem_ja_tem_veredito(sf, cfg):
-    """3.213 pendentes assim na producao em 23/11/2026: anuncios que a IA ja
-    tinha recusado, reenfileirados antes do conserto das varreduras."""
+    """Listings the AI already refused and that were requeued are closed without
+    calling the AI."""
     from app.ai.analyze import MOTIVO_REPETICAO
     from app.products.base import VEREDITO_TITULO_NOVO
 
@@ -184,7 +183,7 @@ def test_fila_fecha_sem_ia_a_repeticao_de_quem_ja_tem_veredito(sf, cfg):
 
 
 def test_sem_nota_ninguem_e_notificado(sf, cfg):
-    """A extracao nao produz nota neste desenho: ela vem da estatistica (T1.13)."""
+    """Extraction does not produce a score: it comes from the statistics."""
     _pendente(sf)
     recorder = EnqueueRecorder()
     with sf() as s:
@@ -197,12 +196,12 @@ def test_sem_nota_ninguem_e_notificado(sf, cfg):
 
 
 def test_process_pending_enfileira_abaixo_do_teto_sem_mediana(sf):
-    """Fim da linha: o segundo passo de `_resolver` também pulava score None,
-    então mesmo com tudo acima corrigido nada era enfileirado."""
+    """The second step of `_resolver` must not skip a None score: below the
+    ceiling, the alert is enqueued even without a median."""
     search_id, listing_id = _pendente(sf, profile_key="iphone")
     with sf() as s:
         busca = s.get(Search, search_id)
-        busca.teto_eur = 300  # o anúncio da factory custa 250
+        busca.teto_eur = 300  # the factory listing costs 250
         busca.min_score = 70
         s.commit()
     rec = EnqueueRecorder()
@@ -234,7 +233,7 @@ def test_com_nota_acima_do_corte_a_busca_vinculada_e_avisada(sf, cfg):
     ],
 )
 def test_prod_001_dano_por_agua_e_defeito_grave_e_nunca_alerta(sf, cfg, declaracao):
-    """Veredito PROD-001 no fluxo real: dano por agua sempre zera a nota."""
+    """Water damage is a severe defect and always zeroes the score."""
     with sf() as s:
         search = make_search(s, profile_key="iphone", min_score=70)
         make_comparaveis(s, search, [380.0, 400.0, 400.0, 420.0, 400.0])
@@ -253,7 +252,7 @@ def test_prod_001_dano_por_agua_e_defeito_grave_e_nunca_alerta(sf, cfg, declarac
         )
         s.commit()
 
-    # A IA omite o defeito: a protecao precisa vir do texto do vendedor.
+    # The AI omits the defect: the protection must come from the seller's text.
     extraido = _extraido(listing_id, condition="excelente", defects=[], confidence=1.0)
     recorder = EnqueueRecorder()
     process_pending(sf, FakePool([[extraido]]), cfg, enqueue=recorder)
@@ -298,7 +297,7 @@ def test_malformada_reenfileira_com_exclude_e_depois_falha(sf, cfg):
     for _ in range(MAX_ATTEMPTS):
         pool = FakePool([MalformedResponse("fake-analyze", "sem json")])
         process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
-        # a retentativa nao volta ao modelo que acabou de falhar
+        # the retry does not go back to the model that just failed
         assert pool.calls[0]["exclude"] in (set(), {"fake-analyze"})
     with sf() as s:
         analysis = s.query(Analysis).one()
@@ -325,7 +324,7 @@ def test_descartado_fecha_sem_gastar_ia(sf, cfg):
 
 
 def test_anuncio_sem_detalhe_espera_e_depois_entra_no_lote(sf, cfg):
-    """O detalhe melhora a extracao, mas esperar por ele para sempre e pior."""
+    """The detail improves extraction, but waiting for it forever is worse."""
     _sid, listing_id = _pendente(sf, detail_fetched=False)
     assert process_pending(sf, FakePool([]), cfg, enqueue=EnqueueRecorder()) == 0
     with sf() as s:
@@ -337,8 +336,8 @@ def test_anuncio_sem_detalhe_espera_e_depois_entra_no_lote(sf, cfg):
 
 
 def test_anuncio_sem_detalhe_espera_poucos_minutos(sf, cfg):
-    """O detalhe so vem na volta que criou o anuncio; passada ela, esperar 15
-    min so atrasava o alerta."""
+    """The detail only arrives in the pass that created the listing; after that,
+    waiting 15 min only delays the alert."""
     _sid, listing_id = _pendente(sf, detail_fetched=False)
     with sf() as s:
         s.query(Analysis).one().created_at = utcnow() - timedelta(minutes=4)
@@ -377,11 +376,11 @@ def test_lote_nao_passa_do_tamanho_configurado(sf, cfg):
 
 
 def test_anuncio_recem_chegado_passa_na_frente_da_fila(sf, cfg):
-    """Em dia de fila, o anuncio novo de verdade nao espera os antigos.
+    """On busy days, a genuinely new listing does not wait behind old ones.
 
-    A fila era por ordem de chegada: em 22/11/2026, 1.910 reanalises
-    antigas ficaram na frente de todo anuncio novo ate a cota renovar. Oferta
-    boa no Wallapop some em minutos; o acumulado escoa quando a fila esvazia.
+    A first-come queue let old reanalyses block every new listing until the
+    quota reset. Good Wallapop offers vanish in minutes; the backlog drains when
+    the queue empties.
     """
     with sf() as s:
         search = make_search(s, profile_key="iphone")
@@ -444,15 +443,15 @@ def test_fila_justa_divide_o_ciclo_entre_os_perfis_com_trabalho(sf, cfg):
         escolhidas = fila_por_perfil(s, _fila_pendente(), [Analysis.created_at, Analysis.id], 4)
         perfis = [a.profile_key for a in escolhidas]
     assert len(escolhidas) == 4
-    # a busca grande nao monopoliza: a pequena leva a cota dela
+    # the large search does not monopolize: the small one gets its share
     assert perfis.count("rayban") == 2
 
 
 def test_em_dia_de_fila_cada_chamada_sai_cheia(sf, cfg):
-    """O teto do ciclo era dividido entre os perfis: 10 anuncios por 3 perfis
-    davam lotes de 3, e em 22/11/2026 a fila andou a 3,5 por chamada com o
-    lote configurado em 8. A cota e por REQUISICAO: lote pela metade custa o
-    dobro."""
+    """On busy days every call goes out full.
+
+    Splitting the cycle cap across profiles gave batches of 3 with a configured
+    batch of 8. Quota is per request: a half batch costs double."""
     with sf() as s:
         for chave, titulo in (
             ("iphone", "iPhone 13 Pro"),
@@ -544,10 +543,10 @@ def test_should_notify_exige_envio_true(sf):
 
 
 def test_should_notify_fala_abaixo_do_teto_mesmo_sem_mediana(sf):
-    """O anúncio abaixo do teto alerta no dia 1, sem os 5 comparáveis.
+    """A listing below the ceiling alerts on day 1, without the 5 comparables.
 
-    Hoje `should_notify` compara `score < search.min_score` com um score que é
-    None, e um alvo novo fica estruturalmente mudo a qualquer preço.
+    Comparing `score < search.min_score` with a None score would leave a new
+    target silent at any price.
     """
     with sf() as s:
         search = make_search(s, teto_eur=120, min_score=70)
@@ -565,7 +564,7 @@ def test_should_notify_fala_abaixo_do_teto_mesmo_sem_mediana(sf):
 
 
 def test_should_notify_cala_variante_fora_da_lista(sf):
-    """Os 296 alertas errados da busca `iphone 15 pro` morrem aqui."""
+    """A variant outside the allowed list does not alert."""
     with sf() as s:
         search = make_search(s, variantes_permitidas="iphone_15_pro*")
         listing = make_listing(s, search, price=800.0)
@@ -582,7 +581,7 @@ def test_should_notify_cala_variante_fora_da_lista(sf):
 
 
 def test_should_notify_sem_teto_e_sem_lista_nao_mudou_nada(sf):
-    """A garantia da migração: busca já criada se comporta como antes."""
+    """A search with no ceiling and no list behaves as before the migration."""
     with sf() as s:
         search = make_search(s, min_score=70)
         listing = make_listing(s, search, price=250.0)
@@ -618,9 +617,9 @@ def test_vinculo_novo_alerta_sem_gastar_ia(sf):
 
 
 def test_vinculo_novo_alerta_abaixo_do_teto_sem_mediana(sf):
-    """A busca nova encontra um anúncio já extraído e sem mediana. Hoje o
-    filtro `Analysis.score.is_not(None)` não acha análise nenhuma e a função
-    devolve False antes do portão."""
+    """A new search finds an already extracted listing with no median. Filtering
+    on `Analysis.score.is_not(None)` would find nothing and return False before
+    the gate."""
     with sf() as s:
         search = make_search(s, teto_eur=120, min_score=70)
         listing = make_listing(s, search, price=100.0)
@@ -637,7 +636,7 @@ def test_vinculo_novo_alerta_abaixo_do_teto_sem_mediana(sf):
         assert notificar_vinculo_novo(sf, listing.id, search.id, enqueue=EnqueueRecorder()) is True
 
 
-# --- sensor vs alerta (T1.15): o gate mora so no enfileiramento ------------
+# --- sensor vs alert: the gate lives only in enqueueing -----------------------
 
 
 def test_sensor_alimenta_a_mediana_sem_notificar_na_descoberta(sf, cfg):
@@ -656,7 +655,7 @@ def test_sensor_alimenta_a_mediana_sem_notificar_na_descoberta(sf, cfg):
     process_pending(sf, pool, cfg, enqueue=recorder, pontuar=nota_fixa(95))
     assert recorder.calls == []
     with sf() as s:
-        # o sensor varre, persiste e repontua normalmente: so o envio calou.
+        # the sensor sweeps, stores and rescores as usual: only sending is silent.
         analysis = s.query(Analysis).one()
         assert (analysis.status, analysis.score) == ("done", 95)
 
@@ -690,26 +689,26 @@ def test_notify_backlog_silencia_o_acervo_da_baseline_e_libera_depois(sf):
         )
         s.add(analysis)
         s.flush()
-        # busca ainda na propria baseline, sem pedido de acervo: fica calada.
+        # search still in its own baseline, no backlog request: stays silent.
         assert should_notify(s, listing, search, analysis) is False
         search.notify_backlog = True
         assert should_notify(s, listing, search, analysis) is True
         search.notify_backlog = False
         search.baseline_done = True
-        # baseline concluida: o que vem dai em diante alerta, mesmo sem
-        # notify_backlog (ele so cobre o acervo ANTERIOR ao fim da baseline).
+        # baseline finished: from here on it alerts, even without notify_backlog
+        # (which only covers listings from before the baseline ended).
         assert should_notify(s, listing, search, analysis) is True
 
 
-# --- repontuador da espera por comparaveis (T1.22, achado F7) ---------------
+# --- rescorer for listings waiting on comparables ------------------------------
 
 
 def _em_espera(sf, cfg, price=320.0):
-    """Um anuncio extraido de verdade que nasceu SEM comparaveis.
+    """A really extracted listing that was born without comparables.
 
-    Passa pelo `process_pending` real de proposito: o repontuador re-deriva as
-    chaves a partir do payload gravado, e um `Analysis` montado na mao com
-    `extracted` vazio nao provaria nada.
+    Goes through the real `process_pending`: the rescorer re-derives keys from
+    the stored payload, and a hand-built `Analysis` with empty `extracted` would
+    prove nothing.
     """
     with sf() as s:
         search = make_search(s, profile_key="iphone", min_score=70)
@@ -728,7 +727,7 @@ def _em_espera(sf, cfg, price=320.0):
 
 
 def test_analise_sem_comparaveis_nasce_esperando(sf, cfg):
-    """O estado inicial do achado: nota nenhuma e o contador da espera."""
+    """Initial state: no score and the wait counter set."""
     _sid, listing_id = _em_espera(sf, cfg)
     with sf() as s:
         analysis = s.query(Analysis).filter_by(listing_id=listing_id).one()
@@ -795,7 +794,7 @@ def test_repontuacao_versao_nova_nao_espera_cooldown(sf, cfg, score):
 
 
 def test_repontuacao_versao_nula_trata_analise_legada_como_antiga(sf, cfg):
-    """Trocar a comparacao por SQL simples volta a deixar o acervo legado mudo."""
+    """A null score version counts as old, so legacy analyses get rescored."""
     analysis_id, _ = _repontuavel(
         sf, scored_at=utcnow(), ref_kind="ambiguous", version=None, score=30
     )
@@ -820,14 +819,14 @@ def test_repontuacao_so_processa_analise_selecionada_do_anuncio(sf, cfg):
 def test_repontuacao_commit_por_analise_antes_da_proxima(sf, cfg):
     ids = [_repontuavel(sf)[0] for _ in range(3)]
     pontuadas = []
-    # Inicializa as conexoes antes de escrever, pois os PRAGMAs de abertura
-    # tambem podem disputar o lock e nao sao o comportamento deste teste.
+    # Open the connections before writing: the opening PRAGMAs can also contend
+    # for the lock, and that is not what this test is about.
     with sf() as primeira, sf() as segunda:
         primeira.connection()
         segunda.connection()
 
     def pontuar(session, config, listing, analysis):
-        # Outra conexao precisa enxergar os resultados ja concluidos.
+        # Another connection must see the results already committed.
         with sf() as leitura:
             assert [leitura.get(Analysis, i).score for i in pontuadas] == [30] * len(pontuadas)
         analysis.score = 30
@@ -861,7 +860,7 @@ def test_resolver_enfileira_em_lotes_curtos(sf, cfg):
 
     def enfileirar(session, listing, analysis, reason, search):
         sessoes_de_envio.append(session)
-        # O lote anterior ja esta visivel antes de iniciar o proximo.
+        # The previous batch is visible before the next one starts.
         if analysis.id == ids[-1]:
             with sf() as leitura:
                 assert leitura.get(Analysis, ids[0]).verdict == "enfileirado"
@@ -886,11 +885,11 @@ def test_resolver_enfileira_em_lotes_curtos(sf, cfg):
 
 
 def test_repontuacao_acorda_analise_ambigua_quando_a_versao_do_score_sobe(sf):
-    """Abrir o escopo do catálogo não adianta se o acervo nunca é re-derivado.
+    """Rescoring wakes up `ambiguous` analyses when the score version goes up.
 
-    O anúncio de iPhone 12 Pro já extraído ficou `ambiguous` porque o catálogo
-    da época não o conhecia. Ele é comparável do alvo novo — e a repontuação
-    tem de alcançá-lo pelo menos uma vez, quando a versão do score sobe.
+    An iPhone 12 Pro extracted while the catalog did not know it stayed
+    `ambiguous`. It is a comparable for the new target, so rescoring must reach
+    it at least once when the score version goes up.
     """
     with sf() as s:
         search = make_search(s, profile_key="iphone")
@@ -913,12 +912,10 @@ def test_repontuacao_acorda_analise_ambigua_quando_a_versao_do_score_sobe(sf):
 
 
 def test_repontuador_resolve_a_espera_quando_a_base_cresce(sf, cfg):
-    """A espera por comparaveis nunca terminava (T1.22, F7).
+    """The rescorer ends the wait for comparables once the base grows.
 
-    `compute_reference` promete que a notificacao ESPERA ("eles estao vindo"),
-    mas `rescore` nao tinha chamador e `score_analysis` so rodava na extracao e
-    na queda de preco: os primeiros anuncios de TODA variante nova, e o acervo
-    inteiro das primeiras semanas, ficavam sem nota para sempre.
+    `compute_reference` promises that notification waits for comparables; without
+    a rescorer, the first listings of every new variant would stay unscored.
     """
     search_id, listing_id = _em_espera(sf, cfg)
     with sf() as s:
@@ -935,13 +932,13 @@ def test_repontuador_resolve_a_espera_quando_a_base_cresce(sf, cfg):
         analysis = s.query(Analysis).filter_by(listing_id=listing_id).one()
         assert analysis.ref_kind == "exact"
         assert analysis.ref_price == 400.0
-        assert analysis.score == 84  # mediana 400, anuncio a 320: 20% off
+        assert analysis.score == 84  # median 400, listing at 320: 20% off
     assert [(c["listing"], c["score"]) for c in recorder.calls] == [(listing_id, 84)]
 
 
 def test_repontuador_nao_toca_em_quem_ja_tem_nota(sf, cfg):
-    """A base do repontuador e so a espera: `score` nulo com ref_kind none ou
-    carona. Quem ja foi julgado nao volta para a fila de graca."""
+    """The rescorer only handles the wait: null `score` with ref_kind none or
+    carona. Already judged listings do not go back to the queue."""
     _sid, listing_id = _pendente(sf)
     process_pending(
         sf,
@@ -956,9 +953,9 @@ def test_repontuador_nao_toca_em_quem_ja_tem_nota(sf, cfg):
 
 
 def test_repontuador_tem_teto_por_ciclo_e_comeca_pelos_mais_antigos(sf, cfg):
-    """Teto por ciclo para o repontuador nunca virar a varredura do acervo
-    inteiro num loop de 5 s; os mais antigos primeiro, e como `scored_at` e
-    reescrito a cada passagem, o rodizio cobre todo o backlog."""
+    """A per-cycle cap keeps the rescorer from sweeping everything in a 5 s
+    loop; oldest first, and since `scored_at` is rewritten on each pass, the
+    rotation covers the whole backlog."""
     with sf() as s:
         search = make_search(s, profile_key="iphone", min_score=70)
         for i in range(4):
@@ -985,29 +982,27 @@ def test_repontuador_tem_teto_por_ciclo_e_comeca_pelos_mais_antigos(sf, cfg):
     assert repontuar_pendentes(sf, cfg, limite=2, enqueue=EnqueueRecorder()) == 2
 
     with sf() as s:
-        # os dois mais antigos foram os repontuados, e por isso agora sao os
-        # dois carimbos mais NOVOS: o rodizio cobre o backlog inteiro
+        # the two oldest were rescored, so now they carry the two newest
+        # stamps: the rotation covers the whole backlog
         novos = {
             a.listing_id for a in s.query(Analysis).order_by(Analysis.scored_at.desc()).limit(2)
         }
         assert novos == antigos
-        # e continuam na espera (3 comparaveis entre si, abaixo dos 5)
+        # and they keep waiting (3 comparables among them, below 5)
         assert all(
             a.score is None and a.ref_kind in ("none", "carona") for a in s.query(Analysis).all()
         )
 
 
-# --- a trava do envio no FUNIL INTEIRO, nao so no enfileiramento -------------
+# --- the shipping requirement across the whole funnel ---------------------------
 
 
 class TestExigeEnvioNoFunil:
-    """A migracao 018 tinha de valer nos TRES pontos, e nao so no primeiro.
+    """The shipping requirement must hold at all three points, not only the first.
 
-    Medido em producao em 02/09/2026, depois de corrigir so
-    `sweeps.enfileirar_analise`: 1321 anuncios de BMW entraram na fila e
-    ficaram nela com `attempts=0`, sem erro e sem log — enfileirados por uma
-    trava e barrados pela outra. A fila (`_fila_pendente`) e o
-    `should_notify` tinham a mesma exigencia de `shipping is True`.
+    Fixing only `sweeps.enfileirar_analise` left listings stuck in the queue with
+    `attempts=0`, enqueued by one guard and blocked by another. The queue
+    (`_fila_pendente`) and `should_notify` need the same `shipping is True` rule.
     """
 
     def test_fila_aceita_carro_de_busca_que_dispensa_envio(self, sf):
@@ -1088,7 +1083,7 @@ class TestExigeEnvioNoFunil:
 
 
 def test_should_notify_cala_anuncio_que_sumiu(sf):
-    # SCORE_VERSION 5 -> 6 repontua ~4 mil iPhones, 2.769 deles ja `gone`.
+    # A SCORE_VERSION bump rescores thousands of listings, many already `gone`.
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=250.0)

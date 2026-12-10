@@ -1,7 +1,7 @@
-"""Regras que entraram no lugar do juiz (`app/lixo.py`).
+"""Junk rules (`app/lixo.py`).
 
-Os textos sao trechos de anuncios reais que o juiz leu (producao, 08-11/2026).
-O lado que importa mais e o segundo: calar anuncio bom e o erro caro.
+The texts are excerpts from real listings. The second side matters most:
+silencing a good listing is the expensive mistake.
 """
 
 import pytest
@@ -81,10 +81,10 @@ def test_portao_deixa_passar_o_anuncio_normal():
         "iPhone 17 256GB Blanco (Dañado)",
         "iPhone 13 128GB NO ENCIENDE",
         "Iphone 13 Pro Max 128GB - No Funciona",
-        # Plural de um par de oculos, avisado em 30/11/2026.
+        # Plural for a pair of glasses.
         "Gafas Ray-Ban Meta Gen2 Wayfarer no funcionan.",
         "Ray-Ban Meta Wayfarer NO CARGAN",
-        # O estrago e do aparelho, e a caixa so vem junto (A10, 09/12/2026).
+        # The damage is on the device; the box just comes along.
         "iPhone 13 dañado, con caja",
         "iPhone 13 con caja, dañado",
     ],
@@ -98,7 +98,7 @@ def test_titulo_estragado_e_lixo(titulo):
     [
         ("iPhone 15 Pro Max 256GB", "ideal para reparar la tapa si quieres"),
         ("iPhone 15 Pro Max nada dañado", ""),
-        # Dano na caixa/funda e do acessorio, nao do aparelho (A10).
+        # Damage to the box/case belongs to the accessory, not the device.
         ("iPhone 15 (caja dañada)", ""),
         ("iPhone 14 Pro Max 256 caja algo dañada", ""),
         ("Apple Watch Ultra 2 - funda dañada de regalo", ""),
@@ -135,7 +135,7 @@ def test_replica_fora_do_titulo_ou_negada_passa(titulo, descricao):
     assert motivo_de_lixo(titulo, descricao) is None
 
 
-# 10/12/2026: "cambio o vendo ... busco ps5" e venda que aceita troca
+# "cambio o vendo ... busco ps5" is a sale that accepts a trade
 @pytest.mark.parametrize(
     "descricao,lixo",
     [

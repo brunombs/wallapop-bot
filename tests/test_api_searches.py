@@ -32,7 +32,7 @@ def _create(client, app, url=URL, name="iphone 13 pro", **extra):
         "profile_key": "iphone",
     }
     dados.update(extra)
-    # None em `extra` quer dizer "campo ausente do POST"
+    # None in `extra` means "field missing from the POST"
     dados = {k: v for k, v in dados.items() if v is not None}
     return client.post("/searches", data=dados, follow_redirects=False)
 
@@ -55,7 +55,7 @@ def test_criar_busca_valida_na_hora(web):
 
 
 def test_busca_nova_nasce_sem_teto_e_sem_lista_de_variantes(sf):
-    """O padrão das três colunas É o comportamento de antes da spec."""
+    """The default of the three columns is the previous behaviour."""
     with sf() as s:
         busca = make_search(s)
         s.commit()
@@ -81,8 +81,8 @@ def test_criar_busca_grava_teto_margem_e_variantes(web):
 
 
 def test_teto_vazio_vira_null_e_nao_zero(web):
-    """Vazio é "sem teto: só o score decide". Zero seria "nada passa pelo
-    preço" — dito de propósito, e não é o que um campo em branco quer dizer."""
+    """Empty means "no ceiling: the score alone decides". Zero would mean
+    "nothing passes on price", which is not what a blank field means."""
     client, app = web
     _create(client, app, teto_eur="")
     with app.state.sf() as s:
@@ -106,8 +106,8 @@ def test_margem_fora_de_0_100_e_recusada(web):
 
 
 def test_teto_ilegivel_recusa_a_busca_em_vez_de_ignorar_o_campo(web):
-    """Teto que o dono digitou e o bot ignorou seria o pior desfecho deste
-    campo: a busca nasceria alertando por score puro, sem ninguém saber."""
+    """A ceiling the owner typed and the bot ignored would make the search alert
+    on score alone without anyone knowing."""
     client, app = web
     resp = _create(client, app, teto_eur="cento e vinte")
     assert resp.status_code == 303
@@ -208,11 +208,10 @@ def test_acoes_toggle_rebaseline_archive_update(web):
 
 
 def test_update_sem_os_campos_de_alvo_nao_apaga_o_alvo(web):
-    """Um POST em /update que nao mande os campos de alvo nao pode apaga-los.
+    """A POST to /update without the target fields must not erase them.
 
-    Perder `variantes_permitidas` faz a busca voltar a alertar qualquer
-    variante; perder o teto deixa o alvo novo mudo. Nos dois casos em
-    silencio, que e o pior jeito de errar aqui.
+    Losing `variantes_permitidas` makes the search alert on any variant; losing
+    the ceiling silences the new target. Both fail silently.
     """
     client, app = web
     _create(client, app, teto_eur="120", margem_pct="30", variantes_permitidas="iphone_12_pro*")
@@ -239,7 +238,7 @@ def test_update_sem_os_campos_de_alvo_nao_apaga_o_alvo(web):
 
 
 def test_update_com_teto_vazio_limpa_o_teto(web):
-    """Campo presente e vazio e "sem teto", dito de proposito pelo dono."""
+    """A present but empty field means "no ceiling", on purpose."""
     client, app = web
     _create(client, app, teto_eur="120")
     with app.state.sf() as s:
@@ -311,12 +310,7 @@ def test_acao_em_busca_inexistente_redireciona(web):
     assert resp.status_code == 303
 
 
-# --------------------------------------------- seletor de perfil (T1.21) ---
-#
-# Ate aqui o formulario de busca nao tinha campo nenhum de tipo de produto:
-# toda busca nascia "generico" e os outros cinco perfis de codigo ficavam
-# inalcancaveis em producao (ver preocupacao #1 do relatorio da T1.12, e o
-# item designado a esta tarefa no ledger).
+# --------------------------------------------- profile selector ---
 
 
 def test_pagina_de_buscas_mostra_o_seletor_de_perfil(web):
@@ -329,7 +323,7 @@ def test_pagina_de_buscas_mostra_o_seletor_de_perfil(web):
 
 def test_pagina_de_buscas_explica_o_que_notificar_acervo_faz(web):
     client, app = web
-    _create(client, app)  # o formulario de edicao tambem tem a caixa
+    _create(client, app)  # the edit form also has the select box
     page = client.get("/searches").text
     assert "sem efeito ate o fluxo de acervo existir" not in page
     assert page.count("alerta também o que já está à venda") == 2
@@ -348,8 +342,8 @@ def test_formulario_novo_nao_pre_seleciona_o_tipo_de_produto(web):
 
 @pytest.mark.parametrize("extra", [{"profile_key": ""}, {"profile_key": None}])
 def test_criar_busca_sem_tipo_de_produto_recusa_com_erro_claro(web, extra):
-    """26/11: duas buscas de iPhone nasceram "genericas" por causa do padrao e
-    alertaram modelos errados. Sem escolha, nada e gravado."""
+    """Without a profile choice nothing is saved: defaulting to "generico" would
+    alert the wrong models."""
     client, app = web
     resp = _create(client, app, **extra)
     assert resp.status_code == 303
@@ -440,7 +434,7 @@ def test_editar_busca_troca_o_perfil(web):
 
 
 def test_previa_do_cadastro_passa_pela_fila_unica(web):
-    """A prévia furava o espacamento: agora ela entra na mesma fila do worker."""
+    """The preview goes through the same gate as the worker."""
     from app.api.routes import _client
     from app.limites import RequestGate
 
@@ -459,10 +453,10 @@ def test_previa_do_cadastro_passa_pela_fila_unica(web):
 JSON = {"Accept": "application/json"}
 
 
-# ======================================================= onda 2 (frontend novo)
+# ======================================================= autosave
 #
-# Buscas com salvamento automatico: update/toggle respondem JSON a quem pede
-# `Accept: application/json`, e o caminho sem o cabecalho continua o redirect.
+# Searches save automatically: update/toggle answer JSON to requests with
+# `Accept: application/json`; without the header they still redirect.
 
 
 def _busca(app, **kw):
@@ -525,8 +519,8 @@ def test_update_em_json_sem_teto_resume_pela_nota(web):
     ],
 )
 def test_update_em_json_recusa_valor_fora_da_faixa_sem_gravar(web, extra, trecho):
-    """Sem JSON o servidor arredonda em silencio (testes acima); com JSON a
-    tela mostra o que o dono digitou, entao recusar e o unico jeito honesto."""
+    """Without JSON the server rounds silently (tests above); with JSON the page
+    shows what was typed, so refusing is the only honest answer."""
     client, app = web
     sid = _busca(app, teto_eur=200, min_score=70, name="original")
     resp = client.post(
@@ -551,7 +545,7 @@ def test_update_em_json_de_busca_inexistente_e_404(web):
 
 
 def test_update_sem_json_segue_arredondando_e_redirecionando(web):
-    """O caminho sem o cabecalho nao mudou: redirect 303 e valor travado."""
+    """Without the header nothing changed: 303 redirect and clamped value."""
     client, app = web
     sid = _busca(app)
     resp = client.post(
@@ -576,8 +570,8 @@ def test_update_em_json_com_erro_de_perfil_tambem_e_400(web):
 
 
 def test_update_em_json_devolve_o_topico_que_o_servidor_limpou(web):
-    """Trocar o chat zera o topico: o JS precisa saber para nao mostrar o
-    numero antigo no campo."""
+    """Changing the chat clears the topic: the JS needs to know so it does not
+    show the old number in the field."""
     client, app = web
     sid = _busca(app, telegram_topic_id=12, chat_id="-100111")
     corpo = client.post(
@@ -616,7 +610,7 @@ def test_toggle_em_json_de_busca_inexistente(web):
 
 
 def test_retomar_busca_com_topico_nulo_nao_cria_topico(web, monkeypatch):
-    """NULL tambem e a escolha "herda o global": retomar nao decide por ele."""
+    """NULL is also the "inherit the global" choice: resuming does not decide for it."""
     import app.api.routes as rotas
 
     def nao_deve(*a, **k):
@@ -634,7 +628,7 @@ def test_retomar_busca_com_topico_nulo_nao_cria_topico(web, monkeypatch):
         assert s.get(Search, sid).telegram_topic_id is None
 
 
-# ------------------------------------------------------ alertas dos 7 dias
+# ------------------------------------------------------ alerts of the last 7 days
 
 
 def test_alertas_de_7_dias_contam_so_enviados_dentro_da_janela(web):
@@ -646,9 +640,9 @@ def test_alertas_de_7_dias_contam_so_enviados_dentro_da_janela(web):
         for status, dias in [
             ("sent", 1),
             ("sent", 6),
-            ("sent", 8),  # 8: fora
+            ("sent", 8),  # 8: outside
             ("pending", 0),
-            ("failed", 1),  # nao
+            ("failed", 1),  # no
             ("delivery_unknown", 1),
             ("filtered", 1),
         ]:
@@ -695,7 +689,7 @@ def test_um_alerta_fica_no_singular(web):
     assert "1 alerta · 7 dias" in client.get("/searches").text
 
 
-# ------------------------------------------------------------ a pagina nova
+# ------------------------------------------------------------ the page
 
 
 def test_pagina_escreve_o_estado_so_quando_nao_e_o_normal(web):
@@ -710,10 +704,10 @@ def test_pagina_escreve_o_estado_so_quando_nao_e_o_normal(web):
     assert "bloqueada até " in pagina
     assert "baseline em andamento" in pagina
     assert re.search(r'class="b-estado sensor">sensor', pagina)
-    # normal: sem texto (so o "alertando" para leitor de tela)
+    # normal: no text (only "alertando" for screen readers)
     assert '<span class="vis-oculto b-sr">alertando</span>' in pagina
     assert pagina.count("alertando") == 1
-    # o estado fora do normal leva a dica do glossario
+    # a non-normal state carries the glossary hint
     assert str(escape(DICAS["baseline"])) in pagina
 
 
@@ -737,14 +731,14 @@ def test_pagina_tem_noscript_com_salvar_dicas_e_pausar_por_formulario(web):
         "queda",
     ):
         assert DICAS[chave] in pagina, chave
-    # acessibilidade da linha: nome e "abrir" controlam o editor
+    # row accessibility: name and "abrir" control the editor
     assert f'aria-controls="det-{sid}"' in pagina
     assert 'aria-expanded="false"' in pagina
     assert 'role="status"' in pagina
 
 
 def test_botao_padrao_do_enter_no_editor_e_o_salvar_e_nao_o_baseline(web):
-    """O Enter dispara o PRIMEIRO submit do formulario: tem de ser o Salvar."""
+    """Enter fires the form's first submit: it must be Save."""
     client, app = web
     _busca(app)
     pagina = client.get("/searches").text
@@ -767,8 +761,8 @@ def test_radio_do_topico_so_aparece_com_topico_proprio(web):
 
 
 def test_radio_do_topico_some_quando_o_topico_e_o_global(web):
-    """`_topico_a_fechar` nunca fecha o topico global: oferecer a escolha seria
-    prometer o que o servidor nao faz."""
+    """`_topico_a_fechar` never closes the global topic: offering the choice
+    would promise something the server does not do."""
     client, app = web
     with app.state.sf() as s:
         set_setting(s, "telegram_chat_id", "-100999")
@@ -803,7 +797,7 @@ def test_secao_arquivadas_so_existe_quando_ha_arquivadas(web):
     assert "Arquivadas (1)" in pagina
     assert f'action="/searches/{sid}/restaurar"' in pagina
     assert "Volta pausada. O tópico do Telegram é reaberto" in pagina
-    # a arquivada nao entra na lista de buscas vivas
+    # the archived search is not in the live list
     assert 'data-nome="velha"' not in pagina
 
 
@@ -828,7 +822,7 @@ def test_nova_busca_tem_a_caixa_de_versao_local_e_o_raio_padrao(web):
 
 
 def test_cada_campo_do_editor_tem_rotulo(web):
-    """Acessibilidade: todo input/select do editor tem um <label for> certo."""
+    """Accessibility: every editor input/select has a matching <label for>."""
     client, app = web
     _busca(app)
     pagina = client.get("/searches").text
@@ -839,7 +833,7 @@ def test_cada_campo_do_editor_tem_rotulo(web):
         assert f'for="{ident}"' in editor, ident
 
 
-# ---------------------------------------------------------------- restaurar
+# ---------------------------------------------------------------- restore
 
 
 def _arquivada(app, **kw):
@@ -924,7 +918,7 @@ def test_restaurar_com_falha_de_rede_restaura_mesmo_assim(web, monkeypatch):
     with app.state.sf() as s:
         busca = s.get(Search, sid)
         assert busca.archived is False
-        assert busca.telegram_topic_id == 42  # nada se perde
+        assert busca.telegram_topic_id == 42  # nothing is lost
 
 
 def test_restaurar_com_excecao_na_rede_restaura_mesmo_assim(web, monkeypatch):
@@ -967,8 +961,8 @@ def test_restaurar_busca_que_nao_esta_arquivada_ou_nao_existe(web):
 
 
 def test_restaurar_local_com_origem_arquivada_e_recusado(web):
-    """A familia avisa um anuncio uma vez so: local viva sem origem viva
-    quebraria isso. Recusa com a causa na mensagem."""
+    """A family alerts a listing only once: a live local search without a live
+    origin would break that. Refused with the reason in the message."""
     client, app = web
     origem = _arquivada(app, name="origem")
     local = _arquivada(app, name="local", origem_id=origem, api_params='{"distance_in_km": "25"}')
@@ -976,7 +970,7 @@ def test_restaurar_local_com_origem_arquivada_e_recusado(web):
     assert "origem esta arquivada" in unquote_plus(resp.headers["location"])
     with app.state.sf() as s:
         assert s.get(Search, local).archived is True
-    # restaurando a origem primeiro, a local passa
+    # restoring the origin first, the local search goes through
     client.post(f"/searches/{origem}/restaurar")
     client.post(f"/searches/{local}/restaurar")
     with app.state.sf() as s:
@@ -996,7 +990,7 @@ def test_restaurar_local_quando_a_origem_ja_tem_outra_local_viva(web):
         assert s.get(Search, antiga).archived is True
 
 
-# ------------------------------------------------- Nova busca + versao local
+# ------------------------------------------------- New search + local version
 
 
 def test_criar_com_criar_local_cria_as_duas(web):

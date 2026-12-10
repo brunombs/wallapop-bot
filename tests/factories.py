@@ -1,4 +1,4 @@
-"""Fabricas de objetos validos para os testes."""
+"""Factories for valid test objects."""
 
 import itertools
 from datetime import timedelta
@@ -14,8 +14,8 @@ def make_search(session, **kw) -> Search:
     defaults = dict(
         name=f"busca {next(_seq)}",
         url="https://es.wallapop.com/search?keywords=iphone+13+pro",
-        # com `is_shippable`: a busca padrao exige envio, como toda busca de
-        # eletronico (`Search.exige_envio` e lido daqui)
+        # with `is_shippable`: the default search requires shipping, like any
+        # electronics search (`Search.exige_envio` reads this)
         api_params='{"keywords": "iphone 13 pro", "source": "search_box", '
         '"latitude": "40.4168", "longitude": "-3.7038", '
         '"is_shippable": "true"}',
@@ -30,7 +30,7 @@ def make_search(session, **kw) -> Search:
 
 
 def make_listing(session, search=None, **kw) -> Listing:
-    """Anuncio global; com uma busca, ja nasce vinculado a ela (associacao N:N)."""
+    """Global listing; with a search, it is linked to it (N:N)."""
     n = next(_seq)
     defaults = dict(
         id=f"item{n}",
@@ -52,11 +52,10 @@ def make_listing(session, search=None, **kw) -> Listing:
 def make_comparaveis(
     session, search, precos, variante="iphone_13_pro_128", profile_key="iphone"
 ) -> None:
-    """Comparaveis DE VERDADE (anuncio + analise concluida) para a mediana.
+    """Real comparables (listing + finished analysis) for the median.
 
-    Sem eles o scorer real devolve `score=None` e alerta nenhum sai: a
-    estatistica e a unica juiza do preco. Um dia de diferenca entre eles, para
-    o teste de fluxo tambem passar pela cobertura quando ela for consultada.
+    Without them the real scorer returns `score=None` and no alert goes out.
+    They are one day apart so flow tests also cover the coverage query.
     """
     for i, preco in enumerate(precos):
         quando = utcnow() - timedelta(days=i + 1)

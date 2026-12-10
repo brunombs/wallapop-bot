@@ -1,4 +1,4 @@
-"""Foto do alerta enviado: baixar do CDN e limpar (app/fotos.py)."""
+"""Photo of a sent alert: download from the CDN and clean up (app/fotos.py)."""
 
 import os
 from datetime import timedelta
@@ -97,7 +97,7 @@ def test_resposta_nao_jpeg_falha(sf, cfg):
     fotos.baixar_pendentes(sf, cfg, _cliente(lambda r: httpx.Response(404)), limite=5)
     assert {_status(sf, i) for i in (a, b, c)} == {"falhou"}
 
-    # content-type certo, mas corpo sem a assinatura JPEG
+    # right content-type, but the body lacks the JPEG signature
     with sf() as s:
         d = _sent(s)
     fotos.baixar_pendentes(
@@ -193,7 +193,7 @@ def test_worker_baixa_foto_na_manutencao(sf, cfg, monkeypatch):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(fotos, "baixar_pendentes", explode)
-    worker.loop_once(ia=False)  # nao pode quebrar
+    worker.loop_once(ia=False)  # must not break
 
 
 def test_conftest_bloqueia_a_rede():

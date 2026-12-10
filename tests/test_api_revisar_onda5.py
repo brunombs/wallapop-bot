@@ -1,6 +1,6 @@
-"""Onda 5 do frontend novo: Revisar (Enviados, Calados e Resumo).
+"""Review page: Sent, Silenced and Summary.
 
-Padroes de filtro, JSON dos POSTs, atalhos, Resumo e o export intacto.
+Filter defaults, POST JSON, shortcuts, Summary and an unchanged export.
 """
 
 import json
@@ -61,7 +61,7 @@ def test_calados_lista_motivos_como_links_com_contagem(web):
     t = client.get("/calados").text
     assert "/calados?motivo=tela%20trocada&amp;marca=todos" in t
     assert 'class="r-qtd"> 2</span>' in t
-    # o campo do motivo exato e a variante moram em "Mais filtros"
+    # the exact reason field and the variant live in "Mais filtros"
     assert "Mais filtros" in t and 'name="motivo"' in t
     t = client.get("/calados?motivo=tela%20trocada&marca=todos").text
     assert 'aria-current="true"' in t
@@ -80,7 +80,7 @@ def test_atalhos_e_estrutura_do_cartao(web):
         assert f'data-atalho="{atalho}"' in t
     assert "Detalhes" in t and 'role="status"' in t
     assert 'rel="noopener"' in t and "Salvar" in t
-    # Exportar fica no Resumo, nao no topo das telas
+    # Export lives in the Summary, not at the top of the pages
     assert "/revisao/export.json" not in t
 
 
@@ -124,7 +124,7 @@ def test_comentario_json_ok_e_invalida_o_menu(web):
     client, app = _dois_alertas(web)
     with app.state.sf() as s:
         nid = s.query(Notification).filter(Notification.comentario.is_(None)).one().id
-    # o menu cacheia 15 s: a primeira pagina enche o cache com "1"
+    # the menu caches for 15 s: the first page fills the cache with "1"
     assert '<span class="conta">1</span>' in client.get("/enviados").text
     r = client.post(
         f"/enviados/{nid}/comentario",
@@ -135,7 +135,7 @@ def test_comentario_json_ok_e_invalida_o_menu(web):
     j = r.json()
     assert j["ok"] is True and j["id"] == nid and j["comentario"] == "bom"
     assert j["revisado"] is True and j["sem_revisao"] == 0
-    # cache invalidado: a proxima pagina ja vem sem o numero
+    # cache invalidated: the next page comes without the number
     assert 'class="conta"' not in client.get("/enviados?comentario=todos").text
     r = client.post(f"/enviados/{nid}/comentario", data={"comentario": ""}, headers=JSON)
     assert r.json()["revisado"] is False and r.json()["sem_revisao"] == 1
@@ -162,7 +162,7 @@ def test_comentario_sem_json_preserva_volta_com_ancora(web):
         follow_redirects=False,
     )
     assert r.status_code == 303
-    # o aviso fica na query (o servidor o le); a ancora vai por ultimo
+    # the notice stays in the query (the server reads it); the anchor goes last
     loc = r.headers["location"]
     assert loc.startswith("/enviados?busca=1&comentario=sem&msg=")
     assert loc.endswith(f"#n{nid}")
@@ -210,11 +210,11 @@ def test_resumo_tem_tres_numeros_e_exportar(web):
     assert "<details" in t and "Fotos guardadas" in t
 
 
-# ------------------------------------------------- export intacto (antes x depois)
+# ------------------------------------------------- unchanged export (before x after)
 
 
 def _dados_fixos(app):
-    """Dados com datas fixas e ids previsiveis para o export de referencia."""
+    """Data with fixed dates and predictable ids for the reference export."""
     with app.state.sf() as s:
         b = make_search(s, name="b-ref", teto_eur=300)
         l1 = make_listing(
@@ -260,7 +260,7 @@ def test_comentar_por_json_grava_igual_ao_formulario(web):
     def estado():
         d = _export(app)
         for item in d["enviados"] + d["calados_marcados"]:
-            item.pop("comentado_em")  # relogio de gravacao
+            item.pop("comentado_em")  # write-time clock
         return d
 
     corpo_e = {"comentario": "meu comentario", "volta": "/enviados"}

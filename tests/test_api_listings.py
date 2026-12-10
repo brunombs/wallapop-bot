@@ -107,7 +107,7 @@ def test_detalhe_e_descartar(web):
     assert page.status_code == 200
     assert "impecable con caja" in page.text
     assert "muito abaixo da mediana" in page.text
-    assert "polyline" in page.text  # grafico com 2+ pontos
+    assert "polyline" in page.text  # chart with 2+ points
     resp = client.post("/listings/bom1/discard", follow_redirects=False)
     assert resp.status_code == 303
     with app.state.sf() as s:
@@ -150,7 +150,7 @@ def test_descartar_anuncio_inexistente_redireciona(web):
     assert resp.status_code == 303
 
 
-# ---------------------------------------------------------------- onda 3
+# ---------------------------------------------------------------- filters and badges
 
 
 def _titulos(page):
@@ -158,7 +158,7 @@ def _titulos(page):
 
 
 def _antigo(s, search, dias, **kw):
-    """Anuncio visto ha `dias` dias."""
+    """Listing seen `dias` days ago."""
     quando = utcnow() - timedelta(days=dias, minutes=1)
     return make_listing(s, search, first_seen_at=quando, **kw)
 
@@ -241,7 +241,7 @@ def test_filtros_status_texto_nota_e_combinados(web):
         "Mac vendido bom",
     }
     assert _titulos(client.get("/listings?min_score=50&status=active&q=bom")) == ["Mac ativo bom"]
-    # '%' do texto e literal, nao curinga
+    # '%' in the text is literal, not a wildcard
     assert _titulos(client.get("/listings?q=%25")) == []
 
 
@@ -261,7 +261,7 @@ def test_nota_e_a_da_ultima_analise_concluida(web):
         s.commit()
         linhas, _ = pagina_de_anuncios(s, dias=7)
         assert [(r.title, r.score) for r in linhas] == [("Com historico de notas", 77)]
-        # a nota minima usa a mesma nota: 77 passa em 70 e nao em 80
+        # the minimum score uses the same score: 77 passes at 70 and not at 80
         assert len(pagina_de_anuncios(s, min_score=70)[0]) == 1
         assert pagina_de_anuncios(s, min_score=80)[0] == []
     page = client.get("/listings")
@@ -377,8 +377,8 @@ def _plano(session, **filtros) -> str:
 
 
 def test_plano_da_lista_usa_os_dois_indices_e_nao_varre_listings(web):
-    # Regressao de desempenho: sem estes indices a lista leu a tabela inteira
-    # (~580 MB no banco real) e a aba travava.
+    # Performance regression: without these indexes the list scanned the whole
+    # table and the tab hung.
     _client, app = web
     with app.state.sf() as s:
         sem_filtro = _plano(s, dias=0)
@@ -404,7 +404,7 @@ def test_detalhe_com_analise_mostra_nota_veredito_e_recolhe_o_resto(web):
     assert "Abrir no Wallapop" in page.text and "Descartar" in page.text
     for titulo in ("Descrição", "Histórico de preço", "Análises anteriores", "Mais informações"):
         assert f"<summary>{titulo}" in page.text
-    # ativo e sem selos: nenhuma situacao a vista
+    # active and without badges: no status shown
     assert "vendido ou removido" not in page.text
 
 

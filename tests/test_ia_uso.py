@@ -1,10 +1,7 @@
-"""Por que cada chamada de IA falhou, no log e no contador do dia.
+"""Why each AI call failed, in the log and in the daily counter.
 
-Regressao de 24/11/2026 (producao, `sha-5326b1f`): o 3.8 Flash gastou 20 de 20
-requisicoes do dia e nao deu nenhum julgamento, e o log so dizia "Modelo em
-recuo ... origem=constante padrao", sem o motivo. A `MalformedResponse` e o
-429 diario nem iam para o log. Sem o motivo, nao havia como decidir se o
-modelo devia sair da cadeia, ter mais tempo ou raciocinar menos.
+Without the reason (timeout, `MalformedResponse`, daily 429) there is no way to
+decide whether a model should leave the chain, get more time or reason less.
 """
 
 import logging
@@ -198,7 +195,7 @@ def test_uso_de_ia_hoje_agrupa_por_modelo(cfg, sf):
 
 
 def test_status_mostra_o_que_cada_modelo_rendeu_hoje(web):
-    """O card de cotas diz quanto respondeu e por que o resto falhou."""
+    """The quota card shows how much answered and why the rest failed."""
     from app.ai.providers import _gravar_uso, dia_da_cota
     from app.settings_store import set_settings
 
@@ -226,12 +223,12 @@ def test_status_mostra_o_que_cada_modelo_rendeu_hoje(web):
     assert "1 ok" in page.text
     assert "2 tempo esgotado" in page.text
     assert "rede: ReadTimeout" in page.text
-    assert "7,5 mil" in page.text  # 3 x 2.500 tokens de entrada
+    assert "7,5 mil" in page.text  # 3 x 2,500 input tokens
 
 
 def test_contador_guarda_o_tempo_maximo_de_quem_respondeu(cfg, sf):
-    """Para decidir um tempo limite e preciso o PIOR caso de quem respondeu,
-    nao so a media: cortar abaixo dele perde resposta."""
+    """Choosing a timeout needs the worst case of successful calls, not just the
+    average: cutting below it loses answers."""
     from app.ai.providers import _gravar_uso, dia_da_cota
 
     dia = dia_da_cota("gemini")

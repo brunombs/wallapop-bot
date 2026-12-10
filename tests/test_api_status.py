@@ -1,9 +1,8 @@
-"""Tela de Sistema com o antigo Status dentro (onda 4 do frontend novo): agrega o
-que ja existe (worker, buscas, freio, banco, silencio contavel) e nao inventa
-fonte nova. Ver notas da tarefa 1.19.
+"""System page with the former Status inside: aggregates existing sources
+(worker, searches, brake, database, countable silence) and adds no new one.
 
-A saude de agora fica no topo; as secoes pesadas (Perfis, Silencio contavel,
-Banco) sao carregadas sob demanda, por `/system/secao/<nome>`."""
+Current health sits at the top; heavy sections (Profiles, Countable silence,
+Database) load on demand from `/system/secao/<nome>`."""
 
 import json
 import re
@@ -53,7 +52,7 @@ def _incerto(s, search):
 
 
 def _secao(html, id_):
-    """O `<details>` de uma secao, do abre ate o fecha."""
+    """A section's `<details>` element, from open to close tag."""
     return re.search(rf'<details class="secao" id="{id_}".*?</details>', html, re.S)
 
 
@@ -65,7 +64,7 @@ def test_status_redireciona_para_o_sistema(web):
     resp = client.get("/status", follow_redirects=False)
     assert resp.status_code == 303
     assert resp.headers["location"] == "/system"
-    # quem chega por um favorito antigo termina no Sistema
+    # an old bookmark ends up on the System page
     assert client.get("/status").url.path == "/system"
 
 
@@ -74,7 +73,7 @@ def test_health_continua_no_ar(web):
     assert client.get("/health").status_code == 200
 
 
-# --------------------------------------------------------- saude no topo
+# --------------------------------------------------------- health on top
 
 
 def test_sem_worker_diz_sem_dado(web):
@@ -103,7 +102,7 @@ def test_problemas_viram_lista_com_ancora_para_a_secao(web):
     topo = page.split('class="saude-lista"')[1].split("</ul>")[0]
     assert 'href="#filas-ia"' in topo and 'href="#envios-incertos"' in topo
     assert "entrega incerta" in topo
-    # toda ancora aponta para uma secao que existe na pagina
+    # every anchor points to a section that exists on the page
     for alvo in re.findall(r'href="#([a-z-]+)"', topo):
         assert f'id="{alvo}"' in page
 
@@ -118,7 +117,7 @@ def test_um_problema_so_diz_problema_no_singular(web):
 
 
 def test_a_saude_da_pagina_nao_usa_o_cache_do_menu(web):
-    """O menu guarda 15 s; o Sistema mostra o estado de agora."""
+    """The menu caches for 15 s; the System page shows the current state."""
     client, app = web
     app.state.worker = _Laco(utcnow())
     assert "tudo funcionando" in client.get("/system").text
@@ -149,7 +148,7 @@ def test_secao_com_problema_ganha_o_quadradinho(web):
     assert "tem aviso" not in _secao(page, "autofreio").group(0)
 
 
-# --------------------------------------------------------------- secoes
+# --------------------------------------------------------------- sections
 
 
 def test_todas_as_secoes_existem_na_ordem_pedida(web):
@@ -183,8 +182,8 @@ def test_so_envios_incertos_abre_sozinha_e_as_outras_ficam_recolhidas(web):
 
 
 def test_secoes_pesadas_nao_sao_montadas_na_pagina(web):
-    """Perfis, Silencio e Banco so chegam quando abrem: a pagina traz o
-    placeholder e o link "ver", nao as consultas caras."""
+    """Profiles, Silence and Database arrive only when opened: the page has the
+    placeholder and the "ver" link, not the expensive queries."""
     client, _app = web
     page = client.get("/system").text
     for nome in ("perfis", "silencio", "banco"):
@@ -218,7 +217,7 @@ def test_fragmento_sem_js_abre_numa_pagina_propria(web):
 def test_fragmento_desconhecido_e_404(web):
     client, _app = web
     assert client.get("/system/secao/nada").status_code == 404
-    # as secoes baratas nao tem fragmento: vem tudo na propria pagina
+    # cheap sections have no fragment: everything comes with the page
     assert client.get("/system/secao/buscas").status_code == 404
 
 
@@ -252,12 +251,12 @@ def test_filas_e_ia_tem_faixa_cotas_e_teste_de_ia(web):
     assert 'action="/system/ia/test"' in corpo and "<table" in corpo
 
 
-# ------------------------------------------- o que o antigo Status mostrava
+# ------------------------------------------- what the former Status showed
 
 
 def test_pagina_renderiza_com_banco_vazio(web):
-    """Sem nenhuma busca, analise ou notificacao: a rota nao pode explodir, e
-    todo contador aparece zerado."""
+    """With no search, analysis or notification the route must not crash, and
+    every counter shows zero."""
     client, _app = web
     page = client.get("/system")
     assert page.status_code == 200
@@ -267,8 +266,8 @@ def test_pagina_renderiza_com_banco_vazio(web):
 
 
 def test_total_remoto_ausente_mostra_interrogacao_nunca_zero(web):
-    """`Search.total_remoto` None e "nao sei", e "0" mentiria que o Wallapop
-    disse zero resultados (T1.17: None e sempre distinto de zero)."""
+    """`Search.total_remoto` None means "unknown"; "0" would falsely claim
+    Wallapop reported zero results."""
     client, app = web
     with app.state.sf() as s:
         make_search(s, name="busca sem varredura completa ainda")
@@ -290,8 +289,8 @@ def test_total_remoto_presente_aparece_como_numero(web):
 
 
 def test_recusa_semeada_aparece_por_motivo_e_no_total(web):
-    """Uma Analysis com is_product=False e refused_reason no payload extraido
-    conta em `recusas` (top por motivo + total), fonte T1.12."""
+    """An Analysis with is_product=False and refused_reason in the extracted
+    payload counts in `recusas` (top by reason + total)."""
     client, app = web
     with app.state.sf() as s:
         search = make_search(s)
@@ -314,8 +313,8 @@ def test_recusa_semeada_aparece_por_motivo_e_no_total(web):
 
 
 def test_busca_bloqueada_mostra_nivel_e_cooldown(web):
-    """Uma busca com blocked_until/block_level (T1.17) aparece na tabela por
-    busca com o nivel do bloqueio."""
+    """A search with blocked_until/block_level shows up in the per-search table
+    with its block level."""
     client, app = web
     with app.state.sf() as s:
         search = make_search(s, name="busca bloqueada agora")
@@ -329,8 +328,8 @@ def test_busca_bloqueada_mostra_nivel_e_cooldown(web):
 
 
 def test_fora_do_catalogo_mostra_geracao_nao_declarada(web):
-    """`unknown` no payload efetivo (T1.11) e o anuncio sem chave nenhuma
-    contam juntos: e onde "geracao nao declarada" do Ray-Ban aparece."""
+    """`unknown` in the effective payload and a listing with no key count
+    together: this is where Ray-Ban's "geracao nao declarada" shows up."""
     client, app = web
     with app.state.sf() as s:
         search = make_search(s)

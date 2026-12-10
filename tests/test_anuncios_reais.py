@@ -1,17 +1,16 @@
-"""Todas as travas regex sobre anuncios REAIS do acervo.
+"""Every regex guard against real listings from the collection.
 
-O bug do `probado = robado` passou porque so havia frases escritas a mao. Cada
-linha de `fixtures/anuncios_reais.jsonl` e um anuncio de verdade (sem contato do
-vendedor), conferido a mao:
+Each line of `fixtures/anuncios_reais.jsonl` is a real listing (no seller
+contact), checked by hand:
 
-- `dispara`: as travas que DEVEM disparar; todas as outras nao podem disparar;
-- `sinais`: os sinais de texto do perfil (menos o tipo de lente, informativo);
-- `divergencias`: trava onde o codigo HOJE erra, com o porque. `dispara` e
-  `sinais` guardam o certo; quando alguem consertar a regex, o teste falha para
-  a marca ser apagada;
-- `modelo`: chave de modelo que o perfil tira do texto sozinho.
+- `dispara`: guards that must fire; all others must not;
+- `sinais`: the profile's text signals (except lens type, informative only);
+- `divergencias`: guards the code currently gets wrong, with the reason.
+  `dispara` and `sinais` hold the right answer; when the regex is fixed the test
+  fails so the mark gets removed;
+- `modelo`: model key the profile extracts from text alone.
 
-Padrao novo ou falso positivo novo entra como linha aqui.
+New patterns and new false positives go in as lines here.
 """
 
 import json

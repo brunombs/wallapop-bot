@@ -1,4 +1,4 @@
-"""Configuracao efetiva: o que esta no banco sobrepoe o que veio do .env."""
+"""Effective config: values in the database override the .env."""
 
 import os
 from dataclasses import replace
@@ -26,9 +26,9 @@ def test_banco_vence_env(sf, cfg):
     with sf() as s:
         efetiva = config_efetiva(s, base)
     assert efetiva.gemini_api_key == "do-painel"
-    assert efetiva.retencao_dias == 150  # convertido para int
+    assert efetiva.retencao_dias == 150  # converted to int
     assert efetiva.center_lat == "41.3874"
-    # campo de infraestrutura nao entra no banco e continua como estava
+    # infrastructure fields are not stored in the database and stay as they were
     assert efetiva.db_path == base.db_path
 
 
@@ -53,8 +53,8 @@ def test_valor_invalido_no_banco_cai_para_env_com_aviso(sf, cfg, caplog):
         set_settings(s, {"retencao_dias": "muitos", "gemini_api_key": "do-painel"})
     with sf() as s, caplog.at_level("WARNING"):
         efetiva = config_efetiva(s, base)
-    assert efetiva.retencao_dias == 120  # caiu para o env
-    # o campo torto nao derruba os outros
+    assert efetiva.retencao_dias == 120  # fell back to env
+    # a malformed field does not break the others
     assert efetiva.gemini_api_key == "do-painel"
     assert any("retencao_dias" in rec.getMessage() for rec in caplog.records)
 
@@ -66,14 +66,14 @@ def test_origens_devolve_painel_env_e_padrao(sf, cfg):
         marcas = origens(s, replace(cfg, center_lon="-3.7"))
     assert marcas["gemini_api_key"] == "painel"
     assert marcas["center_lon"] == "env"
-    assert marcas["gemini_analyze_models"] == "padrao"  # default do codigo
+    assert marcas["gemini_analyze_models"] == "padrao"  # code default
     assert marcas["center_lat"] == "padrao"
 
 
 def test_origens_marca_none_quando_ninguem_definiu(sf, cfg):
     with mock.patch.dict(os.environ, {}, clear=True), sf() as s:
         marcas = origens(s, cfg)
-    assert marcas["gemini_api_key"] is None  # Config nasce com string vazia
+    assert marcas["gemini_api_key"] is None  # Config starts with an empty string
 
 
 def test_set_settings_grava_todas_as_chaves_num_commit_so(sf):
@@ -111,8 +111,8 @@ def test_assinatura_ia_muda_quando_a_chave_muda(sf, cfg):
     with sf() as s:
         depois = assinatura_ia(s, cfg)
     assert antes != depois
-    # campo que nao decide quem atende a IA nao mexe na assinatura: o pool
-    # carrega o recuo em memoria e reconstruir a toa apaga esse recuo
+    # a field that does not affect AI routing does not change the signature: the
+    # pool keeps backoff in memory and a needless rebuild would erase it
     with sf() as s:
         set_settings(s, {"center_lat": "41.3874"})
     with sf() as s:
@@ -120,5 +120,5 @@ def test_assinatura_ia_muda_quando_a_chave_muda(sf, cfg):
 
 
 def test_piso_de_retencao_fica_fora_do_banco():
-    # a trava da janela da mediana nao pode morrer num clique no painel
+    # the median window guard cannot be turned off by a click in the panel
     assert "piso_retencao_dias" not in CAMPOS_NO_BANCO

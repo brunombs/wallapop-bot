@@ -1,4 +1,4 @@
-"""A fila persiste prazo e tentativas sem segurar sessao durante a rede."""
+"""The queue persists deadline and attempts without holding a session during network calls."""
 
 import logging
 from datetime import UTC, datetime, timedelta
@@ -126,14 +126,14 @@ def test_fila_consulta_e_libera_alerta_com_vendedor(sf):
     with sf() as s:
         row = s.get(Notification, nid)
         assert row.status == "pending"
-        assert "Vendedor" not in row.text  # vendedor ok nao aparece
+        assert "Vendedor" not in row.text  # an ok seller is not shown
         assert row.seller_next_attempt_at is None
         assert row.seller_deadline_at is None
         assert row.seller_attempts == 1
 
 
 def test_fila_registra_resultado_de_vendedor_correlacionado(sf, caplog):
-    """A liberacao conserva no log o resultado que mudou a notificacao."""
+    """The release keeps in the log the result that changed the notification."""
     from app.fila_vendedores import processar_fila_vendedores
 
     now = utcnow()
@@ -184,7 +184,7 @@ def test_retries_persistem_e_prazo_libera_sem_quinta_chamada(sf):
     "kind,status",
     [
         ("missing_id", "pending"),
-        # conta apagada nao avisa (07/12/2026)
+        # a deleted account does not alert
         ("not_found", "filtered"),
         ("quota_exhausted", "pending"),
     ],
@@ -349,7 +349,7 @@ def test_backfill_escolhe_so_mais_recente_ativo_sem_cache_fresco(sf):
             )
         )
         s.commit()
-    client = FakeWallapopClient()  # 404 e terminal e grava cache negativo
+    client = FakeWallapopClient()  # 404 is terminal and stores a negative cache
     assert backfill_um_vendedor(sf, _ClienteContado(client, sf), agora=now) == 1
     assert client.seller_calls == ["new"]
     with sf() as s:
@@ -467,7 +467,7 @@ def test_fila_cota_usa_dia_de_madrid(sf, monkeypatch):
     monkeypatch.setattr("app.vendedores.utcnow", lambda: utc)
     monkeypatch.setattr(limites, "now_madrid", lambda: datetime(2026, 9, 4, 0, 30))
     with sf() as s:
-        # O dia UTC ja esgotou, mas Madrid ja virou e os alertas podem consultar.
+        # The UTC day is exhausted, but Madrid already rolled over and alerts may query.
         limites.registrar_consumo(s, vendedores=1200, agora=utc)
         s.commit()
     client = FakeWallapopClient()
@@ -480,7 +480,7 @@ def test_fila_cota_usa_dia_de_madrid(sf, monkeypatch):
 
 @pytest.mark.parametrize("operacao", ["fila", "backfill"])
 def test_agora_explicito_utc_mantem_cota_no_dia_de_madrid(sf, monkeypatch, operacao):
-    """Um relogio UTC da agenda nao pode manter a cota no dia anterior."""
+    """A UTC scheduler clock must not keep the quota on the previous day."""
     import app.fila_vendedores as fila
     from app.worker import _ClienteContado
 
@@ -532,7 +532,7 @@ def test_retry_de_stats_preserva_idade_e_mostra_no_alerta(sf):
     with sf() as s:
         row = s.get(Notification, nid)
         assert row.status == "pending"
-        # 10 dias sem vendas conhecidas nao e suspeito: a linha nao aparece
+        # 10 days without known sales is not suspicious: the row does not show
         assert "Vendedor" not in row.text
 
 

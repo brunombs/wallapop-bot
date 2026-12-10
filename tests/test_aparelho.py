@@ -1,6 +1,6 @@
-"""Vidro traseiro, bloqueio e modelo do titulo no iPhone (regra de 06/12/2026).
+"""Back glass, lock and title model on iPhone.
 
-Frases tiradas de anuncios reais da producao.
+Phrases taken from real production listings.
 """
 
 import pytest
@@ -37,7 +37,7 @@ VIDRO_TRINCADO = [
     "el teléfono tiene un vinilo trasero porque el cristal está estallado",
     "- cristal roto",
     "la parte trasera está resquebrajada",
-    # 06/12/2026 (tarde): vazaram para o Telegram
+    # these leaked to Telegram
     "Único desperfecto: tiene el cristal trasero roto, tal como se aprecia",
     "- Estado estético: Tapa rota, pantalla perfecta",
     "- trasero fisurado",
@@ -68,7 +68,7 @@ BLOQUEADO = [
     "desconozco si tiene icloud activado o no",
     "pero se encuentra bloqueada por imei",
     "mdm con bypass funcional",
-    # 06/12/2026 (tarde): vazaram para o Telegram
+    # these leaked to Telegram
     "Iphone 15 Pro Max 256GB No se tiene acceso de la nube. Está como nuevo",
     "Batería 85% No recuerdo la clave pin",
     "se puede usar sin iCloud hasta pasado 3 días porque se me olvido la contraseña",
@@ -160,8 +160,8 @@ def _cenario(
     return search, listing, analysis
 
 
-# Regra do dono (06/12/2026 tarde): "pago 550 num perfeito; com a traseira
-# trincada, 500". Teto 500 com traseira vira 450, e a margem de 10% vira 5%.
+# Rule: "550 for a perfect one; with a cracked back, 500". A 500 ceiling with a
+# cracked back becomes 450, and the 10% margin becomes 5%.
 @pytest.mark.parametrize(
     "preco,esperado",
     [
@@ -257,7 +257,7 @@ def _com_mediana(cenario, mediana, desconto):
 
 
 def test_iphone_caro_a_menos_da_metade_da_mediana_e_golpe():
-    # Aviso real (busca 23): "iPhone 17 Pro Max Azul" a 450 EUR, mediana 1.098
+    # Real alert: "iPhone 17 Pro Max Azul" at 450 EUR, median 1,098
     cenario = _com_mediana(_cenario(preco=450), 1098, 0.59)
     assert explica_alvo(*cenario) == (False, MOTIVO_GOLPE)
 
@@ -265,8 +265,8 @@ def test_iphone_caro_a_menos_da_metade_da_mediana_e_golpe():
 @pytest.mark.parametrize(
     "mediana,desconto",
     [
-        (1098, 0.36),  # 17 Pro Max a 700: barato, mas nao a metade
-        (200, 0.50),  # iPhone barato: 100 EUR num 12 Pro pode ser pressa
+        (1098, 0.36),  # 17 Pro Max at 700: cheap, but not half
+        (200, 0.50),  # cheap iPhone: 100 EUR for a 12 Pro may just be a hurry
     ],
 )
 def test_desconto_comum_ou_iphone_barato_nao_e_golpe(mediana, desconto):
@@ -281,7 +281,7 @@ def test_traseira_trincada_explica_o_preco_baixo():
     assert explica_alvo(*cenario) == (True, MOTIVO_TRASEIRA_ABAIXO)
 
 
-# 10/12/2026, anuncios reais do corpus
+# real listings from the corpus
 @pytest.mark.parametrize(
     "texto,calar",
     [

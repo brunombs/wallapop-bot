@@ -1,9 +1,8 @@
-"""Testes do perfil generico (`app/products/generico.py`).
+"""Tests for the generic profile (`app/products/generico.py`).
 
-O generico e o perfil PADRAO (`default_profile_key()`) e o primeiro consumidor
-real da espinha da T1.4 mais o canon/motor da T1.5. O que se exercita aqui NAO e
-o mecanismo de montar chave (isso e `tests/test_motor.py`), e sim o VOCABULARIO
-espanhol deste perfil e a fiacao dele no `ProductProfile`.
+It is the default profile (`default_profile_key()`). Key assembly is covered in
+`tests/test_motor.py`; here we test this profile's Spanish vocabulary and its
+`ProductProfile` wiring.
 """
 
 import subprocess
@@ -31,7 +30,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 
 
 def chaves(marca=None, modelo=None, variante=None, **extra):
-    """As chaves do perfil, pelo caminho que a producao usa (`PROFILE`)."""
+    """Profile keys, through the same path production uses (`PROFILE`)."""
     data = {"marca": marca, "modelo": modelo, "variante": variante, **extra}
     return PROFILE.build_keys({k: v for k, v in data.items() if v is not None})
 
@@ -42,18 +41,16 @@ class TestRegistro:
         assert get_profile("generico") is PROFILE
 
     def test_chave_desconhecida_cai_no_generico(self):
-        # Anuncio de sensor apagado, chave nula, chave escrita errado: nenhum
-        # deles pode ficar sem perfil, porque sem perfil nao ha prompt nem
-        # chave nem score.
+        # Erased sensor listing, null key, misspelled key: none may end up
+        # without a profile, since without one there is no prompt, key or score.
         assert get_profile("nao_existe") is PROFILE
         assert get_profile(None) is PROFILE
         assert get_profile("") is PROFILE
 
     def test_importar_o_pacote_basta_para_registrar(self):
-        # O `register` roda no import do modulo do perfil, e quem dispara esse
-        # import e o `app/products/__init__.py`. Sem essa linha o perfil padrao
-        # so existiria para quem importasse `app.products.generico` na mao, e o
-        # `get_profile` de qualquer consumidor levantaria KeyError.
+        # `register` runs when the profile module is imported, and
+        # `app/products/__init__.py` triggers that import. Without it,
+        # `get_profile` would raise KeyError for every consumer.
         codigo = "import app.products as p; print(p.get_profile('nao_existe').key)"
         r = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
@@ -62,20 +59,19 @@ class TestRegistro:
     def test_identidade_do_perfil(self):
         assert PROFILE.key == "generico"
         assert PROFILE.display_name == "Produtos (geral)"
-        # O plural e DECLARADO: colar um "s" produziria "Produtos (geral)s".
+        # The plural is declared: appending "s" would give "Produtos (geral)s".
         assert PROFILE.display_name_plural == "Produtos em geral"
         assert PROFILE.noun == "produto"
         assert PROFILE.example_url.startswith("https://es.wallapop.com/")
 
     def test_piso_de_preco_do_generico(self):
-        # Decisao 3 da spec: 10 EUR. O padrao (100) foi calibrado com produto
-        # Apple e viraria armadilha num perfil que tambem cobre fone e
-        # ferramenta: `ref_count` ficaria preso em 0 para sempre, em silencio.
+        # 10 EUR. The default (100) was tuned for Apple products and would leave
+        # `ref_count` stuck at 0 for cheap items like headphones or tools.
         assert PROFILE.ref_price_floor_eur == 10
 
     def test_afirma_chaves_conhecidas(self):
-        # Perfil SEM catalogo fechado monta a chave com o que a IA leu, e a IA
-        # reinventa a grafia a cada lote. Sem isto, fragmentacao silenciosa.
+        # Without a closed catalog the key uses what the AI read, and the AI
+        # changes spelling every batch. This prevents silent fragmentation.
         assert PROFILE.afirma_chaves_conhecidas is True
 
     def test_a_fiacao_aponta_para_o_motor(self):
@@ -87,8 +83,7 @@ class TestRegistro:
         assert PROFILE.grave_defect_rx is _GRAVE_RX
 
     def test_specs_do_wallapop(self):
-        # `type_attributes` do detalhe do Wallapop, que existem em toda
-        # categoria (ao contrario da OLX, que nao tem conjunto comum).
+        # Wallapop detail `type_attributes`, present in every category.
         assert PROFILE.spec_props == (
             "brand",
             "model",
@@ -112,8 +107,7 @@ class TestRegistro:
         ]
 
     def test_sem_regua_de_escopo_por_titulo(self):
-        # O generico da OLX descarta acessorio pelo titulo; aqui nao, de
-        # proposito (ver o relatorio da tarefa). Nenhum titulo nasce `skipped`.
+        # Accessories are not dropped by title here: no title starts `skipped`.
         assert PROFILE.out_of_scope("funda de silicona para iphone 15") is False
         assert PROFILE.out_of_scope("") is False
 
@@ -123,8 +117,8 @@ class TestPromptEmEspanhol:
         assert "ESPANHOL" in PROFILE.prompt_rules
 
     def test_a_geracao_pertence_ao_modelo(self):
-        # O erro mais caro do perfil: geracao dentro da `variante` faz a chave
-        # grossa juntar iPad Air 4 com iPad Air 5.
+        # The costliest mistake: a generation inside `variante` would merge
+        # iPad Air 4 and iPad Air 5 in the coarse key.
         assert "GERACAO pertence ao `modelo`" in PROFILE.prompt_rules
 
     @pytest.mark.parametrize(
@@ -135,8 +129,8 @@ class TestPromptEmEspanhol:
         assert red_flag in PROFILE.prompt_rules
 
     def test_o_prompt_e_a_tabela_de_impacto_falam_o_mesmo(self):
-        # Se as duas divergirem, a IA devolve um valor que o score ignora e o
-        # desconto some sem erro nenhum.
+        # If they diverge, the AI returns a value the score ignores and the
+        # discount silently disappears.
         assert set(PROFILE.extra_fields["impacto_funcional"]["enum"]) == set(_IMPACTO)
         for valor in _IMPACTO:
             assert valor in PROFILE.prompt_rules
@@ -144,14 +138,14 @@ class TestPromptEmEspanhol:
 
 class TestVocabulario:
     def test_con_e_sin_nao_sao_ruido(self):
-        # Sao a diferenca entre "1tb con lector" e "1tb sin lector", que e PS5
-        # normal contra PS5 Digital, dois precos distintos.
+        # They separate "1tb con lector" from "1tb sin lector": PS5 vs PS5
+        # Digital, two prices.
         assert "con" not in _RUIDO
         assert "sin" not in _RUIDO
 
     def test_caja_e_acompanhamento_e_nao_ruido(self):
-        # No ruido ela seria apagada em toda parte e destruiria a chave de uma
-        # "caja de herramientas", que e produto.
+        # As noise it would be erased everywhere and break the key of a "caja de
+        # herramientas", which is a product.
         assert "caja" in _ACOMPANHA
         assert "caja" not in _RUIDO
 
@@ -160,7 +154,7 @@ class TestVocabulario:
         assert "lector" not in _RUIDO
 
     def test_todo_sinal_tem_peso(self):
-        # Flag sem peso e desconto que nunca acontece, sem erro e sem log.
+        # A flag without weight is a discount that never applies, silently.
         for nome, _rx, _guarda in _SINAIS:
             assert nome in _PESOS
 
@@ -178,8 +172,8 @@ class TestCanonizacao:
             assert palavra not in fina
 
     def test_a_mesma_coisa_escrita_de_dois_jeitos_converge(self):
-        # Fragmentacao: duas grafias, duas chaves, cada uma com 3 anuncios,
-        # nenhuma chega aos 5 minimos e as duas ficam mudas para sempre.
+        # Fragmentation: two spellings, two keys with 3 listings each, neither
+        # reaches the minimum of 5 and both stay silent.
         assert chaves(marca="Apple", modelo="iPad Air 5", variante="256gb nuevo") == chaves(
             marca="Apple",
             modelo="iPad Air 5",
@@ -222,10 +216,9 @@ class TestCanonizacao:
             "gafas ray-ban meta",
             "gafas meta",
             "Gafas Ray Ban Meta",
-            # As duas ordens do nome comercial existem no anuncio espanhol, e a
-            # entrada da frase INTEIRA e o que impede a segunda de virar
-            # "ray_ban_meta_ray_ban" (a cauda que "gafas_meta", sozinha, nao
-            # consome). Sem ela o mesmo produto nascia em duas chaves.
+            # Both word orders appear in Spanish listings; the full-phrase entry
+            # keeps the second from becoming "ray_ban_meta_ray_ban" (the tail
+            # "gafas_meta" alone does not consume).
             "gafas meta ray-ban",
             "Gafas Meta Ray Ban",
         ],
@@ -238,9 +231,8 @@ class TestCanonizacao:
         ["iwatch", "reloj apple", "reloj apple watch", "watch apple"],
     )
     def test_sinonimo_de_varios_tokens_nao_duplica_a_cauda(self, grafia):
-        # Regra de manutencao da lista: chave de varios tokens que e PREFIXO de
-        # uma frase real precisa da entrada da frase inteira, senao a cauda
-        # sobra ("apple_watch_watch") e fragmenta em vez de convergir.
+        # List rule: a multi-token key that is a prefix of a real phrase needs
+        # the full-phrase entry, or the tail is left over ("apple_watch_watch").
         assert _MOTOR.canon(grafia) == "apple_watch"
 
     def test_portatil_converge_com_e_sem_a_cauda(self):
@@ -264,35 +256,28 @@ class TestCanonizacao:
         assert _MOTOR.canon(grafia) == esperado
 
     def test_nenhuma_entrada_sozinha_gera_token_repetido(self):
-        # Varredura RASA, e so isso: canoniza cada chave ISOLADA e cobre a
-        # entrada que se autodestroi (a que produz token repetido sozinha, tipo
-        # "x_y" -> "y_y"). Ela NAO ve a armadilha da cauda, porque a cauda so
-        # aparece quando a chave curta encontra a frase LONGA, que esta na
-        # varredura de baixo. Antes da correcao das gafas esta aqui passava com
-        # o defeito vivo, entao ela nao serve de rede sozinha.
+        # Shallow check only: canonicalizes each key alone and catches
+        # self-destructive entries ("x_y" -> "y_y"). It cannot see the tail trap,
+        # which only shows when the short key meets the long phrase (next test).
         for chave in _SINONIMOS:
             tokens = _MOTOR.canon(chave.replace("_", " ")).split("_")
             assert len(tokens) == len(set(tokens)), chave
 
     def test_nenhuma_chave_curta_deixa_cauda_na_frase_longa(self):
-        # Varredura de VERDADE da regra de manutencao da lista: para cada chave
-        # que e PREFIXO de outra, canonizar a frase LONGA nao pode deixar
-        # pedaco repetido. E o que a chave curta nao consome que sobra
-        # ("apple_watch" + "watch" -> "apple_watch_watch").
+        # The real check of the list rule: for each key that prefixes another,
+        # canonicalizing the long phrase must not leave a repeated piece.
         #
-        # A checagem e por token REPETIDO, e nao por token repetido ADJACENTE,
-        # porque a cauda volta separada quando o valor tem varios tokens:
-        # "gafas meta ray ban" quebrado devolvia "ray_ban_meta_ray_ban", onde
-        # nenhum vizinho e igual ao outro e so a contagem denuncia.
+        # It checks any repeated token, not only adjacent ones, because the tail
+        # comes back split when the value has several tokens:
+        # "ray_ban_meta_ray_ban" has no equal neighbours.
         pares = [
             (curta, longa)
             for curta in _SINONIMOS
             for longa in _SINONIMOS
             if longa.startswith(curta + "_")
         ]
-        # A varredura fica vazia (e verde a toa) se alguem apagar as entradas de
-        # frase inteira em vez de acrescenta-las, que e exatamente o defeito que
-        # ela persegue. Os pares de hoje sao gafas_meta/gafas_meta_ray_ban e
+        # Guard against the check above going vacuous if someone removes the
+        # full-phrase entries. Current pairs: gafas_meta/gafas_meta_ray_ban and
         # reloj_apple/reloj_apple_watch.
         assert len(pares) >= 2, pares
         for curta, longa in pares:
@@ -318,8 +303,8 @@ class TestChavesDoPerfil:
         assert g5 == "gen_apple_ipad_air_5"
 
     def test_o_ps5_digital_nao_cai_na_chave_do_ps5_con_lector(self):
-        # O console con lector custa bem mais. Juntar os dois poe o barato na
-        # mediana do caro: alerta que nunca vem, e mediana puxada para baixo.
+        # The console with a disc reader costs more; merging them would drag
+        # the median down and the alert would never come.
         con, grossa_con, _ = chaves(marca="Sony", modelo="PS5", variante="1TB con lector")
         sin, grossa_sin, _ = chaves(marca="Sony", modelo="PS5", variante="1TB sin lector")
         assert grossa_con == grossa_sin == "gen_sony_playstation_5"
@@ -330,8 +315,8 @@ class TestChavesDoPerfil:
     def test_gafas_ray_ban_meta_com_o_que_acompanha(self):
         fina, grossa, _ = chaves(modelo="gafas rayban meta", variante="con caja y factura")
         assert grossa == "gen_ray_ban_meta"
-        # Anuncio com caja custa mais caro: uma regua propria de "con caja"
-        # nasceria inflada e o produto nunca mais acusaria oportunidade.
+        # A listing with the box costs more; a separate "con caja" ruler would
+        # be inflated and never flag an opportunity.
         assert fina is None
 
     def test_a_configuracao_sobrevive_ao_que_acompanha(self):
@@ -343,8 +328,8 @@ class TestChavesDoPerfil:
         assert fina == "gen_apple_apple_watch_series_10_46mm_gps"
 
     def test_caja_continua_identificando_produto_no_modelo(self):
-        # A trava vale so na variante: no MODELO, "caja de herramientas" e o
-        # produto, e apagar "caja" ali destruiria a chave dele.
+        # The guard applies only to the variant: in the model, "caja de
+        # herramientas" is the product itself.
         _, grossa, _ = chaves(marca="Stanley", modelo="Caja de herramientas")
         assert grossa == "gen_stanley_caja_herramientas"
 
@@ -370,8 +355,8 @@ class TestCorroboracao:
         assert "_variante_parcial" not in eff
 
     def test_variante_inventada_derruba_a_chave_fina(self):
-        # A IA afirma variante a partir de nada, com conviccao. Sem a trava, a
-        # chave fantasma nunca junta comparaveis e nunca alerta, em silencio.
+        # The AI asserts variants out of nothing. Without the guard, the ghost
+        # key never gathers comparables and never alerts.
         eff, ev = PROFILE.corroborate(
             {"marca": "Apple", "modelo": "iPad Air 5", "variante": "1TB WiFi"},
             "vendo ipad air 5 en buen estado, precintado",
@@ -439,8 +424,8 @@ class TestDefeitoGrave:
         assert _GRAVE_RX.search(texto) is None
 
     def test_vender_so_a_caixa_e_o_golpe_classico(self):
-        # O anuncio traz a foto do produto e o preco de um produto, e o que
-        # esta a venda e a EMBALAGEM.
+        # The listing shows the product photo and price, but what is for sale is
+        # the box.
         assert _GRAVE_RX.search("vendo solo la caja, sin el movil") is not None
 
 
@@ -480,22 +465,22 @@ class TestSinaisDeTexto:
         assert _text_flags(texto) == []
 
     def test_a_negacao_logo_antes_inverte_o_sinal(self):
-        # "nunca tuvo la pantalla rota" e argumento de VENDA, e le-lo como
-        # defeito derrubaria justamente o anuncio bom.
+        # "nunca tuvo la pantalla rota" is a selling point; reading it as a
+        # defect would reject the good listing.
         assert _text_flags("nunca tuvo la pantalla rota") == []
         assert _text_flags("sin grieta ninguna") == []
-        # E o mesmo do lado bom: "sin garantia" nao pode virar ponto positivo.
+        # Same on the good side: "sin garantia" cannot become a plus.
         assert _text_flags("se vende sin garantia") == []
 
     def test_a_negacao_so_vale_perto_do_sinal(self):
-        # Sem a janela, uma negacao no comeco do anuncio apagaria um defeito
-        # declarado tres linhas depois.
+        # Without the window, a negation at the start would erase a defect
+        # declared three lines later.
         flags = _text_flags("sin cargador. el altavoz izquierdo derecho no funciona")
         assert "no_funciona_algo" in flags
 
     def test_o_defeito_que_e_a_propria_negacao_nao_leva_guarda(self):
-        # "sin cargador" quer dizer que ele NAO vem; aplicar a guarda ali
-        # apagaria exatamente o sinal que se quer pegar.
+        # "sin cargador" means it is not included; applying the guard would
+        # erase the very signal we want.
         assert _text_flags("se vende sin cargador") == ["sin_cargador"]
 
     def test_varios_sinais_de_uma_vez_em_ordem_estavel(self):
@@ -528,9 +513,8 @@ class TestPontuacao:
         [("nenhum", 0), ("estetico", -4), ("limita_uso", -12), ("nao_funciona", -30)],
     )
     def test_o_impacto_funcional_pesa(self, impacto, pontos):
-        # Perguntar a IA "quao prejudicial e isto" exigiria que ela soubesse
-        # preco de peca por categoria, e ela chutaria. A pergunta que ela
-        # responde bem e se o produto funciona, funciona com limitacao, ou nao.
+        # The AI cannot price spare parts per category. What it answers well is
+        # whether the product works, works with limits, or does not work.
         assert _score_penalty({"impacto_funcional": impacto}) == pontos
 
     def test_sinal_e_impacto_se_somam(self):
@@ -543,7 +527,7 @@ class TestPontuacao:
         assert _score_penalty({"flags": None, "impacto_funcional": None}) == 0.0
 
     def test_valor_desconhecido_e_ignorado(self):
-        # O payload vem do LLM: valor fora do enum nao pode explodir nem
-        # descontar por acidente.
+        # The payload comes from the LLM: an out-of-enum value must not crash or
+        # discount by accident.
         assert _score_penalty({"flags": ["marciano"]}) == 0.0
         assert _score_penalty({"impacto_funcional": "catastrofico"}) == 0.0

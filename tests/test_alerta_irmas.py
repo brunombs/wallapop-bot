@@ -1,4 +1,4 @@
-"""Um alerta so por anuncio entre a busca nacional e a local, e a distancia."""
+"""One alert per listing across the national and local searches, and distance."""
 
 import json
 
@@ -85,7 +85,7 @@ def test_dona_arquivada_so_libera_a_irma_com_queda_de_preco(sf):
         nacional, local, anuncio, analise = _familia(s)
         _avisa(s, anuncio, analise, nacional)
         nacional.active, nacional.archived = False, True
-        anuncio.price = 480.0  # 4%: abaixo da queda da busca
+        anuncio.price = 480.0  # 4%: below the search's drop threshold
         enqueue_alert(s, anuncio, analise, "price_drop", local)
         s.flush()
         assert _donas(s) == [nacional.id]
@@ -96,7 +96,7 @@ def test_dona_arquivada_so_libera_a_irma_com_queda_de_preco(sf):
 
 
 def test_quem_avisou_por_ultimo_fica_dono(sf):
-    """Depois de a irma assumir (dona pausada), a antiga nao volta a avisar."""
+    """Once the sibling takes over (owner paused), the old one does not alert again."""
     with sf() as s:
         nacional, local, anuncio, analise = _familia(s)
         antiga = _avisa(s, anuncio, analise, nacional)
@@ -129,7 +129,7 @@ def test_queda_de_preco_realerta_so_pela_dona(sf, cfg):
         assert [(n.search_id, n.price_at) for n in linhas] == [(local_id, 300.0)]
 
 
-# ------------------------------------------------------------------ distancia
+# ------------------------------------------------------------------ distance
 
 
 def test_varredura_guarda_coordenada_de_qualquer_anuncio(sf, cfg):
@@ -140,7 +140,7 @@ def test_varredura_guarda_coordenada_de_qualquer_anuncio(sf, cfg):
     with sf() as s:
         anuncio = s.get(Listing, "a")
         assert json.loads(anuncio.attrs) == ARROYO
-        # o detalhe nao apaga a coordenada que a busca trouxe
+        # the detail does not erase the coordinate the search brought
         apply_detail(anuncio, detail("a"))
         assert json.loads(anuncio.attrs)["lat"] == ARROYO["lat"]
 

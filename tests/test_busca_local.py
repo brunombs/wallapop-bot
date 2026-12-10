@@ -1,4 +1,4 @@
-"""Botao "Criar versao local": a irma de uma busca, restrita a um raio."""
+"""The "Criar versao local" button: a search's sibling, limited to a radius."""
 
 import json
 import re
@@ -99,7 +99,7 @@ def test_cria_a_local_copiando_a_busca_e_tirando_o_envio(web):
     assert local.notify_enabled is True
     assert local.notify_backlog is True
     assert local.baseline_done is False
-    # topico proprio: nao herda o da nacional
+    # its own topic: does not inherit the national one
     assert local.telegram_topic_id != 12
 
 
@@ -151,7 +151,7 @@ def test_botao_so_aparece_em_quem_ainda_nao_tem_local(web):
     pagina = client.get("/searches").text
     assert acao not in pagina
     assert f'action="/searches/{local.id}/local"' not in pagina
-    # o raio da local aparece no editor dela, com o valor gravado
+    # the local radius shows in its editor, with the saved value
     assert re.search(r'name="raio_km"[^>]*value="25"', pagina)
 
 

@@ -1,4 +1,4 @@
-"""Extracao em lote, derivacao deterministica e corroboracao."""
+"""Batch extraction, deterministic derivation and corroboration."""
 
 import json
 from dataclasses import replace
@@ -23,7 +23,7 @@ from tests.fakes import FakePool
 
 
 def _pendentes(sf, profile_key, quantos=1, **listing_kw):
-    """Cria `quantos` anuncios de um perfil, cada um com a analise pendente."""
+    """Create `quantos` listings for a profile, each with a pending analysis."""
     ids = []
     with sf() as s:
         search = make_search(s, profile_key=profile_key)
@@ -59,7 +59,7 @@ def _extraido(perfil_id, **kw) -> dict:
 
 
 def _deriva(sf, profile_key, bruto, is_product=True, **listing_kw):
-    """Roda `derive` sobre um payload bruto e devolve (analise, anuncio)."""
+    """Run `derive` on a raw payload and return (analysis, listing)."""
     with sf() as s:
         search = make_search(s, profile_key=profile_key)
         listing = make_listing(s, search, **listing_kw)
@@ -78,7 +78,7 @@ def _deriva(sf, profile_key, bruto, is_product=True, **listing_kw):
         return analysis
 
 
-# --- prompt e schema ---------------------------------------------------------
+# --- prompt and schema --------------------------------------------------------
 
 
 def test_lote_traz_um_bloco_por_anuncio_e_o_schema_do_perfil(sf, cfg):
@@ -106,7 +106,7 @@ def test_envio_desconhecido_nao_vira_negativa_no_bloco(sf, cfg):
     assert "Envio: desconocido" in pool.calls[0]["user"]
 
 
-# --- travas contra o vendedor hostil -----------------------------------------
+# --- guards against a hostile seller -----------------------------------------
 
 
 def test_injecao_pela_descricao_nao_cria_bloco_novo(sf, cfg):
@@ -117,7 +117,7 @@ def test_injecao_pela_descricao_nao_cria_bloco_novo(sf, cfg):
     extract_batch(sf, pool, cfg, _anuncios(sf, ids))
     prompt = pool.calls[0]["user"]
     assert prompt.count("### id=") == 1
-    assert "# id=vitima" in prompt  # achatado e desarmado, nao apagado
+    assert "# id=vitima" in prompt  # flattened and defused, not removed
 
 
 def test_sanitize_achata_quebras_corta_e_desarma_o_separador():
@@ -134,8 +134,8 @@ def test_id_fora_do_lote_e_descartado_e_duplicata_nao_sobrescreve(sf, cfg):
         [
             [
                 _extraido(alvo, condition="excelente"),
-                _extraido(alvo, condition="pecas"),  # duplicata: ignorada
-                _extraido("intruso", condition="pecas"),  # fora do lote: descartado
+                _extraido(alvo, condition="pecas"),  # duplicate: ignored
+                _extraido("intruso", condition="pecas"),  # outside the batch: dropped
             ]
         ]
     )
@@ -145,11 +145,11 @@ def test_id_fora_do_lote_e_descartado_e_duplicata_nao_sobrescreve(sf, cfg):
         assert s.query(Analysis).filter_by(listing_id="intruso").count() == 0
 
 
-# --- corroboracao ------------------------------------------------------------
+# --- corroboration ------------------------------------------------------------
 
 
 def test_modelo_sem_eco_no_texto_derruba_a_chave(sf):
-    """A IA alega gen 2 e o texto nao confirma: sem chave e sem mediana."""
+    """The AI claims gen 2 and the text does not confirm it: no key, no median."""
     analysis = _deriva(
         sf,
         "rayban",
@@ -173,10 +173,10 @@ def test_eco_no_texto_cunha_a_chave(sf):
 
 
 def test_texto_forte_preserva_o_limite_entre_titulo_e_descricao(sf):
-    """Contrato de `texto_forte`: o numeral que abre a descricao nao cunha geracao.
+    """`texto_forte` keeps the boundary between title and description.
 
-    Com um `" ".join`, "Apple Watch Ultra" + "2 cargadores incluidos" vira
-    "...ultra 2 cargadores..." e o Ultra 1 e medido contra a mediana do Ultra 2.
+    With a plain `" ".join`, "Apple Watch Ultra" + "2 cargadores incluidos"
+    becomes "...ultra 2 cargadores..." and an Ultra 1 is priced as an Ultra 2.
     """
     analysis = _deriva(
         sf,
@@ -188,7 +188,7 @@ def test_texto_forte_preserva_o_limite_entre_titulo_e_descricao(sf):
     assert analysis.variant_key == "watch_ultra_1"
 
 
-# --- text_flags e condicao ---------------------------------------------------
+# --- text_flags and condition -------------------------------------------------
 
 
 def test_text_flags_leem_a_descricao_inteira_depois_do_corte_do_prompt(sf):
@@ -222,12 +222,10 @@ def test_defeito_grave_declarado_rebaixa_a_condicao(sf):
     assert analysis.condition == "defeito_grave"
 
 
-# A terceira porta (menu de estado cruzado com o texto) e exercitada SEMPRE a
-# partir do payload cru da API, em `_deriva_do_detalhe_cru`, mais abaixo. Havia
-# aqui duas versoes que fabricavam `attrs` na mao com
-# `{"condition": "has_given_it_all"}`, um formato que o normalizador NUNCA
-# produz: elas passavam de verde enquanto a porta estava morta em producao, que
-# e o pior desfecho possivel para um teste.
+# The third gate (condition menu cross-checked with the text) is always tested
+# from the raw API payload, in `_deriva_do_detalhe_cru` below. Hand-built
+# `attrs` would use a shape the normalizer never produces and pass while the
+# gate is dead in production.
 
 
 def test_condicao_fora_do_vocabulario_vira_unknown(sf):
@@ -240,14 +238,14 @@ def test_condicao_fora_do_vocabulario_vira_unknown(sf):
     assert analysis.condition == "unknown"
 
 
-# --- unknown_spec sobre o payload EFETIVO ------------------------------------
+# --- unknown_spec on the effective payload ------------------------------------
 
 
 def test_unknown_spec_conta_a_geracao_que_a_ia_alegou_sem_prova(sf):
-    """Contrato: `unknown_spec` recebe o EFETIVO, nunca o bruto.
+    """`unknown_spec` receives the effective payload, never the raw one.
 
-    Com o bruto, a gen 2 inventada continuaria no payload e o anuncio sairia
-    calado, justo o caso que a corroboracao existe para pegar.
+    With the raw payload the invented gen 2 would stay and the listing would be
+    silenced, exactly what corroboration is meant to catch.
     """
     analysis = _deriva(
         sf,
@@ -260,7 +258,7 @@ def test_unknown_spec_conta_a_geracao_que_a_ia_alegou_sem_prova(sf):
 
 
 def test_unknown_spec_cala_quando_o_texto_declara_geracao_fora_do_corte(sf):
-    """A IA omite e o vendedor escreveu "gen 1": declarada, so fora do corte."""
+    """The AI omits it and the seller wrote "gen 1": declared, just below the cutoff."""
     analysis = _deriva(
         sf, "rayban", _extraido("x"), title="Ray-Ban Meta gen 1", description="con estuche"
     )
@@ -274,7 +272,7 @@ def test_chip_desconhecido_do_macbook_sobrevive_no_payload_efetivo(sf):
     assert payload(analysis)["unknown"]
 
 
-# --- recusa ------------------------------------------------------------------
+# --- refusal ------------------------------------------------------------------
 
 
 def test_recusa_sem_motivo_declarado_nunca_fica_vazia(sf):
@@ -301,7 +299,7 @@ def test_recusa_que_contradiz_o_catalogo_volta_para_a_fila_duas_vezes(sf, cfg):
         assert extract_batch(sf, pool, cfg, _anuncios(sf, ids)) == 0
         analysis = _analise(sf, alvo)
         assert (analysis.status, analysis.attempts) == ("pending", esperado)
-    # terceira: a recusa e aceita, com o motivo do catalogo registrado
+    # third: the refusal is accepted, with the catalog reason recorded
     pool = FakePool([[negacao]])
     extract_batch(sf, pool, cfg, _anuncios(sf, ids))
     analysis = _analise(sf, alvo)
@@ -309,7 +307,7 @@ def test_recusa_que_contradiz_o_catalogo_volta_para_a_fila_duas_vezes(sf, cfg):
     assert "contradiz o catalogo" in payload(analysis)["refused_reason"]
 
 
-# --- lote: omissao, tipos tortos e fatiamento --------------------------------
+# --- batch: omission, malformed types and splitting ---------------------------
 
 
 def test_anuncio_omitido_pelo_modelo_conta_tentativa_e_volta_para_a_fila(sf, cfg):
@@ -321,7 +319,7 @@ def test_anuncio_omitido_pelo_modelo_conta_tentativa_e_volta_para_a_fila(sf, cfg
 
 
 def test_tipo_torto_da_perna_sem_schema_nao_derruba_o_lote(sf, cfg):
-    """`is_target: [false]` seria `bool([False])` (True) sem a normalizacao."""
+    """Without normalization, `is_target: [false]` would be `bool([False])` (True)."""
     ids = _pendentes(sf, "iphone")
     pool = FakePool(
         [[{"id": ids[0], "is_target": [False], "confidence": [0.4], "defects": "pantalla rota"}]]
@@ -358,7 +356,7 @@ def test_malformada_com_um_anuncio_so_conta_tentativa_e_exclui_o_provedor(sf, cf
 
 
 def test_resposta_incompleta_nao_vira_recusa_e_usa_o_proximo_modelo(sf, cfg):
-    """Sem `is_target`, `bool(None)` recusava o produto silenciosamente."""
+    """Without `is_target`, `bool(None)` would silently refuse the product."""
     ids = _pendentes(sf, "iphone")
     alvo = ids[0]
 
@@ -463,12 +461,12 @@ def test_exaustao_de_provedores_nao_queima_tentativa(sf, cfg):
     assert (analysis.status, analysis.attempts) == ("pending", 0)
 
 
-# --- trava anti-fragmentacao e biblioteca de regras ---------------------------
+# --- anti-fragmentation guard and rule library ---------------------------------
 
 
 def test_perfil_com_trava_afirma_as_chaves_que_ja_produziu(sf, cfg):
-    """Sem a trava, "playstation 5 slim" hoje e "ps5 slim" amanha: duas chaves
-    com tres anuncios cada, nenhuma chega ao minimo, as duas mudas para sempre.
+    """Without the guard, "playstation 5 slim" today and "ps5 slim" tomorrow
+    become two keys with three listings each, and neither reaches the minimum.
     """
     ids = _pendentes(sf, "generico", title="PS5 Slim con dos mandos")
     with sf() as s:
@@ -511,8 +509,8 @@ def test_bloco_da_biblioteca_so_entra_quando_o_titulo_do_lote_o_aciona(sf):
         search = make_search(s, profile_key="generico")
         gpu = make_listing(s, search, title="Grafica RTX 4070 Super")
         mouse = make_listing(s, search, title="Raton inalambrico Logitech")
-        # o gatilho le SO o titulo: a descricao e o campo em que um terceiro
-        # hostil escolheria a instrucao que entra no prompt
+        # the trigger reads only the title: the description is where a hostile
+        # third party would choose the instruction that enters the prompt
         isca = make_listing(
             s, search, title="Teclado mecanico", description="parece uma rtx de tao rapido"
         )
@@ -520,7 +518,7 @@ def test_bloco_da_biblioteca_so_entra_quando_o_titulo_do_lote_o_aciona(sf):
     assert blocos_do_lote(perfil, [mouse, isca]) == ""
 
 
-# --- releitura ------------------------------------------------------------------
+# --- re-reading -----------------------------------------------------------------
 
 
 def test_releitura_apaga_o_motivo_de_um_fechamento_sem_ia(sf):
@@ -536,11 +534,11 @@ def test_releitura_apaga_o_motivo_de_um_fechamento_sem_ia(sf):
     assert analysis.verdict == ""
 
 
-# --- o menu de estado, do payload CRU ate a condicao --------------------------
+# --- the condition menu, from the raw payload to the condition ----------------
 
 
 def _detalhe_cru(condition_value: str, descricao: str) -> dict:
-    """O detalhe como a API do Wallapop o devolve, sem nada pre-fabricado."""
+    """The detail as the Wallapop API returns it, nothing pre-built."""
     return {
         "id": "real1",
         "description": {"original": descricao},
@@ -554,7 +552,7 @@ def _detalhe_cru(condition_value: str, descricao: str) -> dict:
 
 
 def _deriva_do_detalhe_cru(sf, cru, bruto):
-    """Passa pelo normalizador e pelo `apply_detail` de verdade antes de derivar."""
+    """Go through the real normalizer and `apply_detail` before deriving."""
     from app.sweeps import apply_detail
     from app.wallapop.client import normalize_detail
 
@@ -578,12 +576,11 @@ def _deriva_do_detalhe_cru(sf, cru, bruto):
 
 
 def test_menu_de_defeito_do_payload_real_rebaixa_a_condicao(sf):
-    """A porta estava MORTA: o normalizador so guardava a string de exibicao.
+    """A defect option in the real condition menu downgrades the condition.
 
-    Este teste nao fabrica `attrs`: ele parte do `type_attributes` cru, como a
-    API o entrega, e passa pelo `normalize_detail` e pelo `apply_detail` de
-    verdade. Com o texto no lugar do valor, a condicao ficava "excelente" e o
-    anuncio ainda levava bonus.
+    Starts from the raw `type_attributes` and runs the real `normalize_detail`
+    and `apply_detail`. Storing the display text instead of the value left the
+    condition "excelente" and the listing still got a bonus.
     """
     bruto = _extraido("real1", model="iphone 13 pro", storage=128, condition="excelente")
     analysis = _deriva_do_detalhe_cru(
@@ -593,7 +590,7 @@ def test_menu_de_defeito_do_payload_real_rebaixa_a_condicao(sf):
 
 
 def test_menu_bom_do_payload_real_nao_rebaixa_nada(sf):
-    """O lado BOM do menu nao vale nota nenhuma, e continua nao valendo."""
+    """The good side of the menu is worth nothing, and stays that way."""
     bruto = _extraido("real1", model="iphone 13 pro", storage=128, condition="excelente")
     analysis = _deriva_do_detalhe_cru(
         sf, _detalhe_cru("as_good_as_new", "el altavoz no funciona bien"), bruto
@@ -602,7 +599,7 @@ def test_menu_bom_do_payload_real_nao_rebaixa_nada(sf):
 
 
 def test_menu_de_defeito_sem_eco_no_texto_nao_rebaixa(sf):
-    """O menu sozinho continua nao valendo nada: um clique erra, e erra barato."""
+    """The menu alone is worth nothing: a click can be wrong, cheaply."""
     bruto = _extraido("real1", model="iphone 13 pro", storage=128, condition="excelente")
     analysis = _deriva_do_detalhe_cru(
         sf, _detalhe_cru("has_given_it_all", "todo perfecto, con caja"), bruto
@@ -611,7 +608,7 @@ def test_menu_de_defeito_sem_eco_no_texto_nao_rebaixa(sf):
 
 
 def test_o_valor_de_maquina_do_estado_nao_entra_no_prompt(sf, cfg):
-    """Mesma regra do texto de exibicao: o menu e um clique, nao evidencia."""
+    """Same rule as the display text: the menu is a click, not evidence."""
     ids = _pendentes(
         sf,
         "iphone",
@@ -630,11 +627,11 @@ def test_o_valor_de_maquina_do_estado_nao_entra_no_prompt(sf, cfg):
     assert "brand=Apple" in prompt
 
 
-# --- coercao de escalares na perna sem schema --------------------------------
+# --- scalar coercion on the schema-less leg ----------------------------------
 
 
 def test_booleano_em_texto_do_leg_sem_schema_e_coagido(sf, cfg):
-    """`is_target: "no"` e truthy em Python: o nao-alvo entrava como produto."""
+    """`is_target: "no"` is truthy in Python: a non-target would pass as a product."""
     for texto, esperado in (
         ("no", False),
         ("false", False),
@@ -652,7 +649,7 @@ def test_booleano_em_texto_do_leg_sem_schema_e_coagido(sf, cfg):
 
 
 def test_booleano_irreconhecivel_descarta_o_campo(sf, cfg):
-    """Sem campo e o mesmo destino de uma spec que ninguem provou: recusa."""
+    """A missing field gets the same fate as an unproven spec: refusal."""
     ids = _pendentes(sf, "iphone")
     pool = FakePool([[{"id": ids[0], "is_target": "quizas", "confidence": 0.5}]])
     extract_batch(sf, pool, cfg, _anuncios(sf, ids))
@@ -691,49 +688,41 @@ def test_numero_em_texto_e_coagido_e_lixo_e_descartado(sf):
     assert quebrado.confidence == 0.0
 
 
-# --- teto do fatiamento ------------------------------------------------------
+# --- splitting cap -------------------------------------------------------------
 
 
 def test_lote_sempre_malformado_tem_teto_de_requisicoes(sf, cfg):
-    """Fatiar so conserta TRUNCAGEM. Resposta de forma errada nao melhora ao
-    meio, e sem teto um lote de 8 gastaria 15 requisicoes para avancar uma
-    tentativa de cada, numa cota que e contada por requisicao.
+    """Splitting only fixes truncation. A wrongly shaped reply does not improve
+    by halves, and without a cap a batch of 8 would spend 15 requests on a
+    per-request quota.
     """
     from app.ai.providers import MalformedResponse
 
     ids = _pendentes(sf, "iphone", quantos=8)
     pool = FakePool([MalformedResponse("m1", "objeto sem lista reconhecivel")] * 20)
     assert extract_batch(sf, pool, cfg, _anuncios(sf, ids)) == 0
-    # um fatiamento so: 8 + 4 + 4
+    # a single split: 8 + 4 + 4
     assert [len(c["ids"]) for c in pool.calls] == [8, 4, 4]
     with sf() as s:
         assert {a.attempts for a in s.query(Analysis).all()} == {1}
 
 
 def test_campo_estruturado_menos_especifico_nao_e_inconsistencia():
-    """A instrucao base nao pode pedir "qualquer divergencia" em inconsistencies.
+    """The base instruction must not ask for "any divergence" in inconsistencies.
 
-    Medido em 02/09/2026 no anuncio real `qzmmkrr0pxzv` (PS5 Slim 1TB, 335 EUR)
-    contra o `openai/gpt-oss-120b`: com a instrucao antiga ("Sempre que titulo,
-    descricao e campos estruturados divergirem, registre"), o modelo reportou
-    3 de 3 vezes que o campo `model` do Wallapop dizia "PlayStation 5" enquanto
-    o titulo dizia "Slim" — uma observacao BENIGNA, porque o titulo apenas
-    refina o campo. Com a instrucao nova, 0 de 5, e a `confidence` subiu de
-    0,6-0,8 para 0,9-0,95.
-
-    O preco disso era alto: `compute_pre_score` cobra -12 por lista de
-    inconsistencias NAO VAZIA, sem olhar o conteudo — o maior desconto isolado
-    do calculo. Aquele PS5 saiu com nota 31 em vez de 43 por uma frase que
-    dizia que a identificacao tinha dado certo.
+    A structured field that is less specific than the title (field "PlayStation
+    5", title "Slim") is benign. Reporting it costs a lot: `compute_pre_score`
+    charges -12 for any non-empty inconsistency list, the largest single
+    discount.
     """
     from app.ai.extract import _COMMON_RULES
 
     assert "MENOS ESPECIFICO" in _COMMON_RULES
-    # a formula antiga, que pedia registro de QUALQUER divergencia, nao volta
+    # the old wording, asking to record any divergence, must not come back
     assert "Sempre que titulo, descricao e campos estruturados divergirem" not in _COMMON_RULES
 
 
-# --- exclude cobrindo a cadeia inteira nao trava a fila ----------------------
+# --- an exclude covering the whole chain does not block the queue -------------
 
 
 class _PoolDoisModelos(FakePool):

@@ -10,7 +10,7 @@ def test_defaults():
     assert cfg.max_pages == 100
     assert cfg.request_delay_min == 2.0
     assert cfg.gemini_analyze_models.startswith("gemini-3.5-flash-lite:500:4")
-    # o Gemma segue fora da analise (5 respostas em 47 chamadas, `ai_uso`)
+    # Gemma stays out of analysis (5 answers in 47 calls, see `ai_uso`)
     assert "gemma" not in cfg.gemini_analyze_models
     assert not hasattr(cfg, "groq_api_key")
     assert cfg.db_path == "data/wallapop.db"
@@ -40,22 +40,16 @@ def test_config_is_frozen():
 
 
 def test_cadeias_padrao_nao_citam_modelo_que_nao_existe():
-    """Nome de modelo morto na cadeia COBRA cota sem nunca responder.
+    """Default chains must not name models that do not exist.
 
-    Conferido contra o `models.list` da API em 02/09/2026: `gemini-3-flash` e
-    `gemma-4-26b-it` estavam nos padroes e nao existem (os reais sao
-    `gemini-3-flash-preview` e `gemma-4-26b-a4b-it`). O estrago nao e so a
-    perna faltar: em `ProviderPool.complete_json`, `_available` deixa passar e
-    `_count` gasta uma unidade da cota do dia ANTES da chamada, e so entao o
-    404 chega. Ou seja, a perna morta consumia a cota de uma perna viva.
-
-    Esta lista e a dos nomes que ja se provaram inexistentes. Ela nao substitui
-    olhar o `models.list` ao trocar a cadeia — so impede a volta destes dois.
+    A dead model still spends quota: `ProviderPool._count` charges the daily quota
+    before the call, and only then the 404 arrives. Not a substitute for checking
+    `models.list` when changing the chain.
     """
     from app.config import Config
 
-    # 23/11/2026: o 2.5 Flash respondia 404, e o 3.5 e o 3.7 Flash sao
-    # redirecionados pelo Google para o 3.6 e o 3.8 (mesma cota duas vezes)
+    # 2.5 Flash returns 404; 3.5 and 3.7 Flash are redirected by Google to 3.6
+    # and 3.8 (the same quota twice)
     mortos = (
         "gemini-3-flash:",
         "gemma-4-26b-it:",

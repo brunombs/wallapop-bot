@@ -1,12 +1,8 @@
-"""Sinais de desvalorizacao do perfil iPhone, em ESPANHOL.
+"""Depreciation signals of the iPhone profile, in Spanish.
 
-Os pesos vieram do dono na OLX ("pega um pouco mais leve de maneira geral") e
-sao preservados; o que muda e o idioma dos padroes, porque quem escreve o
-anuncio e um vendedor espanhol e "pantalla rota" nao e "tela trincada" para
-nenhuma regex.
-
-A trilha roda sobre titulo mais descricao COMPLETA: a IA so enxerga os
-primeiros 700 caracteres, e o "ojo: face id no funciona" costuma vir depois.
+Patterns are in Spanish because Spanish sellers write the listings. The trail
+runs over title plus the full description: the AI only sees the first 700
+characters, and "ojo: face id no funciona" often comes later.
 """
 
 import importlib
@@ -22,10 +18,11 @@ IPHONE = get_profile("iphone")
 
 
 class TestSubconjuntoDoPerfil:
-    """A tabela espanhola e compartilhada, mas quem escolhe o subconjunto e o
-    PERFIL. Herdar a tabela inteira inverte o contrato do modulo: o iPhone
-    passaria a adotar sozinho toda flag que uma tarefa futura escrever para
-    Watch ou Ray-Ban, sem ninguem abrir iphone.py."""
+    """The Spanish table is shared, but the profile picks its subset.
+
+    Inheriting the whole table would make the iPhone adopt every flag written
+    for Watch or Ray-Ban without anyone touching iphone.py.
+    """
 
     def test_o_iphone_pina_as_proprias_flags(self):
         assert _FLAGS == (
@@ -48,8 +45,8 @@ class TestSubconjuntoDoPerfil:
             assert nome in senales_es.SINAIS, nome
 
     def test_flag_nova_na_tabela_compartilhada_nao_vaza(self, monkeypatch):
-        # A prova do contrato: uma flag de OUTRO produto entra na tabela
-        # compartilhada e o iPhone tem que continuar exatamente o mesmo.
+        # A flag for another product enters the shared table and the iPhone
+        # must stay exactly the same.
         from app.products import iphone
 
         tabela = dict(senales_es.SINAIS)
@@ -60,14 +57,14 @@ class TestSubconjuntoDoPerfil:
             assert "lente_rayada" not in recarregado._FLAGS
             assert recarregado._text_flags("lente rayada") == []
         finally:
-            # Devolve o modulo (e o registro do perfil) ao estado de codigo.
+            # Restore the module (and the profile registry) to its code state.
             monkeypatch.undo()
             importlib.reload(iphone)
 
 
 class TestGrave:
-    """A lista curta do que ZERA: tudo o mais vira desconto, porque na revenda
-    o defeito recuperavel e oportunidade, nao descarte."""
+    """The short list of what zeroes the score: everything else is a discount,
+    since a recoverable defect is a resale opportunity."""
 
     @pytest.mark.parametrize(
         "matador",
@@ -86,9 +83,8 @@ class TestGrave:
             "solo piezas",
             "despiece",
             "mojado",
-            # A MESMA frase em numero diferente nao pode cair em classe de
-            # score diferente: a calibracao que a T1.10 deferiu foi fechada na
-            # T1.11, com o plural (as gafas) como gatilho.
+            # The same phrase in singular or plural must land in the same score
+            # class.
             "se mojo por dentro",
             "se mojó en la piscina",
             "se mojaron por dentro",
@@ -121,7 +117,7 @@ class TestGrave:
         ],
     )
     def test_o_que_nao_zera(self, recuperavel):
-        # Decisao do dono, portada da OLX: vira desconto, nao veto.
+        # A discount, not a veto.
         assert not _GRAVE_RX.search(recuperavel), recuperavel
 
     @pytest.mark.parametrize(
@@ -133,9 +129,7 @@ class TestGrave:
         ],
     )
     def test_singular_e_plural_caem_na_mesma_classe(self, singular, plural):
-        # O gap era assimetrico: o plural entrou na T1.11 (produto de nome
-        # plural) e o singular acentuado ficou de fora, entao a mesma
-        # declaracao de dano por agua zerava ou nao conforme o numero.
+        # Singular and plural water-damage phrases must both zero the score.
         assert bool(_GRAVE_RX.search(singular)) is bool(_GRAVE_RX.search(plural))
         assert _GRAVE_RX.search(singular)
 
@@ -206,13 +200,13 @@ class TestFlagsDeTexto:
         ],
     )
     def test_negacao_nao_vira_defeito(self, texto, flag):
-        # O maior risco desta trilha: "pantalla nunca cambiada" e ARGUMENTO DE
-        # VENDA, e le-la como defeito derrubaria justamente o anuncio bom.
+        # The biggest risk here: "pantalla nunca cambiada" is a selling point,
+        # and reading it as a defect would reject the good listing.
         assert flag not in _text_flags(texto)
 
     def test_a_negacao_que_e_o_proprio_defeito_flagra(self):
-        # A guarda NAO se aplica quando o defeito E a negacao: "no enciende" e
-        # "sin true tone" comecam com negacao e ainda assim sao o sinal.
+        # The guard does not apply when the defect is the negation: "no
+        # enciende" and "sin true tone" start with a negation and are the signal.
         assert "no_enciende" in _text_flags("ojo: no enciende")
         assert "pantalla_cambiada" in _text_flags("sin true tone")
 
@@ -223,13 +217,13 @@ class TestFlagsDeTexto:
         assert "pantalla_cambiada" not in _text_flags(texto)
 
     def test_flag_com_dois_padroes_nao_duplica(self):
-        # `pantalla_cambiada` tem duas entradas (com e sem guarda). Sem a
-        # deduplicacao, isto descontaria 24 pontos em vez de 12.
+        # `pantalla_cambiada` has two entries (with and without guard); without
+        # dedup this would discount 24 points instead of 12.
         assert _text_flags("pantalla cambiada y sin true tone").count("pantalla_cambiada") == 1
 
     def test_trinco_sem_lado_vai_para_a_pantalla(self):
-        # Sem lado declarado, assume o pior (pantalla, -8): descontar demais
-        # custa um alerta a menos, descontar de menos custa um alerta errado.
+        # No side declared means assume the worst (screen, -8): over-discounting
+        # costs one alert, under-discounting costs a wrong one.
         assert "pantalla_rota" in _text_flags("movil con el cristal roto")
         assert "pantalla_rota" in _text_flags("esta rajado en una esquina")
 
@@ -250,7 +244,7 @@ class TestFlagsDeTexto:
 
 
 class TestAjustesComerciais:
-    """Defeitos reduzem o preco-alvo; pontos ficam so para bonus."""
+    """Defects lower the target price; points are only for bonuses."""
 
     @pytest.mark.parametrize(
         "flag,custo",
@@ -300,8 +294,8 @@ class TestAjustesComerciais:
         assert IPHONE.score_penalty({"battery_health_pct": saude}) == bonus
 
     def test_saude_ausente_e_neutra(self):
-        # A maioria dos anuncios nao cita, e penalizar a omissao viraria um
-        # desconto sistematico em cima do silencio comum.
+        # Most listings do not mention it; penalizing silence would be a
+        # systematic discount.
         assert IPHONE.score_penalty({}) == 0
         assert IPHONE.score_penalty({"battery_health_pct": None}) == 0
         assert IPHONE.score_penalty({"battery_health_pct": "no informada"}) == 0

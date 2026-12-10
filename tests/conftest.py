@@ -37,9 +37,7 @@ def web(cfg):
 
 @pytest.fixture(autouse=True)
 def _perfis_efetivos_isolados():
-    """`_EFETIVO` (app.products.base) e global de PROCESSO: um teste que o
-    troque nao pode vazar o perfil para o proximo.
-    """
+    """`_EFETIVO` in app.products.base is process-global: keep one test's profile out of the next."""
     from app.products.base import aplicar_efetivos
 
     yield
@@ -48,7 +46,7 @@ def _perfis_efetivos_isolados():
 
 @pytest.fixture(autouse=True)
 def _sem_rede_nas_fotos(monkeypatch):
-    """Nenhum teste sai para a rede: o cliente das fotos responde 404."""
+    """No test reaches the network: the photo client answers 404."""
     monkeypatch.setattr(
         "app.fotos.cliente_padrao",
         lambda: httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(404))),
