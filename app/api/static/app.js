@@ -1,14 +1,8 @@
-// Comportamentos leves do painel, sem framework.
-// 1. Aviso (flash) que some sozinho e tira o ?msg= da URL (F5 nao repete).
-// 2. Secao com alteracao nao salva: cada <form data-secao="..."> vigia os
-//    proprios campos. O botao Salvar de UMA secao nunca grava outra; se houver
-//    outra secao alterada, o painel pergunta antes de enviar.
-// 3. Botao "copiar" ao lado dos segredos.
-// 4. Anuncios: o filtro envia sozinho ao mudar Busca, Periodo ou Situacao.
+// Small panel behaviours, no framework. Every page also works without JS.
 (function () {
   "use strict";
 
-  // ---------------------------------------------------------------- flash
+  // Flash message: auto-hide and drop ?msg= from the URL so a reload does not repeat it.
   var flash = document.querySelector(".flash");
   if (flash) {
     var fechar = flash.querySelector(".fechar");
@@ -20,7 +14,8 @@
     }
   }
 
-  // --------------------------------------------- secoes com Salvar proprio
+  // Each <form data-secao> tracks its own unsaved changes and asks before
+  // submitting while another section has unsaved edits.
   function valorDe(campo) {
     if (campo.type === "checkbox" || campo.type === "radio") return campo.checked ? "1" : "0";
     return campo.value;
@@ -58,7 +53,7 @@
     if (pendente) { ev.preventDefault(); ev.returnValue = ""; }
   });
 
-  // ------------------------------------------------------------- copiar
+  // Copy buttons next to secrets.
   document.querySelectorAll("[data-copiar]").forEach(function (botao) {
     botao.addEventListener("click", function () {
       var alvo = document.getElementById(botao.dataset.copiar);
@@ -80,9 +75,7 @@
   });
 })();
 
-// 4. Dica "?": um balao so, posicionado junto ao icone e preso na tela.
-//    Mouse: passar por cima. Teclado: Tab ate o icone. Toque: tocar.
-//    Esc fecha.
+// "?" tooltips: a single bubble, kept on screen. Hover, focus or tap; Esc closes.
 (function () {
   "use strict";
   var balao = document.createElement("div");
@@ -119,7 +112,7 @@
   document.addEventListener("click", function (ev) {
     var icone = ev.target.closest && ev.target.closest(".dica");
     if (icone) {
-      // dentro de um <label>, o clique no "?" nao deve marcar o checkbox
+      // Inside a <label>, clicking "?" must not toggle the checkbox.
       ev.preventDefault();
       if (atual === icone && !balao.hidden) esconder(); else mostrar(icone);
     }
@@ -130,10 +123,8 @@
   });
 })();
 
-// 5. Tela de Buscas (so roda onde existe #lista-buscas). Melhoria progressiva:
-//    sem JS tudo e POST + redirect; com JS a linha abre sem recarregar, o editor
-//    salva sozinho (fetch com Accept: application/json), Pausar/Retomar nao
-//    recarrega, o filtro e instantaneo e a Nova busca ganha sugestoes.
+// Searches page: inline editor with autosave (JSON fetch), instant filter
+// and suggestions for a new search.
 (function () {
   "use strict";
   var lista = document.getElementById("lista-buscas");
@@ -150,7 +141,7 @@
     return s;
   }
 
-  // ---------------------------------------------------------- abrir / fechar
+  // Open / close a row.
   function alterna(li, abrir) {
     var det = li.querySelector(".b-detalhe"), abrirBtn = li.querySelector(".b-abrir"),
         nomeBtn = li.querySelector(".b-nome");
@@ -167,7 +158,7 @@
     alterna(li, li.querySelector(".b-detalhe").hidden);
   });
 
-  // -------------------------------------------- atualizar a linha com a resposta
+  // Update the row from the server response.
   function aplicar(li, b) {
     if (!b) return;
     li.dataset.nome = b.nome.toLowerCase();
@@ -195,7 +186,7 @@
     var abrirBtn = li.querySelector(".b-abrir");
     abrirBtn.setAttribute("aria-label",
       (abrirBtn.getAttribute("aria-expanded") === "true" ? "fechar " : "abrir ") + b.nome);
-    // o servidor pode ter limpado ou criado o topico (troca de chat, sensor virando alerta)
+    // The server may have cleared or created the topic.
     var top = li.querySelector('input[name="telegram_topic_id"]');
     if (top && top !== document.activeElement) top.value = b.topico;
     var opcoes = li.querySelector(".opcoes-topico");
@@ -236,7 +227,7 @@
     return "o servidor respondeu " + res.http;
   }
 
-  // ------------------------------------------------ salvamento automatico
+  // Autosave.
   function validar(form) {
     function v(nome) { var c = form.elements[nome]; return c ? c.value.trim() : null; }
     var teto = v("teto_eur"), nota = v("min_score"), margem = v("margem_pct"),
@@ -250,14 +241,14 @@
     return "";
   }
 
-  var filas = new WeakMap();   // form -> { enviando, pendente }
+  var filas = new WeakMap();
   function salvar(form) {
     var li = form.closest("li.b");
     var fila = filas.get(form) || { enviando: false, pendente: false };
     filas.set(form, fila);
-    if (fila.enviando) { fila.pendente = true; return; }   // manda a ultima depois
+    if (fila.enviando) { fila.pendente = true; return; }   // send the latest value afterwards
     var erro = validar(form);
-    if (erro) { status(li, "não salvou: " + erro, "erro"); return; }   // o campo mantem o valor
+    if (erro) { status(li, "não salvou: " + erro, "erro"); return; }   // keep the typed value
     fila.enviando = true;
     status(li, "salvando…", "");
     enviar(form, new URLSearchParams(new FormData(form)).toString()).then(function (res) {
@@ -283,8 +274,7 @@
     var form = ev.target;
     if (!lista.contains(form)) return;
     if (form.classList.contains("editar")) {
-      // Refazer baseline / Criar topico (formaction) seguem como POST normal;
-      // Enter num campo so salva.
+      // Buttons with formaction submit normally; Enter only saves.
       if (ev.submitter && ev.submitter.hasAttribute("formaction")) return;
       ev.preventDefault();
       salvar(form);
@@ -307,7 +297,7 @@
     }
   });
 
-  // ---------------------------------------------------------------- filtro
+  // Filter.
   var filtro = document.getElementById("filtro");
   var sem = document.getElementById("sem-resultado");
   var total = document.getElementById("total");
@@ -323,9 +313,9 @@
       : todas.length + (todas.length === 1 ? " busca" : " buscas");
   }
   filtro.addEventListener("input", filtrar);
-  filtrar();   // o navegador pode devolver o campo preenchido ao voltar na pagina
+  filtrar();   // the browser may restore the field on back navigation
 
-  // ----------------------------------------------------------- nova busca
+  // New search.
   var painel = document.getElementById("nova"), btnNova = document.getElementById("btn-nova");
   function abreNova(abrir) {
     painel.hidden = !abrir;
@@ -338,8 +328,7 @@
     if (ev.key === "Escape") { abreNova(false); btnNova.focus(); }
   });
 
-  // Estado inicial (so com JS): painel fechado, a menos que nao haja busca
-  // nenhuma ou a URL traga ?nova=1. Sem JS ele fica aberto, como o HTML manda.
+  // Start closed unless there are no searches or the URL has ?nova=1.
   painel.hidden = true;
   Array.prototype.forEach.call(lista.querySelectorAll(".b-detalhe"), function (d) { d.hidden = true; });
   if (linhas().length === 0 || /[?&]nova=1/.test(window.location.search)) {
@@ -365,7 +354,7 @@
   }
   function sugerir() {
     var q = params(), kw = q && (q.get("keywords") || "").trim();
-    // o Nome so e sugerido enquanto o dono nao digitou nele
+    // Only suggest a name until the user types one.
     if (kw && nome.dataset.tocado !== "1") {
       nome.value = kw.replace(/\b\w/g, function (c) { return c.toUpperCase(); });
     }
@@ -392,15 +381,13 @@
   formNova.addEventListener("input", function () { sujo.textContent = "● alterações não salvas"; });
   formNova.addEventListener("submit", function () { sujo.textContent = ""; });
 
-  // o navegador pode devolver os campos preenchidos ao voltar na pagina
+  // The browser may restore the fields on back navigation.
   sugerir();
   avisarTeto();
   mostraRaio();
 })();
 
-// ------------------------------------------------------------------ anuncios
-// Lista de Anuncios: mudar Busca, Periodo ou Situacao envia o filtro sozinho.
-// O texto e a nota minima continuam pelo botao Filtrar (nao enviar a cada tecla).
+// Listings: select filters submit on change; text fields still use the button.
 (function () {
   "use strict";
   var form = document.getElementById("a-filtros");
@@ -411,10 +398,7 @@
   });
 })();
 
-// ---------------------------------------------------------- onda 5: revisar
-// Enviados e Calados: atalhos de comentario (aparecem so com JS), Salvar por
-// fetch com Accept: application/json (o cartao ganha "revisado" sem recarregar)
-// e o filtro de Busca/Revisao que envia sozinho. Sem JS e POST + redirect.
+// Review pages: comment shortcuts, save via JSON fetch, auto-submitting filters.
 (function () {
   "use strict";
   var lista = document.querySelector(".r-lista");
@@ -511,11 +495,8 @@
   });
 })();
 
-// ---------- onda 4: sistema ----------
-// Tela de Sistema (so roda onde existe .sistema). Melhoria progressiva:
-//  - link de ancora (#filas-ia) abre a secao <details> que ele aponta;
-//  - secao pesada (data-fragmento) busca o corpo so na primeira vez que abre.
-//    Sem JS, o link "ver em pagina propria" da secao abre a mesma coisa.
+// System page: a hash link opens its <details> section, and heavy sections
+// (data-fragmento) fetch their body the first time they open.
 (function () {
   "use strict";
   var raiz = document.querySelector(".sistema");

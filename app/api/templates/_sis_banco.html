@@ -1,5 +1,4 @@
-{# Corpo da secao Banco, disco e backups (carregado sob demanda).
-   Espera `banco`, `espaco_cfg` e `backups`. #}
+{# Database section body, loaded on demand. Expects `banco`, `espaco_cfg`, `backups`. #}
 {% from "_sis_macros.html" import origem %}
 {% set pct_banco = ((100 * banco.banco_bytes / banco.teto_bytes) | round(0) | int) if banco.teto_bytes else 0 %}
 <div class="sub-bloco">

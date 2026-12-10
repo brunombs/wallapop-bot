@@ -1,7 +1,6 @@
-"""Leituras de saude que o Status e o menu dividem.
+"""Health reads shared by the Status page and the menu.
 
-Moram aqui (e nao em rotas_status.py) para o menu poder usa-las sem ciclo:
-comum.py registra o menu, e rotas_status.py importa comum.py.
+Kept out of rotas_status.py to avoid an import cycle through comum.py.
 """
 
 from __future__ import annotations
@@ -15,11 +14,7 @@ from app.models import Analysis, Notification, Search
 
 
 def _batida_mais_velha(app) -> tuple[str | None, datetime | None]:
-    """O laco com a batida mais antiga (worker ou IA) e quando ela foi.
-
-    Com dois lacos (onda 9), olhar so o worker deixava a IA travada com o
-    painel dizendo "saudavel".
-    """
+    """The loop (worker or AI) with the oldest heartbeat, and when it was."""
     lacos = [("worker", app.state.worker), ("ia", getattr(app.state, "laco_ia", None))]
     batidas = [
         (nome, getattr(laco, "last_loop_at", None) if nome == "worker" else laco.last_beat_at)
@@ -33,8 +28,7 @@ def _batida_mais_velha(app) -> tuple[str | None, datetime | None]:
 
 
 def _por_busca(session, agora: datetime, vazias: dict[int, int]) -> list[dict]:
-    """Uma linha por busca viva: agenda, bloqueio (T1.17) e o total remoto
-    (`Search.total_remoto`, o oraculo de `cursor.remaining_documents`)."""
+    """One row per live search: schedule, block state and remote total."""
     searches = (
         session.execute(
             select(Search).where(Search.archived.is_(False)).order_by(Search.created_at)
@@ -61,7 +55,7 @@ def _por_busca(session, agora: datetime, vazias: dict[int, int]) -> list[dict]:
 
 
 def _fila_status(session) -> dict:
-    """Backlog das duas filas persistidas, com a idade do item mais velho."""
+    """Backlog of the AI and Telegram queues, with the oldest item's age."""
     ia_pendentes = session.execute(
         select(func.count()).select_from(Analysis).where(Analysis.status == "pending")
     ).scalar()

@@ -1,4 +1,4 @@
-"""App FastAPI: dashboard e inicio das threads de trabalho no lifespan."""
+"""FastAPI app: the panel, plus the worker threads started in the lifespan."""
 
 from __future__ import annotations
 
@@ -20,9 +20,8 @@ from app.migrate import run_migrations
 def create_app(cfg: Config | None = None, start_threads: bool | None = None) -> FastAPI:
     cfg = cfg or load_config()
     logging.basicConfig(level=cfg.log_level)
-    # O httpx registra a URL completa em INFO. Isso inclui o token do Telegram
-    # no caminho e, no Gemini, a chave na query string. Mantemos warnings e
-    # erros, mas nunca o registro rotineiro de requisicao/resposta.
+    # httpx logs full URLs at INFO, which include the Telegram token and the
+    # Gemini API key.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     engine = make_engine(cfg.db_path)
@@ -41,26 +40,20 @@ def create_app(cfg: Config | None = None, start_threads: bool | None = None) -> 
             from app.wallapop.client import WallapopClient
             from app.worker import LacoIA, Watchdog, Worker
 
-            # mesma fila do painel: worker e previa do cadastro espacam JUNTOS
+            # Shares the panel gate so all Wallapop requests are spaced together.
             client = WallapopClient(cfg, gate=app.state.gate)
-            # o pool nasce com as chaves do painel, se houver: sem isto o bot
-            # subiria batendo com a chave do .env ate a primeira mudanca
+            # Start with the keys saved in the panel, not only the .env ones.
             pool = pool_efetivo(sf, cfg)
-            # Onda 9: a IA tem laco proprio, e o worker fica so com o que fala
-            # com o Wallapop (varreduras, vendedores) e com a manutencao.
             worker = Worker(
                 sf, cfg, client, pool, stop_event=stop, gate=app.state.gate, ia_separada=True
             )
             laco_ia = LacoIA(worker, stop_event=stop)
             sender = TelegramSender(sf, stop_event=stop)
-            # `worker.pool` e nao `pool`: o worker recompoe o pool quando as
-            # chaves mudam no painel, e o status do Telegram tem que falar da
-            # cadeia em uso, nao da que subiu com o processo
+            # `worker.pool`, not `pool`: the worker rebuilds it when keys change.
             poller = CommandPoller(
                 sf, quotas_fn=lambda: worker.pool.quotas_today(), stop_event=stop
             )
-            # O remetente tambem: parado, o bot coleta e nao avisa ninguem. O
-            # poller fica de fora (so responde /status).
+            # The poller is left out: it only answers /status.
             watchdog = Watchdog(worker, stop_event=stop, outros=[laco_ia, sender])
             app.state.worker = worker
             app.state.laco_ia = laco_ia
@@ -75,18 +68,17 @@ def create_app(cfg: Config | None = None, start_threads: bool | None = None) -> 
     app = FastAPI(title="Wallapop Bot", lifespan=lifespan)
     app.state.cfg = cfg
     app.state.sf = sf
-    # A fila UNICA de requisicoes ao Wallapop deste processo. Nasce aqui, antes
-    # das threads, porque o worker e as rotas do painel precisam da MESMA
-    # instancia: duas filas espacando em paralelo nao sao um espacamento.
+    # Single Wallapop request queue for the process. The worker and the panel
+    # routes must share this instance, or requests are not really spaced.
     app.state.gate = RequestGate(cfg.request_delay_min, cfg.request_delay_max)
     app.state.worker = None
     app.state.laco_ia = None
-    # ponto de injecao para teste; em producao quem manda e `worker.pool`
+    # Test hook; in production `worker.pool` is used.
     app.state.pool = None
     app.state.client_factory = None
     app.state.send_test_fn = None
     app.state.ia_pool_fn = None
-    app.state.ia_test_last = 0.0  # ultimo teste de IA (cooldown do botao)
+    app.state.ia_test_last = 0.0  # cooldown for the AI test button
 
     from app.api import rotas_anuncios, rotas_revisao, rotas_sistema, rotas_status, routes
 

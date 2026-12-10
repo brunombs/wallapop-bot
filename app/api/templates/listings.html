@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Anúncios{% endblock %}
 {% block content %}
-{# Sem JS tudo funciona: o formulario e um GET e o botao Filtrar fica a vista.
-   Com JS, mudar Busca, Periodo ou Situacao envia sozinho (app.js). #}
+{# Works without JS; with JS some filters submit on change. #}
 <div class="anuncios-topo">
   <h1>Anúncios <span class="total">{{ rows|length }} nesta página{% if pagina %} · página {{ pagina + 1 }}{% endif %}</span></h1>
 </div>

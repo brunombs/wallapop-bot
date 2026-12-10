@@ -1,9 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Enviados{% endblock %}
 {% block content %}
-{# Lista de cartoes. Sem JS: cada cartao e um formulario POST + redirect de
-   sempre. Com JS (app.js, bloco "onda 5"): os atalhos aparecem, o Salvar vai
-   por fetch e o cartao ganha "revisado" sem recarregar. #}
+{# Each card is a POST form; with JS it saves via fetch without reloading. #}
 {% set aba = "enviados" %}{% include "_subnav_revisar.html" %}
 {% set u = request.url.remove_query_params("msg") %}
 {% set volta_base = u.path ~ ("?" ~ u.query if u.query else "") %}

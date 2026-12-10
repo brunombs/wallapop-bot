@@ -1,27 +1,14 @@
-/* Painel do Wallapop Bot: "console de operacao".
-   Tons quentes, cantos retos, linhas finas, sem sombra e sem pilula.
-   Cor so onde ela informa (estado), sempre com pontinho + texto.
-   Fontes do sistema, sem @import, sem fonte externa, sem animacao.
+/* Panel styles: warm tones, square corners, thin lines, no shadows.
+   Color only where it carries state, always paired with a dot and text.
+   System fonts, no external assets, no animation.
+   All text meets WCAG AA (>= 4.5:1) against every background, in both themes.
 
-   Contraste WCAG AA (formula de luminancia relativa), texto contra
-   bg / sup / sup-2. Meta: >= 4,5:1 em todo texto, nos dois temas.
-   ESCURO  --texto 15,17 / 14,41 / 13,38   --suave 6,93 / 6,58 / 6,11
-           --fraco  5,50 /  5,22 /  4,85
-           verde 9,45/8,98/8,34  ambar 8,67/8,24/7,65  verm 6,03/5,73/5,32
-           ciano 8,68/8,24/7,65  quente 7,59/7,21/6,69
-   CLARO   --texto 14,78 / 15,99 / 13,76   --suave 6,09 / 6,59 / 5,67
-           --fraco  5,15 /  5,58 /  4,80
-           verde 5,32/5,75/4,95  ambar 5,20/5,63/4,84  verm 5,59/6,05/5,20
-           ciano 5,70/6,16/5,30  quente 5,05/5,46/4,70
-   (antes: --fraco escuro 3,27 e claro 2,68; --suave claro 4,65 no sup-2;
-   cores de estado do claro ficavam entre 3,2 e 4,5.)
-
-   Pecas para as proximas ondas:
-   .vis-oculto   texto so para leitor de tela
-   .ponto        quadradinho de 8 px; + .ok .atencao .problema .desconhecido
-   .subnav       subabas de uma area (ex.: Enviados · Calados · Resumo)
-   .lista-linhas lista de linhas com divisoria fina (base da tela de Buscas)
-   details.secao secao recolhivel com titulo (Sistema, "avancado") */
+   Shared pieces:
+   .vis-oculto   screen-reader-only text
+   .ponto        8 px status square; + .ok .atencao .problema .desconhecido
+   .subnav       sub-tabs within an area
+   .lista-linhas list of rows with thin dividers
+   details.secao collapsible section with a title */
 :root {
   color-scheme: dark;
   --bg: #12110f;
@@ -63,7 +50,7 @@ h3::after { content: ""; flex: 1; border-top: 1px solid var(--linha); }
 p { margin: 6px 0; }
 .mono, code, td.num { font-family: var(--mono); font-size: 13px; }
 
-/* ---------- topo ---------- */
+/* Header */
 .pular { position: absolute; left: 8px; top: -60px; z-index: 100; padding: 8px 12px; background: var(--texto); color: var(--bg); text-decoration: none; }
 .pular:focus { top: 8px; }
 .topbar { display: flex; align-items: stretch; gap: 28px; padding: 0 24px; border-bottom: 1px solid var(--linha); background: var(--sup); }
@@ -76,7 +63,7 @@ p { margin: 6px 0; }
 .tabs a.ativo, .tabs a[aria-current=page] { color: var(--texto); border-bottom-color: var(--ambar); }
 .tabs .conta { font-family: var(--mono); font-size: 12px; color: var(--ambar); }
 
-/* ---------- pecas novas ---------- */
+/* Shared pieces */
 .vis-oculto { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .ponto { display: inline-block; width: 8px; height: 8px; flex: 0 0 8px; background: var(--fraco); }
 .ponto.ok { background: var(--verde); }
@@ -100,19 +87,19 @@ main { padding: 22px 24px 60px; max-width: 1200px; margin: 0 auto; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
 .page-head .sub { color: var(--suave); margin: 4px 0 0; max-width: 760px; }
 
-/* ---------- aviso ---------- */
+/* Flash message */
 .flash-wrap { max-width: 1200px; margin: 0 auto; padding: 14px 24px 0; }
 .flash { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 9px 12px; border-left: 3px solid var(--verde); background: var(--sup-2); }
 .flash.erro, .flash[data-tipo=erro] { border-left-color: var(--verm); }
 .flash .fechar { background: none; border: 0; color: var(--suave); font-size: 18px; padding: 0 4px; line-height: 1; cursor: pointer; }
 
-/* ---------- blocos ---------- */
+/* Blocks */
 .card { background: var(--sup); border: 1px solid var(--linha); border-radius: var(--raio); padding: 16px 18px; margin-bottom: 16px; min-width: 0; }
 .hint, .card .hint { color: var(--suave); font-size: 13px; margin: -4px 0 12px; }
 .card .hint.atencao { color: var(--ambar); }
 .hint[hidden] { display: none; }
 
-/* ---------- tabelas ---------- */
+/* Tables */
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
 th, td { padding: 8px 10px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--linha); }
@@ -124,7 +111,7 @@ td.num, th.num { text-align: right; }
 td.vazio { color: var(--suave); text-align: center; padding: 18px; }
 .kv th { width: 45%; font-size: 13px; color: var(--suave); }
 
-/* ---------- estado: pontinho + texto ---------- */
+/* Status: dot + text */
 .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--suave); white-space: nowrap; vertical-align: middle; }
 .badge.ok, .badge.warn, .badge.bad, .badge.info { font-weight: 500; }
 .badge.ok::before, .badge.warn::before, .badge.bad::before, .badge.info::before { content: ""; width: 7px; height: 7px; flex: 0 0 7px; }
@@ -147,14 +134,14 @@ td.vazio { color: var(--suave); text-align: center; padding: 18px; }
 .barra.warn > span { background: var(--ambar); }
 .barra.bad > span { background: var(--verm); }
 
-/* ---------- dica (?) ---------- */
+/* Tooltip (?) */
 .dica { display: inline-grid; place-items: center; width: 15px; height: 15px; flex: 0 0 15px; border: 1px solid var(--linha-forte); border-radius: 50%; font: 600 10px/1 var(--mono); color: var(--suave); cursor: help; user-select: none; vertical-align: middle; text-transform: none; letter-spacing: 0; }
 .dica::before { content: "?"; }
 .dica:hover, .dica:focus { color: var(--bg); background: var(--texto); border-color: var(--texto); }
 .balao { position: fixed; z-index: 50; max-width: 300px; padding: 8px 10px; background: var(--texto); color: var(--bg); font: 13px/1.45 var(--sans); border-radius: 3px; pointer-events: none; }
 .balao[hidden] { display: none; }
 
-/* ---------- formularios ---------- */
+/* Forms */
 input, select, textarea, button { font: inherit; color: var(--texto); }
 input:not([type=checkbox]):not([type=radio]), select, textarea { width: 100%; background: var(--bg); border: 1px solid var(--linha-forte); border-radius: var(--raio); padding: 7px 9px; }
 textarea { font-family: var(--mono); font-size: 13px; resize: vertical; }
@@ -198,16 +185,16 @@ details > summary::before { content: "+ "; font-family: var(--mono); }
 details[open] > summary::before { content: "− "; }
 details > summary:hover { color: var(--texto); }
 
-/* ---------- buscas: uma linha por busca, editor com salvamento automatico ---------- */
+/* Searches: one row per search, autosaving editor */
 .ponto.sensor { background: var(--ciano); }
 
-/* cabecalho */
+/* Heading */
 .buscas-topo { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 16px; }
 .buscas-topo h1 { display: flex; align-items: baseline; gap: 10px; }
 .buscas-topo .total { font: 400 13px var(--mono); color: var(--suave); }
 .buscas-topo .acoes input { width: 180px; }
 
-/* painel de nova busca */
+/* New search panel */
 .nova { border: 1px solid var(--linha-forte); background: var(--sup); padding: 14px; margin-bottom: 16px; }
 .nova[hidden] { display: none; }
 .nova h2 { margin-bottom: 12px; }
@@ -218,7 +205,7 @@ details > summary:hover { color: var(--texto); }
 .aviso-sujo { color: var(--ambar); font-size: 13px; }
 .aviso-sujo:empty { display: none; }
 
-/* lista: uma linha por busca */
+/* List */
 .b-lista { margin-bottom: 16px; }
 .b-lista > li.b { padding: 0; }
 .b-lista > li.b[hidden] { display: none; }
@@ -246,7 +233,7 @@ details > summary:hover { color: var(--texto); }
 .b-abrir[aria-expanded=true]::after { content: "\2039"; }
 li.b.aberta { background: var(--sup-2); }
 
-/* painel aberto = editor (salva sozinho) */
+/* Open row: editor */
 .b-detalhe { padding: 4px 14px 16px 34px; border-top: 1px solid var(--linha); background: var(--sup); }
 .b-detalhe[hidden] { display: none; }
 .b-detalhe .campos { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 12px; }
@@ -272,7 +259,7 @@ li.b.aberta { background: var(--sup-2); }
 .arquivadas .nome { font-weight: 600; flex: 1 1 200px; }
 .arquivadas .ajuda { flex: 1 1 100%; margin: 0; }
 
-/* ---------- anuncios: lista de linhas e detalhe ---------- */
+/* Listings: list and detail */
 .anuncios-topo { margin-bottom: 14px; }
 .anuncios-topo h1 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .anuncios-topo .total { font: 400 13px var(--mono); color: var(--suave); }
@@ -362,7 +349,7 @@ ul.limpa li:last-child { border-bottom: 0; }
   .topbar { padding: 0 14px; gap: 16px; }
   .flash-wrap { padding: 12px 14px 0; }
 }
-/* janela estreita e celular (<= 1180 px: as colunas nao cabem): duas linhas por busca */
+/* Narrow screens: columns do not fit, so use two lines per search */
 @media (max-width: 1180px) {
   .buscas-topo .acoes { width: 100%; }
   .buscas-topo .acoes input { flex: 1; width: auto; min-width: 0; }
@@ -380,7 +367,7 @@ ul.limpa li:last-child { border-bottom: 0; }
 @media (max-width: 860px) {
   .b-detalhe .campos, .b-detalhe .campos.dois, .b-detalhe .campos.tres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* depois do bloco de 900 px, para o gap menor valer */
+/* After the 900 px block so the smaller gap wins */
 @media (max-width: 600px) {
   .op { flex: 1 1 0; }
   .op span { padding: 0 6px; }
@@ -389,7 +376,7 @@ ul.limpa li:last-child { border-bottom: 0; }
   .topbar { gap: 10px; }
 }
 
-/* ---------- onda 5: revisar ---------- */
+/* Review */
 .fraco { color: var(--fraco); }
 .r-topo { margin-bottom: 14px; }
 .r-topo h1 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
@@ -448,7 +435,7 @@ ul.limpa li:last-child { border-bottom: 0; }
   .r-motivos a { min-height: 44px; display: inline-flex; align-items: center; }
 }
 @media (max-width: 600px) {
-  /* celular: foto + titulo/meta no alto; Detalhes e revisao na largura toda */
+  /* Phone: photo and title on top, details and review full width */
   .r-item { grid-template-columns: 48px minmax(0, 1fr); gap: 0 10px; }
   .r-corpo { display: contents; }
   .r-foto { width: 48px; height: 48px; grid-column: 1; grid-row: 1 / span 3; }
@@ -461,11 +448,11 @@ ul.limpa li:last-child { border-bottom: 0; }
   .r-form .acoes .primario { flex: 1; }
 }
 
-/* ---------- onda 4: sistema ---------- */
+/* System */
 .fraco { color: var(--fraco); }
 .nowrap { white-space: nowrap; }
 
-/* saude no topo: uma linha, a lista curta dos problemas embaixo */
+/* Health summary at the top */
 .saude { margin-bottom: 18px; }
 .saude-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px 0 0; font-size: 16px; }
 .saude-rot { color: var(--suave); font-size: 13px; }
@@ -476,7 +463,7 @@ ul.limpa li:last-child { border-bottom: 0; }
 .saude-lista a { display: inline-block; padding: 3px 0; }
 .saude > .fraco { margin: 6px 0 0; font-size: 13px; }
 
-/* secoes recolhidas do Sistema */
+/* Collapsible sections */
 .sistema details.secao > summary { display: flex; align-items: center; gap: 8px; }
 .sistema details.secao > summary::before { flex: 0 0 auto; }
 .sistema details.secao[open] > summary { border-bottom: 1px solid var(--linha); }
@@ -503,7 +490,7 @@ ul.limpa li:last-child { border-bottom: 0; }
 .sistema .meta { margin-bottom: 12px; }
 .sistema .secao-solta { margin-top: 12px; }
 
-/* faixa curta de numeros (Filas e IA): divisorias finas, sem caixinhas */
+/* Row of numbers with thin dividers */
 .faixa { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 0 0 4px; border: 1px solid var(--linha); border-radius: var(--raio); }
 .faixa > div { padding: 8px 12px; border-right: 1px solid var(--linha); border-bottom: 1px solid var(--linha); margin: 0 -1px -1px 0; min-width: 0; }
 .faixa dt { display: flex; align-items: center; gap: 5px; color: var(--suave); font-size: 12px; }
@@ -512,7 +499,7 @@ ul.limpa li:last-child { border-bottom: 0; }
 .faixa dd.aviso { color: var(--ambar); }
 .faixa dd.ruim { color: var(--verm); }
 
-/* tabelas largas: rolam na horizontal dentro da secao, primeira coluna fixa */
+/* Wide tables scroll horizontally with a sticky first column */
 .table-wrap.fixa { position: relative; max-width: 100%; }
 .table-wrap.fixa th:first-child, .table-wrap.fixa td:first-child { position: sticky; left: 0; z-index: 1; background: var(--sup); }
 .table-wrap.fixa th:first-child, .table-wrap.fixa td:first-child { min-width: 120px; }

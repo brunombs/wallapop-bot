@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Calados{% endblock %}
 {% block content %}
-{# Mesmo desenho de Enviados. A caixa "devia ter avisado" salva ao marcar (JS);
-   sem JS ela vai junto com o Salvar. #}
+{# With JS the "should have alerted" box saves on change; without it, on Save. #}
 {% set aba = "calados" %}{% include "_subnav_revisar.html" %}
 {% set u = request.url.remove_query_params("msg") %}
 {% set volta_base = u.path ~ ("?" ~ u.query if u.query else "") %}

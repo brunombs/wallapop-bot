@@ -1,4 +1,4 @@
-"""Rotas da revisao dos alertas: Enviados, Calados, relatorio e export."""
+"""Alert review routes: sent, silenced, report and export."""
 
 from __future__ import annotations
 
@@ -21,11 +21,11 @@ PREFIXOS_DE_VOLTA = ("/enviados", "/calados", "/revisao")
 
 
 def _voltar(volta: str, msg: str, padrao: str) -> RedirectResponse:
-    # so volta para as nossas telas (nada de redirecionar para fora)
+    # Only redirect back to our own pages (no open redirect).
     destino = padrao
     if volta and volta.startswith(PREFIXOS_DE_VOLTA) and "//" not in volta[:2]:
         destino = volta
-    # a ancora (#n12) vai por ultimo: depois dela o msg nao chegaria ao servidor
+    # The anchor goes last, or the msg param would never reach the server.
     destino, _, ancora = destino.partition("#")
     sep = "&" if "?" in destino else "?"
     fim = f"#{ancora}" if ancora else ""
@@ -42,7 +42,7 @@ def _resposta(
     status: int | None = None,
     **extra,
 ):
-    """Redirect de sempre (sem JS) ou JSON `{ok, msg, ...}` (fetch do painel)."""
+    """Redirect for plain forms, or `{ok, msg, ...}` JSON for the panel JS."""
     if quer_json(request):
         return JSONResponse(
             {"ok": ok, "msg": msg, **extra}, status_code=status or (200 if ok else 400)
@@ -92,7 +92,6 @@ def comentar_enviado(request: Request, nid: int, comentario: str = Form(""), vol
         n.comentario = texto
         n.comentado_em = utcnow() if texto else None
         s.commit()
-        # a contagem "Revisar N" do menu tem cache de 15 s: refaz ja
         invalidar_cache(request)
         sem_revisao = _sem_revisao(s, utcnow())
     return _resposta(

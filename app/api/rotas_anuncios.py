@@ -1,4 +1,4 @@
-"""Tela de Anuncios: lista, detalhe e descarte."""
+"""Listings page: list, detail and discard."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def price_svg(points: list[tuple[datetime, float]], width: int = 600, height: in
         y = height - margem_y - (price - low) / span * (height - 2 * margem_y)
         coords.append((x, y, price))
     pontos = " ".join(f"{x:.0f},{y:.0f}" for x, y, _p in coords)
-    # bolinha em cada observacao e o preco escrito na primeira e na ultima
+    # A dot per observation, with prices labelled on the first and last.
     bolinhas = "".join(
         f'<circle cx="{x:.0f}" cy="{y:.0f}" r="3.5" fill="currentColor"/>' for x, y, _p in coords
     )
@@ -55,15 +55,14 @@ def price_svg(points: list[tuple[datetime, float]], width: int = 600, height: in
     )
 
 
-# Periodos do filtro de data (dias); 0 = todos. O primeiro e o padrao.
+# Date filter periods in days; 0 means all. The first is the default.
 PERIODOS = ((7, "7 dias"), (15, "15 dias"), (30, "30 dias"), (0, "todos"))
 POR_PAGINA = 50
 _PAGINA_MAXIMA = 10_000
 
 
 def _ultima_nota(corr):
-    """Nota da ultima analise CONCLUIDA do anuncio `corr` (subconsulta
-    correlacionada; usa `ix_analyses_listing_status_id`)."""
+    """Score of the latest finished analysis of `corr` (correlated subquery)."""
     a = Analysis.__table__.alias()
     return (
         select(a.c.score)
@@ -83,11 +82,10 @@ def consulta_de_anuncios(
     dias: int = 7,
     pagina: int = 0,
 ):
-    """A consulta da lista, sem executar (o teste de plano usa esta).
+    """Build the list query without running it (used by the query plan test).
 
-    So colunas (nunca a entidade: `raw` e `detail_raw` pesam ~8 KB por linha),
-    e o LIMIT acontece ANTES das subconsultas de nota e de queda, que por isso
-    rodam em no maximo 51 linhas.
+    Selects columns only, since `raw` and `detail_raw` are ~8 KB per row, and
+    applies LIMIT before the score and price drop subqueries.
     """
     inner = select(
         Listing.id,
@@ -103,8 +101,7 @@ def consulta_de_anuncios(
     if dias:
         inner = inner.where(Listing.first_seen_at >= utcnow() - timedelta(days=dias))
     if search_id:
-        # EXISTS pela PK de listing_searches: o anuncio pode estar em varias
-        # buscas e a linha nao se duplica.
+        # EXISTS so a listing in several searches is not duplicated.
         inner = inner.where(
             exists().where(
                 ListingSearch.listing_id == Listing.id, ListingSearch.search_id == search_id
@@ -140,8 +137,7 @@ def pagina_de_anuncios(
     dias: int = 7,
     pagina: int = 0,
 ):
-    """Uma pagina da lista: `(linhas, tem_proxima)`. Sem COUNT: a 51a linha so
-    diz se existe proxima pagina."""
+    """One page as `(rows, has_next)`; fetches one extra row instead of a COUNT."""
     linhas = session.execute(
         consulta_de_anuncios(
             search_id=search_id, status=status, min_score=min_score, q=q, dias=dias, pagina=pagina
@@ -151,7 +147,7 @@ def pagina_de_anuncios(
 
 
 def _inteiro(valor, padrao: int, minimo: int = 0, maximo: int | None = None) -> int:
-    """Inteiro tolerante: lixo, negativo ou grande demais cai no padrao."""
+    """Parse an int, falling back to the default when invalid or out of range."""
     try:
         n = int(str(valor).strip())
     except (TypeError, ValueError):
@@ -162,8 +158,10 @@ def _inteiro(valor, padrao: int, minimo: int = 0, maximo: int | None = None) -> 
 
 
 def _url_da_lista(filtros: dict, **troca) -> str:
-    """`/listings?...` com os filtros atuais, trocando o que for passado.
-    Vazio e zero ficam de fora (padrao), menos `dias`, que tem 0 = todos."""
+    """`/listings?...` with the current filters, overriding the given ones.
+
+    Empty and zero values are omitted, except `dias`, where 0 means all.
+    """
     dados = {**filtros, **troca}
     partes = {k: v for k, v in dados.items() if k != "dias" and v not in ("", 0, None)}
     partes["dias"] = dados["dias"]
@@ -235,7 +233,7 @@ def listings_page(
 
 
 def _volta_para(request: Request) -> str:
-    """Volta para a lista com os filtros, so se o Referer for do proprio painel."""
+    """Back to the filtered list, only if the Referer is the panel itself."""
     ref = urlparse(request.headers.get("referer", ""))
     if ref.netloc == request.url.netloc and ref.path == "/listings":
         return "/listings" + (f"?{ref.query}" if ref.query else "")
@@ -278,7 +276,7 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
     except ValueError:
         attrs = {}
     analyses_view = [{"a": a, "defects": defeitos_extraidos(a)} for a in analyses]
-    # a nota que vale e a da ultima analise concluida; as outras ficam recolhidas
+    # The latest finished analysis is the current one; older ones are collapsed.
     atual = next((v for v in analyses_view if v["a"].status == "done"), None)
     anteriores = [v for v in analyses_view if v is not atual]
     return templates.TemplateResponse(

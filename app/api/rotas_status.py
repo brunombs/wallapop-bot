@@ -1,4 +1,4 @@
-"""O /health, o redirect do antigo /status e as leituras que a tela de Sistema usa."""
+"""/health, the old /status redirect, and the reads used by the System page."""
 
 from __future__ import annotations
 
@@ -39,16 +39,11 @@ def health(request: Request):
     }
 
 
-# ------------------------------------------------------------------- /status
-#
-# Agrega o que ja existe (T1.19): nenhuma fonte nova, so leitura e exibicao do
-# que as tarefas anteriores ja produzem. Ver notas da tarefa 1.19.
-# Desde a onda 4 (12/2026) a tela mora em /system (rotas_sistema.py); aqui ficam
-# as leituras, para o /system e o resumo do Telegram dividirem a mesma fonte.
+# Status reads, shared by /system and the Telegram summary.
 
 
 def _extraido(bruto: str | None) -> dict:
-    """O `extracted` de uma Analysis como dict. Coluna torta ou vazia vira {}."""
+    """An Analysis `extracted` column as a dict; invalid or empty becomes {}."""
     try:
         dados = json.loads(bruto or "{}")
     except (TypeError, ValueError):
@@ -57,19 +52,19 @@ def _extraido(bruto: str | None) -> dict:
 
 
 def _incrementais_vazias(request: Request) -> dict[int, int]:
-    """O contador de morte silenciosa (varreduras incrementais seguidas sem
-    nenhum item, por busca). Vive SO em memoria no worker, de proposito (ver
-    app/worker.py): sem worker rodando (testes, processo recem-subido) o
-    painel mostra zero, nunca erro.
+    """Consecutive empty incremental sweeps per search.
+
+    The counter lives in worker memory only, so without a worker it is zero.
     """
     worker = request.app.state.worker
     return dict(getattr(worker, "_incrementais_vazias", {}) or {})
 
 
 def _no_payload(campo: str):
-    """Um campo do `Analysis.extracted` lido DENTRO do SQLite, para contar sem
-    trazer dezenas de milhares de JSONs para a memoria. `json_valid` primeiro:
-    `json_extract` levanta erro em payload quebrado."""
+    """A field of `Analysis.extracted` read inside SQLite, to count without loading JSON.
+
+    `json_valid` guards it because `json_extract` raises on invalid payloads.
+    """
     return case(
         (
             func.json_valid(Analysis.extracted) == 1,
@@ -79,8 +74,7 @@ def _no_payload(campo: str):
 
 
 def _recusas(session, limite: int = 10) -> dict:
-    """Recusas da IA por motivo (T1.12): `refused_reason` mora no payload
-    guardado (`Analysis.extracted`), nunca numa coluna propria."""
+    """AI refusals by reason, read from the stored payload."""
     motivo = _no_payload("refused_reason")
     contagem: Counter = Counter()
     for valor, quantos in session.execute(
@@ -91,9 +85,9 @@ def _recusas(session, limite: int = 10) -> dict:
 
 
 def _fora_do_catalogo_e_sem_chave(session, limite: int = 10) -> tuple[dict, list[dict]]:
-    """Duas leituras da MESMA populacao (T1.11): anuncios reconhecidos como
-    produto mas sem chave nenhuma (`variant_key` e `fallback_key` nulos), onde
-    `unknown_spec` mora. "geracao nao declarada" do Ray-Ban aparece aqui.
+    """Two views of products with neither `variant_key` nor `fallback_key`.
+
+    Returns the top `unknown` values and the count per profile.
     """
     desconhecido = _no_payload("unknown")
     linhas = session.execute(
@@ -123,24 +117,12 @@ def _fora_do_catalogo_e_sem_chave(session, limite: int = 10) -> tuple[dict, list
 
 @router.get("/status")
 def status_page(request: Request):
-    """O Status foi para dentro do Sistema (onda 4, 12/2026): uma tela so."""
+    """Status now lives on the System page."""
     return RedirectResponse("/system", status_code=303)
 
 
-# ------------------------------------------------------- saude dos perfis
-#
-# A aba Perfis saiu em 24/11/2026: criar, mudar ou remover um perfil agora e
-# trabalho de codigo, com teste (um arquivo em app/products/, como iphone.py).
-# No banco de producao a sobreposicao nunca foi usada. O que a aba tinha de
-# util, a saude de cada perfil, mora agora na aba Status.
-
-
 def _perfis_com_saude(s) -> list[dict]:
-    """Uma linha por perfil efetivo, na ordem do `<select>` de busca.
-
-    Perfil sem busca e sem anuncio nenhum (ex.: iPad hoje) aparece igual,
-    zerado: some da lista so quando sai do codigo.
-    """
+    """One row per profile, in the search form order, including unused ones."""
     saude = saude_dos_perfis(s)
     buscas_ativas = dict(
         s.execute(

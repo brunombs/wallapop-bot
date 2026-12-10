@@ -1,4 +1,4 @@
-"""Tela de Sistema: Telegram, IA e backup."""
+"""System page: health, Telegram, AI and backup."""
 
 from __future__ import annotations
 
@@ -37,12 +37,12 @@ from app.worker import run_backup
 router = APIRouter()
 
 
-# intervalo minimo entre dois testes de IA de verdade (o teste gasta cota)
+# Minimum interval between AI tests, since each test uses quota.
 IA_TEST_COOLDOWN_S = 60.0
 
 
-# Campos do Telegram editaveis no painel, com o nome que a mensagem de
-# "salvo" usa. Moram so na tabela `settings` (nao ha .env para eles).
+# Telegram fields editable in the panel, with their label in the "saved"
+# message. They exist only in the `settings` table.
 CAMPOS_TELEGRAM = {
     "telegram_token": "token do bot",
     "telegram_chat_id": "chat do forum principal",
@@ -53,7 +53,7 @@ CAMPOS_TELEGRAM = {
 }
 
 
-# Nome de cada campo de IA na mensagem de "salvo".
+# Label of each AI field in the "saved" message.
 ROTULOS_IA = {
     "gemini_api_key": "chave do Gemini",
     "gemini_analyze_models": "cadeia de analise",
@@ -62,7 +62,7 @@ ROTULOS_IA = {
 }
 
 
-# Espaco em disco: so leitura no painel (vem do banco ou do env).
+# Disk space settings are read-only in the panel.
 CAMPOS_ESPACO = {
     "teto_banco_mb": "Teto do banco (MB)",
     "alerta_banco_mb": "Alerta do banco (MB)",
@@ -71,14 +71,8 @@ CAMPOS_ESPACO = {
 }
 
 
-# ------------------------------------------------------------------ /system
-#
-# Uma tela so (onda 4, 12/2026): a saude de agora no topo e o resto em secoes
-# recolhidas. O custo de cada bloco foi medido num banco sintetico de 100 mil
-# anuncios e 150 mil analises: as tres secoes abaixo passam de ~150 ms (ou
-# perto, e a primeira leitura do dbstat do Banco) e por isso so sao montadas
-# quando o dono abre a secao, por `GET /system/secao/<nome>`. Sem JS, o link
-# "ver" da secao abre o mesmo conteudo numa pagina propria.
+# These sections take ~150 ms each on a large database, so they are loaded
+# only when opened, via `GET /system/secao/<nome>`.
 
 TITULOS_PESADAS = {
     "perfis": "Perfis",
@@ -118,8 +112,7 @@ _CONTEXTOS_PESADAS = {"perfis": _ctx_perfis, "silencio": _ctx_silencio, "banco":
 
 @router.get("/system/secao/{nome}")
 def secao_sob_demanda(request: Request, nome: str, fragmento: int = 0):
-    """O conteudo de uma secao pesada. `fragmento=1` (o JS) devolve so o HTML
-    do corpo; sem ele, uma pagina inteira (o link "ver", sem JS)."""
+    """A heavy section: just the body with `fragmento=1`, else a full page."""
     montar = _CONTEXTOS_PESADAS.get(nome)
     if montar is None:
         raise HTTPException(status_code=404, detail="secao desconhecida")
@@ -185,8 +178,7 @@ def system_page(request: Request, msg: str = ""):
         if seller_limit > 0:
             seller_limit = limites.teto(s, limites.CHAVE_VENDEDORES_DIA)
             seller_usage = max(0, seller_limit - limites.resta_vendedores(s))
-        # Nada oculto (fase de desenvolvimento, painel atras do Tailscale): o
-        # valor que vale aparece inteiro, com a procedencia ao lado.
+        # Values are shown in full: the panel is only reachable over Tailscale.
         telegram = {}
         for campo in CAMPOS_TELEGRAM:
             valor = get_setting(s, campo)
@@ -234,13 +226,10 @@ def system_page(request: Request, msg: str = ""):
 
 
 def _intocado(form: dict[str, str], campo: str, valor: str, normalizar=lambda v: v.strip()) -> bool:
-    """O dono nao mexeu no campo: o valor enviado e o que a pagina mostrou.
+    """True when the submitted value equals the hidden `orig_<campo>` value.
 
-    Caso real (23/11/2026): uma aba aberta havia horas regravou os topicos de
-    ops com valores velhos por cima dos novos, porque o Salvar mandava a secao
-    inteira. Campo que o dono nao tocou nao e gravado, mesmo que o banco tenha
-    mudado depois de a pagina abrir. Sem `orig_*` (cliente antigo, teste), o
-    campo conta como alterado.
+    Untouched fields are not saved, so a stale tab cannot overwrite newer
+    values. Without `orig_*` the field counts as changed.
     """
     orig = form.get(f"orig_{campo}")
     return orig is not None and normalizar(orig) == valor
@@ -256,12 +245,12 @@ def save_telegram(request: Request, form: dict = Depends(_formulario)):
     with _sf(request)() as s:
         for campo, rotulo in CAMPOS_TELEGRAM.items():
             if campo not in form:
-                continue  # campo de outra secao
+                continue  # field from another section
             valor = form[campo].strip()
             if _intocado(form, campo, valor):
                 continue
             if campo == "telegram_token" and not valor:
-                continue  # token em branco nunca apaga o salvo
+                continue  # a blank token never clears the saved one
             if valor == get_setting(s, campo).strip():
                 continue
             set_setting(s, campo, valor)
@@ -305,17 +294,13 @@ def save_ia(
         "center_lat": center_lat,
         "center_lon": center_lon,
     }
-    # campo ausente no POST e "sem mudanca", nunca "apague": um formulario
-    # parcial nao pode zerar o que o dono salvou noutra tela
+    # A missing field means "no change", never "clear".
     enviados = {campo: bruto.strip() for campo, bruto in enviados.items() if bruto is not None}
-    # A caixa da cadeia aceita um modelo por linha; grava no formato de
-    # sempre, separado por virgula e sem espacos.
+    # The chain box takes one model per line; store it comma separated.
     for campo in ("gemini_analyze_models",):
         if campo in enviados:
             enviados[campo] = _cadeia_normalizada(enviados[campo])
-    # campo que o dono nao tocou nao e gravado nem validado: uma pagina
-    # desatualizada nao regrava valor velho, e um campo torto de outra secao
-    # nao trava o Salvar desta
+    # Untouched fields are neither saved nor validated.
     enviados = {
         campo: valor
         for campo, valor in enviados.items()
@@ -336,8 +321,7 @@ def save_ia(
             _numero(enviados["center_lon"], float, "a longitude do centro", minimo=-180, maximo=180)
     except ValueError as exc:
         return _redirect("/system", f"Erro: {exc}")
-    # segredo em branco nunca sobrescreve o que ja esta salvo (mesmo padrao do
-    # token do Telegram); so o checkbox dedicado apaga de proposito
+    # A blank secret never overwrites the saved one; only the checkbox clears it.
     for campo, bruto, limpar in (("gemini_api_key", gemini_api_key, limpar_gemini_api_key),):
         if limpar:
             enviados[campo] = ""
@@ -348,13 +332,11 @@ def save_ia(
         guardados = valores_no_banco(s)
         valores = {}
         for campo, bruto in enviados.items():
-            # gravar o valor que ja vale promoveria o campo a "salvo aqui" sem
-            # ninguem ter mudado nada, e a etiqueta de procedencia passaria a
-            # mentir sobre o formulario inteiro
+            # Saving the effective value would wrongly mark it as "saved here".
             if bruto == str(getattr(efetiva, campo, "") or ""):
                 continue
             if not bruto and campo not in guardados:
-                continue  # nada salvo aqui: nao ha o que apagar
+                continue  # nothing saved here to clear
             valores[campo] = bruto
         if not valores:
             return _redirect(
@@ -371,24 +353,17 @@ def save_ia(
 
 
 def _cadeia_normalizada(texto: str) -> str:
-    """Cadeia como o banco guarda: `a:1:2,b:3:4`, sem espacos nem linhas."""
+    """Chain in the stored format: `a:1:2,b:3:4`."""
     return ",".join(parte.strip() for parte in re.split(r"[,\n]", texto) if parte.strip())
 
 
 @router.post("/system/ia/test")
 def test_ia(request: Request):
-    """Faz uma chamada real de IA com as chaves vigentes e diz quem atendeu.
-
-    Espelha o teste do Telegram pelo mesmo motivo: colar uma chave invalida e
-    o erro mais provavel desta tela, e sem prova imediata ele so apareceria
-    horas depois como silencio (nenhum anuncio analisado).
-    """
+    """Make a real AI call with the current keys and report which model answered."""
     from app.ai.providers import AllProvidersExhausted, MalformedResponse, pool_efetivo
 
-    # Um clique gasta uma requisicao de CADA modelo da cadeia (o pool conta
-    # antes de chamar e segue adiante quando o provedor recusa), e cada POST
-    # monta um pool novo, sem o recuo em memoria que segura a mao. Sem esta
-    # trava, vinte cliques com a chave errada zeravam a cota do dia.
+    # With a bad key, one click can spend a request on every model in the
+    # chain, so repeated clicks could burn the daily quota.
     agora = time.monotonic()
     ultimo = getattr(request.app.state, "ia_test_last", 0.0) or 0.0
     if agora - ultimo < IA_TEST_COOLDOWN_S:
@@ -413,9 +388,8 @@ def test_ia(request: Request):
     except AllProvidersExhausted as exc:
         falhas = exc.falhas_de_provedor
         if falhas:
-            # chave invalida cai aqui: o 401 rotaciona a cadeia igual a um 5xx
-            # e chegava como "acabou a cota", que manda o dono esperar amanha
-            # por um problema que ele resolve agora
+            # An invalid key lands here (401 rotates the chain like a 5xx), so
+            # report it as a key problem rather than exhausted quota.
             detalhe = ", ".join(f"{modelo} ({motivo})" for modelo, motivo in falhas.items())
             return _redirect(
                 "/system", f"Teste falhou: o provedor recusou a chamada, confira a chave. {detalhe}"

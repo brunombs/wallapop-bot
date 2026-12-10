@@ -2,8 +2,7 @@
 {% block titulo %}Sistema{% endblock %}
 {% from "_sis_macros.html" import origem %}
 
-{# Campo de texto com o valor que vale, a procedencia e o `orig_` escondido
-   (o servidor so grava o que mudou desde que a pagina abriu). #}
+{# Text field with its source and a hidden `orig_` value, so only changes are saved. #}
 {% macro campo(nome, rotulo, valor, rot_origem, bruto, ajuda="", segredo=false, tipo="text", chave_dica="") -%}
 <div class="campo">
   <label for="{{ nome }}">{{ rotulo }} {% if chave_dica %}{{ dica(chave_dica) }} {% endif %}{{ origem(rot_origem, bruto) }}</label>
@@ -37,9 +36,7 @@
 </div>
 {%- endmacro %}
 
-{# Uma secao recolhida. `fragmento`: rota que devolve o corpo sob demanda (o JS
-   busca quando a secao abre pela primeira vez; sem JS, o link "ver" abre a
-   mesma coisa numa pagina propria). Uma secao com problema ganha o quadradinho. #}
+{# Collapsible section. `fragmento` is the route that returns its body on demand. #}
 {% macro secao(id, titulo, aberta=false, fragmento="") -%}
 <details class="secao" id="{{ id }}"{% if aberta %} open{% endif %}{% if fragmento %} data-fragmento="{{ fragmento }}?fragmento=1"{% endif %}>
   <summary>{{ titulo }}{% if id in com_problema %} <span class="ponto atencao" aria-hidden="true"></span><span class="vis-oculto">(tem aviso)</span>{% endif %}</summary>
@@ -166,7 +163,7 @@
   <table><tbody>
   {% for n in ops %}<tr>
     <td class="mono nowrap">{{ n.created_at.strftime("%d/%m %H:%M") }}</td>
-    <td>{# n.text ja chega escapado pelos escritores em app/telegram.py (contrato de pre-escape), por isso o safe #}
+    <td>{# n.text is already escaped by app/telegram.py #}
     {{ n.text | safe }}</td>
     <td><span class="badge {{ 'ok' if n.status == 'sent' else ('bad' if n.status in ('failed', 'delivery_unknown') else '') }}">{{ n.status }}</span></td>
   </tr>

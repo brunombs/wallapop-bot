@@ -1,9 +1,7 @@
-"""Glossario do painel: o texto de cada icone "?" (dica ao passar o mouse).
+"""Panel glossary: the tooltip text behind each "?" icon.
 
-Fica num lugar so para que o mesmo termo tenha a mesma explicacao em todas as
-paginas. O template chama `dica("chave")`; chave inexistente levanta KeyError
-de proposito, para um erro de digitacao quebrar o teste e nao virar um "?"
-vazio na tela.
+Templates call `dica("key")`. An unknown key raises KeyError so a typo fails
+the tests instead of rendering an empty tooltip.
 """
 
 from __future__ import annotations
@@ -11,7 +9,7 @@ from __future__ import annotations
 from markupsafe import Markup
 
 DICAS: dict[str, str] = {
-    # ------------------------------------------------------------ buscas
+    # Searches
     "busca_estado": "Ativa: o bot varre esta busca no intervalo configurado. "
     "Pausada: não varre nem alerta até você retomar.",
     "ultima_varredura": "Quando o bot olhou esta busca pela última vez "
@@ -73,7 +71,7 @@ DICAS: dict[str, str] = {
     "url_busca": "A URL da busca no es.wallapop.com, com os filtros (preço, "
     "envio, palavras). Ela não muda depois: para outros filtros, "
     "arquive e crie de novo.",
-    # ---------------------------------------------------------- anuncios
+    # Listings
     "score": "Nota de 0 a 100: o quanto o preço está abaixo da mediana de "
     "anúncios iguais. Desconto exagerado baixa a nota, porque costuma "
     "ser golpe ou defeito.",
@@ -92,7 +90,7 @@ DICAS: dict[str, str] = {
     "lista) fica escondido até você pedir.",
     "revisao": "Resumo dos seus comentários por busca e por motivo, e o "
     "export em JSON para analisar fora do painel.",
-    # ------------------------------------------------------------ sistema
+    # System
     "fila_ia": "Anúncios esperando a IA analisar. Cresce quando a cota do dia "
     "acaba ou chegam muitos anúncios de uma vez.",
     "falhas_ia": "Análises que deram erro em todas as tentativas e foram abandonadas.",
@@ -137,7 +135,7 @@ DICAS: dict[str, str] = {
     "por quantos dias guardar anúncios e dados brutos.",
     "backups": "Cópias do banco feitas pelo bot. Ficam só as mais recentes.",
     "avisos_ops": "Os últimos avisos que o bot mandou (ou tentou mandar) ao chat de ops.",
-    # ------------------------------------------------------------- status
+    # Status
     "heartbeat": "Há quanto tempo o worker (o laço que varre e analisa) deu "
     "sinal de vida. Passou de 10 min, o processo é reiniciado.",
     "worker": "O processo que faz o trabalho: varre buscas, chama a IA e envia alertas.",
@@ -166,7 +164,7 @@ DICAS: dict[str, str] = {
     "variante. Sem variante não há mediana, então não há nota.",
     "banco": "Tamanho do banco de dados contra o teto. Faixa: ok, atenção "
     "(passou do aviso) ou alerta (passou do teto, o bot faz faxina).",
-    # ------------------------------------------------------------- perfis
+    # Profiles
     "saude_perfil": "Coletados: anúncios das buscas do perfil. Analisados: "
     "passaram pela IA. Com chave: viraram variante. Com "
     "referência: já têm mediana para dar nota. Cortados pelo "
@@ -176,10 +174,10 @@ DICAS: dict[str, str] = {
 
 
 def dica(chave: str) -> Markup:
-    """O icone "?" com a explicacao de `chave` (KeyError se nao existir).
+    """The "?" icon for `chave`.
 
-    O "?" vem do CSS (`.dica::before`), e nao do texto do elemento: assim o
-    icone nao se mistura ao texto da pagina (copiar, leitor de tela, testes).
+    The "?" itself comes from CSS (`.dica::before`) so it stays out of the
+    page text (copy, screen readers, tests).
     """
     return Markup(
         '<span class="dica" tabindex="0" role="note" aria-label="{}" data-dica="{}"></span>'
@@ -187,7 +185,7 @@ def dica(chave: str) -> Markup:
 
 
 def ha(quando) -> str:
-    """'ha 3 min', 'ha 2 h', 'ha 4 dias'; None vira 'nunca'."""
+    """Relative time such as 'ha 3 min'; None becomes 'nunca'."""
     from app.db import utcnow
 
     if quando is None:

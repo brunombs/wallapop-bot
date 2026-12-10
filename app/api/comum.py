@@ -1,4 +1,4 @@
-"""O que as telas dividem: templates, sessao, formulario e pool."""
+"""Helpers shared by the panel routes: templates, session, forms and AI pool."""
 
 from __future__ import annotations
 
@@ -17,16 +17,14 @@ from app.preferencias import CONJUNTOS
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
-# icone "?" com explicacao e "ha 3 min" disponiveis em todo template
 templates.env.globals["dica"] = dica
-# saude + contagem de Revisar do menu (cache de 15 s em app.state)
 templates.env.globals["menu"] = resumo_do_menu
 templates.env.globals["conjuntos_de_regras"] = CONJUNTOS
 templates.env.filters["ha"] = ha
 
 
 def _mil(n) -> str:
-    """Contagem curta: 950, 12,3 mil, 1,2 mi (tokens no Status)."""
+    """Short count: 950, 12,3 mil, 1,2 mi."""
     n = int(n or 0)
     if n < 1000:
         return str(n)
@@ -38,7 +36,7 @@ def _mil(n) -> str:
 templates.env.filters["mil"] = _mil
 
 
-# rotulo em pt-BR para cada procedencia que `app.config_dinamica.origens` devolve
+# Label for each source returned by `app.config_dinamica.origens`.
 ROTULOS_ORIGEM = {
     "painel": "salvo aqui",
     "env": "vem do .env",
@@ -56,7 +54,6 @@ def _redirect(url: str, msg: str) -> RedirectResponse:
 
 
 def quer_json(request: Request) -> bool:
-    """O cliente (o JS do painel) pediu JSON em vez de redirect?"""
     return "application/json" in request.headers.get("accept", "")
 
 
@@ -69,12 +66,9 @@ def _responder(
     busca: dict | None = None,
     status: int | None = None,
 ):
-    """Uma resposta para os dois clientes da mesma rota.
+    """Redirect for plain forms, or `{"ok", "msg", "busca"}` JSON for the panel JS.
 
-    Sem `Accept: application/json` e o redirect de sempre (formulario sem JS).
-    Com ele, `{"ok", "msg", "busca"}`: 200 quando deu certo, 400 por padrao
-    quando nao deu (a rota pode pedir outro status, ex.: 404). `busca` e o
-    resumo da linha, para o JS atualizar a tela sem recarregar.
+    `busca` is the row summary so the JS can update the page without reloading.
     """
     if not quer_json(request):
         return _redirect(url, msg)
@@ -84,11 +78,10 @@ def _responder(
 
 
 def _pool_atual(request: Request, cfg=None):
-    """O pool de IA em uso agora, resolvido na hora.
+    """The AI pool in use right now.
 
-    O pool do startup congela a cadeia de modelos: depois que o painel troca
-    uma chave, o worker recompoe o dele e quem guardou o antigo passa a mostrar
-    modelos que ninguem mais chama. Por isso a ordem e worker primeiro.
+    The worker rebuilds its pool when settings change, so it wins over the
+    startup pool, which keeps the old model chain.
     """
     worker = request.app.state.worker
     if worker is not None:
@@ -101,13 +94,11 @@ def _pool_atual(request: Request, cfg=None):
 
 
 def _cotas_das_cadeias(session, cfg) -> tuple[list[dict], str | None]:
-    """Uso de hoje SO dos modelos das cadeias que valem agora.
+    """Today's usage for the models in the current chains only.
 
-    Le a config efetiva (banco por cima do .env), e nao o pool do worker: o
-    worker so reconstroi o pool no ciclo seguinte, que pode demorar minutos, e
-    a tabela continuava mostrando modelos que ninguem mais chama logo depois
-    de o dono trocar a cadeia. Modelo que so sobrou em `provider_state` nunca
-    aparece. Devolve (linhas, erro); erro e a cadeia torta gravada no banco.
+    Reads the effective config instead of the worker pool, which is rebuilt
+    only on the next cycle. Returns (rows, error); error is an invalid chain
+    stored in the database.
     """
     from app.ai.providers import ProviderPool, dia_da_cota, uso_de_ia_hoje
 
@@ -139,18 +130,12 @@ def _cotas_das_cadeias(session, cfg) -> tuple[list[dict], str | None]:
         state = session.get(ProviderState, linha["model"])
         if state is not None and state.day == linha["dia"]:
             linha["used"] = state.used
-        # o que as requisicoes gastas RENDERAM (ok x falha, com o motivo)
         linha["uso"] = uso.get(linha["model"])
     return list(linhas.values()), None
 
 
 async def _formulario(request: Request) -> dict[str, str]:
-    """O POST inteiro como dict de texto.
-
-    Cada secao do /system tem o proprio formulario e o proprio Salvar. Campo
-    ausente no POST e de outra secao: nunca vira "apague". Os `orig_<campo>`
-    escondidos trazem o valor que a pagina mostrou ao abrir (ver `_intocado`).
-    """
+    """The whole POST body as a dict of strings."""
     form = await request.form()
     return {chave: valor for chave, valor in form.items() if isinstance(valor, str)}
 
@@ -158,13 +143,7 @@ async def _formulario(request: Request) -> dict[str, str]:
 def _numero(
     bruto: str, conversor, rotulo: str, minimo: float | None = None, maximo: float | None = None
 ) -> None:
-    """Confere que o texto vira numero (e cabe na faixa), ou levanta ValueError.
-
-    Sem isto, "abc" ia parar no banco: `config_efetiva` descartava com um
-    warning que ninguem le, e a etiqueta do painel dizia "salvo aqui" sobre um
-    valor que nao valia nada. No caso do centro era pior, porque latitude e
-    texto: "abc" atravessava tudo e congelava nos `api_params` da busca.
-    """
+    """Raise ValueError unless the text parses as a number within range."""
     try:
         valor = conversor(bruto)
     except (TypeError, ValueError):

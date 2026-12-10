@@ -1,5 +1,4 @@
-{# Subnavegacao da area Revisar (ate a onda 5 juntar as telas). Uso:
-   {% set aba = "enviados" %}{% include "_subnav_revisar.html" %} #}
+{# Usage: {% set aba = "enviados" %}{% include "_subnav_revisar.html" %} #}
 <nav class="subnav" aria-label="Revisar">
   <a href="/enviados"{% if aba == "enviados" %} aria-current="page"{% endif %}>Enviados</a>
   <a href="/calados"{% if aba == "calados" %} aria-current="page"{% endif %}>Calados</a>

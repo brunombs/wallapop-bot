@@ -1,10 +1,7 @@
-"""Saude e pendencias que o menu do painel mostra em toda pagina.
+"""Health level and review count shown in the panel menu on every page.
 
-`resumo_do_menu(request)` e o global Jinja `menu(request)`: devolve o nivel de
-saude (ponto da aba Sistema), as frases dos problemas e quantos alertas
-enviados nos ultimos 7 dias ainda estao sem comentario (contagem da aba
-Revisar). Reusa as leituras do Status (`dados_saude`) e `limites.estado_freio`,
-sem duplicar regra. Cache de 15 s em `app.state`, para o menu nao pesar.
+`resumo_do_menu` is exposed to Jinja as `menu(request)` and cached for 15 s
+in `app.state`.
 """
 
 from __future__ import annotations
@@ -30,18 +27,15 @@ BATIDA_PROBLEMA_S = 120
 FILA_IA_ALERTA = 50
 FILA_TELEGRAM_ALERTA = 10
 
-# do menos grave para o mais grave; o nivel final e o pior dos sinais
+# The final level is the worst signal.
 _ORDEM = {"ok": 1, "atencao": 2, "problema": 3}
 
-# trocado nos testes para controlar o relogio do cache
+# Replaced in tests to control the cache clock.
 _relogio = time.monotonic
 
 
 def _sem_revisao(session, agora) -> int:
-    """Alertas enviados nos ultimos 7 dias sem comentario (= nao revisados).
-
-    Uma COUNT so; `ix_notifications_status` ja corta por `status = 'sent'`.
-    """
+    """Alerts sent in the last 7 days that have no comment yet."""
     corte = agora - timedelta(days=DIAS_SEM_REVISAO)
     return int(
         session.execute(
@@ -65,7 +59,7 @@ def _calcular(request: Request) -> dict:
     pior = {"nivel": "ok"}
 
     def marcar(nivel: str, frase: str, secao: str) -> None:
-        # `secao` e o id da secao do /system que explica o problema (ancora)
+        # `secao` is the /system section anchor that explains the problem.
         problemas.append(frase)
         detalhes.append({"frase": frase, "secao": secao, "nivel": nivel})
         if _ORDEM[nivel] > _ORDEM[pior["nivel"]]:
@@ -118,8 +112,7 @@ def _calcular(request: Request) -> dict:
 
 
 def saude_agora(request: Request) -> dict:
-    """A mesma leitura do menu, SEM o cache de 15 s: a tela de Sistema mostra o
-    estado de agora. Erro de banco vira nivel `desconhecido` (e log)."""
+    """Same reading as the menu, without the cache."""
     try:
         return _calcular(request)
     except Exception:
@@ -128,15 +121,12 @@ def saude_agora(request: Request) -> dict:
 
 
 def invalidar_cache(request: Request) -> None:
-    """Joga fora o cache de 15 s: o proximo menu le o banco (ex.: apos comentar)."""
+    """Drop the menu cache so the next page reads the database."""
     request.app.state.menu_cache = None
 
 
 def resumo_do_menu(request: Request) -> dict:
-    """Nivel de saude, problemas e `sem_revisao`, com cache de 15 s.
-
-    Erro de banco vira nivel `desconhecido` (e log): a pagina abre normal.
-    """
+    """Cached health summary; a database error yields level `desconhecido`."""
     estado = request.app.state
     guardado = getattr(estado, "menu_cache", None)
     agora = _relogio()
