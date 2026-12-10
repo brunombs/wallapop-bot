@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from app.apagar_busca import apagar_busca
-from app.api import routes as rotas
+from app.api import rotas_arquivo
 from app.models import (
     Analysis,
     Listing,
@@ -86,7 +86,9 @@ def test_busca_inexistente_devolve_none(sf):
 def test_rota_apaga_e_encerra_o_topico(web, monkeypatch):
     client, app = web
     chamadas = []
-    monkeypatch.setattr(rotas, "fechar_topico", lambda *a, **k: chamadas.append((a, k)) or True)
+    monkeypatch.setattr(
+        rotas_arquivo, "fechar_topico", lambda *a, **k: chamadas.append((a, k)) or True
+    )
     with app.state.sf() as s:
         set_setting(s, "telegram_token", "tok")
         set_setting(s, "telegram_chat_id", "-100999")

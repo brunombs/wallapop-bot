@@ -169,6 +169,17 @@ def _url_da_lista(filtros: dict, **troca) -> str:
     return "/listings?" + urlencode(partes)
 
 
+def _filtros_do_pedido(search_id: str, status: str, min_score: str, q: str, dias: str) -> dict:
+    """Query string values made safe, in the shape `pagina_de_anuncios` takes."""
+    return {
+        "search_id": _inteiro(search_id, 0),
+        "status": status if status in ("active", "gone") else "",
+        "min_score": _inteiro(min_score, 0, maximo=100),
+        "q": q.strip()[:100],
+        "dias": _inteiro(dias, 7) if dias.strip() in {"0", "7", "15", "30"} else 7,
+    }
+
+
 @router.get("/listings")
 def listings_page(
     request: Request,
@@ -180,11 +191,7 @@ def listings_page(
     dias: str = "",
     pagina: str = "",
 ):
-    search_id = _inteiro(search_id, 0)
-    min_score = _inteiro(min_score, 0, maximo=100)
-    status = status if status in ("active", "gone") else ""
-    q = q.strip()[:100]
-    dias = _inteiro(dias, 7) if dias.strip() in {"0", "7", "15", "30"} else 7
+    filtros = _filtros_do_pedido(search_id, status, min_score, q, dias)
     pagina = _inteiro(pagina, 0, maximo=_PAGINA_MAXIMA)
     with _sf(request)() as s:
         searches = s.execute(
@@ -192,22 +199,7 @@ def listings_page(
             .where(Search.archived.is_(False))
             .order_by(Search.created_at)
         ).all()
-        rows, tem_proxima = pagina_de_anuncios(
-            s,
-            search_id=search_id,
-            status=status,
-            min_score=min_score,
-            q=q,
-            dias=dias,
-            pagina=pagina,
-        )
-    filtros = {
-        "search_id": search_id,
-        "status": status,
-        "min_score": min_score,
-        "q": q,
-        "dias": dias,
-    }
+        rows, tem_proxima = pagina_de_anuncios(s, **filtros, pagina=pagina)
     return templates.TemplateResponse(
         request=request,
         name="listings.html",
@@ -216,18 +208,14 @@ def listings_page(
             "rows": rows,
             "searches": searches,
             "periodos": PERIODOS,
-            "dias": dias,
+            **filtros,
             "pagina": pagina,
-            "search_id": search_id,
-            "status": status,
-            "min_score": min_score,
-            "q": q,
             "tem_proxima": tem_proxima,
-            "filtrado": bool(search_id or status or min_score or q),
+            "filtrado": any(filtros[k] for k in ("search_id", "status", "min_score", "q")),
             "url_anterior": (_url_da_lista(filtros, pagina=pagina - 1) if pagina else ""),
             "url_proxima": (_url_da_lista(filtros, pagina=pagina + 1) if tem_proxima else ""),
             "url_limpar": _url_da_lista(
-                {"search_id": 0, "status": "", "min_score": 0, "q": "", "dias": dias}
+                {"search_id": 0, "status": "", "min_score": 0, "q": "", "dias": filtros["dias"]}
             ),
         },
     )

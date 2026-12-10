@@ -1,0 +1,333 @@
+"""Creating and editing a search from the panel forms."""
+
+from __future__ import annotations
+
+import json
+
+from fastapi import APIRouter, Form, Request
+
+from app import busca_local
+from app.api.comum import _redirect, _responder, _sf, quer_json
+from app.api.rotas_local import _client, _criar_local, _teto_do_form
+from app.api.rotas_topicos import _abrir_topico_da_busca
+from app.api.routes import _busca_json
+from app.config_dinamica import config_efetiva
+from app.models import Search
+from app.preferencias import CONJUNTOS
+from app.products import get_profile
+from app.wallapop.client import WallapopError
+from app.wallapop.urlmap import params_for_sweep, search_url_to_params
+
+router = APIRouter()
+
+
+def _profile_key_valida(key: str) -> bool:
+    """Validate the profile key server side; the form value is untrusted."""
+    return get_profile(key).key == key
+
+
+def _erro_de_opcoes(profile_key: str, regras: str | None, margem_pct: int | None) -> str | None:
+    if not _profile_key_valida(profile_key):
+        return f"Tipo de produto desconhecido: {profile_key}"
+    if regras and regras not in CONJUNTOS:
+        return f"Conjunto de regras desconhecido: {regras}"
+    if margem_pct is not None and not 0 <= margem_pct <= 100:
+        return f"Margem invalida: {margem_pct} (use 0 a 100)"
+    return None
+
+
+def _previa_da_url(request: Request, url: str) -> tuple[dict, int]:
+    """API params of the URL and the item count of its first page."""
+    with _sf(request)() as s:
+        # The effective regional center is stored in api_params.
+        cfg = config_efetiva(s, request.app.state.cfg)
+    params = search_url_to_params(url, cfg=cfg)
+    items, _token = _client(request).search_page(params_for_sweep(params, incremental=True))
+    return params, len(items)
+
+
+def _gravar_busca(request: Request, busca: Search) -> int:
+    with _sf(request)() as s:
+        s.add(busca)
+        s.commit()
+        return busca.id
+
+
+def _criar_local_junto(
+    request: Request, search_id: int, name: str, raio_km: str, teto_eur: str
+) -> str:
+    """Local sibling asked on the creation form; returns the message suffix."""
+    # If the local search fails, the main one is kept and the message says so.
+    ok, msg_local = _criar_local(
+        request,
+        search_id,
+        f"{name.strip()} · Cáceres",
+        raio_km,
+        teto_eur,
+        busca_local.INTERVALO_PADRAO_MIN,
+    )
+    return " " + msg_local if ok else f" A versao local nao foi criada: {msg_local}"
+
+
+@router.post("/searches")
+def create_search(
+    request: Request,
+    name: str = Form(...),
+    url: str = Form(...),
+    chat_id: str = Form(...),
+    min_score: int = Form(70),
+    interval_minutes: int = Form(5),
+    price_drop_pct: int = Form(10),
+    profile_key: str = Form(""),
+    teto_eur: str = Form(""),
+    margem_pct: int = Form(25),
+    variantes_permitidas: str = Form(""),
+    regras: str = Form(""),
+    bloquear_vendedor_suspeito: bool = Form(False),
+    sensor: bool = Form(False),
+    notify_backlog: bool = Form(False),
+    criar_local: bool = Form(False),
+    raio_km: str = Form(str(busca_local.RAIO_PADRAO_KM)),
+):
+    # No default profile: a generic search would alert on any model under the cap.
+    if not profile_key:
+        return _redirect("/searches", "Escolha o tipo de produto. A busca nao foi criada.")
+    erro = _erro_de_opcoes(profile_key, regras, margem_pct)
+    if erro:
+        return _redirect("/searches", erro)
+    try:
+        teto = _teto_do_form(teto_eur)
+    except ValueError:
+        return _redirect("/searches", f"Teto invalido: {teto_eur}")
+    # Validate the local radius before saving anything.
+    if criar_local and busca_local.raio_valido(raio_km) is None:
+        return _redirect("/searches", f"Raio invalido: {raio_km} (km)")
+    try:
+        params, n_anuncios = _previa_da_url(request, url)
+    except (ValueError, WallapopError) as exc:
+        return _redirect("/searches", f"Erro: {exc}")
+    busca = Search(
+        name=name.strip(),
+        url=url.strip(),
+        api_params=json.dumps(params, ensure_ascii=False),
+        chat_id=chat_id.strip(),
+        min_score=min(max(min_score, 0), 100),
+        interval_minutes=min(max(interval_minutes, 1), 525_600),
+        price_drop_pct=price_drop_pct,
+        profile_key=profile_key,
+        teto_eur=teto,
+        margem_pct=margem_pct,
+        variantes_permitidas=variantes_permitidas.strip(),
+        regras=regras,
+        bloquear_vendedor_suspeito=bloquear_vendedor_suspeito,
+        notify_enabled=not sensor,
+        notify_backlog=notify_backlog,
+    )
+    search_id = _gravar_busca(request, busca)
+    # Outside the session: no network calls inside an open transaction.
+    _abrir_topico_da_busca(_sf(request), search_id)
+    recado = (
+        f"Busca criada, {n_anuncios} anuncios na primeira pagina. Baseline comeca no proximo ciclo."
+    )
+    if criar_local:
+        recado += _criar_local_junto(request, search_id, name, raio_km, teto_eur)
+    return _redirect("/searches", recado)
+
+
+def _topico_do_formulario(bruto: str) -> int | None:
+    """Map the topic field to the column states.
+
+    "" or invalid -> None (inherit, allows auto-creation); "0" -> 0 (group
+    root); "N" -> N. Avoid `or None` here: it would turn 0 into None.
+    """
+    bruto = (bruto or "").strip()
+    if not bruto:
+        return None
+    try:
+        valor = int(bruto)
+    except ValueError:
+        return None
+    # Thread ids are always positive.
+    return valor if valor >= 0 else None
+
+
+def _validar_edicao(
+    profile_key: str,
+    regras: str | None,
+    margem_pct: int | None,
+    teto_eur: str | None,
+    raio_km: str | None,
+) -> tuple[str | None, int | None, int | None]:
+    """(error, price cap, radius); the last two only count when there is no error."""
+    erro = _erro_de_opcoes(profile_key, regras, margem_pct)
+    if erro:
+        return erro, None, None
+    try:
+        teto = _teto_do_form(teto_eur) if teto_eur is not None else None
+    except ValueError:
+        return f"Teto invalido: {teto_eur}", None, None
+    if raio_km is None:
+        return None, teto, None
+    raio = busca_local.raio_valido(raio_km)
+    if raio is None:
+        return f"Raio invalido: {raio_km} (km)", None, None
+    return None, teto, raio
+
+
+def _opcionais_enviados(
+    teto_eur: str | None,
+    teto: int | None,
+    margem_pct: int | None,
+    variantes_permitidas: str | None,
+    regras: str | None,
+) -> dict:
+    """A missing field means "no change"; a present empty cap means "no cap"."""
+    campos = {}
+    if teto_eur is not None:
+        campos["teto_eur"] = teto
+    if margem_pct is not None:
+        campos["margem_pct"] = margem_pct
+    if variantes_permitidas is not None:
+        campos["variantes_permitidas"] = variantes_permitidas.strip()
+    if regras is not None:
+        campos["regras"] = regras
+    return campos
+
+
+def _aplicar_edicao(
+    search: Search, campos: dict, raio: int | None, telegram_topic_id: str
+) -> tuple[bool, bool]:
+    """Write the form onto the search; returns (changed chat, sensor started alerting)."""
+    if raio is not None and search.origem_id is not None and busca_local.raio_de(search.api_params):
+        _muda_o_raio(search, raio)
+    era_sensor = not search.notify_enabled
+    # Old chat, read before overwriting; see `trocou_de_chat` below.
+    chat_antigo = search.chat_id or ""
+    for campo, valor in campos.items():
+        setattr(search, campo, valor)
+    trocou_de_chat = search.chat_id != chat_antigo
+    # Thread ids are only valid in their own group, and the form prefills
+    # the old topic. On a chat change, reset it to None so the search
+    # inherits the new chat's topic instead of a foreign id.
+    if trocou_de_chat:
+        search.telegram_topic_id = None
+    else:
+        search.telegram_topic_id = _topico_do_formulario(telegram_topic_id)
+    return trocou_de_chat, era_sensor and search.notify_enabled
+
+
+@router.post("/searches/{search_id}/update")
+def update_search(
+    request: Request,
+    search_id: int,
+    name: str = Form(...),
+    chat_id: str = Form(...),
+    min_score: int = Form(...),
+    interval_minutes: int = Form(...),
+    price_drop_pct: int = Form(...),
+    profile_key: str = Form("generico"),
+    teto_eur: str | None = Form(None),
+    margem_pct: int | None = Form(None),
+    variantes_permitidas: str | None = Form(None),
+    regras: str | None = Form(None),
+    bloquear_vendedor_suspeito: bool = Form(False),
+    sensor: bool = Form(False),
+    notify_backlog: bool = Form(False),
+    telegram_topic_id: str = Form(""),
+    raio_km: str | None = Form(None),
+):
+    def recusa(msg: str, status: int | None = None):
+        return _responder(request, "/searches", msg, ok=False, status=status)
+
+    # The JS shows what was typed, so in JSON mode out-of-range values are
+    # rejected instead of silently clamped.
+    if quer_json(request):
+        erro = _erro_estrito(
+            name, min_score, interval_minutes, price_drop_pct, teto_eur, margem_pct
+        )
+        if erro:
+            return recusa(erro)
+    erro, teto, raio = _validar_edicao(profile_key, regras, margem_pct, teto_eur, raio_km)
+    if erro:
+        return recusa(erro)
+    campos = {
+        "name": name.strip(),
+        "chat_id": chat_id.strip(),
+        "min_score": min(max(min_score, 0), 100),
+        "interval_minutes": min(max(interval_minutes, 1), 525_600),
+        "price_drop_pct": price_drop_pct,
+        # Plain checkbox: the form always sends it, so missing means unchecked.
+        "bloquear_vendedor_suspeito": bloquear_vendedor_suspeito,
+        # Applies to new listings only; existing ones keep the profile of the
+        # first search that saw them.
+        "profile_key": profile_key,
+        "notify_enabled": not sensor,
+        "notify_backlog": notify_backlog,
+    }
+    campos |= _opcionais_enviados(teto_eur, teto, margem_pct, variantes_permitidas, regras)
+    with _sf(request)() as s:
+        search = s.get(Search, search_id)
+        if search is None:
+            return recusa("Busca nao encontrada.", status=404)
+        trocou_de_chat, virou_alerta = _aplicar_edicao(search, campos, raio, telegram_topic_id)
+        s.commit()
+    # A sensor that starts alerting gets its topic now, outside the transaction.
+    if virou_alerta:
+        _abrir_topico_da_busca(_sf(request), search_id)
+    recado = "Busca atualizada."
+    if trocou_de_chat:
+        recado += " Chat trocado: o topico anterior nao vale no chat novo e foi limpo."
+    return _responder(
+        request,
+        "/searches",
+        recado,
+        busca=_busca_json(request, search_id) if quer_json(request) else None,
+    )
+
+
+def _erro_estrito(
+    name: str,
+    min_score: int,
+    interval_minutes: int,
+    price_drop_pct: int,
+    teto_eur: str | None,
+    margem_pct: int | None,
+) -> str | None:
+    """The first out-of-range field as a short message (JSON mode only)."""
+    if not name.strip():
+        return "o nome não pode ficar vazio"
+    if teto_eur is not None:
+        try:
+            if (_teto_bruto(teto_eur) or 0) < 0:
+                return "o teto não pode ser negativo"
+        except ValueError:
+            pass  # unparseable values are reported elsewhere
+    if not 0 <= min_score <= 100:
+        return "a nota vai de 0 a 100"
+    if margem_pct is not None and not 0 <= margem_pct <= 100:
+        return "a margem vai de 0 a 100"
+    if interval_minutes < 1:
+        return "o intervalo mínimo é 1 minuto"
+    if interval_minutes > 525_600:
+        return "o intervalo máximo é 525600 minutos (1 ano)"
+    if price_drop_pct < 1:
+        return "a queda mínima é 1%"
+    return None
+
+
+def _teto_bruto(valor: str) -> int | None:
+    """Like `_teto_do_form`, without clamping at zero."""
+    v = (valor or "").strip().replace(",", ".")
+    return int(float(v)) if v else None
+
+
+def _muda_o_raio(search: Search, raio: int) -> None:
+    if busca_local.raio_de(search.api_params) == str(raio):
+        return
+    params = json.loads(search.api_params)
+    params["distance_in_km"] = str(raio)
+    search.api_params = json.dumps(params, ensure_ascii=False)
+    search.url = busca_local.url_com_raio(search.url, raio)
+    # Stored pagination cursors belong to the old radius.
+    search.full_sweep_cursor = None
+    search.incremental_sweep_cursor = None

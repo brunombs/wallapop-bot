@@ -51,63 +51,73 @@ def _sem_revisao(session, agora) -> int:
     )
 
 
-def _calcular(request: Request) -> dict:
-    app = request.app
-    agora = utcnow()
-    problemas: list[str] = []
-    detalhes: list[dict] = []
-    pior = {"nivel": "ok"}
-
-    def marcar(nivel: str, frase: str, secao: str) -> None:
-        # `secao` is the /system section anchor that explains the problem.
-        problemas.append(frase)
-        detalhes.append({"frase": frase, "secao": secao, "nivel": nivel})
-        if _ORDEM[nivel] > _ORDEM[pior["nivel"]]:
-            pior["nivel"] = nivel
-
+def _sinais_dos_lacos(app, agora) -> list[tuple[str, str, str]]:
+    """Problems of the threads, as (level, sentence, /system section anchor)."""
+    sinais = []
     worker = app.state.worker
     _nome, batida = _batida_mais_velha(app)
     if batida is not None and watchdog_stale(batida, agora, BATIDA_PROBLEMA_S):
-        marcar("problema", "um laço do bot parou de bater (mais de 2 min)", "filas-ia")
+        sinais.append(("problema", "um laço do bot parou de bater (mais de 2 min)", "filas-ia"))
     if worker is not None and not worker.is_alive():
-        marcar("problema", "o worker não está vivo", "filas-ia")
+        sinais.append(("problema", "o worker não está vivo", "filas-ia"))
+    return sinais
 
+
+def _contar_incertos(session) -> int:
+    return int(
+        session.execute(
+            select(func.count())
+            .select_from(Notification)
+            .where(Notification.status == "delivery_unknown")
+        ).scalar()
+        or 0
+    )
+
+
+def _sinais_do_banco(
+    freio: dict, fila: dict, incertos: int, buscas: list[dict]
+) -> list[tuple[str, str, str]]:
+    """Problems read from the database, in the same shape."""
+    sinais = []
+    if freio["critico"]:
+        sinais.append(("problema", "freio automático em nível crítico", "autofreio"))
+    elif freio["ativo"]:
+        sinais.append(("atencao", "freio automático ativo", "autofreio"))
+    if fila["ia_pendentes"] > FILA_IA_ALERTA:
+        sinais.append(("atencao", f"fila de IA com {fila['ia_pendentes']} itens", "filas-ia"))
+    if fila["tg_pendentes"] > FILA_TELEGRAM_ALERTA:
+        frase = f"fila do Telegram com {fila['tg_pendentes']} itens"
+        sinais.append(("atencao", frase, "filas-ia"))
+    if incertos > 0:
+        frase = f"{incertos} envio(s) com entrega incerta"
+        sinais.append(("atencao", frase, "envios-incertos"))
+    bloqueadas = [b for b in buscas if b["ativa"] and b["bloqueada"]]
+    if bloqueadas:
+        frase = f"{len(bloqueadas)} busca(s) bloqueada(s) pelo Wallapop"
+        sinais.append(("atencao", frase, "buscas"))
+    return sinais
+
+
+def _calcular(request: Request) -> dict:
+    app = request.app
+    agora = utcnow()
+    sinais = _sinais_dos_lacos(app, agora)
     with app.state.sf() as s:
         fila = _fila_status(s)
         freio = limites.estado_freio(s, agora)
         buscas = _por_busca(s, agora, {})
         sem_revisao = _sem_revisao(s, agora)
-        incertos = int(
-            s.execute(
-                select(func.count())
-                .select_from(Notification)
-                .where(Notification.status == "delivery_unknown")
-            ).scalar()
-            or 0
-        )
+        incertos = _contar_incertos(s)
+    sinais += _sinais_do_banco(freio, fila, incertos, buscas)
 
-    if freio["critico"]:
-        marcar("problema", "freio automático em nível crítico", "autofreio")
-    elif freio["ativo"]:
-        marcar("atencao", "freio automático ativo", "autofreio")
-    if fila["ia_pendentes"] > FILA_IA_ALERTA:
-        marcar("atencao", f"fila de IA com {fila['ia_pendentes']} itens", "filas-ia")
-    if fila["tg_pendentes"] > FILA_TELEGRAM_ALERTA:
-        marcar("atencao", f"fila do Telegram com {fila['tg_pendentes']} itens", "filas-ia")
-    if incertos > 0:
-        marcar("atencao", f"{incertos} envio(s) com entrega incerta", "envios-incertos")
-    bloqueadas = [b for b in buscas if b["ativa"] and b["bloqueada"]]
-    if bloqueadas:
-        marcar("atencao", f"{len(bloqueadas)} busca(s) bloqueada(s) pelo Wallapop", "buscas")
-
-    nivel = pior["nivel"]
-    if nivel == "ok" and worker is None:
+    nivel = max((n for n, _frase, _secao in sinais), key=_ORDEM.__getitem__, default="ok")
+    if nivel == "ok" and app.state.worker is None:
         nivel = "desconhecido"
     return {
         "nivel": nivel,
-        "problemas": problemas,
+        "problemas": [frase for _nivel, frase, _secao in sinais],
         "sem_revisao": sem_revisao,
-        "detalhes": detalhes,
+        "detalhes": [{"frase": f, "secao": s, "nivel": n} for n, f, s in sinais],
     }
 
 

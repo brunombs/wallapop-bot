@@ -624,81 +624,81 @@ class TestNuncaLevanta:
 
 class TestCriacaoDoTopico:
     def test_a_busca_nasce_com_topico_quando_o_chat_e_forum(self, sf, monkeypatch):
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
-        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
-        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 42)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas_topicos, "criar_topico", lambda *a, **k: 42)
         with sf() as s:
             set_setting(s, "telegram_token", "T")
             set_setting(s, "telegram_chat_id", "-100999")
             busca = make_search(s, chat_id="", name="iPhone 13 Pro")
             s.commit()
             busca_id = busca.id
-        assert rotas._abrir_topico_da_busca(sf, busca_id) == 42
+        assert rotas_topicos._abrir_topico_da_busca(sf, busca_id) == 42
         with sf() as s:
             assert s.get(Search, busca_id).telegram_topic_id == 42
 
     def test_grupo_comum_nao_ganha_topico(self, sf, monkeypatch):
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
-        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: False)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", lambda *a, **k: False)
         with sf() as s:
             set_setting(s, "telegram_token", "T")
             busca = make_search(s, chat_id="-100999")
             s.commit()
             busca_id = busca.id
-        assert rotas._abrir_topico_da_busca(sf, busca_id) is None
+        assert rotas_topicos._abrir_topico_da_busca(sf, busca_id) is None
 
     def test_falha_de_rede_nao_derruba_o_cadastro(self, sf, monkeypatch):
         """The search is created without a topic and posts to the root."""
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         def explode(*a, **k):
             raise httpx.ConnectError("sem rede")
 
-        monkeypatch.setattr(rotas, "chat_e_forum", explode)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", explode)
         with sf() as s:
             set_setting(s, "telegram_token", "T")
             busca = make_search(s, chat_id="-100999")
             s.commit()
             busca_id = busca.id
-        assert rotas._abrir_topico_da_busca(sf, busca_id) is None
+        assert rotas_topicos._abrir_topico_da_busca(sf, busca_id) is None
         with sf() as s:
             assert s.get(Search, busca_id) is not None
             assert s.get(Search, busca_id).telegram_topic_id is None
 
     def test_busca_que_ja_tem_topico_nao_ganha_outro(self, sf, monkeypatch):
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
-        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 99)
+        monkeypatch.setattr(rotas_topicos, "criar_topico", lambda *a, **k: 99)
         with sf() as s:
             set_setting(s, "telegram_token", "T")
             busca = make_search(s, chat_id="-100999", telegram_topic_id=42)
             s.commit()
             busca_id = busca.id
-        assert rotas._abrir_topico_da_busca(sf, busca_id) is None
+        assert rotas_topicos._abrir_topico_da_busca(sf, busca_id) is None
         with sf() as s:
             assert s.get(Search, busca_id).telegram_topic_id == 42
 
     def test_busca_sensor_nao_ganha_topico(self, sf, monkeypatch):
         """Sensor searches never notify, so they get no topic."""
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
-        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
-        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 42)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas_topicos, "criar_topico", lambda *a, **k: 42)
         with sf() as s:
             set_setting(s, "telegram_token", "T")
             busca = make_search(s, chat_id="-100999", notify_enabled=False)
             s.commit()
             busca_id = busca.id
-        assert rotas._abrir_topico_da_busca(sf, busca_id) is None
+        assert rotas_topicos._abrir_topico_da_busca(sf, busca_id) is None
 
     def test_ativar_sensor_cria_o_topico_que_ele_nao_tinha(self, web, monkeypatch):
         """Switching to alerts creates the missing topic."""
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
-        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
-        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 42)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas_topicos, "criar_topico", lambda *a, **k: 42)
         client, app = web
         with app.state.sf() as s:
             set_setting(s, "telegram_token", "T")
@@ -726,22 +726,22 @@ class TestCriacaoDoTopico:
 
     def test_topico_zero_nao_ganha_topico_automatico(self, sf, monkeypatch):
         """`0` means root, so no topic is created; a truthiness check would miss it."""
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
-        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
-        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 99)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas_topicos, "criar_topico", lambda *a, **k: 99)
         with sf() as s:
             set_setting(s, "telegram_token", "T")
             busca = make_search(s, chat_id="-100999", telegram_topic_id=0)
             s.commit()
             busca_id = busca.id
-        assert rotas._abrir_topico_da_busca(sf, busca_id) is None
+        assert rotas_topicos._abrir_topico_da_busca(sf, busca_id) is None
         with sf() as s:
             assert s.get(Search, busca_id).telegram_topic_id == 0
 
     def test_raiz_escolhida_durante_a_criacao_nao_e_sobrescrita(self, sf, monkeypatch):
         """Choosing the root during the network call must not be overwritten."""
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         with sf() as s:
             set_setting(s, "telegram_token", "T")
@@ -755,9 +755,9 @@ class TestCriacaoDoTopico:
                 s.commit()
             return 99
 
-        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
-        monkeypatch.setattr(rotas, "criar_topico", o_dono_escolhe_a_raiz_no_meio)
-        rotas._abrir_topico_da_busca(sf, busca_id)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas_topicos, "criar_topico", o_dono_escolhe_a_raiz_no_meio)
+        rotas_topicos._abrir_topico_da_busca(sf, busca_id)
         with sf() as s:
             assert s.get(Search, busca_id).telegram_topic_id == 0
 
@@ -766,9 +766,9 @@ class TestNegativoNaoEhTopico:
     """`_topico_do_formulario` is the only barrier against a negative id."""
 
     def test_negativo_digitado_vira_nao_escolhi(self):
-        import app.api.routes as rotas
+        from app.api import rotas_cadastro
 
-        assert rotas._topico_do_formulario("-5") is None
+        assert rotas_cadastro._topico_do_formulario("-5") is None
 
     def test_negativo_pela_rota_grava_null(self, web):
         client, app = web
@@ -803,10 +803,10 @@ class TestRotaDoTopicoDaBusca:
             return busca.id
 
     def test_sucesso_grava_o_topico_e_diz_o_numero(self, web, monkeypatch):
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
-        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
-        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 42)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas_topicos, "criar_topico", lambda *a, **k: 42)
         client, app = web
         sid = self._busca(app)
         resp = client.post(f"/searches/{sid}/topico", follow_redirects=True)
@@ -816,9 +816,9 @@ class TestRotaDoTopicoDaBusca:
 
     def test_falha_deixa_a_busca_intacta_e_explica_o_que_conferir(self, web, monkeypatch):
         """A regular group is not a forum: the search keeps posting to the root."""
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
-        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: False)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", lambda *a, **k: False)
         client, app = web
         sid = self._busca(app)
         resp = client.post(f"/searches/{sid}/topico", follow_redirects=True)
@@ -833,10 +833,10 @@ class TestRotaDoTopicoDeOps:
 
     def test_sucesso_grava_a_chave_de_setting_certa(self, web, monkeypatch):
         """Saving the routine topic as `error_topic_id` would mix routine and alarms."""
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
-        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
-        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 3)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas_topicos, "criar_topico", lambda *a, **k: 3)
         client, app = web
         with app.state.sf() as s:
             set_setting(s, "telegram_token", "T")
@@ -849,12 +849,12 @@ class TestRotaDoTopicoDeOps:
 
     def test_chave_desconhecida_nao_chega_a_chamar_o_telegram(self, web, monkeypatch):
         """`qual` comes from a select but arrives as free text."""
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         def nao_devia(*a, **k):
             raise AssertionError("o Telegram nao podia ser chamado")
 
-        monkeypatch.setattr(rotas, "chat_e_forum", nao_devia)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", nao_devia)
         client, app = web
         resp = client.post(
             "/system/telegram/topico", data={"qual": "telegram_topic_id"}, follow_redirects=True
@@ -862,12 +862,12 @@ class TestRotaDoTopicoDeOps:
         assert "desconhecido" in resp.text.lower()
 
     def test_sem_token_ou_chat_de_ops_a_rota_avisa_em_vez_de_tentar(self, web, monkeypatch):
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         def nao_devia(*a, **k):
             raise AssertionError("o Telegram nao podia ser chamado")
 
-        monkeypatch.setattr(rotas, "chat_e_forum", nao_devia)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", nao_devia)
         client, _app = web
         resp = client.post(
             "/system/telegram/topico", data={"qual": "error_topic_id"}, follow_redirects=True
@@ -875,12 +875,12 @@ class TestRotaDoTopicoDeOps:
         assert "configure" in resp.text.lower()
 
     def test_falha_de_rede_nao_grava_nada(self, web, monkeypatch):
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         def explode(*a, **k):
             raise httpx.ConnectError("sem rede")
 
-        monkeypatch.setattr(rotas, "chat_e_forum", explode)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", explode)
         client, app = web
         with app.state.sf() as s:
             set_setting(s, "telegram_token", "T")
@@ -898,11 +898,11 @@ class TestCadastroAbreOTopicoSozinho:
     """`create_search` actually calls `_abrir_topico_da_busca`."""
 
     def test_a_busca_criada_pelo_painel_ja_vem_com_topico(self, web, monkeypatch):
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
         from tests.fakes import FakeWallapopClient, item
 
-        monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
-        monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 42)
+        monkeypatch.setattr(rotas_topicos, "chat_e_forum", lambda *a, **k: True)
+        monkeypatch.setattr(rotas_topicos, "criar_topico", lambda *a, **k: 42)
         client, app = web
         with app.state.sf() as s:
             set_setting(s, "telegram_token", "T")
@@ -929,81 +929,81 @@ class TestEncerrarNoArquivamento:
     """Archiving a search closes only the topic that it owns."""
 
     def test_topico_exclusivo_e_devolvido_para_fechar(self, sf):
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         with sf() as s:
             busca = make_search(s, chat_id="-100999", telegram_topic_id=12)
             s.commit()
-            assert rotas._topico_a_fechar(s, busca) == ("-100999", 12)
+            assert rotas_topicos._topico_a_fechar(s, busca) == ("-100999", 12)
 
     def test_busca_sem_topico_proprio_nao_fecha_nada(self, sf):
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         with sf() as s:
             busca = make_search(s, chat_id="-100999")
             s.commit()
-            assert rotas._topico_a_fechar(s, busca) is None
+            assert rotas_topicos._topico_a_fechar(s, busca) is None
 
     def test_o_topico_global_nunca_e_fechado(self, sf):
         """The global topic is shared and never closed."""
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         with sf() as s:
             set_setting(s, "telegram_chat_id", "-100999")
             set_setting(s, "telegram_topic_id", "5")
             busca = make_search(s, chat_id="", telegram_topic_id=5)
             s.commit()
-            assert rotas._topico_a_fechar(s, busca) is None
+            assert rotas_topicos._topico_a_fechar(s, busca) is None
 
     def test_o_topico_de_alarmes_nunca_e_fechado(self, sf):
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         with sf() as s:
             set_setting(s, "error_chat_id", "-100999")
             set_setting(s, "error_topic_id", "2")
             busca = make_search(s, chat_id="-100999", telegram_topic_id=2)
             s.commit()
-            assert rotas._topico_a_fechar(s, busca) is None
+            assert rotas_topicos._topico_a_fechar(s, busca) is None
 
     def test_o_topico_de_rotina_nunca_e_fechado(self, sf):
         """The routine topic is shared too and never closed."""
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         with sf() as s:
             set_setting(s, "error_chat_id", "-100999")
             set_setting(s, "rotina_topic_id", "3")
             busca = make_search(s, chat_id="-100999", telegram_topic_id=3)
             s.commit()
-            assert rotas._topico_a_fechar(s, busca) is None
+            assert rotas_topicos._topico_a_fechar(s, busca) is None
 
     def test_topico_compartilhado_com_outra_busca_viva_nao_fecha(self, sf):
         """Two searches may share one topic."""
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         with sf() as s:
             uma = make_search(s, chat_id="-100999", telegram_topic_id=12)
             make_search(s, chat_id="-100999", telegram_topic_id=12)
             s.commit()
-            assert rotas._topico_a_fechar(s, uma) is None
+            assert rotas_topicos._topico_a_fechar(s, uma) is None
 
     def test_busca_ja_arquivada_nao_conta_como_compartilhamento(self, sf):
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         with sf() as s:
             uma = make_search(s, chat_id="-100999", telegram_topic_id=12)
             make_search(s, chat_id="-100999", telegram_topic_id=12, archived=True)
             s.commit()
-            assert rotas._topico_a_fechar(s, uma) == ("-100999", 12)
+            assert rotas_topicos._topico_a_fechar(s, uma) == ("-100999", 12)
 
     def test_mesmo_numero_de_topico_noutro_chat_nao_conta(self, sf):
         """`message_thread_id` is sequential per group."""
-        import app.api.routes as rotas
+        from app.api import rotas_topicos
 
         with sf() as s:
             uma = make_search(s, chat_id="-100999", telegram_topic_id=12)
             make_search(s, chat_id="-100888", telegram_topic_id=12)
             s.commit()
-            assert rotas._topico_a_fechar(s, uma) == ("-100999", 12)
+            assert rotas_topicos._topico_a_fechar(s, uma) == ("-100999", 12)
 
     def test_arquivar_cancela_a_fila_pendente_daquela_busca(self, web):
         """Otherwise queued alerts would fail against the closed topic."""
@@ -1022,10 +1022,12 @@ class TestEncerrarNoArquivamento:
 
     def test_apagar_nao_fura_a_guarda_pela_rota(self, web, monkeypatch):
         """`apagar` decides how to close, never whether; tested through the route."""
-        import app.api.routes as rotas
+        from app.api import rotas_arquivo
 
         chamadas = []
-        monkeypatch.setattr(rotas, "fechar_topico", lambda *a, **k: chamadas.append(k) or True)
+        monkeypatch.setattr(
+            rotas_arquivo, "fechar_topico", lambda *a, **k: chamadas.append(k) or True
+        )
         client, app = web
         with app.state.sf() as s:
             set_setting(s, "telegram_token", "T")
@@ -1049,11 +1051,11 @@ class TestAsTresSaidasDoArquivamento:
 
     def _cenario(self, app, monkeypatch):
         """Search with its own exclusive topic, so no guard blocks the route."""
-        import app.api.routes as rotas
+        from app.api import rotas_arquivo
 
         chamadas = []
         monkeypatch.setattr(
-            rotas,
+            rotas_arquivo,
             "fechar_topico",
             lambda token, chat, topico, **k: (
                 chamadas.append((chat, topico, k.get("apagar"))) or True

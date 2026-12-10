@@ -435,7 +435,7 @@ def test_editar_busca_troca_o_perfil(web):
 
 def test_previa_do_cadastro_passa_pela_fila_unica(web):
     """The preview goes through the same gate as the worker."""
-    from app.api.routes import _client
+    from app.api.rotas_local import _client
     from app.limites import RequestGate
 
     client, app = web
@@ -611,12 +611,12 @@ def test_toggle_em_json_de_busca_inexistente(web):
 
 def test_retomar_busca_com_topico_nulo_nao_cria_topico(web, monkeypatch):
     """NULL is also the "inherit the global" choice: resuming does not decide for it."""
-    import app.api.routes as rotas
+    from app.api import rotas_topicos
 
     def nao_deve(*a, **k):
         raise AssertionError("toggle nao cria topico")
 
-    monkeypatch.setattr(rotas, "criar_topico", nao_deve)
+    monkeypatch.setattr(rotas_topicos, "criar_topico", nao_deve)
     client, app = web
     with app.state.sf() as s:
         set_setting(s, "telegram_token", "T")
@@ -858,10 +858,12 @@ def test_restaurar_volta_pausada(web):
 
 
 def test_restaurar_reabre_o_topico_proprio(web, monkeypatch):
-    import app.api.routes as rotas
+    from app.api import rotas_arquivo
 
     chamadas = []
-    monkeypatch.setattr(rotas, "reabrir_topico", lambda *a, **k: chamadas.append(a) or REABERTO)
+    monkeypatch.setattr(
+        rotas_arquivo, "reabrir_topico", lambda *a, **k: chamadas.append(a) or REABERTO
+    )
     client, app = web
     _com_token(app)
     sid = _arquivada(app, telegram_topic_id=42, chat_id="-100500")
@@ -873,11 +875,11 @@ def test_restaurar_reabre_o_topico_proprio(web, monkeypatch):
 
 
 def test_restaurar_com_topico_que_nao_existe_mais_cria_um_novo(web, monkeypatch):
-    import app.api.routes as rotas
+    from app.api import rotas_arquivo, rotas_topicos
 
-    monkeypatch.setattr(rotas, "reabrir_topico", lambda *a, **k: INEXISTENTE)
-    monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
-    monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 77)
+    monkeypatch.setattr(rotas_arquivo, "reabrir_topico", lambda *a, **k: INEXISTENTE)
+    monkeypatch.setattr(rotas_topicos, "chat_e_forum", lambda *a, **k: True)
+    monkeypatch.setattr(rotas_topicos, "criar_topico", lambda *a, **k: 77)
     client, app = web
     _com_token(app)
     sid = _arquivada(app, telegram_topic_id=42, chat_id="-100500")
@@ -890,11 +892,11 @@ def test_restaurar_com_topico_que_nao_existe_mais_cria_um_novo(web, monkeypatch)
 
 
 def test_restaurar_com_topico_inexistente_e_criacao_falha_mantem_a_restauracao(web, monkeypatch):
-    import app.api.routes as rotas
+    from app.api import rotas_arquivo, rotas_topicos
 
-    monkeypatch.setattr(rotas, "reabrir_topico", lambda *a, **k: INEXISTENTE)
-    monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
-    monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: None)
+    monkeypatch.setattr(rotas_arquivo, "reabrir_topico", lambda *a, **k: INEXISTENTE)
+    monkeypatch.setattr(rotas_topicos, "chat_e_forum", lambda *a, **k: True)
+    monkeypatch.setattr(rotas_topicos, "criar_topico", lambda *a, **k: None)
     client, app = web
     _com_token(app)
     sid = _arquivada(app, telegram_topic_id=42, chat_id="-100500")
@@ -907,9 +909,9 @@ def test_restaurar_com_topico_inexistente_e_criacao_falha_mantem_a_restauracao(w
 
 
 def test_restaurar_com_falha_de_rede_restaura_mesmo_assim(web, monkeypatch):
-    import app.api.routes as rotas
+    from app.api import rotas_arquivo
 
-    monkeypatch.setattr(rotas, "reabrir_topico", lambda *a, **k: FALHOU)
+    monkeypatch.setattr(rotas_arquivo, "reabrir_topico", lambda *a, **k: FALHOU)
     client, app = web
     _com_token(app)
     sid = _arquivada(app, telegram_topic_id=42, chat_id="-100500")
@@ -922,12 +924,12 @@ def test_restaurar_com_falha_de_rede_restaura_mesmo_assim(web, monkeypatch):
 
 
 def test_restaurar_com_excecao_na_rede_restaura_mesmo_assim(web, monkeypatch):
-    import app.api.routes as rotas
+    from app.api import rotas_arquivo
 
     def explode(*a, **k):
         raise RuntimeError("rede caiu")
 
-    monkeypatch.setattr(rotas, "reabrir_topico", explode)
+    monkeypatch.setattr(rotas_arquivo, "reabrir_topico", explode)
     client, app = web
     _com_token(app)
     sid = _arquivada(app, telegram_topic_id=42, chat_id="-100500")
@@ -938,12 +940,12 @@ def test_restaurar_com_excecao_na_rede_restaura_mesmo_assim(web, monkeypatch):
 
 
 def test_restaurar_sem_topico_nao_chama_o_telegram(web, monkeypatch):
-    import app.api.routes as rotas
+    from app.api import rotas_arquivo
 
     def nao_deve(*a, **k):
         raise AssertionError("nao ha topico para reabrir")
 
-    monkeypatch.setattr(rotas, "reabrir_topico", nao_deve)
+    monkeypatch.setattr(rotas_arquivo, "reabrir_topico", nao_deve)
     client, app = web
     sid = _arquivada(app)
     client.post(f"/searches/{sid}/restaurar")

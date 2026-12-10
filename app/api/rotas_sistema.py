@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from pathlib import Path
@@ -35,6 +36,7 @@ from app.telegram import send_test
 from app.worker import run_backup
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 
 # Minimum interval between AI tests, since each test uses quota.
@@ -130,6 +132,69 @@ def secao_sob_demanda(request: Request, nome: str, fragmento: int = 0):
     )
 
 
+def _envios_e_falhas(s) -> dict:
+    """Context of the failed analyses, ops notices and stuck deliveries."""
+    failed = s.execute(
+        select(func.count()).select_from(Analysis).where(Analysis.status == "failed")
+    ).scalar()
+    ops = (
+        s.execute(
+            select(Notification)
+            .where(Notification.reason == "ops")
+            .order_by(Notification.created_at.desc())
+            .limit(20)
+        )
+        .scalars()
+        .all()
+    )
+    incertos = (
+        s.execute(
+            select(Notification)
+            .where(Notification.status == "delivery_unknown")
+            .order_by(Notification.created_at)
+        )
+        .scalars()
+        .all()
+    )
+    esperando_vendedor = s.execute(
+        select(func.count())
+        .select_from(Notification)
+        .where(Notification.status == "waiting_seller")
+    ).scalar()
+    return {
+        "failed": failed,
+        "ops": ops,
+        "uncertain_notifications": incertos,
+        "unknown_count": len(incertos),
+        "waiting_seller_count": esperando_vendedor,
+    }
+
+
+def _cota_de_vendedores(s) -> tuple[int, int]:
+    """Today's seller lookups as (used, limit)."""
+    limite = limites.teto_configurado(s, limites.CHAVE_VENDEDORES_DIA)
+    if limite <= 0:
+        return 0, limite
+    limite = limites.teto(s, limites.CHAVE_VENDEDORES_DIA)
+    return max(0, limite - limites.resta_vendedores(s)), limite
+
+
+def _campos_do_telegram(s) -> dict:
+    # Values are shown in full: the panel is only reachable over Tailscale.
+    telegram = {}
+    for campo in CAMPOS_TELEGRAM:
+        valor = get_setting(s, campo)
+        telegram[campo] = {
+            "valor": valor,
+            "origem": ROTULOS_ORIGEM["painel" if valor.strip() else None],
+        }
+    return telegram
+
+
+def _segundos_desde(quando, agora) -> int | None:
+    return None if quando is None else int((agora - quando).total_seconds())
+
+
 @router.get("/system")
 def system_page(request: Request, msg: str = ""):
     agora = utcnow()
@@ -141,57 +206,13 @@ def system_page(request: Request, msg: str = ""):
         buscas = _por_busca(s, agora, _incrementais_vazias(request))
         fila = _fila_status(s)
         freio = limites.estado_freio(s)
-        failed = s.execute(
-            select(func.count()).select_from(Analysis).where(Analysis.status == "failed")
-        ).scalar()
-        ops = (
-            s.execute(
-                select(Notification)
-                .where(Notification.reason == "ops")
-                .order_by(Notification.created_at.desc())
-                .limit(20)
-            )
-            .scalars()
-            .all()
-        )
-        uncertain_notifications = (
-            s.execute(
-                select(Notification)
-                .where(Notification.status == "delivery_unknown")
-                .order_by(Notification.created_at)
-            )
-            .scalars()
-            .all()
-        )
-        waiting_seller_count = s.execute(
-            select(func.count())
-            .select_from(Notification)
-            .where(Notification.status == "waiting_seller")
-        ).scalar()
-        pending_oldest_seconds = (
-            max(0, int((agora - fila["tg_mais_velha"]).total_seconds()))
-            if fila["tg_mais_velha"] is not None
-            else None
-        )
-        seller_limit = limites.teto_configurado(s, limites.CHAVE_VENDEDORES_DIA)
-        seller_usage = 0
-        if seller_limit > 0:
-            seller_limit = limites.teto(s, limites.CHAVE_VENDEDORES_DIA)
-            seller_usage = max(0, seller_limit - limites.resta_vendedores(s))
-        # Values are shown in full: the panel is only reachable over Tailscale.
-        telegram = {}
-        for campo in CAMPOS_TELEGRAM:
-            valor = get_setting(s, campo)
-            telegram[campo] = {
-                "valor": valor,
-                "origem": ROTULOS_ORIGEM["painel" if valor.strip() else None],
-            }
+        envios = _envios_e_falhas(s)
+        seller_usage, seller_limit = _cota_de_vendedores(s)
+        telegram = _campos_do_telegram(s)
         quotas, erro_cadeia = _cotas_das_cadeias(s, cfg)
+    pendente_s = _segundos_desde(fila["tg_mais_velha"], agora)
     worker = request.app.state.worker
-    heartbeat_idade_s = None
     _laco, batida = _batida_mais_velha(request.app)
-    if batida is not None:
-        heartbeat_idade_s = int((agora - batida).total_seconds())
     return templates.TemplateResponse(
         request=request,
         name="system.html",
@@ -201,16 +222,12 @@ def system_page(request: Request, msg: str = ""):
             "com_problema": {d["secao"] for d in saude["detalhes"]},
             "worker_vivo": bool(worker is not None and worker.is_alive()),
             "worker_ausente": worker is None,
-            "heartbeat_idade_s": heartbeat_idade_s,
+            "heartbeat_idade_s": _segundos_desde(batida, agora),
             "buscas": buscas,
             "fila": fila,
             "freio": freio,
-            "failed": failed,
-            "ops": ops,
-            "uncertain_notifications": uncertain_notifications,
-            "unknown_count": len(uncertain_notifications),
-            "waiting_seller_count": waiting_seller_count,
-            "pending_oldest_seconds": pending_oldest_seconds,
+            **envios,
+            "pending_oldest_seconds": None if pendente_s is None else max(0, pendente_s),
             "seller_usage": seller_usage,
             "seller_limit": seller_limit,
             "seller_reserved": limites.VENDEDORES_RESERVA_ALERTAS,
@@ -276,6 +293,49 @@ def test_telegram(request: Request, chat_id: str = Form("")):
     return _redirect("/system", f"{prefix}: {detail}")
 
 
+def _campos_alterados(form: dict[str, str], enviados: dict[str, str | None]) -> dict[str, str]:
+    """Normalized values of the fields the user actually edited."""
+    alterados = {}
+    for campo, bruto in enviados.items():
+        if bruto is None:
+            continue  # a missing field means "no change", never "clear"
+        # The chain box takes one model per line; store it comma separated.
+        normalizar = _cadeia_normalizada if campo.endswith("_models") else str.strip
+        valor = normalizar(bruto.strip())
+        # Untouched fields are neither saved nor validated.
+        if not _intocado(form, campo, valor, normalizar):
+            alterados[campo] = valor
+    return alterados
+
+
+def _validar_ia(enviados: dict[str, str]) -> None:
+    """Raise ValueError for a chain or coordinate that does not parse."""
+    from app.ai.providers import parse_chain
+
+    if enviados.get("gemini_analyze_models"):
+        parse_chain(enviados["gemini_analyze_models"])
+    if enviados.get("center_lat"):
+        _numero(enviados["center_lat"], float, "a latitude do centro", minimo=-90, maximo=90)
+    if enviados.get("center_lon"):
+        _numero(enviados["center_lon"], float, "a longitude do centro", minimo=-180, maximo=180)
+
+
+def _o_que_muda(session, cfg, enviados: dict[str, str]) -> dict[str, str]:
+    from app.config_dinamica import valores_no_banco
+
+    efetiva = config_efetiva(session, cfg)
+    guardados = valores_no_banco(session)
+    valores = {}
+    for campo, bruto in enviados.items():
+        # Saving the effective value would wrongly mark it as "saved here".
+        if bruto == str(getattr(efetiva, campo, "") or ""):
+            continue
+        if not bruto and campo not in guardados:
+            continue  # nothing saved here to clear
+        valores[campo] = bruto
+    return valores
+
+
 @router.post("/system/ia")
 def save_ia(
     request: Request,
@@ -286,58 +346,26 @@ def save_ia(
     center_lon: str | None = Form(None),
     form: dict = Depends(_formulario),
 ):
-    from app.ai.providers import parse_chain
-    from app.config_dinamica import valores_no_banco
-
-    enviados = {
-        "gemini_analyze_models": gemini_analyze_models,
-        "center_lat": center_lat,
-        "center_lon": center_lon,
-    }
-    # A missing field means "no change", never "clear".
-    enviados = {campo: bruto.strip() for campo, bruto in enviados.items() if bruto is not None}
-    # The chain box takes one model per line; store it comma separated.
-    for campo in ("gemini_analyze_models",):
-        if campo in enviados:
-            enviados[campo] = _cadeia_normalizada(enviados[campo])
-    # Untouched fields are neither saved nor validated.
-    enviados = {
-        campo: valor
-        for campo, valor in enviados.items()
-        if not _intocado(
-            form,
-            campo,
-            valor,
-            _cadeia_normalizada if campo.endswith("_models") else (lambda v: v.strip()),
-        )
-    }
+    enviados = _campos_alterados(
+        form,
+        {
+            "gemini_analyze_models": gemini_analyze_models,
+            "center_lat": center_lat,
+            "center_lon": center_lon,
+        },
+    )
     try:
-        for campo in ("gemini_analyze_models",):
-            if enviados.get(campo):
-                parse_chain(enviados[campo])
-        if enviados.get("center_lat"):
-            _numero(enviados["center_lat"], float, "a latitude do centro", minimo=-90, maximo=90)
-        if enviados.get("center_lon"):
-            _numero(enviados["center_lon"], float, "a longitude do centro", minimo=-180, maximo=180)
+        _validar_ia(enviados)
     except ValueError as exc:
         return _redirect("/system", f"Erro: {exc}")
     # A blank secret never overwrites the saved one; only the checkbox clears it.
-    for campo, bruto, limpar in (("gemini_api_key", gemini_api_key, limpar_gemini_api_key),):
-        if limpar:
-            enviados[campo] = ""
-        elif (bruto or "").strip() and not _intocado(form, campo, bruto.strip()):
-            enviados[campo] = bruto.strip()
+    chave = (gemini_api_key or "").strip()
+    if limpar_gemini_api_key:
+        enviados["gemini_api_key"] = ""
+    elif chave and not _intocado(form, "gemini_api_key", chave):
+        enviados["gemini_api_key"] = chave
     with _sf(request)() as s:
-        efetiva = config_efetiva(s, request.app.state.cfg)
-        guardados = valores_no_banco(s)
-        valores = {}
-        for campo, bruto in enviados.items():
-            # Saving the effective value would wrongly mark it as "saved here".
-            if bruto == str(getattr(efetiva, campo, "") or ""):
-                continue
-            if not bruto and campo not in guardados:
-                continue  # nothing saved here to clear
-            valores[campo] = bruto
+        valores = _o_que_muda(s, request.app.state.cfg, enviados)
         if not valores:
             return _redirect(
                 "/system",
@@ -400,6 +428,28 @@ def test_ia(request: Request):
     except MalformedResponse as exc:
         return _redirect("/system", f"Teste falhou: resposta invalida de {exc.model}.")
     return _redirect("/system", f"Teste OK: {modelo} respondeu.")
+
+
+@router.post("/system/notifications/{notification_id}/resolve")
+def resolve_uncertain_notification(request: Request, notification_id: int, action: str = Form(...)):
+    if action not in {"mark_sent", "retry"}:
+        raise HTTPException(status_code=400, detail="acao invalida")
+    with _sf(request)() as s:
+        row = s.get(Notification, notification_id)
+        if row is None or row.status != "delivery_unknown":
+            raise HTTPException(status_code=409, detail="envio nao esta incerto")
+        row.status = "sent" if action == "mark_sent" else "pending"
+        row.error = f"resolvido manualmente: {action}"
+        if action == "mark_sent":
+            row.sent_at = row.sent_at or utcnow()
+        transition = (row.id, row.status, row.seller_error_kind, row.telegram_message_id)
+        s.commit()
+    log.info(
+        "notification transition notification_id=%s status=%s "
+        "seller_result=%s telegram_message_id=%s",
+        *transition,
+    )
+    return _redirect("/system", "Envio incerto atualizado.")
 
 
 @router.post("/system/backup")

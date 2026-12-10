@@ -154,7 +154,7 @@ def test_system_registra_resolucao_de_envio_incerto_sem_texto(web, caplog):
         s.commit()
         notification_id = row.id
 
-    with caplog.at_level(logging.INFO, logger="app.api.routes"):
+    with caplog.at_level(logging.INFO, logger="app.api.rotas_sistema"):
         response = client.post(
             f"/system/notifications/{notification_id}/resolve",
             data={"action": "mark_sent"},
@@ -616,3 +616,11 @@ def test_ia_test_endpoint_sem_chaves_configuradas(web):
     resp = client.post("/system/ia/test", follow_redirects=False)
     assert resp.status_code == 303
     assert "Configure" in resp.headers["location"]
+
+
+def test_salvar_ia_vazia_sem_nada_gravado_nao_muda_nada(web):
+    client, app = web
+    resp = client.post("/system/ia", data={"center_lat": ""}, follow_redirects=False)
+    assert "Nada+mudou" in resp.headers["location"].replace("%20", "+")
+    with app.state.sf() as s:
+        assert get_setting(s, "center_lat") == ""
