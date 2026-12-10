@@ -100,7 +100,7 @@ def test_listagem_por_busca_usa_a_associacao(web):
     assert "iPhone so da A" not in page.text
 
 
-def test_detalhe_e_descartar(web):
+def test_detalhe_mostra_analise_e_descartar_tira_o_anuncio(web):
     client, app = web
     _seed(app)
     page = client.get("/listings/bom1")
@@ -137,7 +137,7 @@ def test_descartar_cancela_notificacao_pendente_antes_do_envio(web):
         assert s.query(Notification).filter_by(listing_id="bom1", status="pending").count() == 0
 
 
-def test_price_svg():
+def test_grafico_de_preco_so_aparece_com_dois_pontos():
     points = [(datetime(2026, 7, 1), 300.0), (datetime(2026, 7, 2), 250.0)]
     svg = price_svg(points)
     assert svg.startswith("<svg") and "polyline" in svg
@@ -421,7 +421,7 @@ def test_detalhe_sem_analise_e_vendido(web):
     assert "vendido ou removido" in page.text and "reservado" in page.text
 
 
-def test_detalhe_inexistente_redireciona(web):
+def test_detalhe_de_anuncio_inexistente_redireciona(web):
     client, _app = web
     resp = client.get("/listings/nao-existe", follow_redirects=False)
     assert resp.status_code == 303

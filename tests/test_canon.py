@@ -92,7 +92,7 @@ class TestBruto:
         assert bruto("Diseño Español") == "diseno_espanol"
         assert bruto("año") == bruto("ano")
 
-    def test_nao_aplica_semantica(self):
+    def test_bruto_so_normaliza_a_grafia_sem_sinonimos(self):
         # `bruto` is what corroboration uses on seller text: same form, no
         # words dropped.
         assert bruto("iPad Air 5, 256 GB") == "ipad_air_5_256_gb"
@@ -157,7 +157,7 @@ class TestCanonizacao:
         # In the model, order matters: "air 5" is not "5 air".
         assert v.canon("ipad air 5") == "ipad_air_5"
 
-    def test_ordenar_tira_repeticao(self, v):
+    def test_palavra_repetida_some_ao_ordenar(self, v):
         assert v.canon("wifi 256gb wifi", ordenar=True) == "256gb_wifi"
 
     def test_sinonimo_converge_as_grafias(self, v):
@@ -166,16 +166,16 @@ class TestCanonizacao:
         assert v.canon("ps 5") == alvo
         assert v.canon("Play 5") == alvo
 
-    def test_generacion_vira_numero(self, v):
+    def test_generacion_escrita_vira_so_o_numero(self, v):
         assert v.canon("iPad Air 5a generación") == "ipad_air_5"
         assert v.canon("iPad Air generación 5") == "ipad_air_5"
 
-    def test_terabyte_vira_gigabyte(self, v):
+    def test_capacidade_em_tera_vira_giga(self, v):
         # 1 TB and 1024 GB are the same price tier.
         assert v.canon("1TB", ordenar=True) == "1024gb"
         assert v.canon("1 tb", ordenar=True) == v.canon("1024 GB", ordenar=True)
 
-    def test_armazenamento_solto_cola(self, v):
+    def test_numero_separado_do_gb_vira_uma_palavra(self, v):
         assert v.canon("256 GB", ordenar=True) == "256gb"
 
     def test_gb_de_um_digito_converge(self, v):
@@ -187,7 +187,7 @@ class TestCanonizacao:
         # prices. Treating "con"/"sin" as noise would merge their medians.
         assert v.canon("1tb con lector", ordenar=True) != v.canon("1tb sin lector", ordenar=True)
 
-    def test_vazio_devolve_vazio(self, v):
+    def test_texto_vazio_ou_so_pontuacao_devolve_vazio(self, v):
         assert v.canon(None) == ""
         assert v.canon("   ") == ""
         assert v.canon("!!!") == ""
@@ -201,7 +201,7 @@ class TestCanonizacao:
 
 
 class TestSinonimoAtePontoFixo:
-    def test_sinonimo_encadeado_converge(self, v):
+    def test_sinonimo_encadeado_chega_a_mesma_forma(self, v):
         # A single-pass substitution left "gafas rayban meta" and "gafas ray-ban
         # meta" in different keys: the short entry rewrote the text after the
         # scanner had passed the start, so the long entry was never tried.
@@ -325,7 +325,7 @@ class TestCortarComPrioridade:
         assert "x" in chave.removeprefix("gen_")
         assert len(chave) <= 60
 
-    def test_e_deterministico(self):
+    def test_corte_repetido_devolve_o_mesmo_resultado(self):
         # The same input must always give the same key, or the median would
         # compare equal listings under different keys between runs.
         args = ("gen", ["samsung"], [*self.CABECA, "65", "pulgadas"], 60)

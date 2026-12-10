@@ -60,12 +60,12 @@ def _chave(data, strong, weak=""):
 
 
 class TestRegistro:
-    def test_identidade_do_perfil(self):
+    def test_perfil_se_apresenta_como_ipad(self):
         assert PROFILE.key == "ipad"
         assert PROFILE.display_name == "iPad"
         assert PROFILE.noun == "iPad"
 
-    def test_piso_de_preco(self):
+    def test_preco_de_referencia_tem_piso_de_60_euros(self):
         # iPad has its own 60 EUR floor: the line starts cheaper than iPhone and
         # MacBook, and the default 100 would drop legitimate comparables.
         assert PROFILE.ref_price_floor_eur == 60
@@ -95,7 +95,7 @@ class TestCatalogoCoerente:
             assert 2020 <= ano <= _ANO_FUTURO, chave
             assert base in _STORAGES, chave
 
-    def test_o_catalogo_do_brief_esta_inteiro(self):
+    def test_o_catalogo_tem_todos_os_modelos_esperados(self):
         assert _MODELOS == {
             "ipad_10": (2022, 64),
             "ipad_11": (2025, 128),
@@ -109,7 +109,7 @@ class TestCatalogoCoerente:
             "ipad_mini_7": (2024, 128),
         }
 
-    def test_cortes_por_linha(self):
+    def test_cada_linha_tem_sua_geracao_minima(self):
         assert _MINIMOS == {"ipad": 10, "ipad_air": 5, "ipad_mini": 7}
 
     def test_alias_de_chip_do_air(self):
@@ -266,7 +266,7 @@ class TestCapacidadeBase:
 class TestChaves:
     """Key: line + generation/chip + capacity + cellular yes/no."""
 
-    def test_tudo_informado(self):
+    def test_anuncio_completo_gera_chave_sem_nada_assumido(self):
         vk, fb, assumed = IPAD.build_keys(
             {"model": "ipad air m2", "storage_gb": 256, "cellular": True}
         )
@@ -362,14 +362,14 @@ class TestLabel:
             ("ipad_mini_7_128_cell", "iPad mini 7 128GB Cellular"),
         ],
     )
-    def test_rotulos(self, chave, rotulo):
+    def test_chave_vira_rotulo_legivel(self, chave, rotulo):
         assert IPAD.label(chave) == rotulo
 
     def test_fallback_key_nao_confunde_modelo_com_capacidade(self):
         assert IPAD.label("ipad_air_6") == "iPad Air 6 (M2)"
         assert IPAD.label("ipad_10") == "iPad 10"
 
-    def test_sem_chave(self):
+    def test_sem_chave_o_rotulo_ainda_diz_ipad(self):
         assert "iPad" in IPAD.label(None)
 
 
@@ -434,7 +434,7 @@ class TestCorroboracao:
         assert eff.get("storage_gb") == 256
         assert ev.get("storage_gb") is None
 
-    def test_eco_em_tera(self):
+    def test_capacidade_escrita_em_tb_corrobora_o_valor_em_gb(self):
         eff, _ = _corroborate({"model": "ipad_pro_m4", "storage_gb": 2048}, "ipad pro m4 2tb", "")
         assert eff.get("storage_gb") == 2048
 
@@ -543,7 +543,7 @@ class TestForaDeEscopoPeloTitulo:
         # When in doubt, spend the request: cheaper than losing the deal.
         assert _out_of_scope(titulo) is False
 
-    def test_titulo_vazio(self):
+    def test_titulo_vazio_nao_fica_fora_do_escopo(self):
         assert _out_of_scope("") is False
         assert _out_of_scope(None) is False
 
@@ -572,7 +572,7 @@ class TestSilencioDoEscopo:
         assert IPAD.build_keys({"model": bruto}) == (None, None, [])
 
     @pytest.mark.parametrize("lixo", ["galaxy tab s9", "lenovo tab p11", "xiaomi pad 6"])
-    def test_modelo_irreconhecivel_avisa(self, lixo):
+    def test_modelo_irreconhecivel_gera_aviso(self, lixo):
         aviso = _unknown_spec({"model": lixo})
         assert aviso is not None and lixo.lower() in aviso.lower()
 
@@ -632,62 +632,54 @@ class TestPrompt:
 
 
 class TestRecusaContraditoria:
-    def test_devolve_o_modelo_que_a_ia_negou(self):
+    @pytest.mark.parametrize(
+        "modelo, inconsistencia",
+        [
+            ("ipad_pro_m5", "el ipad pro m5 no existe, modelo inventado"),
+            ("ipad_air_7", "iPad Air 7 nao existe, nao foi lancado"),
+            ("ipad_pro_m6", "el ipad pro m6 no fue lanzado"),
+        ],
+        ids=[
+            "devolve-o-modelo-que-a-ia-negou",
+            "negacao-em-portugues-tambem-conta",
+            "modelo-futuro-tambem-protegido",
+        ],
+    )
+    def test_recusa_que_nega_modelo_real_devolve_o_modelo(self, modelo, inconsistencia):
         data = {
             "is_target": False,
-            "model": "ipad_pro_m5",
-            "inconsistencies": ["el ipad pro m5 no existe, modelo inventado"],
+            "model": modelo,
+            "inconsistencies": [inconsistencia],
         }
-        assert _denied_spec(data) == "ipad_pro_m5"
+        assert _denied_spec(data) == modelo
 
-    def test_negacao_em_portugues_tambem_conta(self):
+    @pytest.mark.parametrize(
+        "aceito, modelo, inconsistencia",
+        [
+            (False, "galaxy tab s9", "no es un ipad, es un samsung"),
+            (False, "ipad_air_4", "el ipad air 4 no existe"),
+            (
+                False,
+                "ipad_pro_m5",
+                (
+                    "el numero de serie indicado no existe en la base de apple, y "
+                    "ademas de eso el vendedor afirma que el aparato es un ipad pro m5"
+                ),
+            ),
+            (True, "ipad_pro_m5", "el ipad pro m5 no existe"),
+        ],
+        ids=[
+            "recusa-legitima-passa",
+            "modelo-fora-do-corte-nao-e-protegido",
+            "negacao-longe-do-modelo-nao-conta",
+            "anuncio-aceito-nunca-e-contradicao",
+        ],
+    )
+    def test_recusa_sem_contradicao_nao_e_protegida(self, aceito, modelo, inconsistencia):
         data = {
-            "is_target": False,
-            "model": "ipad_air_7",
-            "inconsistencies": ["iPad Air 7 nao existe, nao foi lancado"],
-        }
-        assert _denied_spec(data) == "ipad_air_7"
-
-    def test_modelo_futuro_tambem_protegido(self):
-        data = {
-            "is_target": False,
-            "model": "ipad_pro_m6",
-            "inconsistencies": ["el ipad pro m6 no fue lanzado"],
-        }
-        assert _denied_spec(data) == "ipad_pro_m6"
-
-    def test_recusa_legitima_passa(self):
-        data = {
-            "is_target": False,
-            "model": "galaxy tab s9",
-            "inconsistencies": ["no es un ipad, es un samsung"],
-        }
-        assert _denied_spec(data) is None
-
-    def test_modelo_fora_do_corte_nao_e_protegido(self):
-        data = {
-            "is_target": False,
-            "model": "ipad_air_4",
-            "inconsistencies": ["el ipad air 4 no existe"],
-        }
-        assert _denied_spec(data) is None
-
-    def test_negacao_longe_do_modelo_nao_conta(self):
-        data = {
-            "is_target": False,
-            "model": "ipad_pro_m5",
-            "inconsistencies": [
-                "el numero de serie indicado no existe en la base de apple, y "
-                "ademas de eso el vendedor afirma que el aparato es un ipad pro m5"
-            ],
-        }
-        assert _denied_spec(data) is None
-
-    def test_anuncio_aceito_nunca_e_contradicao(self):
-        data = {
-            "is_target": True,
-            "model": "ipad_pro_m5",
-            "inconsistencies": ["el ipad pro m5 no existe"],
+            "is_target": aceito,
+            "model": modelo,
+            "inconsistencies": [inconsistencia],
         }
         assert _denied_spec(data) is None
 
@@ -767,7 +759,7 @@ class TestSinais:
             "imei reportado",
         ],
     )
-    def test_o_que_zera(self, matador):
+    def test_frase_de_defeito_grave_e_reconhecida(self, matador):
         assert _GRAVE_RX.search(matador), matador
 
     @pytest.mark.parametrize(
@@ -792,7 +784,7 @@ class TestPesos:
     def test_peso_de_cada_flag(self, flag, peso):
         assert IPAD.score_penalty({"flags": [flag]}) == peso
 
-    def test_tabela_completa(self):
+    def test_tabela_de_pesos_cobre_exatamente_estes_sinais(self):
         assert set(_PESOS) == {
             "pantalla_rota",
             "pantalla_cambiada",
@@ -808,7 +800,7 @@ class TestPesos:
             {"flags": ["pantalla_cambiada"]}
         )
 
-    def test_flags_somam(self):
+    def test_penalidades_de_sinais_diferentes_somam(self):
         assert IPAD.score_penalty({"flags": ["pantalla_rota", "camara_o_audio"]}) == -15
 
     def test_flag_grave_nao_tem_peso(self):
@@ -857,7 +849,7 @@ class TestTabelaCompartilhada:
 
 
 class TestAnoParaChipDoPro:
-    def test_tabela_do_brief(self):
+    def test_cada_ano_do_ipad_pro_aponta_para_seu_chip(self):
         assert _ANO_PARA_CHIP_PRO == {2021: "m1", 2022: "m2", 2024: "m4", 2025: "m5"}
 
     def test_o_chip_dito_ganha_do_ano(self):

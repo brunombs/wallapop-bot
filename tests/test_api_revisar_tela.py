@@ -84,7 +84,7 @@ def test_atalhos_e_estrutura_do_cartao(web):
     assert "/revisao/export.json" not in t
 
 
-def test_atalhos_dos_calados(web):
+def test_aba_calados_oferece_os_atalhos_de_resposta(web):
     client, app = web
     with app.state.sf() as s:
         b = make_search(s)
@@ -246,10 +246,10 @@ def _export(app):
     return d
 
 
-def test_export_identico_ao_de_antes_para_os_mesmos_dados(web):
+def test_export_dos_mesmos_dados_e_identico_ao_arquivo_de_referencia(web):
     _client, app = web
     _dados_fixos(app)
-    ref = Path(__file__).parent / "fixtures" / "revisao_export_antes_onda5.json"
+    ref = Path(__file__).parent / "fixtures" / "revisao_export_esperado.json"
     assert _export(app) == json.loads(ref.read_text())
 
 

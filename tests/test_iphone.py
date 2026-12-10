@@ -42,12 +42,12 @@ IPHONE = get_profile("iphone")
 
 
 class TestRegistro:
-    def test_identidade_do_perfil(self):
+    def test_perfil_se_apresenta_como_iphone(self):
         assert PROFILE.key == "iphone"
         assert PROFILE.display_name == "iPhone"
         assert PROFILE.noun == "iPhone"
 
-    def test_piso_de_preco(self):
+    def test_preco_de_referencia_tem_piso_de_100_euros(self):
         # iPhone keeps the 100 EUR floor: nothing in the line costs less, and
         # below that the price is symbolic ("escribeme").
         assert PROFILE.ref_price_floor_eur == 100
@@ -116,7 +116,7 @@ class TestEscopoDaGeracao12:
         assert _normalize_model("iPhone 12") is None
         assert _normalize_model("iPhone 12 mini") is None
 
-    def test_12_e_12_mini_saem_CALADOS_e_nao_como_catalogo_incompleto(self):
+    def test_12_e_12_mini_saem_sem_aviso_de_catalogo_incompleto(self):
         """Silent on purpose: otherwise every iPhone 12 would become a panel
         warning and drown the real alerts."""
         assert _unknown_spec({"model": "iPhone 12"}) is None
@@ -224,7 +224,7 @@ class TestGeracaoFutura:
 
 
 class TestChaves:
-    def test_modelo_e_capacidade(self):
+    def test_modelo_e_capacidade_formam_a_chave(self):
         vk, fb, assumed = IPHONE.build_keys({"model": "iphone_13", "storage_gb": 128})
         assert vk == "iphone_13_128"
         assert fb == "iphone_13"
@@ -246,7 +246,7 @@ class TestChaves:
         assert IPHONE.build_keys({"model": "iphone_12", "storage_gb": 64})[0] is None
         assert IPHONE.build_keys({"model": "iphone_se_3"})[0] is None
 
-    def test_degraus_de_armazenamento(self):
+    def test_degraus_de_armazenamento_vao_de_64_a_2048(self):
         # The 17 Pro Max has 2 TB; 32 GB does not exist on any model in scope.
         assert 2048 in _STORAGES
         assert 32 not in _STORAGES
@@ -299,7 +299,7 @@ class TestPisoDeCapacidadePorModelo:
 
 
 class TestLabel:
-    def test_rotulos(self):
+    def test_chave_vira_rotulo_legivel(self):
         assert IPHONE.label("iphone_13_128") == "iPhone 13 128GB"
         assert IPHONE.label("iphone_13_pro_max_256") == "iPhone 13 Pro Max 256GB"
         assert IPHONE.label("iphone_16_e_256") == "iPhone 16e 256GB"
@@ -308,7 +308,7 @@ class TestLabel:
     def test_fallback_key_nao_confunde_modelo_com_capacidade(self):
         assert IPHONE.label("iphone_13") == "iPhone 13"
 
-    def test_sem_chave(self):
+    def test_sem_chave_o_rotulo_ainda_diz_iphone(self):
         assert "iPhone" in IPHONE.label(None)
 
 
@@ -381,15 +381,29 @@ class TestCorroboracao:
         assert eff.get("storage_gb") == 2048
         assert ev.get("storage_gb") is None
 
-    def test_tera_arredondado_pelo_llm_tambem_prova(self):
-        # The AI writes 2000 for "2TB"; the echo must be searched at the
-        # canonical tier, or 2000 // 1024 gives 1 and the search becomes "1 tb".
+    @pytest.mark.parametrize(
+        "modelo, capacidade, texto, chave",
+        [
+            # The AI writes 2000 for "2TB"; the echo must be searched at the
+            # canonical tier, or 2000 // 1024 gives 1 and the search becomes "1 tb".
+            ("iphone_17_pro_max", 2000, "iphone 17 pro max 2tb", "iphone_17_pro_max_2048"),
+            # The seller writes the real tier ("512 gb") and the AI returns 500.
+            ("iphone_15_pro_max", 500, "iphone 15 pro max 512 gb", "iphone_15_pro_max_512"),
+        ],
+        ids=[
+            "tera-arredondado-pelo-llm-tambem-prova",
+            "capacidade-arredondada-pelo-llm-prova-pelo-eco-em-gb",
+        ],
+    )
+    def test_capacidade_arredondada_pela_ia_vira_o_degrau_real(
+        self, modelo, capacidade, texto, chave
+    ):
         eff, _ = IPHONE.corroborate(
-            {"model": "iphone_17_pro_max", "storage_gb": 2000},
-            "iphone 17 pro max 2tb",
+            {"model": modelo, "storage_gb": capacidade},
+            texto,
             "",
         )
-        assert IPHONE.build_keys(eff)[0] == "iphone_17_pro_max_2048"
+        assert IPHONE.build_keys(eff)[0] == chave
 
     def test_um_tera_continua_provando(self):
         eff, _ = IPHONE.corroborate(
@@ -399,15 +413,6 @@ class TestCorroboracao:
         )
         assert eff.get("storage_gb") == 1024
 
-    def test_capacidade_arredondada_pelo_llm_prova_pelo_eco_em_gb(self):
-        # The seller writes the real tier ("512 gb") and the AI returns 500.
-        eff, _ = IPHONE.corroborate(
-            {"model": "iphone_15_pro_max", "storage_gb": 500},
-            "iphone 15 pro max 512 gb",
-            "",
-        )
-        assert IPHONE.build_keys(eff)[0] == "iphone_15_pro_max_512"
-
 
 class TestEcoDeModeloSemSufixoExigeIphoneColado:
     """A model without suffix (iphone_13, iphone_14, ...) used to degrade to a
@@ -415,54 +420,47 @@ class TestEcoDeModeloSemSufixoExigeIphoneColado:
     months) corroborated it. The echo needs "iphone" next to the number and is
     denied when the number is followed by a known suffix (another model)."""
 
-    def test_numero_solto_em_outro_contexto_nao_corrobora(self):
+    @pytest.mark.parametrize(
+        "modelo, texto",
+        [
+            ("iphone_13", "iphone 15 pro con 13 meses de garantia"),
+            ("iphone_14", "iphone 16 pro, 14 fotos reales"),
+            ("iphone_13", "iphone 13 pro max impecable"),
+            ("iphone_13_pro", "movil apple impecable"),
+        ],
+        ids=[
+            "numero-solto-em-outro-contexto-nao-corrobora",
+            "numero-solto-apos-outro-modelo-nao-corrobora",
+            "numero-seguido-de-sufixo-nao-corrobora-o-base",
+            "modelo-com-sufixo-sem-eco-continua-caindo",
+        ],
+    )
+    def test_modelo_sem_eco_no_texto_nao_e_corroborado(self, modelo, texto):
         eff, ev = IPHONE.corroborate(
-            {"model": "iphone_13"},
-            "iphone 15 pro con 13 meses de garantia",
+            {"model": modelo},
+            texto,
             "",
         )
         assert eff.get("model") is None
         assert ev.get("model") == "none"
 
-    def test_numero_solto_apos_outro_modelo_nao_corrobora(self):
-        eff, ev = IPHONE.corroborate(
-            {"model": "iphone_14"},
-            "iphone 16 pro, 14 fotos reales",
-            "",
-        )
-        assert eff.get("model") is None
-        assert ev.get("model") == "none"
-
-    def test_numero_seguido_de_sufixo_nao_corrobora_o_base(self):
-        eff, ev = IPHONE.corroborate(
-            {"model": "iphone_13"},
-            "iphone 13 pro max impecable",
-            "",
-        )
-        assert eff.get("model") is None
-        assert ev.get("model") == "none"
-
-    def test_iphone_colado_ao_numero_com_espaco_corrobora(self):
-        eff, ev = IPHONE.corroborate({"model": "iphone_13"}, "iphone 13 con caja", "")
-        assert eff.get("model") == "iphone_13"
+    @pytest.mark.parametrize(
+        "modelo, texto",
+        [
+            ("iphone_13", "iphone 13 con caja"),
+            ("iphone_13", "iphone13 128gb"),
+            ("iphone_13_pro", "vendo iphone 13 pro impecable"),
+        ],
+        ids=[
+            "iphone-colado-ao-numero-com-espaco-corrobora",
+            "iphone-colado-ao-numero-sem-espaco-corrobora",
+            "modelo-com-sufixo-continua-ecoando-normal",
+        ],
+    )
+    def test_modelo_escrito_no_texto_e_corroborado(self, modelo, texto):
+        eff, ev = IPHONE.corroborate({"model": modelo}, texto, "")
+        assert eff.get("model") == modelo
         assert ev.get("model") == "text"
-
-    def test_iphone_colado_ao_numero_sem_espaco_corrobora(self):
-        eff, ev = IPHONE.corroborate({"model": "iphone_13"}, "iphone13 128gb", "")
-        assert eff.get("model") == "iphone_13"
-        assert ev.get("model") == "text"
-
-    def test_modelo_com_sufixo_continua_ecoando_normal(self):
-        eff, ev = IPHONE.corroborate(
-            {"model": "iphone_13_pro"}, "vendo iphone 13 pro impecable", ""
-        )
-        assert eff.get("model") == "iphone_13_pro"
-        assert ev.get("model") == "text"
-
-    def test_modelo_com_sufixo_sem_eco_continua_caindo(self):
-        eff, ev = IPHONE.corroborate({"model": "iphone_13_pro"}, "movil apple impecable", "")
-        assert eff.get("model") is None
-        assert ev.get("model") == "none"
 
 
 class TestForaDeEscopoPeloTitulo:
@@ -495,10 +493,25 @@ class TestForaDeEscopoPeloTitulo:
     def test_modelo_no_escopo_segue(self, titulo):
         assert _out_of_scope(titulo) is False
 
-    def test_seminuevo_nao_casa_o_ramo_do_se(self):
-        # The `\b` after "se" matters: "seminuevo" is one of the most common
-        # Wallapop words, and without the boundary the listing would go silent.
-        assert _out_of_scope("iPhone seminuevo con caja") is False
+    @pytest.mark.parametrize(
+        "titulo",
+        [
+            # The `\b` after "se" matters: "seminuevo" is one of the most common
+            # Wallapop words, and without the boundary the listing would go silent.
+            "iPhone seminuevo con caja",
+            # "Cambio por iPhone 11" in an iPhone 13 listing is common; skipping
+            # would drop the 13 listing.
+            "iPhone 13, cambio por iphone 11",
+            "iPhone 13 con 11 meses de uso",
+        ],
+        ids=[
+            "seminuevo-nao-casa-o-ramo-do-se",
+            "dois-modelos-no-titulo-segue",
+            "numero-solto-nao-confunde",
+        ],
+    )
+    def test_titulo_que_so_parece_modelo_antigo_segue(self, titulo):
+        assert _out_of_scope(titulo) is False
 
     @pytest.mark.parametrize(
         "titulo",
@@ -508,15 +521,7 @@ class TestForaDeEscopoPeloTitulo:
         # When in doubt, spend: cheaper than losing the deal.
         assert _out_of_scope(titulo) is False
 
-    def test_dois_modelos_no_titulo_segue(self):
-        # "Cambio por iPhone 11" in an iPhone 13 listing is common; skipping
-        # would drop the 13 listing.
-        assert _out_of_scope("iPhone 13, cambio por iphone 11") is False
-
-    def test_numero_solto_nao_confunde(self):
-        assert _out_of_scope("iPhone 13 con 11 meses de uso") is False
-
-    def test_titulo_vazio(self):
+    def test_titulo_vazio_nao_fica_fora_do_escopo(self):
         assert _out_of_scope("") is False
         assert _out_of_scope(None) is False
 
@@ -542,7 +547,7 @@ class TestSilencioDoEscopo:
         assert IPHONE.unknown_spec({"model": antigo}) is None
 
     @pytest.mark.parametrize("lixo", ["galaxy s24", "iphone_quantum", "pixel 9"])
-    def test_modelo_irreconhecivel_avisa(self, lixo):
+    def test_modelo_irreconhecivel_gera_aviso(self, lixo):
         aviso = IPHONE.unknown_spec({"model": lixo})
         assert aviso is not None and lixo.lower() in aviso.lower()
 
@@ -597,23 +602,23 @@ class TestPrompt:
 
 
 class TestRecusaContraditoria:
-    def test_devolve_o_modelo_que_a_ia_negou_em_espanhol(self):
-        # A negation within 20 characters of the model returns the key.
+    @pytest.mark.parametrize(
+        "modelo, inconsistencia",
+        [
+            # A negation within 20 characters of the model returns the key.
+            ("iphone_17", "el iphone 17 no existe, modelo inventado"),
+            # The prompt is in pt-BR, so the AI may answer in that language.
+            ("iphone_17_pro", "iPhone 17 Pro nao existe, nao foi lancado"),
+        ],
+        ids=["devolve-o-modelo-que-a-ia-negou-em-espanhol", "negacao-em-portugues-tambem-conta"],
+    )
+    def test_recusa_que_nega_modelo_real_devolve_o_modelo(self, modelo, inconsistencia):
         data = {
             "is_target": False,
-            "model": "iphone_17",
-            "inconsistencies": ["el iphone 17 no existe, modelo inventado"],
+            "model": modelo,
+            "inconsistencies": [inconsistencia],
         }
-        assert _denied_spec(data) == "iphone_17"
-
-    def test_negacao_em_portugues_tambem_conta(self):
-        # The prompt is in pt-BR, so the AI may answer in that language.
-        data = {
-            "is_target": False,
-            "model": "iphone_17_pro",
-            "inconsistencies": ["iPhone 17 Pro nao existe, nao foi lancado"],
-        }
-        assert _denied_spec(data) == "iphone_17_pro"
+        assert _denied_spec(data) == modelo
 
     def test_geracao_futura_tambem_protegida(self):
         futura = _GEN_MAX_CONHECIDA + 1
@@ -624,42 +629,37 @@ class TestRecusaContraditoria:
         }
         assert _denied_spec(data) == f"iphone_{futura}"
 
-    def test_recusa_legitima_passa(self):
-        # "Galaxy S24 no es un iPhone" is correct; protecting it would make the
-        # guard defend clones.
+    @pytest.mark.parametrize(
+        "aceito, modelo, inconsistencia",
+        [
+            # "Galaxy S24 no es un iPhone" is correct; protecting it would make the
+            # guard defend clones.
+            (False, "galaxy_s24", "no es un iphone, es un samsung"),
+            # Refusing an iPhone 12 is not a contradiction: it is out of scope, and
+            # requeueing would only burn an attempt.
+            (False, "iphone_12", "el iphone 12 no existe"),
+            (
+                False,
+                "iphone_17",
+                (
+                    "el numero de serie indicado no existe en la base de apple, y "
+                    "ademas de eso el vendedor afirma que el aparato es un iphone 17"
+                ),
+            ),
+            (True, "iphone_17", "el iphone 17 no existe"),
+        ],
+        ids=[
+            "recusa-legitima-passa",
+            "modelo-fora-do-corte-nao-e-protegido",
+            "negacao-longe-do-modelo-nao-conta",
+            "anuncio-aceito-nunca-e-contradicao",
+        ],
+    )
+    def test_recusa_sem_contradicao_nao_e_protegida(self, aceito, modelo, inconsistencia):
         data = {
-            "is_target": False,
-            "model": "galaxy_s24",
-            "inconsistencies": ["no es un iphone, es un samsung"],
-        }
-        assert _denied_spec(data) is None
-
-    def test_modelo_fora_do_corte_nao_e_protegido(self):
-        # Refusing an iPhone 12 is not a contradiction: it is out of scope, and
-        # requeueing would only burn an attempt.
-        data = {
-            "is_target": False,
-            "model": "iphone_12",
-            "inconsistencies": ["el iphone 12 no existe"],
-        }
-        assert _denied_spec(data) is None
-
-    def test_negacao_longe_do_modelo_nao_conta(self):
-        data = {
-            "is_target": False,
-            "model": "iphone_17",
-            "inconsistencies": [
-                "el numero de serie indicado no existe en la base de apple, y "
-                "ademas de eso el vendedor afirma que el aparato es un iphone 17"
-            ],
-        }
-        assert _denied_spec(data) is None
-
-    def test_anuncio_aceito_nunca_e_contradicao(self):
-        data = {
-            "is_target": True,
-            "model": "iphone_17",
-            "inconsistencies": ["el iphone 17 no existe"],
+            "is_target": aceito,
+            "model": modelo,
+            "inconsistencies": [inconsistencia],
         }
         assert _denied_spec(data) is None
 

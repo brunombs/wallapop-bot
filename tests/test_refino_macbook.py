@@ -186,7 +186,7 @@ class TestTeclado:
             "Bateria con servicio recomendado",  # battery wear only warns
         ],
     )
-    def test_sem_falha_passa(self, frase):
+    def test_texto_sem_falha_de_teclado_passa(self, frase):
         assert falha_de_teclado(frase) is None
 
 
@@ -212,7 +212,7 @@ class TestBloqueioNegado:
             "icloud bloqueado, sin cargador",
         ],
     )
-    def test_bloqueio_real_continua(self, frase):
+    def test_bloqueio_de_verdade_continua_detectado(self, frase):
         assert bloqueio(frase)
 
 

@@ -126,7 +126,7 @@ def test_heartbeat_bate_durante_o_lote_e_na_resposta_malformada(sf, cfg):
         ({}, None),
     ],
 )
-def test_para_bool(bruto, esperado):
+def test_valor_solto_vira_booleano_ou_nada(bruto, esperado):
     assert _para_bool(bruto) is esperado
 
 
@@ -143,7 +143,7 @@ def test_para_bool(bruto, esperado):
         ([1], None),
     ],
 )
-def test_para_numero(bruto, esperado):
+def test_valor_solto_vira_numero_ou_nada(bruto, esperado):
     assert _para_numero(bruto) == esperado
 
 
@@ -166,7 +166,7 @@ def test_para_inteiro_trunca_e_descarta_texto():
         ("inconsistencies", 5, [5]),
     ],
 )
-def test_normalizar_tipos(campo, bruto, esperado):
+def test_campo_com_tipo_errado_e_normalizado(campo, bruto, esperado):
     assert _normalizar_tipos({campo: bruto}, get_profile("iphone"))[campo] == esperado
 
 

@@ -61,7 +61,7 @@ def _analysis(listing, score=85, defects=None, **kw):
     )
 
 
-def test_render_alert_completo(sf):
+def test_alerta_completo_traz_nota_e_escapa_o_titulo(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, title="iPhone <13> Pro", price=200.0)
@@ -126,7 +126,7 @@ def test_aviso_enxuto_omite_o_que_nao_muda_a_decisao(sf):
             attrs=json.dumps({"lat": 39.98, "lon": -0.05}),
         )
         analise = _analysis(listing, condition="unknown")
-        text = render_alert(listing, analise, "new", search, origem=(39.4765, -6.3722))
+        text = render_alert(listing, analise, "new", search, origem=(40.4168, -3.7038))
     for ruido in (
         "Cabe",
         "km",
@@ -212,7 +212,7 @@ def test_notify_ops_exige_chat_configurado(sf):
         assert (n.chat_id, n.reason) == ("-100999", "ops")
 
 
-def test_send_test():
+def test_mensagem_de_teste_devolve_sucesso_ou_o_erro_do_telegram():
     ok, _msg = send_test("t", "c", http=FakeHttp([_R({"ok": True})]))
     assert ok is True
     ok, msg = send_test(

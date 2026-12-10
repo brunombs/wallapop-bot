@@ -576,36 +576,32 @@ def _deriva_do_detalhe_cru(sf, cru, bruto):
         return analysis
 
 
-def test_menu_de_defeito_do_payload_real_rebaixa_a_condicao(sf):
-    """A defect option in the real condition menu downgrades the condition.
-
-    Starts from the raw `type_attributes` and runs the real `normalize_detail`
-    and `apply_detail`. Storing the display text instead of the value left the
-    condition "excelente" and the listing still got a bonus.
-    """
+@pytest.mark.parametrize(
+    "opcao_do_menu, texto, condicao",
+    [
+        # A defect option in the real condition menu downgrades the condition.
+        #
+        # Starts from the raw `type_attributes` and runs the real `normalize_detail`
+        # and `apply_detail`. Storing the display text instead of the value left the
+        # condition "excelente" and the listing still got a bonus.
+        ("has_given_it_all", "el altavoz no funciona bien", "defeito_leve"),
+        # The good side of the menu is worth nothing, and stays that way.
+        ("as_good_as_new", "el altavoz no funciona bien", "excelente"),
+        # The menu alone is worth nothing: a click can be wrong, cheaply.
+        ("has_given_it_all", "todo perfecto, con caja", "excelente"),
+    ],
+    ids=[
+        "menu-de-defeito-do-payload-real-rebaixa-a-condicao",
+        "menu-bom-do-payload-real-nao-rebaixa-nada",
+        "menu-de-defeito-sem-eco-no-texto-nao-rebaixa",
+    ],
+)
+def test_menu_de_estado_so_rebaixa_com_defeito_confirmado_no_texto(
+    sf, opcao_do_menu, texto, condicao
+):
     bruto = _extraido("real1", model="iphone 13 pro", storage=128, condition="excelente")
-    analysis = _deriva_do_detalhe_cru(
-        sf, _detalhe_cru("has_given_it_all", "el altavoz no funciona bien"), bruto
-    )
-    assert analysis.condition == "defeito_leve"
-
-
-def test_menu_bom_do_payload_real_nao_rebaixa_nada(sf):
-    """The good side of the menu is worth nothing, and stays that way."""
-    bruto = _extraido("real1", model="iphone 13 pro", storage=128, condition="excelente")
-    analysis = _deriva_do_detalhe_cru(
-        sf, _detalhe_cru("as_good_as_new", "el altavoz no funciona bien"), bruto
-    )
-    assert analysis.condition == "excelente"
-
-
-def test_menu_de_defeito_sem_eco_no_texto_nao_rebaixa(sf):
-    """The menu alone is worth nothing: a click can be wrong, cheaply."""
-    bruto = _extraido("real1", model="iphone 13 pro", storage=128, condition="excelente")
-    analysis = _deriva_do_detalhe_cru(
-        sf, _detalhe_cru("has_given_it_all", "todo perfecto, con caja"), bruto
-    )
-    assert analysis.condition == "excelente"
+    analysis = _deriva_do_detalhe_cru(sf, _detalhe_cru(opcao_do_menu, texto), bruto)
+    assert analysis.condition == condicao
 
 
 def test_o_valor_de_maquina_do_estado_nao_entra_no_prompt(sf, cfg):

@@ -239,7 +239,7 @@ def test_relatorio_conta_por_busca(web):
     assert "preco abaixo do teto" in page.text
 
 
-def test_export_json(web):
+def test_export_em_json_traz_os_alertas_e_os_silencios(web):
     client, app = web
     with app.state.sf() as s:
         b = make_search(s, name="b-exp", teto_eur=300)
@@ -302,7 +302,7 @@ def test_cli_imprime_o_export(web, cfg, capsys):
     assert len(d["enviados"]) == 1
 
 
-def test_tela_antiga_saiu(web):
+def test_rotas_da_tela_antiga_de_revisao_nao_existem_mais(web):
     client, _app = web
     r = client.get("/listings/review", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/listings?")

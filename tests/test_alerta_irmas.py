@@ -12,8 +12,8 @@ from tests.factories import make_listing, make_search
 from tests.fakes import FakeWallapopClient, detail, item, nota_fixa
 from tests.test_telegram import _analysis
 
-CACERES = (39.4765, -6.3722)
-ARROYO = {"lat": 39.4851, "lon": -6.5840}
+CENTRO = (40.4168, -3.7038)  # Madrid
+A_17_KM = {"lat": 40.3690, "lon": -3.8934}
 
 
 def _familia(s):
@@ -136,13 +136,15 @@ def test_varredura_guarda_coordenada_de_qualquer_anuncio(sf, cfg):
     with sf() as s:
         search_id = make_search(s).id
         s.commit()
-    run_incremental(sf, FakeWallapopClient(pages=[[item("a", coordenadas=ARROYO)]]), search_id, cfg)
+    run_incremental(
+        sf, FakeWallapopClient(pages=[[item("a", coordenadas=A_17_KM)]]), search_id, cfg
+    )
     with sf() as s:
         anuncio = s.get(Listing, "a")
-        assert json.loads(anuncio.attrs) == ARROYO
+        assert json.loads(anuncio.attrs) == A_17_KM
         # the detail does not erase the coordinate the search brought
         apply_detail(anuncio, detail("a"))
-        assert json.loads(anuncio.attrs)["lat"] == ARROYO["lat"]
+        assert json.loads(anuncio.attrs)["lat"] == A_17_KM["lat"]
 
 
 def test_anuncio_ja_conhecido_ganha_a_coordenada_quando_reaparece(sf, cfg):
@@ -152,18 +154,18 @@ def test_anuncio_ja_conhecido_ganha_a_coordenada_quando_reaparece(sf, cfg):
         search_id = busca.id
         s.commit()
     run_incremental(
-        sf, FakeWallapopClient(pages=[[item(anuncio_id, coordenadas=ARROYO)]]), search_id, cfg
+        sf, FakeWallapopClient(pages=[[item(anuncio_id, coordenadas=A_17_KM)]]), search_id, cfg
     )
     with sf() as s:
-        assert json.loads(s.get(Listing, anuncio_id).attrs) == ARROYO
+        assert json.loads(s.get(Listing, anuncio_id).attrs) == A_17_KM
 
 
 def test_alerta_diz_a_distancia_ate_o_centro_do_dono(sf):
     with sf() as s:
-        set_setting(s, "center_lat", str(CACERES[0]))
-        set_setting(s, "center_lon", str(CACERES[1]))
+        set_setting(s, "center_lat", str(CENTRO[0]))
+        set_setting(s, "center_lon", str(CENTRO[1]))
         busca = make_search(s)
-        anuncio = make_listing(s, busca, attrs=json.dumps(ARROYO))
+        anuncio = make_listing(s, busca, attrs=json.dumps(A_17_KM))
         analise = _analysis(anuncio)
         s.add(analise)
         enqueue_alert(s, anuncio, analise, "new", busca)
@@ -173,10 +175,10 @@ def test_alerta_diz_a_distancia_ate_o_centro_do_dono(sf):
 
 def test_distancia_sobrevive_a_espera_pelo_vendedor(sf):
     with sf() as s:
-        set_setting(s, "center_lat", str(CACERES[0]))
-        set_setting(s, "center_lon", str(CACERES[1]))
+        set_setting(s, "center_lat", str(CENTRO[0]))
+        set_setting(s, "center_lon", str(CENTRO[1]))
         busca = make_search(s)
-        anuncio = make_listing(s, busca, attrs=json.dumps(ARROYO), seller_id="u1")
+        anuncio = make_listing(s, busca, attrs=json.dumps(A_17_KM), seller_id="u1")
         analise = _analysis(anuncio, status="done")
         s.add(analise)
         enqueue_alert(s, anuncio, analise, "new", busca)
@@ -201,7 +203,7 @@ def test_distancia_sobrevive_a_espera_pelo_vendedor(sf):
 def test_alerta_sem_coordenada_ou_sem_centro_nao_inventa_distancia(sf):
     with sf() as s:
         busca = make_search(s)
-        com = make_listing(s, busca, attrs=json.dumps(ARROYO))
+        com = make_listing(s, busca, attrs=json.dumps(A_17_KM))
         sem = make_listing(s, busca)
         assert "km" not in render_alert(com, _analysis(com), "new", busca)
-        assert "km" not in render_alert(sem, _analysis(sem), "new", busca, origem=CACERES)
+        assert "km" not in render_alert(sem, _analysis(sem), "new", busca, origem=CENTRO)

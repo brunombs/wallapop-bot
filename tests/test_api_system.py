@@ -21,7 +21,7 @@ def _texto(html: str) -> str:
     return " ".join(re.sub(r"<[^>]+>", " ", html).split())
 
 
-def test_pagina_sistema_renderiza(web):
+def test_pagina_de_status_mostra_telegram_e_fila_de_ia(web):
     client, _app = web
     page = client.get("/system")
     assert page.status_code == 200
@@ -92,7 +92,7 @@ def test_botao_de_teste_usa_token_salvo(web):
     assert calls == [("tok", "-9")]
 
 
-def test_backup_manual(web):
+def test_backup_pelo_botao_cria_um_arquivo(web):
     client, app = web
     resp = client.post("/system/backup", follow_redirects=False)
     assert resp.status_code == 303

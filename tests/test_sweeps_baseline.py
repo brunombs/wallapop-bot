@@ -392,7 +392,7 @@ def test_vinculo_de_alerta_posterior_usa_analise_do_sensor_ao_repontuar(sf, cfg)
         assert notification.reason == "new"
 
 
-def test_baseline_e_idempotente(sf, cfg):
+def test_baseline_repetido_nao_duplica_anuncios(sf, cfg):
     with sf() as s:
         search_id = make_search(s, baseline_done=False).id
         s.commit()
@@ -528,7 +528,7 @@ class TestExigeEnvio:
             assert analysis is not None
             assert analysis.status == "pending"
 
-    def test_basta_UMA_busca_dispensar(self, sf):
+    def test_basta_uma_busca_para_dispensar(self, sf):
         """If any linked search waives shipping, the listing is analyzed."""
         from app.models import ListingSearch
         from app.sweeps import enfileirar_analise

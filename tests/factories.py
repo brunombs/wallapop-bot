@@ -1,11 +1,15 @@
 """Factories for valid test objects."""
 
 import itertools
+import json
+from dataclasses import replace
 from datetime import timedelta
 
 from app.ai.score import SCORE_VERSION
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Search
+from app.worker import Worker
+from tests.fakes import FakePool, FakeWallapopClient
 
 _seq = itertools.count(1)
 
@@ -74,3 +78,35 @@ def make_comparaveis(
             )
         )
     session.flush()
+
+
+def make_worker(sf, cfg, client=None, pool=None, gate_de=None, **cfg_over):
+    """Worker with fake client and pool; `fake_time[0]` is its clock."""
+    fake_time = [1000.0]
+    worker = Worker(
+        sf,
+        replace(cfg, full_sweep_hour=0, **cfg_over),
+        client=client or FakeWallapopClient(pages=[[]]),
+        pool=pool or FakePool([]),
+        clock=lambda: fake_time[0],
+        gate=gate_de(fake_time) if gate_de else None,
+    )
+    return worker, fake_time
+
+
+def make_duas_buscas(s):
+    azarada = make_search(s, name="azarada", api_params='{"keywords": "azarada"}')
+    outra = make_search(s, name="outra", api_params='{"keywords": "outra"}')
+    return azarada.id, outra.id
+
+
+def make_unsaved_analysis(anuncio) -> Analysis:
+    """An analysis that would alert, not added to the session."""
+    return Analysis(
+        listing_id=anuncio.id,
+        trigger="new",
+        score=85,
+        verdict="otimo preco",
+        extracted=json.dumps({}),
+        risk_flags="[]",
+    )

@@ -56,12 +56,12 @@ def _build_variant(eff):
 
 
 class TestRegistro:
-    def test_identidade_do_perfil(self):
+    def test_perfil_se_apresenta_como_macbook(self):
         assert PROFILE.key == "macbook"
         assert PROFILE.display_name == "MacBook"
         assert PROFILE.noun == "MacBook"
 
-    def test_piso_de_preco(self):
+    def test_preco_de_referencia_tem_piso_de_150_euros(self):
         # No real Apple Silicon MacBook sells under 150 EUR; below that the price
         # is symbolic ("escribeme").
         assert PROFILE.ref_price_floor_eur == 150
@@ -175,7 +175,7 @@ class TestBaseConfig:
 
 
 class TestChaves:
-    def test_variante_completa(self):
+    def test_variante_completa_gera_chave_sem_nada_assumido(self):
         vk, fb, assumed = MACBOOK.build_keys(
             {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": 256}
         )
@@ -226,7 +226,7 @@ class TestPolegadaNaChave:
         assert build_variant_key("pro", "m1_pro", 16, 512)[0] == "pro_m1_pro_14pol_16_512"
         assert build_variant_key("air", "m1", 8, 256)[0] == "air_m1_13pol_8_256"
 
-    def test_polegada_assumida_NAO_entra_em_assumed(self):
+    def test_polegada_assumida_nao_entra_em_assumed(self):
         """`assumed` costs score points and screen size is rarely declared."""
         _, assumed = build_variant_key("pro", "m1_pro", 16, 512)
         assert assumed == []
@@ -245,7 +245,7 @@ class TestPolegadaNaChave:
 
 
 class TestLabel:
-    def test_rotulos(self):
+    def test_chave_vira_rotulo_com_ano_e_memoria(self):
         assert variant_label("air_m1_8_256") == "MacBook Air M1 (2020) 8GB/256GB"
         assert variant_label("pro_m3_max_36_1024") == "MacBook Pro M3 Max (2023) 36GB/1024GB"
         assert variant_label("neo_a18_pro_8_256") == "MacBook Neo A18 Pro (2026) 8GB/256GB"
@@ -253,10 +253,10 @@ class TestLabel:
     def test_chip_futuro_sem_ano_conhecido(self):
         assert variant_label("pro_m6_16_512") == "MacBook Pro M6 16GB/512GB"
 
-    def test_fallback_key(self):
+    def test_chave_grossa_vira_rotulo_sem_memoria(self):
         assert variant_label("air_m1") == "MacBook Air M1 (2020)"
 
-    def test_sem_chave(self):
+    def test_sem_chave_o_rotulo_diz_nao_identificado(self):
         assert "identificado" in variant_label(None)
 
 
@@ -567,7 +567,7 @@ class TestForaDeEscopoPeloTitulo:
         # When in doubt, spend the request: cheaper than losing the deal.
         assert _out_of_scope(titulo) is False
 
-    def test_titulo_vazio(self):
+    def test_titulo_vazio_nao_fica_fora_do_escopo(self):
         assert _out_of_scope("") is False
         assert _out_of_scope(None) is False
 
@@ -636,7 +636,7 @@ class TestDefeitoGrave:
             "solo la caja",
         ],
     )
-    def test_condena(self, defeito):
+    def test_frase_de_defeito_grave_e_reconhecida(self, defeito):
         assert _GRAVE_RX.search(defeito), defeito
 
     @pytest.mark.parametrize(
@@ -659,10 +659,10 @@ class TestDefeitoGrave:
 
 
 class TestScorePenalty:
-    def test_bateria_muito_rodada(self):
+    def test_bateria_com_900_ciclos_perde_pontos(self):
         assert _score_penalty({"battery_cycles": 900}) == -8.0
 
-    def test_limite_e_ausencia(self):
+    def test_ate_800_ciclos_ou_sem_numero_nao_perde_pontos(self):
         assert _score_penalty({"battery_cycles": 800}) == 0.0
         assert _score_penalty({}) == 0.0
         assert _score_penalty({"battery_cycles": "900"}) == 0.0
@@ -672,7 +672,7 @@ class TestSilencioDoEscopo:
     """Intel is skipped silently; only unrecognized chips warn."""
 
     @pytest.mark.parametrize("intel", ["intel", "i5", "i7", "core i5"])
-    def test_intel_sai_calado(self, intel):
+    def test_chip_intel_sai_sem_aviso(self, intel):
         # Out of scope is not an incomplete catalog.
         assert _unknown_spec({"family": "air", "chip": intel}) is None
 
@@ -681,11 +681,11 @@ class TestSilencioDoEscopo:
         assert MACBOOK.build_keys({"family": "pro", "chip": "m6"})[0] is not None
 
     @pytest.mark.parametrize("lixo", ["snapdragon", "ryzen 7", "m1_ultra"])
-    def test_chip_irreconhecivel_avisa(self, lixo):
+    def test_chip_irreconhecivel_gera_aviso(self, lixo):
         aviso = _unknown_spec({"family": "air", "chip": lixo})
         assert aviso is not None and lixo in aviso
 
-    def test_familia_irreconhecivel_avisa(self):
+    def test_familia_irreconhecivel_gera_aviso(self):
         aviso = _unknown_spec({"family": "ultrabook", "chip": "m1"})
         assert aviso is not None and "ultrabook" in aviso
 
@@ -754,37 +754,32 @@ class TestAvisoSobreviveNoPayloadEfetivo:
 
 
 class TestRecusaContraditoria:
-    def test_nega_chip_do_catalogo_em_espanhol(self):
+    @pytest.mark.parametrize(
+        "inconsistencia, chip",
+        [
+            ("el chip m5 no existe, producto inventado", "m5"),
+            ("chip M5 Max nao existe comercialmente", "m5_max"),
+            ("el chip m5 pro no existe en el mercado", "m5_pro"),
+            ("el a18 pro no fue lanzado", "a18_pro"),
+            # The catalog treats m6 as real, so denying it is a contradiction.
+            ("el chip m6 no existe", "m6"),
+        ],
+        ids=[
+            "nega-chip-do-catalogo-em-espanhol",
+            "negacao-em-portugues-tambem-conta",
+            "pega-o-sufixo-e-nao-o-chip-base",
+            "neo-protegido",
+            "chip-futuro-tambem-protegido",
+        ],
+    )
+    def test_recusa_que_nega_chip_real_devolve_o_chip(self, inconsistencia, chip):
         data = {
             "is_target": False,
-            "inconsistencies": ["el chip m5 no existe, producto inventado"],
+            "inconsistencies": [inconsistencia],
         }
-        assert _denied_spec(data) == "m5"
+        assert _denied_spec(data) == chip
 
-    def test_negacao_em_portugues_tambem_conta(self):
-        data = {
-            "is_target": False,
-            "inconsistencies": ["chip M5 Max nao existe comercialmente"],
-        }
-        assert _denied_spec(data) == "m5_max"
-
-    def test_pega_o_sufixo_e_nao_o_chip_base(self):
-        data = {
-            "is_target": False,
-            "inconsistencies": ["el chip m5 pro no existe en el mercado"],
-        }
-        assert _denied_spec(data) == "m5_pro"
-
-    def test_neo_protegido(self):
-        data = {"is_target": False, "inconsistencies": ["el a18 pro no fue lanzado"]}
-        assert _denied_spec(data) == "a18_pro"
-
-    def test_chip_futuro_tambem_protegido(self):
-        # The catalog treats m6 as real, so denying it is a contradiction.
-        data = {"is_target": False, "inconsistencies": ["el chip m6 no existe"]}
-        assert _denied_spec(data) == "m6"
-
-    def test_recusa_legitima_passa(self):
+    def test_recusa_legitima_nao_devolve_chip(self):
         for frase in (
             "es solo una funda para macbook",
             "portatil dell, no es apple",
@@ -792,13 +787,24 @@ class TestRecusaContraditoria:
         ):
             assert _denied_spec({"is_target": False, "inconsistencies": [frase]}) is None, frase
 
-    def test_negacao_longe_do_chip_nao_conta(self):
+    @pytest.mark.parametrize(
+        "aceito, inconsistencia",
+        [
+            (
+                False,
+                (
+                    "el numero de serie indicado no existe en la base de apple, y "
+                    "ademas de eso el vendedor afirma que el portatil lleva chip m5"
+                ),
+            ),
+            (True, "el chip m5 no existe"),
+        ],
+        ids=["negacao-longe-do-chip-nao-conta", "anuncio-aceito-nunca-e-contradicao"],
+    )
+    def test_recusa_sem_contradicao_nao_e_protegida(self, aceito, inconsistencia):
         data = {
-            "is_target": False,
-            "inconsistencies": [
-                "el numero de serie indicado no existe en la base de apple, y "
-                "ademas de eso el vendedor afirma que el portatil lleva chip m5"
-            ],
+            "is_target": aceito,
+            "inconsistencies": [inconsistencia],
         }
         assert _denied_spec(data) is None
 
@@ -810,10 +816,6 @@ class TestRecusaContraditoria:
                 "chip m1 citado solo en el campo estructurado",
             ],
         }
-        assert _denied_spec(data) is None
-
-    def test_anuncio_aceito_nunca_e_contradicao(self):
-        data = {"is_target": True, "inconsistencies": ["el chip m5 no existe"]}
         assert _denied_spec(data) is None
 
     def test_sem_inconsistencias_nao_dispara(self):

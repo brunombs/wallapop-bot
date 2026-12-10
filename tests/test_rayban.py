@@ -59,12 +59,12 @@ def _chave(data, strong="", weak=""):
 
 
 class TestRegistro:
-    def test_identidade_do_perfil(self):
+    def test_perfil_se_apresenta_como_rayban_meta(self):
         assert PROFILE.key == "rayban"
         assert PROFILE.display_name == "Ray-Ban Meta"
         assert PROFILE.noun == "Ray-Ban Meta"
 
-    def test_piso_de_preco(self):
+    def test_preco_de_referencia_tem_piso_de_80_euros(self):
         # 80 EUR: the default floor of 100 would drop valid comparables, such as a
         # gen 2 with a scratched lens.
         assert PROFILE.ref_price_floor_eur == 80
@@ -105,14 +105,14 @@ class TestCatalogo:
         assert _GEN_MIN == 2
         assert _GEN_MAX_CONHECIDA == 3
 
-    def test_anos_do_brief(self):
+    def test_cada_geracao_tem_seu_ano_de_lancamento(self):
         assert _ANO_POR_GERACAO == {1: 2023, 2: 2025, 3: 2026}
 
     def test_a_maior_conhecida_e_a_do_catalogo(self):
         # Catches a generation added to one table but not the other.
         assert max(_ANO_POR_GERACAO) == _GEN_MAX_CONHECIDA
 
-    def test_armacoes_e_lentes_do_brief(self):
+    def test_catalogo_lista_as_armacoes_e_lentes(self):
         assert _ARMACOES == ("wayfarer", "skyler", "headliner")
         assert _LENTES == ("sol", "transitions", "graduada", "clara")
 
@@ -127,7 +127,7 @@ class TestCatalogo:
         assert fina == "rayban_meta_2_wayfarer"
         assert grossa == "rayban_meta_2"
 
-    def test_campos_extras_do_brief(self):
+    def test_perfil_pede_os_campos_extras(self):
         assert _EXTRA_FIELDS == {
             "geracao": {"type": "integer"},
             "armacao": {
@@ -142,7 +142,7 @@ class TestCatalogo:
 
 
 class TestNormalize:
-    def test_geracao_no_corte(self):
+    def test_geracao_2_e_aceita(self):
         assert _normalize(2) == "rayban_meta_2"
 
     def test_geracao_futura_aceita_por_regra(self):
@@ -248,7 +248,7 @@ class TestEvidenciaDeGeracao:
         assert _unknown_spec({}) == SEM_GERACAO
         assert _unknown_spec({"geracao": None}) == SEM_GERACAO
 
-    def test_o_contador_le_o_payload_EFETIVO(self):
+    def test_o_contador_le_o_payload_ja_corrigido(self):
         # `unknown_spec` receives the post-corroboration payload, not the raw one.
         # 1. The LLM claimed gen 2 with no evidence in the text.
         eff, _ev = _corroborate({"geracao": 2}, "gafas ray-ban meta como nuevas", "")
@@ -501,7 +501,7 @@ class TestRotulo:
             ("rayban_meta_3", "Ray-Ban Meta gen 3"),
         ],
     )
-    def test_rotulo_humano(self, chave, rotulo):
+    def test_chave_vira_rotulo_legivel(self, chave, rotulo):
         assert _label(chave) == rotulo
 
     @pytest.mark.parametrize(
@@ -550,63 +550,55 @@ class TestForaDeEscopo:
 class TestRecusaContraditoria:
     """The catalog is the source of truth, not the LLM's training cutoff."""
 
-    def test_a_gen_2_negada_volta_para_a_fila(self):
+    @pytest.mark.parametrize(
+        "geracao, inconsistencia, modelo",
+        [
+            (2, "las gen 2 no existen, es un modelo inventado", "rayban_meta_2"),
+            (3, "la gen 3 no existe todavia", "rayban_meta_3"),
+        ],
+        ids=["a-gen-2-negada-volta-para-a-fila", "a-gen-futura-negada-tambem"],
+    )
+    def test_recusa_que_nega_geracao_real_devolve_o_modelo(self, geracao, inconsistencia, modelo):
         assert (
             _denied_spec(
                 {
                     "is_target": False,
+                    "geracao": geracao,
+                    "inconsistencies": [inconsistencia],
+                }
+            )
+            == modelo
+        )
+
+    @pytest.mark.parametrize(
+        "aceito, inconsistencia",
+        [
+            # Without a window, a correct refusal would read as a contradiction.
+            (
+                False,
+                (
+                    "el numero de serie no existe en la base de datos, y ademas de "
+                    "eso el vendedor dice que son las gen 2"
+                ),
+            ),
+            # That refusal is correct: protecting it would defend replicas.
+            (False, "estas gafas no son ray-ban meta, son una copia"),
+            (True, "la gen 2 no existe"),
+        ],
+        ids=[
+            "a-negacao-longe-da-geracao-nao-conta",
+            "recusa-sem-negacao-de-modelo-nao-conta",
+            "anuncio-aceito-nao-passa-pela-trava",
+        ],
+    )
+    def test_recusa_sem_contradicao_nao_e_protegida(self, aceito, inconsistencia):
+        assert (
+            _denied_spec(
+                {
+                    "is_target": aceito,
                     "geracao": 2,
-                    "inconsistencies": ["las gen 2 no existen, es un modelo inventado"],
+                    "inconsistencies": [inconsistencia],
                 }
-            )
-            == "rayban_meta_2"
-        )
-
-    def test_a_gen_futura_negada_tambem(self):
-        assert (
-            _denied_spec(
-                {
-                    "is_target": False,
-                    "geracao": 3,
-                    "inconsistencies": ["la gen 3 no existe todavia"],
-                }
-            )
-            == "rayban_meta_3"
-        )
-
-    def test_a_negacao_longe_da_geracao_nao_conta(self):
-        # Without a window, a correct refusal would read as a contradiction.
-        assert (
-            _denied_spec(
-                {
-                    "is_target": False,
-                    "geracao": 2,
-                    "inconsistencies": [
-                        "el numero de serie no existe en la base de datos, y ademas de "
-                        "eso el vendedor dice que son las gen 2"
-                    ],
-                }
-            )
-            is None
-        )
-
-    def test_recusa_sem_negacao_de_modelo_nao_conta(self):
-        # That refusal is correct: protecting it would defend replicas.
-        assert (
-            _denied_spec(
-                {
-                    "is_target": False,
-                    "geracao": 2,
-                    "inconsistencies": ["estas gafas no son ray-ban meta, son una copia"],
-                }
-            )
-            is None
-        )
-
-    def test_anuncio_aceito_nao_passa_pela_trava(self):
-        assert (
-            _denied_spec(
-                {"is_target": True, "geracao": 2, "inconsistencies": ["la gen 2 no existe"]}
             )
             is None
         )
@@ -645,7 +637,7 @@ class TestSinais:
             ("se mojaron en la playa", "mojado"),
         ],
     )
-    def test_sinal_afirmado(self, texto, flag):
+    def test_sinal_escrito_no_texto_e_detectado(self, texto, flag):
         assert flag in _text_flags(texto)
 
     @pytest.mark.parametrize(
@@ -717,7 +709,7 @@ class TestSinais:
 
 
 class TestPesos:
-    def test_pesos_do_brief(self):
+    def test_tabela_de_pesos_de_cada_sinal(self):
         assert _PESOS == {
             "lente_rayada": -8,
             "bisagra_floja": -6,
@@ -726,10 +718,10 @@ class TestPesos:
             "precintado_o_garantia": 3,
         }
 
-    def test_soma_dos_sinais(self):
+    def test_penalidades_de_sinais_diferentes_somam(self):
         assert PROFILE.score_penalty({"flags": ["lente_rayada", "sin_estuche"]}) == -11
 
-    def test_sinal_positivo_soma(self):
+    def test_lacrado_ou_com_garantia_ganha_pontos(self):
         assert PROFILE.score_penalty({"flags": ["precintado_o_garantia"]}) == 3
 
     def test_flag_grave_nao_pesa_duas_vezes(self):

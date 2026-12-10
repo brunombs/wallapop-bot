@@ -102,7 +102,7 @@ class TestGrave:
             "permuto solo",
         ],
     )
-    def test_o_que_zera(self, matador):
+    def test_frase_de_defeito_grave_e_reconhecida(self, matador):
         assert _GRAVE_RX.search(matador), matador
 
     @pytest.mark.parametrize(
@@ -239,7 +239,7 @@ class TestFlagsDeTexto:
         flags = _text_flags("iphone 14 pro max 256gb impecable con factura")
         assert not [f for f in flags if f != "precintado_o_garantia"]
 
-    def test_sem_repeticao(self):
+    def test_sinal_citado_duas_vezes_conta_uma(self):
         assert _text_flags("pantalla rota, cristal frontal rajado").count("pantalla_rota") == 1
 
 
@@ -260,7 +260,7 @@ class TestAjustesComerciais:
     def test_custo_de_cada_flag(self, flag, custo):
         assert IPHONE.reference_discount_eur({"flags": [flag]}) == custo
 
-    def test_tabela_completa(self):
+    def test_so_a_garantia_ou_lacre_pontua(self):
         assert _PESOS == {"precintado_o_garantia": 3}
 
     def test_trasera_doi_menos_que_a_frente(self):
@@ -268,7 +268,7 @@ class TestAjustesComerciais:
         tras = IPHONE.reference_discount_eur({"flags": ["trasera_rota"]})
         assert tras < frente
 
-    def test_componentes_diferentes_somam(self):
+    def test_desconto_de_pecas_diferentes_soma(self):
         assert (
             IPHONE.reference_discount_eur({"flags": ["pantalla_cambiada", "trasera_rota"]}) == 130
         )

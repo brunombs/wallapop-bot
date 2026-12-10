@@ -56,7 +56,7 @@ class TestRegistro:
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == "generico"
 
-    def test_identidade_do_perfil(self):
+    def test_perfil_se_apresenta_como_produto_geral(self):
         assert PROFILE.key == "generico"
         assert PROFILE.display_name == "Produtos (geral)"
         assert PROFILE.noun == "produto"
@@ -66,7 +66,7 @@ class TestRegistro:
         # `ref_count` stuck at 0 for cheap items like headphones or tools.
         assert PROFILE.ref_price_floor_eur == 10
 
-    def test_afirma_chaves_conhecidas(self):
+    def test_perfil_afirma_as_chaves_que_conhece(self):
         # Without a closed catalog the key uses what the AI read, and the AI
         # changes spelling every batch. This prevents silent fragmentation.
         assert PROFILE.afirma_chaves_conhecidas is True
@@ -79,7 +79,7 @@ class TestRegistro:
         assert PROFILE.score_penalty is _score_penalty
         assert PROFILE.grave_defect_rx is _GRAVE_RX
 
-    def test_specs_do_wallapop(self):
+    def test_perfil_pede_as_specs_genericas_do_wallapop(self):
         # Wallapop detail `type_attributes`, present in every category.
         assert PROFILE.spec_props == (
             "brand",
@@ -203,7 +203,7 @@ class TestCanonizacao:
         "grafia",
         ["ps5", "PS 5", "play 5", "playstation5", "PlayStation 5"],
     )
-    def test_sinonimos_do_playstation(self, grafia):
+    def test_grafias_do_ps5_viram_a_mesma_chave(self, grafia):
         assert _MOTOR.canon(grafia) == "playstation_5"
 
     @pytest.mark.parametrize(
@@ -249,7 +249,7 @@ class TestCanonizacao:
             ("ps4", "playstation_4"),
         ],
     )
-    def test_demais_sinonimos(self, grafia, esperado):
+    def test_sinonimo_vira_o_termo_canonico(self, grafia, esperado):
         assert _MOTOR.canon(grafia) == esperado
 
     def test_nenhuma_entrada_sozinha_gera_token_repetido(self):
@@ -336,7 +336,7 @@ class TestChavesDoPerfil:
         )
         assert fina is None
 
-    def test_label_legivel(self):
+    def test_rotulo_da_chave_e_legivel_e_sem_chave_avisa(self):
         assert PROFILE.label("gen_apple_ipad_air_5_256gb_wifi") == ("apple ipad air 5 256gb wifi")
         assert PROFILE.label(None) == "sem chave"
 
@@ -446,7 +446,7 @@ class TestSinaisDeTexto:
             ("con factura de la tienda", "precintado_o_garantia"),
         ],
     )
-    def test_sinais_do_catalogo(self, texto, flag):
+    def test_defeito_escrito_no_texto_vira_sinal(self, texto, flag):
         assert flag in _text_flags(texto)
 
     @pytest.mark.parametrize(
@@ -502,7 +502,7 @@ class TestPontuacao:
         assert _score_penalty({"flags": ["sin_cargador"]}) == -2
         assert _score_penalty({"flags": ["precintado_o_garantia"]}) == 3
 
-    def test_os_sinais_somam(self):
+    def test_penalidades_de_sinais_diferentes_somam(self):
         assert _score_penalty({"flags": ["pantalla_rota", "sin_cargador"]}) == -12
 
     @pytest.mark.parametrize(

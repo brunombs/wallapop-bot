@@ -106,7 +106,7 @@ def m() -> Motor:
 
 
 class TestConfiguracao:
-    def test_limites_das_colunas(self, m):
+    def test_limites_das_chaves_sao_80_e_60(self, m):
         # limits match the column sizes in `app/models.py`
         assert m.max_fina == 80
         assert m.max_grossa == 60
@@ -171,7 +171,7 @@ class TestChaves:
         _, hifen, _ = m.build_keys({"marca": "Meta", "modelo": "gafas ray-ban meta"})
         assert colado == hifen == "gen_meta_ray_ban_meta"
 
-    def test_label_e_legivel(self, m):
+    def test_rotulo_da_chave_e_legivel_e_sem_chave_avisa(self, m):
         assert m.label("gen_apple_ipad_air_5_256gb_wifi") == "apple ipad air 5 256gb wifi"
         assert m.label(None) == "sem chave"
         assert m.label("") == "sem chave"
@@ -233,7 +233,7 @@ class TestCortesEColisoes:
         assert "x" in grossa.removeprefix("gen_")
         assert not grossa.endswith("_")
 
-    def test_e_deterministico(self, m):
+    def test_corte_repetido_devolve_a_mesma_chave(self, m):
         payload = {"marca": "Samsung", "modelo": MODELO_TV + " 65 pulgadas"}
         assert m.build_keys(payload)[1] == m.build_keys(payload)[1]
 
@@ -254,9 +254,23 @@ class TestCortesEColisoes:
 
 
 class TestLimpezaDaVariante:
-    def test_a_variante_nao_repete_a_chave_grossa(self, m):
+    @pytest.mark.parametrize(
+        "variante",
+        [
+            "mx master 3s gris",
+            # A variant from the previous model would leave a stray "3" in the key.
+            "mx master 3 gris",
+            "gris con caja y factura",
+        ],
+        ids=[
+            "a-variante-nao-repete-a-chave-grossa",
+            "resto-numerico-do-modelo-anterior-nao-fabrica-chave",
+            "a-configuracao-sobrevive-ao-que-acompanha",
+        ],
+    )
+    def test_variante_suja_gera_a_mesma_chave_fina(self, m, variante):
         fina, _, _ = m.build_keys(
-            {"marca": "Logitech", "modelo": "MX Master 3S", "variante": "mx master 3s gris"}
+            {"marca": "Logitech", "modelo": "MX Master 3S", "variante": variante}
         )
         assert fina == "gen_logitech_mx_master_3s_gris"
 
@@ -271,13 +285,6 @@ class TestLimpezaDaVariante:
         )
         assert fina is None
         assert grossa == "gen_logitech_mx_master_3s"
-
-    def test_resto_numerico_do_modelo_anterior_nao_fabrica_chave(self, m):
-        # A variant from the previous model would leave a stray "3" in the key.
-        fina, _, _ = m.build_keys(
-            {"marca": "Logitech", "modelo": "MX Master 3S", "variante": "mx master 3 gris"}
-        )
-        assert fina == "gen_logitech_mx_master_3s_gris"
 
     def test_medida_com_unidade_nao_e_confundida_com_resto_de_modelo(self, m):
         # Only bare digits are dropped: capacities keep their unit.
@@ -302,16 +309,6 @@ class TestLimpezaDaVariante:
             )[0]
             is None
         )
-
-    def test_a_configuracao_sobrevive_ao_que_acompanha(self, m):
-        fina, _, _ = m.build_keys(
-            {
-                "marca": "Logitech",
-                "modelo": "MX Master 3S",
-                "variante": "gris con caja y factura",
-            }
-        )
-        assert fina == "gen_logitech_mx_master_3s_gris"
 
     def test_as_grafias_do_mesmo_produto_convergem(self, m):
         chaves = {
@@ -454,14 +451,24 @@ class TestCorroboracao:
         assert ev["variante"] == "none"
         assert ev["confidence_cap"] == 0.5
 
-    def test_o_eco_e_procurado_na_forma_canonica(self, m):
-        _, ev = m.corroborate({"variante": "256gb"}, "iPad con 256 GB de almacenamiento", "")
-        assert ev["variante"] == "text"
-
-    def test_atributo_estruturado_do_wallapop_nao_serve_de_eco(self, m):
-        # `weak` holds platform auto-filled attributes, which can be wrong.
-        _, ev = m.corroborate({"variante": "256gb"}, "vendo ipad", "memoria 256 gb")
-        assert ev["variante"] == "none"
+    @pytest.mark.parametrize(
+        "texto, atributos, evidencia",
+        [
+            ("iPad con 256 GB de almacenamiento", "", "text"),
+            # `weak` holds platform auto-filled attributes, which can be wrong.
+            ("vendo ipad", "memoria 256 gb", "none"),
+            # "256gb" must not match inside "1256gb".
+            ("ipad air 5 1256gb", "", "none"),
+        ],
+        ids=[
+            "o-eco-e-procurado-na-forma-canonica",
+            "atributo-estruturado-do-wallapop-nao-serve-de-eco",
+            "o-eco-nao-casa-dentro-de-outro-numero",
+        ],
+    )
+    def test_eco_da_variante_so_vale_no_texto_do_vendedor(self, m, texto, atributos, evidencia):
+        _, ev = m.corroborate({"variante": "256gb"}, texto, atributos)
+        assert ev["variante"] == evidencia
 
     def test_sem_variante_nao_mexe_em_nada(self, m):
         eff, ev = m.corroborate({"modelo": "iPad Air 5"}, "ipad air 5", "")
@@ -472,11 +479,6 @@ class TestCorroboracao:
         # `evidence["chip"]` relaxes the discount curve, only for closed catalogs.
         _, ev = m.corroborate({"variante": "256gb"}, "ipad air 5 256gb", "")
         assert "chip" not in ev
-
-    def test_o_eco_nao_casa_dentro_de_outro_numero(self, m):
-        # "256gb" must not match inside "1256gb".
-        _, ev = m.corroborate({"variante": "256gb"}, "ipad air 5 1256gb", "")
-        assert ev["variante"] == "none"
 
 
 class TestAdjacenciaDoConESin:

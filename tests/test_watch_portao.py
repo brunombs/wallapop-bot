@@ -64,7 +64,7 @@ def _cenario(descricao, titulo="Apple Watch Series 10 42mm"):
         ),
     ],
 )
-def test_cala(titulo, descricao, motivo):
+def test_relogio_com_defeito_e_calado(titulo, descricao, motivo):
     assert explica_alvo(*_cenario(descricao, titulo)) == (False, motivo)
 
 
@@ -85,5 +85,5 @@ def test_cala(titulo, descricao, motivo):
         "Como nuevo, solo caja abierta, cero marcas de uso.",
     ],
 )
-def test_passa(descricao):
+def test_relogio_em_bom_estado_passa(descricao):
     assert explica_alvo(*_cenario(descricao)) == (True, MOTIVO_ABAIXO_DO_TETO)

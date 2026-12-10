@@ -290,7 +290,7 @@ def test_varreduras_seguidas_nao_consultam_vendedor_fora_da_fila(sf, cfg):
         assert s.get(Seller, "v1") is None
 
 
-def test_bloqueio_propaga(sf, cfg):
+def test_bloqueio_do_wallapop_sobe_para_quem_chamou(sf, cfg):
     search_id = _setup(sf, cfg, [item("k0")])
     client = FakeWallapopClient(pages=[[item("k0")]])
     client.raise_blocked = True

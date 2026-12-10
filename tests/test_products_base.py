@@ -48,7 +48,7 @@ def registro_limpo():
 
 
 class TestRegistro:
-    def test_registra_e_recupera(self):
+    def test_perfil_registrado_pode_ser_recuperado(self):
         p = perfil("generico")
         register(p)
         assert get_profile("generico") is p
@@ -88,7 +88,7 @@ class TestPadroesDoContrato:
     def test_piso_de_preco_em_euros(self):
         assert perfil("generico").ref_price_floor_eur == 100
 
-    def test_padroes_inertes(self):
+    def test_perfil_sem_extras_nao_interfere_em_nada(self):
         p = perfil("generico")
         assert p.is_ambiguous("qualquer") is False
         assert p.corroborate is None
@@ -101,7 +101,7 @@ class TestPadroesDoContrato:
         assert p.afirma_chaves_conhecidas is False
         assert p.prompt_blocks == ()
 
-    def test_e_imutavel(self):
+    def test_perfil_e_imutavel(self):
         from dataclasses import FrozenInstanceError
 
         p = perfil("generico")

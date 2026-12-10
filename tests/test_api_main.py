@@ -9,7 +9,7 @@ from app.db import utcnow
 from app.worker import WATCHDOG_STALE_S
 
 
-def test_health(web):
+def test_health_sem_worker_responde_que_nao_esta_ok(web):
     client, _app = web
     resp = client.get("/health")
     assert resp.status_code == 200

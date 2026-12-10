@@ -64,7 +64,7 @@ from app.products.rayban import VETOS, veto_de_oculos
         ),
     ],
 )
-def test_defeito_real_cala(descricao, motivo):
+def test_oculos_com_defeito_real_e_calado(descricao, motivo):
     assert veto_de_oculos("Gafas Ray-Ban Meta Gen 2", descricao) == motivo
 
 
@@ -97,7 +97,7 @@ def test_defeito_real_cala(descricao, motivo):
         "Funcionan perfectamente, cámara y audio impecables.",
     ],
 )
-def test_anuncio_bom_passa(descricao):
+def test_oculos_em_bom_estado_passa(descricao):
     assert veto_de_oculos("Gafas Ray-Ban Meta Gen 2", descricao) is None
 
 

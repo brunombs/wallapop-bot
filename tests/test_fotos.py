@@ -8,8 +8,7 @@ import httpx
 from app import fotos
 from app.db import utcnow
 from app.models import Notification
-from tests.factories import make_listing, make_search
-from tests.test_worker import _worker
+from tests.factories import make_listing, make_search, make_worker
 
 JPEG = b"\xff\xd8\xff\xe0" + b"0" * 1000
 URL = "https://cdn.wallapop.com/images/x.jpg?pictureSize=W640"
@@ -185,7 +184,7 @@ def test_limpeza_de_fotos_nao_repete_antes_de_24h(sf, cfg):
 def test_worker_baixa_foto_na_manutencao(sf, cfg, monkeypatch):
     chamadas = []
     monkeypatch.setattr(fotos, "baixar_pendentes", lambda *a, **k: chamadas.append(1) or 0)
-    worker, _t = _worker(sf, cfg)
+    worker, _t = make_worker(sf, cfg)
     worker.loop_once(ia=False)
     assert chamadas == [1]
 

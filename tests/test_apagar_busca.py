@@ -23,7 +23,7 @@ from tests.factories import make_listing, make_search
 def _cenario(s):
     """PS5 with a local version; iPhone sharing a listing with the PS5."""
     ps5 = make_search(s, name="PS5 Slim", telegram_topic_id=7)
-    local = make_search(s, name="PS5 Slim · Cáceres", origem_id=ps5.id, telegram_topic_id=7)
+    local = make_search(s, name="PS5 Slim · Madrid", origem_id=ps5.id, telegram_topic_id=7)
     iphone = make_search(s, name="iPhone")
     s.add_all([Seller(id="v_ps5"), Seller(id="v_compartilhado")])
     so_ps5 = make_listing(s, ps5, title="PS5", seller_id="v_ps5")
