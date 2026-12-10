@@ -600,6 +600,21 @@ class TestForaDeEscopoPeloTitulo:
         assert _build_variant(eff)[0] is None
 
 
+class TestChipSoNoCampoEstruturado:
+    def test_sem_pista_de_intel_o_chip_fica_com_confianca_limitada(self):
+        eff, ev = _corroborate({"family": "air", "chip": "m1"}, "macbook air 13", "m1")
+        assert eff["chip"] == "m1"
+        assert ev["confidence_cap"] == 0.4
+        assert "chip_refutado" not in ev
+
+    def test_configuracao_impossivel_derruba_o_chip(self):
+        data = {"family": "air", "chip": "m1", "ram_gb": 64}
+        eff, ev = _corroborate(data, "macbook air 64gb", "m1")
+        assert eff["chip"] is None
+        assert ev["chip"] == "none"
+        assert ev["ram_gb_impossivel"] == 64
+
+
 class TestDefeitoGrave:
     @pytest.mark.parametrize(
         "defeito",

@@ -496,13 +496,17 @@ def _preencher_do_texto(data: dict, strong: str) -> dict:
     return data
 
 
-def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
-    strong = (strong or "").lower()
-    weak = (weak or "").lower()
-    data = _preencher_do_texto(data, strong)
-    eff = dict(data)
-    ev: dict = {}
+def _familia(dados: dict) -> str:
+    return (dados.get("family") or "").strip().lower()
 
+
+def _refutar_chip(eff: dict, ev: dict, chip: str) -> None:
+    ev["chip_refutado"] = chip
+    eff["chip"] = None
+    ev["chip"] = "none"
+
+
+def _corroborar_chip(data: dict, eff: dict, ev: dict, strong: str, weak: str) -> None:
     chip, chip_ev = _chip_evidence(data.get("chip"), strong, weak)
     eff["chip"] = chip
     ev["chip"] = chip_ev
@@ -521,68 +525,62 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
             and not _M_CHIP_RX.search(strong)
             and (_INTEL_RX.search(_sem_ncore(strong)) or _INTEL_YEAR_RX.search(strong))
         ):
-            eff["chip"] = None
-            ev["chip"] = "none"
-            ev["chip_refutado"] = chip
-
+            _refutar_chip(eff, ev, chip)
     # Title claims M-series but also says Intel ("M1 2015 core i5"): no key. An old
     # year alone does not refute ("garantia hasta 2020").
-    if (
-        ev.get("chip") == "text"
-        and eff.get("chip") not in (None, "intel")
-        and _INTEL_RX.search(_sem_ncore(strong))
-    ):
-        ev["chip_refutado"] = eff["chip"]
-        eff["chip"] = None
-        ev["chip"] = "none"
+    elif chip_ev == "text" and chip != "intel" and _INTEL_RX.search(_sem_ncore(strong)):
+        _refutar_chip(eff, ev, chip)
 
+
+def _corroborar_neo(data: dict, eff: dict, ev: dict, strong: str) -> None:
     # Only the Neo uses A18 Pro, so naming it is evidence of the chip.
-    if (data.get("family") or "").strip().lower() == "neo" and _NEO_RX.search(strong):
-        if eff.get("chip") is None and not _M_CHIP_RX.search(strong):
-            # Fill only, and not if an M chip is also claimed (keyword spam).
-            eff["chip"] = "a18_pro"
-            ev["chip"] = "text"
-        elif eff.get("chip") not in (None, "a18_pro"):
-            # There is no Neo with an M chip.
-            eff["family"] = None
-            ev["family"] = "none"
+    if _familia(data) != "neo" or not _NEO_RX.search(strong):
+        return
+    if eff.get("chip") is None and not _M_CHIP_RX.search(strong):
+        # Fill only, and not if an M chip is also claimed (keyword spam).
+        eff["chip"] = "a18_pro"
+        ev["chip"] = "text"
+    elif eff.get("chip") not in (None, "a18_pro"):
+        # There is no Neo with an M chip.
+        eff["family"] = None
+        ev["family"] = "none"
 
+
+def _corroborar_familia(data: dict, eff: dict, ev: dict, strong: str, weak: str) -> None:
     # unconfirmed "pro" falls back to "air", the price floor
-    fam = (data.get("family") or "").strip().lower()
+    fam = _familia(data)
     if fam in ("air", "pro") and not re.search(rf"\b{fam}\b", strong + " " + weak):
         eff["family"] = "air"
         ev["family"] = "none"
 
+
+def _corroborar_tela(eff: dict, ev: dict, strong: str) -> None:
+    """The stated screen size may also correct the chip's Pro/Max suffix."""
     # The seller's screen size beats the AI's.
     pol_texto = polegada_do_texto(strong)
-    if pol_texto:
-        eff["screen_inches"] = pol_texto
+    if not pol_texto:
+        return
+    eff["screen_inches"] = pol_texto
+    if _familia(eff) != "pro":
+        return
+    chip = eff.get("chip") or ""
     # Plain M1/M2 never had a 14" or 16" Pro, so this is a Pro chip with the suffix
     # dropped.
-    if (
-        pol_texto in (14, 16)
-        and (eff.get("family") or "").strip().lower() == "pro"
-        and eff.get("chip") in ("m1", "m2")
-    ):
-        ev["chip_pela_tela"] = eff["chip"]
-        eff["chip"] = f"{eff['chip']}_pro"
+    if pol_texto in (14, 16) and chip in ("m1", "m2"):
+        ev["chip_pela_tela"] = chip
+        eff["chip"] = f"{chip}_pro"
     # The reverse: a 13" "M1 Pro" is a MacBook Pro with a plain chip. If that chip
     # never had 13", the text contradicts itself: no key.
-    chip_ef = eff.get("chip") or ""
-    if (
-        pol_texto == 13
-        and (eff.get("family") or "").strip().lower() == "pro"
-        and chip_ef.endswith(("_pro", "_max"))
-    ):
-        base = chip_ef.split("_")[0]
-        ev["chip_pela_tela"] = chip_ef
+    elif pol_texto == 13 and chip.endswith(("_pro", "_max")):
+        base = chip.split("_")[0]
+        ev["chip_pela_tela"] = chip
         if 13 in (polegadas_validas("pro", base) or ()):
             eff["chip"] = base
         else:
-            ev["chip_refutado"] = chip_ef
-            eff["chip"] = None
-            ev["chip"] = "none"
+            _refutar_chip(eff, ev, chip)
 
+
+def _corroborar_memoria(data: dict, eff: dict, ev: dict, strong: str, weak: str) -> None:
     for field, is_ssd in (("ram_gb", False), ("ssd_gb", True)):
         if data.get(field) is None:
             continue
@@ -590,8 +588,8 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
         if canon is not None:
             ram_ok, ssd_ok = config_valida(
                 eff.get("chip"),
-                canon if field == "ram_gb" else None,
-                canon if field == "ssd_gb" else None,
+                None if is_ssd else canon,
+                canon if is_ssd else None,
             )
             if not (ram_ok and ssd_ok):
                 # Never sold: treat as unproven rather than rounding to a nearby option.
@@ -603,8 +601,10 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
         else:
             eff[field] = canon  # 1000 -> 1024
 
+
+def _descartar_impossiveis(eff: dict, ev: dict) -> None:
     # Chip that never existed in that family: no key.
-    if not familia_valida(eff.get("chip"), (eff.get("family") or "").strip().lower()):
+    if not familia_valida(eff.get("chip"), _familia(eff)):
         eff["family"] = None
         ev["family"] = "none"
 
@@ -613,6 +613,21 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
         eff["chip"] = None
         ev["chip"] = "none"
 
+
+def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
+    strong = (strong or "").lower()
+    weak = (weak or "").lower()
+    data = _preencher_do_texto(data, strong)
+    eff = dict(data)
+    ev: dict = {}
+
+    # Order matters: each step reads the chip and family left by the previous ones.
+    _corroborar_chip(data, eff, ev, strong, weak)
+    _corroborar_neo(data, eff, ev, strong)
+    _corroborar_familia(data, eff, ev, strong, weak)
+    _corroborar_tela(eff, ev, strong)
+    _corroborar_memoria(data, eff, ev, strong, weak)
+    _descartar_impossiveis(eff, ev)
     return eff, ev
 
 

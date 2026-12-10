@@ -380,69 +380,60 @@ def _modelo_do_texto(linha, texto: str) -> tuple[str, int | None] | None:
     return None
 
 
-def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
-    eff = dict(data)
-    ev: dict = {}
-    # Model and case echoes may cross punctuation; the Ultra generation may not.
-    strong_pausado, weak_pausado = _texto_pausado(strong), _texto_pausado(weak)
-    strong = _texto(strong)
-    weak = _texto(weak)
-    tudo = strong + " " + weak
-    model = _normalize_model(data.get("linha"), data.get("geracao"))
-    if model is None:
-        # The AI often leaves the generation blank although the listing states it.
-        inferido = _modelo_do_texto(data.get("linha"), strong_pausado)
-        if inferido is None:
-            return eff, ev
-        eff["linha"], eff["geracao"] = inferido
-        ev["geracao_do_texto"] = True
-        model = _normalize_model(*inferido)
-        if model is None:  # the text names a Series 9 or earlier
-            return eff, ev
+def _adotar_modelo_do_texto(eff: dict, ev: dict, inferido: tuple) -> str | None:
+    """Take line and generation from the text. None means Series 9 or earlier."""
+    eff["linha"], eff["geracao"] = inferido
+    ev["geracao_do_texto"] = True
+    return _normalize_model(*inferido)
 
+
+def _ler_geracao_ultra(eff: dict, ev: dict, strong_pausado: str, weak_pausado: str) -> bool:
+    """Take the Ultra generation from the text, if it names one."""
     # The Ultra generation in the text beats the AI: a bare "ultra" would otherwise
     # confirm Ultra 1 for an Ultra 3 and pollute the Ultra 1 median.
-    lido_do_texto = False
-    if _e_ultra(model):
-        gers_forte = _geracoes_ultra_no_texto(strong_pausado)
-        gers_fraco = _geracoes_ultra_no_texto(weak_pausado)
-        gers = gers_forte or gers_fraco
-        if gers:
-            ev["model"] = ev["geracao"] = "text" if gers_forte else "props"
-            # if several are named, take the cheapest
-            eff["geracao"] = min(gers)
-            lido_do_texto = True
+    gers_forte = _geracoes_ultra_no_texto(strong_pausado)
+    gers = gers_forte or _geracoes_ultra_no_texto(weak_pausado)
+    if not gers:
+        return False
+    ev["model"] = ev["geracao"] = "text" if gers_forte else "props"
+    # if several are named, take the cheapest
+    eff["geracao"] = min(gers)
+    return True
 
-    if not lido_do_texto:
-        # Order by strength of evidence: a full echo in either field beats any fallback.
-        rx = _eco_rx(model)
-        if rx.search(strong):
-            ev["model"] = "text"
-        elif rx.search(weak):
-            ev["model"] = "props"
-        elif _e_ultra(model) and (_LINHA_ULTRA_RX.search(strong) or _LINHA_ULTRA_RX.search(weak)):
+
+def _confirmar_modelo(
+    model: str, eff: dict, ev: dict, strong: str, weak: str, strong_pausado: str
+) -> bool:
+    """Look for an echo of the model. False means corroboration stops here."""
+    # Order by strength of evidence: a full echo in either field beats any fallback.
+    rx = _eco_rx(model)
+    if rx.search(strong):
+        ev["model"] = "text"
+        return True
+    if rx.search(weak):
+        ev["model"] = "props"
+        return True
+    if _e_ultra(model):
+        if _LINHA_ULTRA_RX.search(strong) or _LINHA_ULTRA_RX.search(weak):
             # Only the line echoes: fall back to Ultra 1, the cheapest.
             ev["model"] = "text" if _LINHA_ULTRA_RX.search(strong) else "props"
             eff["geracao"] = None
             ev["geracao"] = "none"
-        else:
-            # If the seller wrote a different single generation, the text wins.
-            inferido = (
-                None if _e_ultra(model) else _modelo_do_texto(eff.get("linha"), strong_pausado)
-            )
-            if inferido is None:
-                eff["linha"] = None  # no echo, no key
-                ev["model"] = "none"
-                return eff, ev
-            eff["linha"], eff["geracao"] = inferido
+            return True
+    else:
+        # If the seller wrote a different single generation, the text wins.
+        inferido = _modelo_do_texto(eff.get("linha"), strong_pausado)
+        if inferido is not None:
             ev["model"] = "text"
-            ev["geracao_do_texto"] = True
-            if _normalize_model(*inferido) is None:  # Series 9 or earlier
-                return eff, ev
-    if ev.get("model") == "props":
-        ev["confidence_cap"] = 0.4
+            return _adotar_modelo_do_texto(eff, ev, inferido) is not None
+    eff["linha"] = None  # no echo, no key
+    ev["model"] = "none"
+    return False
 
-    model = _normalize_model(eff.get("linha"), eff.get("geracao")) or model
+
+def _corroborar_caixa(
+    data: dict, eff: dict, ev: dict, model: str, strong_pausado: str, tudo: str
+) -> None:
     # only when the case itself gave the generation
     if (
         eff.get("geracao") == _GERACAO_DA_CAIXA_46
@@ -457,10 +448,16 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     if caixa is not None and not _caixa_provada(model, caixa, tudo):
         eff["caixa_mm"] = None  # `_build_keys` assumes the base case
         ev["caixa_mm"] = "none"
+
+
+def _corroborar_material(data: dict, eff: dict, ev: dict, tudo: str) -> None:
     material = _texto(data.get("material"))
     if material in _ECO_MATERIAL and not _ECO_MATERIAL[material].search(tudo):
         eff["material"] = None  # `_build_keys` assumes aluminum
         ev["material"] = "none"
+
+
+def _corroborar_celular(data: dict, eff: dict, ev: dict, tudo: str) -> None:
     # Denial is honored even if the AI left the field empty. Claiming cellular still
     # needs the AI field, as a bare mention would raise the median.
     if _celular_negado(tudo):
@@ -469,6 +466,36 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     elif data.get("cellular") and not _tem_celular(tudo):
         eff["cellular"] = None
         ev["cellular"] = "none"
+
+
+def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
+    eff = dict(data)
+    ev: dict = {}
+    # Model and case echoes may cross punctuation; the Ultra generation may not.
+    strong_pausado, weak_pausado = _texto_pausado(strong), _texto_pausado(weak)
+    strong = _texto(strong)
+    weak = _texto(weak)
+    tudo = strong + " " + weak
+    model = _normalize_model(data.get("linha"), data.get("geracao"))
+    if model is None:
+        # The AI often leaves the generation blank although the listing states it.
+        inferido = _modelo_do_texto(data.get("linha"), strong_pausado)
+        if inferido is None:
+            return eff, ev
+        model = _adotar_modelo_do_texto(eff, ev, inferido)
+        if model is None:
+            return eff, ev
+
+    lido_do_texto = _e_ultra(model) and _ler_geracao_ultra(eff, ev, strong_pausado, weak_pausado)
+    if not lido_do_texto and not _confirmar_modelo(model, eff, ev, strong, weak, strong_pausado):
+        return eff, ev
+    if ev.get("model") == "props":
+        ev["confidence_cap"] = 0.4
+
+    model = _normalize_model(eff.get("linha"), eff.get("geracao")) or model
+    _corroborar_caixa(data, eff, ev, model, strong_pausado, tudo)
+    _corroborar_material(data, eff, ev, tudo)
+    _corroborar_celular(data, eff, ev, tudo)
     return eff, ev
 
 
