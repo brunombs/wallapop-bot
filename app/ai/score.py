@@ -221,6 +221,49 @@ def is_covered(session: Session, cfg: Config, profile_key: str, key: str, key_co
     return dias >= COVERAGE_MIN_DAYS or total >= COVERAGE_MIN_ADS
 
 
+def _referencia_exata(session: Session, cfg: Config, analysis: Analysis, conditions) -> bool:
+    prices = reference_prices(
+        session,
+        cfg,
+        analysis.variant_key,
+        Analysis.variant_key,
+        analysis.listing_id,
+        analysis.profile_key,
+        conditions,
+    )
+    # Store the partial count too; the panel shows "2 of 5" while waiting.
+    analysis.ref_count = len(prices)
+    return len(prices) >= cfg.ref_min_samples and _set_reference(analysis, prices, "exact")
+
+
+def _referencia_aproximada(session: Session, cfg: Config, analysis: Analysis, conditions) -> bool:
+    prices = reference_prices(
+        session,
+        cfg,
+        analysis.fallback_key,
+        Analysis.fallback_key,
+        analysis.listing_id,
+        analysis.profile_key,
+        conditions,
+    )
+    analysis.ref_count = max(analysis.ref_count or 0, len(prices))
+    if len(prices) < cfg.ref_min_samples:
+        return False
+    analysis.ref_count = len(prices)
+    return _set_reference(analysis, prices, "fallback")
+
+
+def _tem_cobertura(session: Session, cfg: Config, analysis: Analysis) -> bool:
+    """With a variant key only its own flow counts."""
+    if analysis.variant_key:
+        key, key_col = analysis.variant_key, Analysis.variant_key
+    elif analysis.fallback_key:
+        key, key_col = analysis.fallback_key, Analysis.fallback_key
+    else:
+        return False
+    return is_covered(session, cfg, analysis.profile_key, key, key_col)
+
+
 def compute_reference(session: Session, cfg: Config, listing: Listing, analysis: Analysis) -> None:
     """Fill ref_price/ref_count/ref_kind, falling back from variant to coarse key.
 
@@ -235,53 +278,17 @@ def compute_reference(session: Session, cfg: Config, listing: Listing, analysis:
     analysis.ref_count = 0
     conditions = _reference_conditions(analysis.condition)
 
-    if analysis.variant_key:
-        prices = reference_prices(
-            session,
-            cfg,
-            analysis.variant_key,
-            Analysis.variant_key,
-            analysis.listing_id,
-            analysis.profile_key,
-            conditions,
-        )
-        # Store the partial count too; the panel shows "2 of 5" while waiting.
-        analysis.ref_count = len(prices)
-        if len(prices) >= cfg.ref_min_samples and _set_reference(analysis, prices, "exact"):
-            return
+    if analysis.variant_key and _referencia_exata(session, cfg, analysis, conditions):
+        return
 
     # The coarse key is only safe when it is the sole identification; otherwise
     # 128 GB would be compared against 512 GB.
-    if analysis.fallback_key and not analysis.variant_key:
-        prices = reference_prices(
-            session,
-            cfg,
-            analysis.fallback_key,
-            Analysis.fallback_key,
-            analysis.listing_id,
-            analysis.profile_key,
-            conditions,
-        )
-        analysis.ref_count = max(analysis.ref_count or 0, len(prices))
-        if len(prices) >= cfg.ref_min_samples:
-            analysis.ref_count = len(prices)
-            if _set_reference(analysis, prices, "fallback"):
-                return
+    so_aproximada = analysis.fallback_key and not analysis.variant_key
+    if so_aproximada and _referencia_aproximada(session, cfg, analysis, conditions):
+        return
 
-    # No median: coverage decides whether to wait. With a variant key only its
-    # own flow counts.
-    if analysis.variant_key:
-        coberta = is_covered(
-            session, cfg, analysis.profile_key, analysis.variant_key, Analysis.variant_key
-        )
-    else:
-        coberta = bool(
-            analysis.fallback_key
-            and is_covered(
-                session, cfg, analysis.profile_key, analysis.fallback_key, Analysis.fallback_key
-            )
-        )
-    if not coberta:
+    # No median: coverage decides whether to wait.
+    if not _tem_cobertura(session, cfg, analysis):
         analysis.ref_kind = "carona"
 
 

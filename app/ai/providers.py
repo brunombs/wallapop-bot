@@ -433,6 +433,25 @@ def _desembrulhar(parsed):
     raise ValueError("resposta que nao e lista nem objeto")
 
 
+_TIPOS_PYTHON = {
+    "object": dict,
+    "array": list,
+    "string": str,
+    "boolean": bool,
+    "number": (int, float),
+    "integer": int,
+}
+
+
+def _tipo_confere(valor, tipo) -> bool:
+    if tipo not in _TIPOS_PYTHON:
+        return True
+    # bool is a subclass of int, but True is not a number here.
+    if tipo in ("number", "integer") and isinstance(valor, bool):
+        return False
+    return isinstance(valor, _TIPOS_PYTHON[tipo])
+
+
 def _validar_schema(valor, schema: dict, caminho: str = "$") -> None:
     """Validate the JSON Schema subset used by the project's contracts.
 
@@ -440,18 +459,8 @@ def _validar_schema(valor, schema: dict, caminho: str = "$") -> None:
     otherwise reach the domain as None (e.g. `is_target` becoming False).
     """
     tipo = schema.get("type")
-    tipos_python = {
-        "object": dict,
-        "array": list,
-        "string": str,
-        "boolean": bool,
-    }
-    if tipo in tipos_python and not isinstance(valor, tipos_python[tipo]):
+    if not _tipo_confere(valor, tipo):
         raise ValueError(f"{caminho}: esperado {tipo}")
-    if tipo == "number" and (isinstance(valor, bool) or not isinstance(valor, (int, float))):
-        raise ValueError(f"{caminho}: esperado number")
-    if tipo == "integer" and (isinstance(valor, bool) or not isinstance(valor, int)):
-        raise ValueError(f"{caminho}: esperado integer")
 
     if "enum" in schema and valor not in schema["enum"]:
         raise ValueError(f"{caminho}: valor fora do enum")
@@ -466,6 +475,112 @@ def _validar_schema(valor, schema: dict, caminho: str = "$") -> None:
     elif tipo == "array" and isinstance(schema.get("items"), dict):
         for indice, item in enumerate(valor):
             _validar_schema(item, schema["items"], f"{caminho}[{indice}]")
+
+
+def _ler_resposta(modelo: str, text: str, uso: dict, schema: dict | None):
+    """The answer parsed and validated, or `MalformedResponse`."""
+    try:
+        data = _extract_json(text)
+        espera_lista = (schema or {}).get("type") == "array"
+        resultado = _desembrulhar(data) if espera_lista else data
+        if schema is not None:
+            _validar_schema(resultado, schema)
+    except ValueError as exc:
+        # Include the start of the response in the log and `error`.
+        inicio = " ".join(text.split())[:160]
+        raise MalformedResponse(
+            modelo,
+            f"{modelo}: {exc} | finishReason={uso.get('fim') or '?'} | inicio: {inicio!r}",
+            uso=uso,
+        ) from None
+    return resultado
+
+
+def _corpo_gemini(
+    spec: ModelSpec, system: str, user: str, schema: dict | None, max_saida: int | None
+) -> dict:
+    is_gemma = spec.name.startswith("gemma")
+    text = f"{system}\n\n{user}" if is_gemma else user
+    body: dict = {
+        "contents": [{"role": "user", "parts": [{"text": text}]}],
+        # No temperature/top_p/top_k: newer Gemini models reject them.
+        "generationConfig": {"responseMimeType": "application/json"},
+    }
+    if spec.pensamento:
+        body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": spec.pensamento}
+    # Thinking tokens share this cap, so only set it for minimal thinking.
+    if max_saida and spec.pensamento in (None, "minimal"):
+        body["generationConfig"]["maxOutputTokens"] = max_saida
+    # Gemma has no system instruction; it is prepended to the text above.
+    if not is_gemma:
+        body["system_instruction"] = {"parts": [{"text": system}]}
+    if schema is not None:
+        body["generationConfig"]["responseSchema"] = schema
+    return body
+
+
+def _erro_http(resp, agora: datetime) -> Exception:
+    """The exception for a non-200 answer."""
+    status = resp.status_code
+    if status == 429 and "perday" in resp.text.lower().replace(" ", ""):
+        return _QuotaExceeded(_mensagem_do_provedor(resp))
+    # 400/401/403 land here too; the detail lets the panel say "check the key".
+    prefixo, motivo = (
+        ("HTTP 429 (limite por minuto)", "http_429_minuto")
+        if status == 429
+        else (f"HTTP {status}", f"http_{status}")
+    )
+    espera, origem = _dica_de_recuo(resp, agora)
+    return _Transient(
+        _com_mensagem(prefixo, resp),
+        status_code=status,
+        retry_after_s=espera,
+        retry_source=origem,
+        motivo=motivo,
+    )
+
+
+def _texto_da_resposta(modelo: str, resp) -> tuple[str, dict]:
+    """(text, token usage) from a 200 answer."""
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise MalformedResponse(modelo, "resposta HTTP do Gemini nao e JSON") from exc
+    uso = _uso_gemini(data)
+    try:
+        candidato = data["candidates"][0]
+        partes = candidato.get("content", {}).get("parts") or []
+        fim = candidato.get("finishReason") or "?"
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise MalformedResponse(
+            modelo, "resposta do Gemini sem texto", motivo="sem_texto", uso=uso
+        ) from None
+    uso["fim"] = fim
+    # Join all text parts except thoughts: in thinking models part 0 is the
+    # thought and the JSON comes later.
+    texto = "".join(
+        p["text"]
+        for p in partes
+        if isinstance(p, dict) and isinstance(p.get("text"), str) and not p.get("thought")
+    )
+    if fim == "MAX_TOKENS":
+        # Otherwise truncated JSON shows up as a generic "Expecting ','".
+        raise MalformedResponse(
+            modelo,
+            f"{modelo}: resposta cortada no limite de tokens "
+            f"(finishReason=MAX_TOKENS, {len(texto)} caracteres); o lote e "
+            "grande demais para ele",
+            motivo="cortada",
+            uso=uso,
+        )
+    if not texto:
+        raise MalformedResponse(
+            modelo,
+            f"resposta do Gemini sem texto (finishReason={fim})",
+            motivo="sem_texto",
+            uso=uso,
+        )
+    return texto, uso
 
 
 # One lock per model for the whole process, not per pool: the LLM is called
@@ -559,6 +674,29 @@ class ProviderPool:
             self._sleep(spec.interval_s - elapsed)
         self._last_call[spec.name] = self._clock()
 
+    def _reservar_chamada(self, spec: ModelSpec) -> bool:
+        """Take one call from the daily quota, waiting for the interval."""
+        # Quota check, interval wait and count happen under the lock; the
+        # HTTP call (up to 90 s) does not, so another thread can use another model.
+        with _trava_do_modelo(spec.name):
+            if not self._available(spec):
+                return False
+            self._respect_interval(spec)
+            # Count before calling: Google charges 503s and timeouts too.
+            self._count(spec)
+        return True
+
+    def _aplicar_recuo(self, backoff_key: tuple[str, str], exc: _Transient) -> str:
+        """Sideline the model and describe the backoff for the log."""
+        backoff_s, origem = _tempo_de_recuo(exc)
+        if exc.retry_after_s is None and exc.motivo in _SOBRECARGA:
+            seguidas = self._seguidas.get(backoff_key, 0)
+            self._seguidas[backoff_key] = seguidas + 1
+            backoff_s = min(backoff_s * 2 ** min(seguidas, 10), _BACKOFF_SOBRECARGA_MAX_S)
+            origem = f"sobrecarga seguida {seguidas + 1}"
+        self._disabled_until[backoff_key] = self._clock() + backoff_s
+        return f"recuo segundos={backoff_s:g} origem={origem}"
+
     def complete_json(
         self,
         chain: list[ModelSpec],
@@ -579,7 +717,6 @@ class ProviderPool:
         # Why each model was skipped, so callers can tell quota from a bad key.
         motivos: dict[str, tuple[str, str]] = {}
         ultima_malformada: MalformedResponse | None = None
-        espera_lista = (response_schema or {}).get("type") == "array"
         conta = {"rotulo": rotulo, "anuncios": anuncios}
         for spec in chain:
             backoff_key = (spec.chain_id, spec.name)
@@ -588,69 +725,31 @@ class ProviderPool:
             if self._disabled_until.get(backoff_key, 0.0) > self._clock():
                 motivos[spec.name] = ("provedor", "em recuo por erro recente")
                 continue
-            # Quota check, interval wait and count happen under the lock; the
-            # HTTP call (up to 90 s) does not, so another thread can use another model.
-            with _trava_do_modelo(spec.name):
-                if not self._available(spec):
-                    motivos[spec.name] = ("cota", "cota do dia esgotada")
-                    continue
-                self._respect_interval(spec)
-                # Count before calling: Google charges 503s and timeouts too.
-                self._count(spec)
+            if not self._reservar_chamada(spec):
+                motivos[spec.name] = ("cota", "cota do dia esgotada")
+                continue
             t0 = self._clock()
             try:
                 text, uso = self._call_gemini(spec, system, user, response_schema, max_saida)
+                self._seguidas.pop(backoff_key, None)
+                resultado = _ler_resposta(spec.name, text, uso, response_schema)
             except _QuotaExceeded as exc:
                 self._count(spec, burn_all=True)
-                self._falhou(
-                    spec, "cota_dia", t0, str(exc) or "cota do dia esgotada no provedor", **conta
-                )
+                detalhe = str(exc) or "cota do dia esgotada no provedor"
+                self._falhou(spec, "cota_dia", t0, detalhe, **conta)
                 motivos[spec.name] = ("cota", "cota do dia esgotada")
-                continue
             except _Transient as exc:
-                backoff_s, origem = _tempo_de_recuo(exc)
-                if exc.retry_after_s is None and exc.motivo in _SOBRECARGA:
-                    seguidas = self._seguidas.get(backoff_key, 0)
-                    self._seguidas[backoff_key] = seguidas + 1
-                    backoff_s = min(backoff_s * 2 ** min(seguidas, 10), _BACKOFF_SOBRECARGA_MAX_S)
-                    origem = f"sobrecarga seguida {seguidas + 1}"
-                self._disabled_until[backoff_key] = self._clock() + backoff_s
-                self._falhou(
-                    spec,
-                    exc.motivo,
-                    t0,
-                    str(exc),
-                    recuo=f"recuo segundos={backoff_s:g} origem={origem}",
-                    **conta,
-                )
+                recuo = self._aplicar_recuo(backoff_key, exc)
+                self._falhou(spec, exc.motivo, t0, str(exc), recuo=recuo, **conta)
                 motivos[spec.name] = ("provedor", str(exc) or "erro no provedor")
-                continue
             except MalformedResponse as exc:
-                # A 200 without the expected envelope only fails this model.
+                # A 200 without the expected envelope or JSON only fails this model.
                 self._falhou(spec, exc.motivo, t0, str(exc), uso=exc.uso, **conta)
                 ultima_malformada = exc
                 motivos[spec.name] = ("provedor", str(exc))
-                continue
-            self._seguidas.pop(backoff_key, None)
-            try:
-                data = _extract_json(text)
-                resultado = _desembrulhar(data) if espera_lista else data
-                if response_schema is not None:
-                    _validar_schema(resultado, response_schema)
-            except ValueError as exc:
-                # Include the start of the response in the log and `error`.
-                inicio = " ".join(text.split())[:160]
-                ultima_malformada = MalformedResponse(
-                    spec.name,
-                    f"{spec.name}: {exc} | finishReason="
-                    f"{uso.get('fim') or '?'} | inicio: {inicio!r}",
-                    uso=uso,
-                )
-                self._falhou(spec, "malformada", t0, str(ultima_malformada), uso=uso, **conta)
-                motivos[spec.name] = ("provedor", str(ultima_malformada))
-                continue
-            self._anotar(spec, "ok", t0, uso=uso, **conta)
-            return resultado, spec.name
+            else:
+                self._anotar(spec, "ok", t0, uso=uso, **conta)
+                return resultado, spec.name
         # A paid but invalid response is reported only after the whole chain
         # fails, so callers can keep the item pending instead of treating it
         # as a quota problem.
@@ -722,88 +821,15 @@ class ProviderPool:
         schema: dict | None = None,
         max_saida: int | None = None,
     ) -> tuple[str, dict]:
-        is_gemma = spec.name.startswith("gemma")
-        text = f"{system}\n\n{user}" if is_gemma else user
-        body: dict = {
-            "contents": [{"role": "user", "parts": [{"text": text}]}],
-            # No temperature/top_p/top_k: newer Gemini models reject them.
-            "generationConfig": {"responseMimeType": "application/json"},
-        }
-        if spec.pensamento:
-            body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": spec.pensamento}
-        # Thinking tokens share this cap, so only set it for minimal thinking.
-        if max_saida and spec.pensamento in (None, "minimal"):
-            body["generationConfig"]["maxOutputTokens"] = max_saida
-        # Gemma has no system instruction; it is prepended to the text above.
-        if not is_gemma:
-            body["system_instruction"] = {"parts": [{"text": system}]}
-        if schema is not None:
-            body["generationConfig"]["responseSchema"] = schema
+        body = _corpo_gemini(spec, system, user, schema, max_saida)
         url = GEMINI_URL.format(model=spec.name, key=self._cfg.gemini_api_key)
         try:
             resp = self._client().post(url, json=body)
         except httpx.HTTPError as exc:
             raise _erro_de_rede(exc) from exc
-        if resp.status_code == 429:
-            if "perday" in resp.text.lower().replace(" ", ""):
-                raise _QuotaExceeded(_mensagem_do_provedor(resp))
-            espera, origem = _dica_de_recuo(resp, self._wall_clock())
-            raise _Transient(
-                _com_mensagem("HTTP 429 (limite por minuto)", resp),
-                status_code=429,
-                retry_after_s=espera,
-                retry_source=origem,
-                motivo="http_429_minuto",
-            )
         if resp.status_code != 200:
-            # 400/401/403 land here; the detail lets the panel say "check the key".
-            espera, origem = _dica_de_recuo(resp, self._wall_clock())
-            raise _Transient(
-                _com_mensagem(f"HTTP {resp.status_code}", resp),
-                status_code=resp.status_code,
-                retry_after_s=espera,
-                retry_source=origem,
-                motivo=f"http_{resp.status_code}",
-            )
-        try:
-            data = resp.json()
-        except ValueError as exc:
-            raise MalformedResponse(spec.name, "resposta HTTP do Gemini nao e JSON") from exc
-        uso = _uso_gemini(data)
-        try:
-            candidato = data["candidates"][0]
-            partes = candidato.get("content", {}).get("parts") or []
-            fim = candidato.get("finishReason") or "?"
-        except (KeyError, IndexError, TypeError, AttributeError):
-            raise MalformedResponse(
-                spec.name, "resposta do Gemini sem texto", motivo="sem_texto", uso=uso
-            ) from None
-        uso["fim"] = fim
-        # Join all text parts except thoughts: in thinking models part 0 is the
-        # thought and the JSON comes later.
-        texto = "".join(
-            p["text"]
-            for p in partes
-            if isinstance(p, dict) and isinstance(p.get("text"), str) and not p.get("thought")
-        )
-        if fim == "MAX_TOKENS":
-            # Otherwise truncated JSON shows up as a generic "Expecting ','".
-            raise MalformedResponse(
-                spec.name,
-                f"{spec.name}: resposta cortada no limite de tokens "
-                f"(finishReason=MAX_TOKENS, {len(texto)} caracteres); o lote e "
-                "grande demais para ele",
-                motivo="cortada",
-                uso=uso,
-            )
-        if not texto:
-            raise MalformedResponse(
-                spec.name,
-                f"resposta do Gemini sem texto (finishReason={fim})",
-                motivo="sem_texto",
-                uso=uso,
-            )
-        return texto, uso
+            raise _erro_http(resp, self._wall_clock())
+        return _texto_da_resposta(spec.name, resp)
 
 
 def _com_mensagem(prefixo: str, resp) -> str:

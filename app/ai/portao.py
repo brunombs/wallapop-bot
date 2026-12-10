@@ -124,53 +124,40 @@ def casa_variante(texto: str | None, variant_key, fallback_key) -> bool:
     return any(fnmatchcase(chave, p) for p in positivos)
 
 
-def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
-    """Return (alert?, reason), so the rule is never duplicated."""
-    if search is None or listing is None or analysis is None:
-        return False, MOTIVO_SEM_DADOS
-
-    # Per-search vetoes come first: below the ceiling, price alone decides later.
-    regras = avaliar(search, listing, analysis)
-    if regras is not None and regras.vetos:
-        return False, MOTIVO_DESCARTADO
+def _motivo_do_aparelho(search, perfil, listing, defeitos, traseira) -> str | None:
+    """Declared damage or lock that rules the device out at any price."""
+    textos = (listing.title, listing.description, *defeitos)
 
     # A damaged or replaced front screen is never worth it, however cheap.
-    perfil = analysis.profile_key or search.profile_key
-    if perfil in PERFIS_COM_TELA and problema_de_tela(
-        listing.title, listing.description, *_defeitos_extraidos(analysis)
-    ):
-        return False, MOTIVO_TELA
+    if perfil in PERFIS_COM_TELA and problema_de_tela(*textos):
+        return MOTIVO_TELA
 
     # iPhone: cracked glass without a side may be the screen. A declared cracked
     # back only lowers the ceiling, so without a ceiling it is rejected too.
-    defeitos = _defeitos_extraidos(analysis)
-    traseira = traseira_trincada(search, listing, analysis)
-    if perfil == "iphone" and (
-        vidro_sem_lado(listing.title, listing.description, *defeitos)
-        or (traseira and search.teto_eur is None)
-    ):
-        return False, MOTIVO_VIDRO
+    if perfil == "iphone" and (vidro_sem_lado(*textos) or (traseira and search.teto_eur is None)):
+        return MOTIVO_VIDRO
 
-    if perfil == "iphone" and camera_ou_face_id(listing.title, listing.description, *defeitos):
-        return False, MOTIVO_CAMERA
+    if perfil == "iphone" and camera_ou_face_id(*textos):
+        return MOTIVO_CAMERA
 
     # Apple devices locked to an account, carrier or MDM cannot be resold.
-    if perfil in PERFIS_APPLE and bloqueio(listing.title, listing.description, *defeitos):
-        return False, MOTIVO_BLOQUEIO
+    if perfil in PERFIS_APPLE and bloqueio(*textos):
+        return MOTIVO_BLOQUEIO
 
     # MacBook keyboard, trackpad and Touch ID are tied to the chassis or board:
     # no cheap repair.
-    if perfil == "macbook" and falha_de_teclado(listing.title, listing.description, *defeitos):
-        return False, MOTIVO_TECLADO
+    if perfil == "macbook" and falha_de_teclado(*textos):
+        return MOTIVO_TECLADO
 
-    if perfil == "rayban" and veto_de_oculos(listing.title, listing.description, *defeitos):
-        return False, MOTIVO_OCULOS
+    if perfil == "rayban" and veto_de_oculos(*textos):
+        return MOTIVO_OCULOS
 
-    if motivo_de_lixo(listing.title, listing.description):
-        return False, MOTIVO_LIXO
+    return None
 
+
+def _motivo_da_variante(search, perfil, listing, analysis) -> str | None:
     if not casa_variante(search.variantes_permitidas, analysis.variant_key, analysis.fallback_key):
-        return False, MOTIVO_FORA_DA_VARIANTE
+        return MOTIVO_FORA_DA_VARIANTE
 
     # iPhone: the model in the title beats the LLM, which sometimes misreads it.
     if (
@@ -178,36 +165,41 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
         and padroes_de_variante(search.variantes_permitidas)[0]
         and titulo_contradiz_modelo(listing.title, analysis.variant_key or analysis.fallback_key)
     ):
-        return False, MOTIVO_FORA_DA_VARIANTE
+        return MOTIVO_FORA_DA_VARIANTE
 
-    # score == 0 is a verdict on the device (scrap); score None means "no market
-    # price known". They are handled differently.
-    if analysis.score == 0:
-        return False, MOTIVO_SUCATA
+    return None
 
-    if not listing.price or listing.price <= 0:
-        return False, MOTIVO_SEM_PRECO
 
-    if search.teto_eur is not None and listing.price < search.teto_eur * PISO_DO_TETO:
-        return False, MOTIVO_ABAIXO_DO_PISO
-
-    # A declared cracked back explains a low price, so it is not a scam.
-    if (
-        perfil == "iphone"
-        and not traseira
-        and analysis.ref_price is not None
+def _preco_de_golpe(analysis) -> bool:
+    return (
+        analysis.ref_price is not None
         and analysis.ref_price >= GOLPE_MEDIANA_MINIMA
         and analysis.discount_pct is not None
         and analysis.discount_pct >= GOLPE_DESCONTO
-    ):
-        return False, MOTIVO_GOLPE
+    )
 
-    nota = analysis.score if regras is None else regras.nota(analysis.score)
-    limiar_ok = nota is not None and nota >= search.min_score
 
-    if search.teto_eur is None:
-        return (True, MOTIVO_SEM_TETO_ACIMA) if limiar_ok else (False, MOTIVO_SEM_TETO_ABAIXO)
+def _motivo_dos_numeros(search, perfil, listing, analysis, traseira) -> str | None:
+    """Rejections based on score and price alone."""
+    # score == 0 is a verdict on the device (scrap); score None means "no market
+    # price known". They are handled differently.
+    if analysis.score == 0:
+        return MOTIVO_SUCATA
 
+    if not listing.price or listing.price <= 0:
+        return MOTIVO_SEM_PRECO
+
+    if search.teto_eur is not None and listing.price < search.teto_eur * PISO_DO_TETO:
+        return MOTIVO_ABAIXO_DO_PISO
+
+    # A declared cracked back explains a low price, so it is not a scam.
+    if perfil == "iphone" and not traseira and _preco_de_golpe(analysis):
+        return MOTIVO_GOLPE
+
+    return None
+
+
+def _julgar_pelo_teto(search, listing, analysis, limiar_ok, traseira) -> tuple[bool, str]:
     teto, margem = teto_e_margem(search, listing, analysis)
 
     # Below the ceiling price alone decides, with no median needed.
@@ -228,3 +220,38 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
         return True, MOTIVO_TRASEIRA_BANDA if traseira else MOTIVO_BANDA_OK
 
     return False, (MOTIVO_TRASEIRA_ACIMA if traseira else MOTIVO_ACIMA_DA_BANDA)
+
+
+def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
+    """Return (alert?, reason), so the rule is never duplicated."""
+    if search is None or listing is None or analysis is None:
+        return False, MOTIVO_SEM_DADOS
+
+    # Per-search vetoes come first: below the ceiling, price alone decides later.
+    regras = avaliar(search, listing, analysis)
+    if regras is not None and regras.vetos:
+        return False, MOTIVO_DESCARTADO
+
+    perfil = analysis.profile_key or search.profile_key
+    defeitos = _defeitos_extraidos(analysis)
+    traseira = traseira_trincada(search, listing, analysis)
+
+    # The order matters: the first reason found is the one reported.
+    motivo = _motivo_do_aparelho(search, perfil, listing, defeitos, traseira)
+    if motivo is None and motivo_de_lixo(listing.title, listing.description):
+        motivo = MOTIVO_LIXO
+    motivo = (
+        motivo
+        or _motivo_da_variante(search, perfil, listing, analysis)
+        or _motivo_dos_numeros(search, perfil, listing, analysis, traseira)
+    )
+    if motivo is not None:
+        return False, motivo
+
+    nota = analysis.score if regras is None else regras.nota(analysis.score)
+    limiar_ok = nota is not None and nota >= search.min_score
+
+    if search.teto_eur is None:
+        return (True, MOTIVO_SEM_TETO_ACIMA) if limiar_ok else (False, MOTIVO_SEM_TETO_ABAIXO)
+
+    return _julgar_pelo_teto(search, listing, analysis, limiar_ok, traseira)

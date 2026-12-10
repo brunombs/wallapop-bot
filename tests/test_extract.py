@@ -7,6 +7,7 @@ import pytest
 
 from app.ai.extract import (
     SEM_MOTIVO_DECLARADO,
+    _normalizar_tipos,
     build_extraction_prompt,
     derive,
     extract_batch,
@@ -767,3 +768,24 @@ def test_exclude_total_trava_lote_com_anuncio_novo(sf, cfg):
         st = [a.status for a in s.query(Analysis).order_by(Analysis.id)]
     assert "pending" not in st
     assert pool.calls[-1]["exclude"] == set()
+
+
+@pytest.mark.parametrize("confianca", ["alta", [1, 2], {"v": 1}])
+def test_confianca_ilegivel_vira_zero(sf, confianca):
+    analysis = _deriva(sf, "iphone", _extraido("x", confidence=confianca))
+    assert analysis.confidence == 0.0
+
+
+@pytest.mark.parametrize(
+    ("campo", "bruto", "esperado"),
+    [
+        ("is_target", ["no"], False),
+        ("is_target", {"v": True}, None),
+        ("is_target", [True, False], None),
+        ("defects", "pantalla rota", ["pantalla rota"]),
+        ("confidence", "0,8", 0.8),
+    ],
+)
+def test_normalizacao_de_tipos_do_payload(campo, bruto, esperado):
+    saida = _normalizar_tipos({campo: bruto}, get_profile("iphone"))
+    assert saida[campo] == esperado

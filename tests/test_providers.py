@@ -514,3 +514,30 @@ def test_resposta_sem_json_guarda_o_comeco_do_texto(cfg, sf):
     )
     with pytest.raises(MalformedResponse, match="Aqui esta a analise"):
         pool.complete_json(pool.chain_analyze, "s", "u")
+
+
+@pytest.mark.parametrize(
+    "envelope",
+    [{}, {"candidates": []}, {"candidates": ["texto"]}, {"candidates": [{"content": None}]}],
+)
+def test_envelope_sem_candidato_utilizavel_e_resposta_sem_texto(sf, cfg, envelope):
+    pool = _pool(cfg, sf, [_R(200, envelope)], gemini_analyze_models="m1:2:0")
+    with pytest.raises(MalformedResponse) as erro:
+        pool.complete_json(pool.chain_analyze, "s", "u")
+    assert erro.value.motivo == "sem_texto"
+
+
+@pytest.mark.parametrize(
+    ("regra", "valor", "mensagem"),
+    [
+        ({"type": "object"}, "[1]", "esperado object"),
+        ({"type": "number"}, "true", "esperado number"),
+        ({"type": "integer"}, "1.5", "esperado integer"),
+        ({"type": "string", "enum": ["a"]}, '"b"', "valor fora do enum"),
+    ],
+)
+def test_schema_recusa_valor_errado_dizendo_o_caminho(sf, cfg, regra, valor, mensagem):
+    schema = {"type": "object", "properties": {"v": regra}}
+    pool = _pool(cfg, sf, [_gem(f'{{"v": {valor}}}')], gemini_analyze_models="m1:2:0")
+    with pytest.raises(MalformedResponse, match=rf"\$\.v: {mensagem}"):
+        pool.complete_json(pool.chain_analyze, "s", "u", response_schema=schema)

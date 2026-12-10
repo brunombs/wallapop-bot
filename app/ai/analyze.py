@@ -230,12 +230,8 @@ def _vendedor_liberado(session, listing: Listing, search: Search) -> bool:
     return avalia_vendedor(vendedor, quando)[0] != SUSPEITO
 
 
-def motivo_do_silencio(session, listing: Listing, search: Search, analysis: Analysis) -> str | None:
-    """Why the (listing, search) pair does not alert; None means it can.
-
-    The only source of the reason.
-    Silent "sensor" searches are cut here only; sweeping and scoring still run.
-    """
+def _motivo_do_estado(listing: Listing, search: Search) -> str | None:
+    """Reasons read from the search settings and the listing state."""
     if listing.shipping is not True and search.exige_envio:
         return MOTIVO_SEM_ENVIO
     if not search.notify_enabled:  # sensor search: feeds the median silently
@@ -250,17 +246,11 @@ def motivo_do_silencio(session, listing: Listing, search: Search, analysis: Anal
     if listing.status not in (None, "active"):
         # Rescoring the history visits many listings that are already gone.
         return MOTIVO_SUMIU
-    ok, motivo = explica_alvo(search, listing, analysis)
-    if not ok:
-        return motivo
-    if not _vendedor_liberado(session, listing, search):
-        return MOTIVO_VENDEDOR_SUSPEITO
-    # Ask the router, not `search.chat_id`: an empty chat_id is normal (global
-    # chat, per-search topic). Local import avoids a cycle with app.telegram.
-    from app.telegram import resolve_route
+    return None
 
-    if not resolve_route(session, search)[0]:
-        return MOTIVO_SEM_DESTINO
+
+def _motivo_do_historico(session, listing: Listing, search: Search) -> str | None:
+    """Reasons from notifications the pair already has."""
     pending = session.execute(
         select(Notification.id).where(
             Notification.listing_id == listing.id,
@@ -285,6 +275,29 @@ def motivo_do_silencio(session, listing: Listing, search: Search, analysis: Anal
         if price is not None and abs(price - listing.price) < 0.01:
             return MOTIVO_MESMO_PRECO
     return None
+
+
+def motivo_do_silencio(session, listing: Listing, search: Search, analysis: Analysis) -> str | None:
+    """Why the (listing, search) pair does not alert; None means it can.
+
+    The only source of the reason.
+    Silent "sensor" searches are cut here only; sweeping and scoring still run.
+    """
+    motivo = _motivo_do_estado(listing, search)
+    if motivo is not None:
+        return motivo
+    ok, motivo = explica_alvo(search, listing, analysis)
+    if not ok:
+        return motivo
+    if not _vendedor_liberado(session, listing, search):
+        return MOTIVO_VENDEDOR_SUSPEITO
+    # Ask the router, not `search.chat_id`: an empty chat_id is normal (global
+    # chat, per-search topic). Local import avoids a cycle with app.telegram.
+    from app.telegram import resolve_route
+
+    if not resolve_route(session, search)[0]:
+        return MOTIVO_SEM_DESTINO
+    return _motivo_do_historico(session, listing, search)
 
 
 def _price_drop_action(
@@ -584,9 +597,7 @@ def _lotes(analises: list[Analysis], tamanho: int) -> list[list[str]]:
     return lotes
 
 
-def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar, heartbeat=None) -> None:
-    """Score and notify what the batch just extracted."""
-    ids = sorted(set(ids))
+def _pontuar_cada_um(sf, cfg: Config, ids: list[int], pontuar, heartbeat=None) -> None:
     for analysis_id in ids:
         if heartbeat is not None:
             heartbeat()
@@ -600,6 +611,25 @@ def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar, heartbeat=None)
                 continue
             pontuar(s, cfg, listing, analysis)
             s.commit()
+
+
+def _avisar_buscas(session, listing: Listing, analysis: Analysis, enqueue) -> None:
+    """Alert or record the silence for every search covering the listing."""
+    for search in buscas_vinculadas(session, listing.id):
+        if not _analise_pode_notificar_busca(session, analysis, search):
+            continue
+        motivo = motivo_do_silencio(session, listing, search, analysis)
+        if motivo is None:
+            reason = "new" if analysis.trigger == "sensor_baseline" else analysis.trigger
+            enqueue(session, listing, analysis, reason=reason, search=search)
+        else:
+            registrar_silencio(session, listing, search, analysis, motivo)
+
+
+def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar, heartbeat=None) -> None:
+    """Score and notify what the batch just extracted."""
+    ids = sorted(set(ids))
+    _pontuar_cada_um(sf, cfg, ids, pontuar, heartbeat=heartbeat)
 
     tamanho = max(1, cfg.ai_batch_size)
     for inicio in range(0, len(ids), tamanho):
@@ -621,17 +651,7 @@ def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar, heartbeat=None)
                 listing = s.get(Listing, analysis.listing_id)
                 if listing is None:
                     continue
-                for search in buscas_vinculadas(s, listing.id):
-                    if not _analise_pode_notificar_busca(s, analysis, search):
-                        continue
-                    motivo = motivo_do_silencio(s, listing, search, analysis)
-                    if motivo is None:
-                        reason = (
-                            "new" if analysis.trigger == "sensor_baseline" else analysis.trigger
-                        )
-                        enqueue(s, listing, analysis, reason=reason, search=search)
-                    else:
-                        registrar_silencio(s, listing, search, analysis, motivo)
+                _avisar_buscas(s, listing, analysis, enqueue)
             s.commit()
 
 

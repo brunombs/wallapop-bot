@@ -265,6 +265,22 @@ def _para_inteiro(valor):
 _ESCALARES = {"boolean": _para_bool, "number": _para_numero, "integer": _para_inteiro}
 
 
+def _coagir(valor, tipo):
+    """`valor` in the schema type; the same object when nothing had to change."""
+    if tipo == "array":
+        return valor if isinstance(valor, list) else [valor]
+    if isinstance(valor, (list, tuple)):
+        unico = len(valor) == 1 and not isinstance(valor[0], (list, tuple, dict))
+        valor = valor[0] if unico else None
+    elif isinstance(valor, dict):
+        valor = None
+    # Applied after unwrapping, so `["no"]` is handled too.
+    coator = _ESCALARES.get(tipo)
+    if coator is None or valor is None:
+        return valor
+    return coator(valor)
+
+
 def _normalizar_tipos(data: dict, profile: ProductProfile) -> dict:
     """Coerce the LLM payload to the schema types, or drop the field.
 
@@ -279,31 +295,10 @@ def _normalizar_tipos(data: dict, profile: ProductProfile) -> dict:
     for campo, regra in {**_COMMON_FIELDS, **profile.extra_fields}.items():
         if not isinstance(regra, dict) or out.get(campo) is None:
             continue
-        valor = out[campo]
-        if regra.get("type") == "array":
-            if not isinstance(valor, list):
-                out[campo] = [valor]
-                ajustados.append(campo)
-            continue
-        if isinstance(valor, (list, tuple)):
-            itens = list(valor)
-            out[campo] = (
-                itens[0]
-                if len(itens) == 1 and not isinstance(itens[0], (list, tuple, dict))
-                else None
-            )
+        corrigido = _coagir(out[campo], regra.get("type"))
+        if corrigido is not out[campo]:
+            out[campo] = corrigido
             ajustados.append(campo)
-        elif isinstance(valor, dict):
-            out[campo] = None
-            ajustados.append(campo)
-        # Applied after unwrapping, so `["no"]` is handled too.
-        coator = _ESCALARES.get(regra.get("type"))
-        if coator is not None and out[campo] is not None:
-            corrigido = coator(out[campo])
-            if corrigido is not out[campo]:
-                out[campo] = corrigido
-                if campo not in ajustados:
-                    ajustados.append(campo)
     if ajustados:
         logger.warning(
             "Payload do LLM fora do tipo declarado em %s, normalizado", ", ".join(ajustados)
@@ -374,31 +369,20 @@ def _refusal_reason(data: dict, profile: ProductProfile) -> str:
     return SEM_MOTIVO_DECLARADO
 
 
-def derive(listing: Listing, analysis: Analysis, profile: ProductProfile) -> None:
-    """Recompute derived columns from the raw payload. Deterministic, no LLM."""
-    data = _normalizar_tipos(payload(analysis), profile)
-    if not analysis.is_product:
-        analysis.variant_key = None
-        analysis.fallback_key = None
-        # A refusal means no key, no score and no alert, so record why.
-        _guardar(analysis, {**data, "refused_reason": _refusal_reason(data, profile)})
-        return
-
-    if profile.corroborate is not None:
-        effective, evidence = profile.corroborate(data, _strong_text(listing), _weak_text(listing))
-    else:
-        effective, evidence = dict(data), {}
-
+def _flags_do_texto(listing: Listing, data: dict, profile: ProductProfile) -> list[str]:
     # Text regexes see what the prompt misses (the cut middle of a long
     # description); the LLM catches phrasing regexes miss. Deduplicated.
-    flags: list[str] = []
-    if profile.text_flags is not None:
-        flags = profile.text_flags(_strong_text(listing))
-        for d in data.get("defects") or []:
-            for f in profile.text_flags(str(d).lower()):
-                if f not in flags:
-                    flags.append(f)
+    if profile.text_flags is None:
+        return []
+    flags = profile.text_flags(_strong_text(listing))
+    for d in data.get("defects") or []:
+        for f in profile.text_flags(str(d).lower()):
+            if f not in flags:
+                flags.append(f)
+    return flags
 
+
+def _condicao_final(listing: Listing, data: dict, profile: ProductProfile, flags: list[str]) -> str:
     condition = _reconciled_condition(data, profile)
     # Grave flags found in the text also downgrade. The flag name becomes a
     # phrase so the profile's single grave-defect regex decides.
@@ -417,16 +401,37 @@ def derive(listing: Listing, analysis: Analysis, profile: ProductProfile) -> Non
         and (flags or data.get("defects"))
     ):
         condition = "defeito_leve"
-    analysis.condition = condition
+    return condition
 
+
+def _confianca(data: dict, evidence: dict) -> float:
+    """LLM confidence clamped to 0..1 and capped by the profile's evidence."""
     try:
         conf = max(0.0, min(1.0, float(data.get("confidence") or 0.0)))
     except (ValueError, TypeError):
         conf = 0.0
     cap = evidence.get("confidence_cap")
-    if cap is not None:
-        conf = min(conf, cap)
-    analysis.confidence = conf
+    return conf if cap is None else min(conf, cap)
+
+
+def derive(listing: Listing, analysis: Analysis, profile: ProductProfile) -> None:
+    """Recompute derived columns from the raw payload. Deterministic, no LLM."""
+    data = _normalizar_tipos(payload(analysis), profile)
+    if not analysis.is_product:
+        analysis.variant_key = None
+        analysis.fallback_key = None
+        # A refusal means no key, no score and no alert, so record why.
+        _guardar(analysis, {**data, "refused_reason": _refusal_reason(data, profile)})
+        return
+
+    if profile.corroborate is not None:
+        effective, evidence = profile.corroborate(data, _strong_text(listing), _weak_text(listing))
+    else:
+        effective, evidence = dict(data), {}
+
+    flags = _flags_do_texto(listing, data, profile)
+    analysis.condition = _condicao_final(listing, data, profile, flags)
+    analysis.confidence = _confianca(data, evidence)
 
     variant, fallback, assumed = profile.build_keys(effective)
     analysis.variant_key = variant
@@ -558,6 +563,97 @@ def _extrair(
             return feitos
 
 
+def _pedir_extracao(
+    session: Session,
+    pool,
+    profile: ProductProfile,
+    listings: list[Listing],
+    analises: dict[str, Analysis],
+) -> tuple:
+    """Call the LLM for one batch; return (raw results, model)."""
+    chaves = chaves_conhecidas(session, profile.key) if profile.afirma_chaves_conhecidas else ()
+    prompt = build_extraction_prompt(profile, listings, chaves)
+    # A retry skips the model that just failed.
+    exclude = {a.last_provider for a in analises.values() if a.last_provider}
+    pedido = dict(
+        response_schema=extraction_schema(profile),
+        rotulo=profile.key,
+        anuncios=len(listings),
+        max_saida=_SAIDA_FIXA + _SAIDA_POR_ANUNCIO * len(listings),
+    )
+    try:
+        return pool.complete_json(
+            pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=exclude, **pedido
+        )
+    except AllProvidersExhausted:
+        if not exclude:
+            raise
+        # The exclusions may cover the whole chain; retrying a failed
+        # model beats rebuilding the same batch forever.
+        logger.info("exclude cobriu os modelos vivos; repetindo sem exclude")
+        return pool.complete_json(
+            pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=frozenset(), **pedido
+        )
+
+
+def _devolver_recusa_negada(
+    listing: Listing, analysis: Analysis, profile: ProductProfile, data: dict
+) -> bool:
+    """Requeue a refusal that denies a catalog spec; True if requeued."""
+    # Catalog-contradicting refusals tend to hit whole batches; requeue a
+    # limited number of times.
+    negado = profile.denied_spec(data)
+    if not negado:
+        return False
+    if analysis.attempts < 2:
+        analysis.attempts += 1
+        analysis.status = "pending"
+        logger.warning(
+            "IA negou %s, que esta no catalogo, ao recusar o anuncio "
+            "%s (tentativa %d), devolvido a fila",
+            negado,
+            listing.id,
+            analysis.attempts,
+        )
+        return True
+    logger.error("IA insistiu em negar %s no anuncio %s; recusa mantida", negado, listing.id)
+    return False
+
+
+def _gravar_resultado(
+    session: Session,
+    listing: Listing,
+    analysis: Analysis,
+    profile: ProductProfile,
+    data: dict | None,
+    model: str,
+) -> bool:
+    """Apply one listing's answer; False if it did not leave with a result."""
+    analysis.last_provider = model
+    if data is None:
+        _conta_tentativa(analysis, "omitido pelo modelo no lote")
+        logger.warning(
+            "LLM omitiu o anuncio %s (tentativa %d/%d)",
+            listing.id,
+            analysis.attempts,
+            MAX_ATTEMPTS,
+        )
+        return False
+    try:
+        if _devolver_recusa_negada(listing, analysis, profile, data):
+            return False
+        _apply_extraction(listing, analysis, profile, data, model)
+    except Exception:  # noqa: BLE001
+        # One bad payload must not sink the paid batch.
+        logger.exception("Derivacao do anuncio %s quebrou; o resto do lote segue", listing.id)
+        # Discard this row's half-written state only.
+        session.expire(analysis)
+        _conta_tentativa(analysis, "derivacao quebrou")
+        return False
+    analysis.status = "done" if analysis.is_product else "skipped"
+    return True
+
+
 def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
     with sf() as s:
         vivos = [lst for lst in (s.get(Listing, i) for i in ids) if lst is not None]
@@ -566,29 +662,7 @@ def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
         if not vivos:
             return 0
         profile = get_profile(analises[vivos[0].id].profile_key)
-        chaves = chaves_conhecidas(s, profile.key) if profile.afirma_chaves_conhecidas else ()
-        prompt = build_extraction_prompt(profile, vivos, chaves)
-        # A retry skips the model that just failed.
-        exclude = {a.last_provider for a in analises.values() if a.last_provider}
-        pedido = dict(
-            response_schema=extraction_schema(profile),
-            rotulo=profile.key,
-            anuncios=len(vivos),
-            max_saida=_SAIDA_FIXA + _SAIDA_POR_ANUNCIO * len(vivos),
-        )
-        try:
-            results, model = pool.complete_json(
-                pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=exclude, **pedido
-            )
-        except AllProvidersExhausted:
-            if not exclude:
-                raise
-            # The exclusions may cover the whole chain; retrying a failed
-            # model beats rebuilding the same batch forever.
-            logger.info("exclude cobriu os modelos vivos; repetindo sem exclude")
-            results, model = pool.complete_json(
-                pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=frozenset(), **pedido
-            )
+        results, model = _pedir_extracao(s, pool, profile, vivos, analises)
 
         if isinstance(results, dict):
             results = [results]
@@ -599,47 +673,7 @@ def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
             if heartbeat is not None:
                 heartbeat()
             analysis = analises[listing.id]
-            analysis.last_provider = model
-            data = by_id.get(listing.id)
-            if data is None:
-                _conta_tentativa(analysis, "omitido pelo modelo no lote")
-                logger.warning(
-                    "LLM omitiu o anuncio %s (tentativa %d/%d)",
-                    listing.id,
-                    analysis.attempts,
-                    MAX_ATTEMPTS,
-                )
-                continue
-            try:
-                # Catalog-contradicting refusals tend to hit whole batches;
-                # requeue a limited number of times.
-                negado = profile.denied_spec(data)
-                if negado and analysis.attempts < 2:
-                    analysis.attempts += 1
-                    analysis.status = "pending"
-                    logger.warning(
-                        "IA negou %s, que esta no catalogo, ao recusar o anuncio "
-                        "%s (tentativa %d), devolvido a fila",
-                        negado,
-                        listing.id,
-                        analysis.attempts,
-                    )
-                    continue
-                if negado:
-                    logger.error(
-                        "IA insistiu em negar %s no anuncio %s; recusa mantida", negado, listing.id
-                    )
-                _apply_extraction(listing, analysis, profile, data, model)
-            except Exception:  # noqa: BLE001
-                # One bad payload must not sink the paid batch.
-                logger.exception(
-                    "Derivacao do anuncio %s quebrou; o resto do lote segue", listing.id
-                )
-                # Discard this row's half-written state only.
-                s.expire(analysis)
-                _conta_tentativa(analysis, "derivacao quebrou")
-                continue
-            analysis.status = "done" if analysis.is_product else "skipped"
-            feitos += 1
+            if _gravar_resultado(s, listing, analysis, profile, by_id.get(listing.id), model):
+                feitos += 1
         s.commit()
         return feitos
