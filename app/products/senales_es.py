@@ -1,79 +1,38 @@
-"""Sinais de desvalorização dos perfis Apple do Wallapop, em ESPANHOL.
-
-Uma fonte só. As regexes de iCloud, IMEI, "no enciende", mojado, piezas,
-réplica, "solo caja" e "solo cambio" são IDÊNTICAS em todo perfil Apple (é o
-mesmo vendedor espanhol escrevendo sobre iPhone, iPad, Watch ou Ray-Ban), e
-copiá-las de perfil em perfil garante o pior desfecho possível: alguém melhora
-a regex do iCloud num arquivo, o histórico daquele produto é repontuado de
-graça no rescore seguinte, e os outros três continuam com a versão velha sem
-que nada acuse a diferença.
-
-O que MUDA por perfil, e por isso não mora aqui:
-
-- QUAIS sinais valem. Face ID não existe na maioria dos iPads, e a traseira de
-  um iPad é alumínio (amassa, não racha): as duas flags simplesmente não são
-  produzidas por aquele perfil.
-- QUANTO cada um pesa. Num iPad a tela é cara, então `pantalla_rota` (-10) dói
-  MAIS que `pantalla_cambiada` (-8); num iPhone é o contrário, porque lá a
-  troca de tela é barata e o aparelho trincado é justamente o que se compra
-  para revender.
-
-Por isso a interface é `construir_text_flags(nomes)`: cada perfil escolhe o seu
-subconjunto e guarda a própria tabela de pesos.
-
-A trilha inteira roda sobre título mais descrição COMPLETA, e é aí que ela ganha
-do prompt: a IA só enxerga os primeiros 700 caracteres, e o "ojo: no enciende"
-costuma estar depois disso. Sendo código puro, ela ainda roda de novo em cada
-rescore de graça (ADR 0001 da OLX).
-"""
+"""Spanish value signals shared by the Apple profiles, so a fix reaches all of them."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
 
-# "nunca se ha mojado" / "nunca se a mojado" e elogio (10/12/2026). Lookbehinds
-# so colados, para nao apagar "no enciende, se mojo".
+# "nunca se ha mojado" is praise. Only adjacent lookbehinds, so that
+# "no enciende, se mojo" still matches.
 _NUNCA = (
     r"(?<!nunca\sse\sa\s)(?<!nunca\sse\sha\s)(?<!nunca\sha\s)"
     r"(?<!jam[áa]s\sse\sha\s)(?<!jam[áa]s\sha\s)"
 )
-# "nunca se mojo" (sem "ha") continua sinal: test_watch fixa essa escolha.
-# "la linterna, que no enciende" e a lanterna, nao o aparelho (10/12/2026).
+# "nunca se mojo" (no "ha") still counts, as test_watch expects.
+# "la linterna no enciende" is about the flashlight.
 _NAO_LINTERNA = (
     r"(?<!linterna\s)(?<!linterna,\s)(?<!linterna\sque\s)"
     r"(?<!linterna,\sque\s)(?<!flash\s)(?<!flash\sque\s)"
 )
 
-# O que ZERA um produto Apple (score 0, fora da base de referência). Lista curta
-# e deliberada: tudo o mais vira DESCONTO, porque na revenda o defeito
-# recuperável é oportunidade, não descarte. Tela trincada NÃO entra: é
-# justamente o anúncio que se compra abaixo do mercado.
-#
-# Vale para iPhone e iPad como está. O MacBook tem régua própria (lá a tela
-# trincada condena) e por isso não importa esta.
+# Defects that zero an Apple product. Short list: anything recoverable is only a
+# discount, a cracked screen included. MacBook has its own rule.
 GRAVE_RX = re.compile(
     r"icloud|cuenta\s*(de\s*)?apple|(?<!sin )bloqueo\s*de\s*activaci[óo]n|activaci[óo]n\s*bloquead"
     r"|no\s*tengo\s*la\s*(cuenta|contrase[ñn]a)"
-    # `\brobad`: "comprobado"/"probado" nao sao robo. `reportad` solto pegava
-    # "bloqueado y reportado" de aviso de golpe; so vale ligado ao aparelho.
+    # `\brobad` skips "comprobado". Bare `reportad` matched anti-scam warnings, so
+    # it must refer to the device.
     r"|imei\s*(bloquead|reportad|sucio)"
     r"|(?:imei|m[óo]vil|tel[ée]fono|iphone|equipo)\s+(?:est[áa]\s+|fue\s+|ha\s+sido\s+)?reportad[oa]"
     r"|denunciad"
     r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|\brobad|sustra[íi]d"
     rf"|{_NAO_LINTERNA}no\s*(enciende|arranca|da\s*imagen)"
     r"|para\s*piezas|solo\s*piezas|despiece"
-    # NÚMERO e ACENTO não mudam a classe do defeito, e esta linha é a
-    # calibração que a T1.10 deferiu, fechada na T1.11 com o Ray-Ban Meta como
-    # gatilho (primeiro produto de nome plural do repositório: "las gafas se
-    # mojaron", "se cayeron al agua").
-    #
-    # O gap era duplo e assimétrico. Aqui só existia `mojad`, que pega "mojado"
-    # e "mojada" e não pega verbo nenhum: "se mojó", "se mojo" (sem acento, a
-    # grafia que a T1.10 registrou) e "se mojaron" passavam batido. A entrada
-    # `mojado` da tabela de flags, logo abaixo, sempre teve o singular, então a
-    # MESMA frase produzia flag de desconto de um lado e não zerava do outro,
-    # conforme o número e o acento com que o vendedor escreveu.
+    # Cover plural and unaccented verbs ("se mojo", "se mojaron"), in line with the
+    # `mojado` flag below.
     rf"|{_NUNCA}(?:mojad|se\s*moj(?:[óo]|aron))|oxidad|da[ñn]o\s*por\s*agua"
     r"|se\s*cay(?:[óo]|eron)\s*al\s*agua"
     r"|r[ée]plica|clon|copia\s*exacta|\b1:1\b"
@@ -81,27 +40,16 @@ GRAVE_RX = re.compile(
     r"|solo\s*cambio|permuto\s*solo"
 )
 
-# Palavras que INVERTEM o sentido do sinal quando aparecem logo antes dele.
-# "Pantalla nunca cambiada" é argumento de venda, e lê-la como defeito
-# derrubaria justamente o anúncio bom.
+# A negation right before a signal flips it: "pantalla nunca cambiada".
 NEGACAO_RX = re.compile(r"\b(no|nunca|sin|jam[áa]s|cero)\b")
-# "ni" so colado ao sinal ("ni pantalla rota", 10/12/2026): solto na janela de
-# 25 caracteres ele apagava "ni cargador original. Salud de bateria al 78%".
+# "ni" only when adjacent; anywhere in the window it would erase unrelated
+# signals.
 NI_COLADO_RX = re.compile(r"\bni\s+(?:(?:la|el|una|un)\s+)?(?:pantalla\s+)?$")
-# Janela, em caracteres, para a negação valer sobre o sinal. Sem limite, uma
-# negação no começo do anúncio apagaria um defeito declarado três linhas depois.
+# How many characters back a negation still applies.
 JANELA_NEGACAO = 25
 
-# nome da flag -> ((padrão, aplica_guarda_de_negação), ...).
-#
-# A guarda NÃO se aplica quando o defeito É a negação: "sin face id" quer dizer
-# que ele não funciona, e "no enciende" idem. Aplicá-la ali apagaria exatamente
-# o sinal que se quer pegar.
-#
-# Uma flag pode ter MAIS DE UM padrão (ver `pantalla_cambiada`), com guardas
-# diferentes; ela entra uma vez só, senão o peso sairia em dobro.
-#
-# A ordem é a de leitura no painel e é estável de propósito.
+# flag -> ((pattern, apply_negation_guard), ...), in display order.
+# No guard when the defect is the negation itself ("sin face id").
 SINAIS: dict[str, tuple[tuple[re.Pattern[str], bool], ...]] = {
     "icloud_bloqueado": (
         (
@@ -112,7 +60,7 @@ SINAIS: dict[str, tuple[tuple[re.Pattern[str], bool], ...]] = {
             ),
             False,
         ),
-        # "sin bloqueo de activacion" e argumento de venda: aqui com guarda.
+        # "sin bloqueo de activacion" is a selling point, so guarded.
         (re.compile(r"bloqueo\s*de\s*activaci[óo]n"), True),
     ),
     "imei_bloqueado": (
@@ -137,19 +85,7 @@ SINAIS: dict[str, tuple[tuple[re.Pattern[str], bool], ...]] = {
     ),
     "piezas": ((re.compile(r"(para|solo)\s*piezas|despiece"), False),),
     "mojado": (
-        # O plural ("se mojaron", "se cayeron al agua") entrou com o Ray-Ban
-        # Meta, o primeiro produto de nome plural: é como o vendedor escreve
-        # sobre um par de gafas, e sem ele o sinal não disparava. O singular já
-        # estava aqui, e é por isso que a calibração desta tarefa foi no
-        # `GRAVE_RX` (ver o comentário lá): as duas listas precisam concordar,
-        # senão a mesma frase desconta de um lado e não zera do outro.
-        #
-        # A guarda de negação continua DESLIGADA, como em toda a entrada desde
-        # sempre, e não é esquecimento: aqui ela erraria para o lado caro.
-        # "No enciende, se mojó" tem uma negação a menos de 25 caracteres do
-        # sinal e teria o dano por água apagado justamente no anúncio que mais
-        # o declara. Ligá-la seria recalibrar a TABELA, com efeito nos quatro
-        # perfis, e não é o que esta tarefa faz.
+        # No negation guard: it would erase water damage in "No enciende, se mojó".
         (
             re.compile(
                 _NUNCA + r"(?:se\s*moj(?:[óo]|aron)|mojad)"
@@ -176,9 +112,7 @@ SINAIS: dict[str, tuple[tuple[re.Pattern[str], bool], ...]] = {
             ),
             True,
         ),
-        # Segundo padrão da MESMA flag, sem guarda: aqui o defeito É a negação.
-        # "sin true tone" é o sintoma clássico de tela não original, e a guarda
-        # o apagaria. Já "true tone" sozinho é argumento de venda e não conta.
+        # No guard: missing True Tone is the symptom of a non-original screen.
         (re.compile(r"(sin|no\s*tiene|no\s*funciona\s*el)\s*true\s*tone"), False),
     ),
     "pantalla_rota": (
@@ -194,8 +128,7 @@ SINAIS: dict[str, tuple[tuple[re.Pattern[str], bool], ...]] = {
         (
             re.compile(
                 r"(cristal\s*)?traser[oa]\s*(rot|rajad|agrietad)|tapa\s*(rot|rajad|agrietad)"
-                # "la parte de atras que el cristal lo tiene algo agrietado"
-                # (10/12/2026): lado dito por extenso, sem a palavra "trasera"
+                # the back described in words, without "trasera"
                 r"|parte\s*(?:de\s*)?(?:atr[áa]s|detr[áa]s)"
                 r"(?:(?!pantalla|\bpero\b|\baunque\b)[^.\n]){0,40}?(?:rot[oa]|rajad|agrietad)"
             ),
@@ -212,14 +145,8 @@ SINAIS: dict[str, tuple[tuple[re.Pattern[str], bool], ...]] = {
         ),
     ),
     "bateria_cambiada": ((re.compile(r"bater[íi]a\s*(cambiad|no\s*original|gen[ée]ric)"), True),),
-    # Bateria GASTA, que é outra coisa da trocada: nasceu no perfil do Watch,
-    # como sinal próprio dele, e MUDOU para cá quando o Ray-Ban Meta passou a
-    # precisar dela. É a regra deste módulo em ação (o sinal muda de casa em vez
-    # de ser copiado), e o que a torna barata é o rescore: melhorar a regex aqui
-    # repontua o histórico dos dois produtos de uma vez.
-    #
-    # Fica de fora do iPhone de propósito: lá existe `battery_health_pct`, um
-    # número, e ele é melhor que qualquer regex.
+    # Worn battery, not a replaced one. iPhone does not use it: it has
+    # `battery_health_pct`.
     "bateria_degradada": (
         (
             re.compile(
@@ -239,18 +166,14 @@ SINAIS: dict[str, tuple[tuple[re.Pattern[str], bool], ...]] = {
     ),
 }
 
-# Trinco sem lado declarado. Vale como o PIOR lado disponível no perfil e só
-# quando nenhum lado foi citado: descontar demais custa um alerta a menos,
-# descontar de menos custa um alerta errado, e o segundo é o caro.
+# Crack with no side given: counts as the worst side, since a wrong alert costs
+# more than a missed one.
 TRINCO_GENERICO_RX = re.compile(r"\brot[oa]s?\b|\brajad[oa]\b|\bagrietad[oa]\b")
-# Os lados possíveis, do pior para o menos grave. O trinco genérico cai no
-# primeiro que o perfil produzir (num iPad só existe `pantalla_rota`, então a
-# traseira amassada de quem escreveu "roto" também desce para a tela, que é o
-# pior caso).
+# Worst first; a generic crack lands on the first one the profile produces.
 LADOS_DO_TRINCO = ("pantalla_rota", "trasera_rota")
 
 
-# "el cristal de una camara un poco roto": e a lente, nao a tela (10/12/2026).
+# Cracked camera lens glass, not the screen.
 _VIDRO_DE_CAMERA = re.compile(
     r"(?:cristal|vidrio)\s+(?:de\s+)?(?:la\s+|una\s+|las\s+|el\s+)?"
     r"(?:c[áa]maras?|lentes?|objetivos?)\b[^.\n]{0,25}?(?:rot[oa]|rajad|agrietad)"
@@ -258,7 +181,7 @@ _VIDRO_DE_CAMERA = re.compile(
 
 
 def afirmado(rx: re.Pattern[str], texto: str, guarda: bool) -> bool:
-    """O sinal aparece no texto SEM uma negação logo antes."""
+    """The signal appears without a negation right before it."""
     for m in rx.finditer(texto):
         if not guarda:
             return True
@@ -271,18 +194,12 @@ def afirmado(rx: re.Pattern[str], texto: str, guarda: bool) -> bool:
 
 
 def construir_text_flags(nomes: Sequence[str]) -> Callable[[str], list[str]]:
-    """Devolve o `text_flags` de um perfil, com o subconjunto de sinais dele.
-
-    Nome que não existe na tabela quebra AQUI, no import do perfil, e é de
-    propósito: um erro de digitação num nome de flag produziria um sinal que
-    nunca dispara e um peso que nunca desconta, em silêncio, para sempre.
-    """
+    """A profile's `text_flags`. Unknown names fail at import, so typos surface."""
     desconhecidos = [n for n in nomes if n not in SINAIS]
     if desconhecidos:
         raise KeyError(f"sinais inexistentes em senales_es: {desconhecidos}")
     escolhidos = set(nomes)
-    # A ordem é a da TABELA, não a do perfil: assim dois perfis com o mesmo
-    # sinal o listam na mesma posição.
+    # Table order, so every profile lists flags the same way.
     tabela = tuple((nome, SINAIS[nome]) for nome in SINAIS if nome in escolhidos)
     lados = tuple(lado for lado in LADOS_DO_TRINCO if lado in escolhidos)
 

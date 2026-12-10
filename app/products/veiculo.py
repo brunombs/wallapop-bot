@@ -1,13 +1,4 @@
-"""Perfil de produto: veiculo (carro ou moto completos).
-
-Nasceu como linha de `custom_profiles` (03/09/2026) e virou codigo quando
-passou a precisar de comportamento proprio: campos de fatos para a IA, descricao
-mais longa no prompt e regua de defeito propria. A chave, o prefixo e o
-vocabulario sao os mesmos, entao o acervo e a mediana continuam.
-
-O perfil so diz o que o anuncio AFIRMA. O que vale ponto ou descarta e gosto do
-dono e mora em `app/preferencias.py`, ligado por busca.
-"""
+"""Vehicle profile. What scores or discards is set per search (`app/preferencias.py`)."""
 
 from __future__ import annotations
 
@@ -102,15 +93,15 @@ _MOTOR = Motor(
     acompanha=frozenset({*g._ACOMPANHA, *_ACOMPANHA}),
 )
 
-# Mais estreita que a do generico: "no funciona el aire" nao condena um carro.
+# Narrower than the generic one: a broken AC does not condemn a car.
 _GRAVE_RX = re.compile(
     r"motor\s*(averiad|rot|gripad|fundid|bloquead|reventad|clavad|muert)|no\s*arranca|gripad[oa]"
     r"|para\s*piezas|solo\s*piezas|despiece|siniestro\s*total"
     r"|solo\s*cambio|permuto\s*solo"
 )
 
-# "garantia" e "factura" aparecem na maioria dos anuncios de loja: como bonus
-# generico sao ruido, e a factura ja pontua pelas regras da busca.
+# "garantia" and "factura" show up in most dealer listings, so as a generic
+# bonus they are noise; search rules already score the invoice.
 _SEM_PESO = "precintado_o_garantia"
 
 
@@ -182,7 +173,7 @@ PROFILE = ProductProfile(
     score_penalty=_score_penalty,
     afirma_chaves_conhecidas=True,
     spec_props=g.PROFILE.spec_props,
-    # Carro completo nao existe abaixo disso: o que aparece e peca ou parcela.
+    # A complete car does not cost less; cheaper listings are parts or instalments.
     ref_price_floor_eur=2000,
     limite_descricao=2500,
     example_url=(
