@@ -19,6 +19,7 @@ CONDENA um MacBook (troca cara), ao contrario do iPhone, onde e oportunidade
 Os catalogos, regexes e pesos abaixo vem do brief da tarefa (T1.8) e estao
 preservados como foram escritos, porque eles sao a fonte.
 """
+
 from __future__ import annotations
 
 import re
@@ -28,19 +29,29 @@ from app.products.canon import para_inteiro as _to_int
 
 # --- Catalogo (dados da OLX com o M-series intacto; Intel fora) --------------
 
-FAMILIES = {"air", "pro", "macbook", "neo"}   # "macbook" = 12" ou nao identificado
+FAMILIES = {"air", "pro", "macbook", "neo"}  # "macbook" = 12" ou nao identificado
 
 # Chips Apple Silicon aceitos nominalmente. Deixou de ser so M-series com o
 # MacBook Neo (marco/2026), primeiro Mac a usar um chip da linha A do iPhone.
 # O M1 Ultra NAO esta aqui de proposito: Ultra e chip de Mac Studio/Mac Pro e
 # nunca foi vendido em notebook nenhum.
 APPLE_CHIPS = {
-    "m1", "m1_pro", "m1_max",
-    "m2", "m2_pro", "m2_max",
-    "m3", "m3_pro", "m3_max",
-    "m4", "m4_pro", "m4_max",
-    "m5", "m5_pro", "m5_max",
-    "a18_pro",                                # MacBook Neo (2026)
+    "m1",
+    "m1_pro",
+    "m1_max",
+    "m2",
+    "m2_pro",
+    "m2_max",
+    "m3",
+    "m3_pro",
+    "m3_max",
+    "m4",
+    "m4_pro",
+    "m4_max",
+    "m5",
+    "m5_pro",
+    "m5_max",
+    "a18_pro",  # MacBook Neo (2026)
 }
 
 # Grafias que caem num chip canonico. "a18" sozinho so pode ser o Neo (a Apple
@@ -52,11 +63,21 @@ _CHIP_ALIASES = {"a18": "a18_pro", "a18pro": "a18_pro"}
 # Ano de lancamento por chip: o chip JA define a geracao, entao o ano e
 # deterministico (nao depende do vendedor informar).
 CHIP_YEAR = {
-    "m1": 2020, "m1_pro": 2021, "m1_max": 2021,
-    "m2": 2022, "m2_pro": 2023, "m2_max": 2023,
-    "m3": 2023, "m3_pro": 2023, "m3_max": 2023,
-    "m4": 2024, "m4_pro": 2024, "m4_max": 2024,
-    "m5": 2025, "m5_pro": 2026, "m5_max": 2026,
+    "m1": 2020,
+    "m1_pro": 2021,
+    "m1_max": 2021,
+    "m2": 2022,
+    "m2_pro": 2023,
+    "m2_max": 2023,
+    "m3": 2023,
+    "m3_pro": 2023,
+    "m3_max": 2023,
+    "m4": 2024,
+    "m4_pro": 2024,
+    "m4_max": 2024,
+    "m5": 2025,
+    "m5_pro": 2026,
+    "m5_max": 2026,
     "a18_pro": 2026,
 }
 
@@ -66,23 +87,23 @@ CHIP_YEAR = {
 # air_m1_8_128. Chip ausente daqui nao e validado (e o caso dos chips futuros):
 # ausencia e permissiva de proposito, recusar anuncio legitimo e pior do que
 # aceitar um raro.
-CHIP_CONFIGS = {   # RAM (GB), SSD (GB) que a Apple REALMENTE vendeu (tabela da OLX)
-    "m1":      ({8, 16},               {256, 512, 1024, 2048}),
-    "m1_pro":  ({16, 32},              {512, 1024, 2048, 4096, 8192}),
-    "m1_max":  ({32, 64},              {512, 1024, 2048, 4096, 8192}),
-    "m2":      ({8, 16, 24},           {256, 512, 1024, 2048}),
-    "m2_pro":  ({16, 32},              {512, 1024, 2048, 4096, 8192}),
-    "m2_max":  ({32, 64, 96},          {1024, 2048, 4096, 8192}),
-    "m3":      ({8, 16, 24},           {256, 512, 1024, 2048}),
-    "m3_pro":  ({18, 36},              {512, 1024, 2048, 4096}),
-    "m3_max":  ({36, 48, 64, 96, 128}, {512, 1024, 2048, 4096, 8192}),
-    "m4":      ({16, 24, 32},          {256, 512, 1024, 2048}),
-    "m4_pro":  ({24, 48},              {512, 1024, 2048, 4096}),
-    "m4_max":  ({36, 48, 64, 128},     {1024, 2048, 4096, 8192}),
-    "m5":      ({16, 24, 32},          {512, 1024, 2048, 4096}),
-    "m5_pro":  ({24, 48, 64},          {1024, 2048, 4096}),
-    "m5_max":  ({36, 48, 64, 128},     {2048, 4096, 8192}),
-    "a18_pro": ({8},                   {256, 512}),
+CHIP_CONFIGS = {  # RAM (GB), SSD (GB) que a Apple REALMENTE vendeu (tabela da OLX)
+    "m1": ({8, 16}, {256, 512, 1024, 2048}),
+    "m1_pro": ({16, 32}, {512, 1024, 2048, 4096, 8192}),
+    "m1_max": ({32, 64}, {512, 1024, 2048, 4096, 8192}),
+    "m2": ({8, 16, 24}, {256, 512, 1024, 2048}),
+    "m2_pro": ({16, 32}, {512, 1024, 2048, 4096, 8192}),
+    "m2_max": ({32, 64, 96}, {1024, 2048, 4096, 8192}),
+    "m3": ({8, 16, 24}, {256, 512, 1024, 2048}),
+    "m3_pro": ({18, 36}, {512, 1024, 2048, 4096}),
+    "m3_max": ({36, 48, 64, 96, 128}, {512, 1024, 2048, 4096, 8192}),
+    "m4": ({16, 24, 32}, {256, 512, 1024, 2048}),
+    "m4_pro": ({24, 48}, {512, 1024, 2048, 4096}),
+    "m4_max": ({36, 48, 64, 128}, {1024, 2048, 4096, 8192}),
+    "m5": ({16, 24, 32}, {512, 1024, 2048, 4096}),
+    "m5_pro": ({24, 48, 64}, {1024, 2048, 4096}),
+    "m5_max": ({36, 48, 64, 128}, {2048, 4096, 8192}),
+    "a18_pro": ({8}, {256, 512}),
 }
 
 # Configuracao base (RAM GB, SSD GB) por chip, usada quando o anuncio nao
@@ -91,12 +112,21 @@ CHIP_CONFIGS = {   # RAM (GB), SSD (GB) que a Apple REALMENTE vendeu (tabela da 
 # inteira (o m5_pro da OLX nasceu com 512 GB por analogia com o m4_pro, e 21
 # anuncios formaram a mediana de um produto que a Apple vende a partir de 1 TB).
 _BASE_CONFIG = {
-    "m1": (8, 256), "m2": (8, 256), "m3": (8, 256),
-    "m4": (16, 256), "m5": (16, 512),
-    "m1_pro": (16, 512), "m2_pro": (16, 512), "m3_pro": (18, 512),
-    "m4_pro": (24, 512), "m5_pro": (24, 1024),
-    "m1_max": (32, 512), "m2_max": (32, 1024), "m3_max": (36, 1024),
-    "m4_max": (36, 1024), "m5_max": (36, 2048),
+    "m1": (8, 256),
+    "m2": (8, 256),
+    "m3": (8, 256),
+    "m4": (16, 256),
+    "m5": (16, 512),
+    "m1_pro": (16, 512),
+    "m2_pro": (16, 512),
+    "m3_pro": (18, 512),
+    "m4_pro": (24, 512),
+    "m5_pro": (24, 1024),
+    "m1_max": (32, 512),
+    "m2_max": (32, 1024),
+    "m3_max": (36, 1024),
+    "m4_max": (36, 1024),
+    "m5_max": (36, 2048),
     "a18_pro": (8, 256),
 }
 
@@ -145,8 +175,10 @@ def polegadas_validas(family: str | None, chip: str | None) -> tuple[int, ...] |
 # ("14\"", "14,2 pulgadas", "16''") ou colado no nome ("MacBook Pro 14 M1").
 # O "16GB" e o "iPhone 14" nao casam: o primeiro tem unidade de memoria, o
 # segundo nao tem marca nem vem depois de "macbook pro/air".
-_POL_MARCA = (r"(?:\s*(?:\"|”|“|''|'|’|´|&#34;)|\s*(?:pulgadas?|pulg\b|inch(?:es)?\b"
-              r"|in\b|pol(?:egadas)?\b))")
+_POL_MARCA = (
+    r"(?:\s*(?:\"|”|“|''|'|’|´|&#34;)|\s*(?:pulgadas?|pulg\b|inch(?:es)?\b"
+    r"|in\b|pol(?:egadas)?\b))"
+)
 _POL_TEXTO_RX = re.compile(
     rf"\b(1[2-6])(?:[.,]\d)?{_POL_MARCA}"
     r"|\bmac\s*book\s+(?:pro|air)\s*\(?(1[2-6])(?:[.,]\d)?\)?(?!\s*(?:gb|g\b|tb|/|\d))"
@@ -166,9 +198,9 @@ def polegada_do_texto(texto: str) -> int | None:
     texto = (texto or "").lower()
     if _POL_ALTERNATIVA_RX.search(texto):
         return None
-    achadas = {int(next(g for g in grupos if g))
-               for grupos in _POL_TEXTO_RX.findall(texto)}
+    achadas = {int(next(g for g in grupos if g)) for grupos in _POL_TEXTO_RX.findall(texto)}
     return achadas.pop() if len(achadas) == 1 else None
+
 
 # --- Futuro por regra (a diferenca nova, no espirito do iPhone) --------------
 # A Apple lanca um chip M por ano. m6, m7... (com ou sem _pro/_max) casam a
@@ -267,9 +299,13 @@ def _snap_polegada(valor) -> int | None:
 
 # --- Chaves (sem o ramo Intel da OLX) ----------------------------------------
 
+
 def build_variant_key(
-    family: str | None, chip: str | None, ram_gb: int | None,
-    ssd_gb: int | None, screen_inches=None,
+    family: str | None,
+    chip: str | None,
+    ram_gb: int | None,
+    ssd_gb: int | None,
+    screen_inches=None,
 ) -> tuple[str | None, list[str]]:
     """Chave canonica + o que foi assumido: {family}_{chip}_{pol}pol_{ram}_{ssd}.
 
@@ -332,8 +368,10 @@ def variant_label(variant_key: str | None) -> str:
         return "modelo nao identificado"
     parts = variant_key.split("_")
     fam = {
-        "air": "MacBook Air", "pro": "MacBook Pro",
-        "macbook": "MacBook", "neo": "MacBook Neo",
+        "air": "MacBook Air",
+        "pro": "MacBook Pro",
+        "macbook": "MacBook",
+        "neo": "MacBook Neo",
     }.get(parts[0], "MacBook")
     rest = parts[1:]
     label = fam
@@ -364,6 +402,7 @@ def variant_label(variant_key: str | None) -> str:
 
 
 # --- Prompt ------------------------------------------------------------------
+
 
 def _chip_humano(chip: str) -> str:
     """m5_pro -> "M5 Pro": a grafia que o vendedor usa no anuncio."""
@@ -451,8 +490,11 @@ def _build_keys(data: dict):
     incompleto.
     """
     variant, assumed = build_variant_key(
-        data.get("family"), data.get("chip"), data.get("ram_gb"),
-        data.get("ssd_gb"), data.get("screen_inches"),
+        data.get("family"),
+        data.get("chip"),
+        data.get("ram_gb"),
+        data.get("ssd_gb"),
+        data.get("screen_inches"),
     )
     fallback = build_fallback_key(data.get("family"), data.get("chip"))
     return variant, fallback, assumed
@@ -546,12 +588,10 @@ _RUIDO_APOS_SSD = (
 )
 # Cada lookbehind e de largura fixa, que e o que o `re` exige: por isso sao
 # quatro assercoes separadas em vez de uma alternancia.
-_PRECO_ANTES_SSD = (
-    r"(?<!\bpor\s)(?<!\bprecio\s)(?<!\bprecio:\s)(?<!\ben\s)"
-)
+_PRECO_ANTES_SSD = r"(?<!\bpor\s)(?<!\bprecio\s)(?<!\bprecio:\s)(?<!\ben\s)"
 
 
-def _ssd_solto_rx(valor: int) -> "re.Pattern[str]":
+def _ssd_solto_rx(valor: int) -> re.Pattern[str]:
     return re.compile(rf"{_PRECO_ANTES_SSD}\b{valor}\b{_RUIDO_APOS_SSD}")
 
 
@@ -575,9 +615,7 @@ def _num_evidence(value, strong: str, weak: str, is_ssd: bool) -> int | None:
             return canon  # formato "8/256"
         if is_ssd and v in _SSD_SOLO and _ssd_solto_rx(v).search(strong):
             return canon  # 256/512 soltos nao sao ano nem tela (nem preco)
-    if is_ssd and canon in (1024, 2048) and re.search(
-        rf"\b{canon // 1024}\s*tb\b", strong
-    ):
+    if is_ssd and canon in (1024, 2048) and re.search(rf"\b{canon // 1024}\s*tb\b", strong):
         return canon
     return None
 
@@ -726,9 +764,11 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     # corroboracao): o chip mais barato que tem 14" ou 16" e o Pro. Sem isto o
     # anuncio caia na mediana do Pro 13" (metade do preco) e a busca do M1
     # Pro nunca o via.
-    if (pol_texto in (14, 16)
-            and (eff.get("family") or "").strip().lower() == "pro"
-            and eff.get("chip") in ("m1", "m2")):
+    if (
+        pol_texto in (14, 16)
+        and (eff.get("family") or "").strip().lower() == "pro"
+        and eff.get("chip") in ("m1", "m2")
+    ):
         ev["chip_pela_tela"] = eff["chip"]
         eff["chip"] = f"{eff['chip']}_pro"
     # O inverso: "MacBook Pro 13 Pulgadas" com chip M1 Pro. O M1 Pro (e todo
@@ -739,9 +779,11 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     # Se nem o chip base teve 13" (M3 em diante), o texto se contradiz: sem
     # chip, sem chave.
     chip_ef = eff.get("chip") or ""
-    if (pol_texto == 13
-            and (eff.get("family") or "").strip().lower() == "pro"
-            and chip_ef.endswith(("_pro", "_max"))):
+    if (
+        pol_texto == 13
+        and (eff.get("family") or "").strip().lower() == "pro"
+        and chip_ef.endswith(("_pro", "_max"))
+    ):
         base = chip_ef.split("_")[0]
         ev["chip_pela_tela"] = chip_ef
         if 13 in (polegadas_validas("pro", base) or ()):
@@ -830,9 +872,7 @@ def _unknown_spec(data: dict) -> str | None:
 # A negacao aceita as DUAS linguas: o prompt e escrito em pt-BR e a IA pode
 # responder nele, mas o anuncio e espanhol e "no existe" tambem aparece. O
 # n[ãa]?o cobre "no", "nao" e "não" de uma vez.
-_NEGACAO_RX = re.compile(
-    r"n[ãa]?o\s+existe|inexistente|n[ãa]?o\s+(?:foi\s+|fue\s+)?lan[çcz]ad"
-)
+_NEGACAO_RX = re.compile(r"n[ãa]?o\s+existe|inexistente|n[ãa]?o\s+(?:foi\s+|fue\s+)?lan[çcz]ad")
 # Distancia maxima, em caracteres, entre o chip e a negacao para que a negacao
 # seja SOBRE ele. Sem isto, "el modelo a534 no existe, chip m1 solo en el
 # campo estructurado" (recusa correta) seria lida como negacao do M1.
@@ -842,9 +882,7 @@ _PERTO = 40
 # sufixo e guloso de proposito ("m5 max" antes de "m5", senao a retentativa
 # perderia o motivo). Quem julga se a mencao e chip de verdade e
 # normalize_chip, que tambem aceita o futuro (m6+).
-_CHIP_MENCAO_RX = re.compile(
-    r"\ba18(?:[\s\-]*pro)?\b|\bm[1-9]\d?(?:[\s\-]*(?:pro|max))?\b"
-)
+_CHIP_MENCAO_RX = re.compile(r"\ba18(?:[\s\-]*pro)?\b|\bm[1-9]\d?(?:[\s\-]*(?:pro|max))?\b")
 
 
 def _denied_spec(data: dict) -> str | None:
@@ -935,9 +973,7 @@ _TITULO_DENTRO_RX = re.compile(r"\bm[1-9]\d?\b|\bneo\b|\b(202[1-9])\b")
 # Palavra do produto no titulo (sem acento, minusculo), com os erros comuns
 # medidos em producao ("mackbook", "macboock", "mcbook"). Ver
 # `palavra_do_produto` em base.py.
-_PALAVRA_RX = re.compile(
-    r"ma[ck]+\s*-?\s*bo+c?k|mcbook|macbok|\bmbp\b|\bmba\b"
-)
+_PALAVRA_RX = re.compile(r"ma[ck]+\s*-?\s*bo+c?k|mcbook|macbok|\bmbp\b|\bmba\b")
 
 
 def _out_of_scope(titulo: str | None) -> bool:
@@ -968,7 +1004,7 @@ PROFILE = ProductProfile(
     # chip que o catalogo nao conhece ate o painel, sem que chave nenhuma possa
     # nascer dela.
     unknown_spec=_unknown_spec,
-    denied_spec=_denied_spec,    # sem isto a recusa em bloco mata o lote (ADR 0019)
+    denied_spec=_denied_spec,  # sem isto a recusa em bloco mata o lote (ADR 0019)
     grave_defect_rx=_GRAVE_RX,
     score_penalty=_score_penalty,
     out_of_scope=_out_of_scope,

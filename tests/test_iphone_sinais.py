@@ -8,6 +8,7 @@ nenhuma regex.
 A trilha roda sobre titulo mais descricao COMPLETA: a IA so enxerga os
 primeiros 700 caracteres, e o "ojo: face id no funciona" costuma vir depois.
 """
+
 import importlib
 import re
 
@@ -110,8 +111,14 @@ class TestGrave:
 
     @pytest.mark.parametrize(
         "recuperavel",
-        ["pantalla rota", "cristal frontal rajado", "trasera agrietada",
-         "pantalla cambiada", "bateria cambiada", "face id no funciona"],
+        [
+            "pantalla rota",
+            "cristal frontal rajado",
+            "trasera agrietada",
+            "pantalla cambiada",
+            "bateria cambiada",
+            "face id no funciona",
+        ],
     )
     def test_o_que_nao_zera(self, recuperavel):
         # Decisao do dono, portada da OLX: vira desconto, nao veto.
@@ -218,9 +225,7 @@ class TestFlagsDeTexto:
     def test_flag_com_dois_padroes_nao_duplica(self):
         # `pantalla_cambiada` tem duas entradas (com e sem guarda). Sem a
         # deduplicacao, isto descontaria 24 pontos em vez de 12.
-        assert _text_flags("pantalla cambiada y sin true tone").count(
-            "pantalla_cambiada"
-        ) == 1
+        assert _text_flags("pantalla cambiada y sin true tone").count("pantalla_cambiada") == 1
 
     def test_trinco_sem_lado_vai_para_a_pantalla(self):
         # Sem lado declarado, assume o pior (pantalla, -8): descontar demais
@@ -241,9 +246,7 @@ class TestFlagsDeTexto:
         assert not [f for f in flags if f != "precintado_o_garantia"]
 
     def test_sem_repeticao(self):
-        assert _text_flags("pantalla rota, cristal frontal rajado").count(
-            "pantalla_rota"
-        ) == 1
+        assert _text_flags("pantalla rota, cristal frontal rajado").count("pantalla_rota") == 1
 
 
 class TestAjustesComerciais:
@@ -272,14 +275,14 @@ class TestAjustesComerciais:
         assert tras < frente
 
     def test_componentes_diferentes_somam(self):
-        assert IPHONE.reference_discount_eur(
-            {"flags": ["pantalla_cambiada", "trasera_rota"]}
-        ) == 130
+        assert (
+            IPHONE.reference_discount_eur({"flags": ["pantalla_cambiada", "trasera_rota"]}) == 130
+        )
 
     def test_duas_flags_da_tela_cobram_so_o_maior_custo(self):
-        assert IPHONE.reference_discount_eur(
-            {"flags": ["pantalla_cambiada", "pantalla_rota"]}
-        ) == 120
+        assert (
+            IPHONE.reference_discount_eur({"flags": ["pantalla_cambiada", "pantalla_rota"]}) == 120
+        )
 
     def test_flag_grave_nao_tem_custo(self):
         assert IPHONE.reference_discount_eur({"flags": ["icloud_bloqueado"]}) == 0

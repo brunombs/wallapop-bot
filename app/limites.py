@@ -21,13 +21,14 @@ tetos sao lidos por FUNCAO com sessao, e nao por atributo de `Config`: um valor
 copiado para dentro de um dataclass congelado no boot volta a ser imutavel ate
 o proximo restart, que e exatamente o problema que este modulo resolve.
 """
+
 from __future__ import annotations
 
 import math
 import random
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -106,6 +107,7 @@ ESCALA_DE_BLOQUEIO = (300, 900, 3600)
 # anti-bot enxerga primeiro.
 RUIDO_MAXIMO = 0.20
 
+
 # Paginas que a varredura completa NAO pode tocar: o que as incrementais ainda
 # vao pedir ate a hora virar. A completa e manutencao diaria e retoma a cada
 # ciclo ate fechar, entao ela chega primeiro no balde e o esvazia. A reserva e
@@ -118,9 +120,8 @@ def reserva_para_incrementais(intervalos_min: list[int], agora: datetime) -> int
     Uma por volta de cada busca, mais a volta que vence agora (o ruido de +-20%
     do agendamento cabe nessa folga). A janela do teto e a hora cheia.
     """
-    restante = 60 - agora.minute          # 1..60
-    return sum(math.ceil(restante / max(1, int(m or 5))) + 1
-               for m in intervalos_min)
+    restante = 60 - agora.minute  # 1..60
+    return sum(math.ceil(restante / max(1, int(m or 5))) + 1 for m in intervalos_min)
 
 
 # Detalhes do teto DIARIO que a varredura completa NAO pode tocar: sao do
@@ -170,8 +171,7 @@ def teto_configurado(db: Session, chave: str) -> int:
 
 def fator_do_freio(db: Session) -> int:
     """Percentual do teto que o freio deixa passar. 100 = sem freio."""
-    return max(PISO_DO_FREIO,
-               min(FATOR_CHEIO, _get_int(db, CHAVE_FATOR, FATOR_CHEIO)))
+    return max(PISO_DO_FREIO, min(FATOR_CHEIO, _get_int(db, CHAVE_FATOR, FATOR_CHEIO)))
 
 
 def freio_desde(db: Session) -> datetime | None:
@@ -187,7 +187,7 @@ def freio_desde(db: Session) -> datetime | None:
         # andar, em vez de travar no fator cortado para sempre.
         return None
     if quando.tzinfo is not None:
-        quando = quando.astimezone(timezone.utc).replace(tzinfo=None)
+        quando = quando.astimezone(UTC).replace(tzinfo=None)
     return quando
 
 
@@ -237,8 +237,7 @@ def relaxar_freio(db: Session, agora: datetime | None = None) -> int | None:
     # pode levar dias de bot pedindo menos do que podia, sem quebrar nada e sem
     # avisar ninguem. A janela e dada por vencida.
     limpas = agora - desde if desde is not None else None
-    if (limpas is not None
-            and timedelta(0) <= limpas < timedelta(hours=HORAS_LIMPAS_PARA_RELAXAR)):
+    if limpas is not None and timedelta(0) <= limpas < timedelta(hours=HORAS_LIMPAS_PARA_RELAXAR):
         return None
     novo = min(FATOR_CHEIO, fator + DEGRAU_DE_VOLTA)
     set_setting(db, CHAVE_FATOR, str(novo))
@@ -249,8 +248,9 @@ def relaxar_freio(db: Session, agora: datetime | None = None) -> int | None:
     return novo
 
 
-def _volta_prevista(fator: int, desde: datetime | None,
-                    agora: datetime) -> tuple[datetime | None, datetime | None]:
+def _volta_prevista(
+    fator: int, desde: datetime | None, agora: datetime
+) -> tuple[datetime | None, datetime | None]:
     """Quando sai o proximo degrau e quando o freio some, se nao houver bloqueio.
 
     A conta e a mesma de `relaxar_freio`, e mora aqui pelo mesmo motivo: o
@@ -325,8 +325,13 @@ def _gasto(db: Session, chave: str, janela: str) -> int:
         return 0
 
 
-def registrar_consumo(db: Session, paginas: int = 0, detalhes: int = 0,
-                      vendedores: int = 0, agora: datetime | None = None) -> None:
+def registrar_consumo(
+    db: Session,
+    paginas: int = 0,
+    detalhes: int = 0,
+    vendedores: int = 0,
+    agora: datetime | None = None,
+) -> None:
     """Debita o que o ciclo gastou. SEM commit: quem chama fecha a transacao.
 
     O teto e GLOBAL, nunca por busca: quem escrever "resta = teto - gasto"
@@ -335,15 +340,20 @@ def registrar_consumo(db: Session, paginas: int = 0, detalhes: int = 0,
     agora = agora or now_madrid()
     dia, hora = _janela_dia(agora), _janela_hora(agora)
     if paginas:
-        for chave, janela in ((CHAVE_GASTO_PAGINAS_DIA, dia),
-                              (CHAVE_GASTO_PAGINAS_HORA, hora)):
+        for chave, janela in ((CHAVE_GASTO_PAGINAS_DIA, dia), (CHAVE_GASTO_PAGINAS_HORA, hora)):
             set_setting(db, chave, f"{janela}|{_gasto(db, chave, janela) + paginas}")
     if detalhes:
-        set_setting(db, CHAVE_GASTO_DETALHES_DIA,
-                    f"{dia}|{_gasto(db, CHAVE_GASTO_DETALHES_DIA, dia) + detalhes}")
+        set_setting(
+            db,
+            CHAVE_GASTO_DETALHES_DIA,
+            f"{dia}|{_gasto(db, CHAVE_GASTO_DETALHES_DIA, dia) + detalhes}",
+        )
     if vendedores:
-        set_setting(db, CHAVE_GASTO_VENDEDORES_DIA,
-                    f"{dia}|{_gasto(db, CHAVE_GASTO_VENDEDORES_DIA, dia) + vendedores}")
+        set_setting(
+            db,
+            CHAVE_GASTO_VENDEDORES_DIA,
+            f"{dia}|{_gasto(db, CHAVE_GASTO_VENDEDORES_DIA, dia) + vendedores}",
+        )
 
 
 def resta_paginas(db: Session, agora: datetime | None = None) -> int:
@@ -356,10 +366,12 @@ def resta_paginas(db: Session, agora: datetime | None = None) -> int:
     """
     agora = agora or now_madrid()
     fator = fator_do_freio(db)
-    dia = _com_freio(teto_configurado(db, CHAVE_PAGINAS_DIA), fator) \
-        - _gasto(db, CHAVE_GASTO_PAGINAS_DIA, _janela_dia(agora))
-    hora = _com_freio(teto_configurado(db, CHAVE_PAGINAS_HORA), fator) \
-        - _gasto(db, CHAVE_GASTO_PAGINAS_HORA, _janela_hora(agora))
+    dia = _com_freio(teto_configurado(db, CHAVE_PAGINAS_DIA), fator) - _gasto(
+        db, CHAVE_GASTO_PAGINAS_DIA, _janela_dia(agora)
+    )
+    hora = _com_freio(teto_configurado(db, CHAVE_PAGINAS_HORA), fator) - _gasto(
+        db, CHAVE_GASTO_PAGINAS_HORA, _janela_hora(agora)
+    )
     return max(0, min(dia, hora))
 
 
@@ -371,8 +383,9 @@ def resta_detalhes(db: Session, agora: datetime | None = None) -> int:
     janela da volta completa inteira.
     """
     agora = agora or now_madrid()
-    return max(0, teto(db, CHAVE_DETALHES_DIA)
-               - _gasto(db, CHAVE_GASTO_DETALHES_DIA, _janela_dia(agora)))
+    return max(
+        0, teto(db, CHAVE_DETALHES_DIA) - _gasto(db, CHAVE_GASTO_DETALHES_DIA, _janela_dia(agora))
+    )
 
 
 def resta_vendedores(db: Session, agora: datetime | None = None) -> int:
@@ -398,8 +411,11 @@ def resta_vendedores(db: Session, agora: datetime | None = None) -> int:
     # apenas sem carimbar o vendedor. Zerar `paginas_dia` seria o bot parado.
     if configurado <= 0:
         return 0
-    return max(0, _com_freio(configurado, fator_do_freio(db))
-               - _gasto(db, CHAVE_GASTO_VENDEDORES_DIA, _janela_dia(agora)))
+    return max(
+        0,
+        _com_freio(configurado, fator_do_freio(db))
+        - _gasto(db, CHAVE_GASTO_VENDEDORES_DIA, _janela_dia(agora)),
+    )
 
 
 def resta_vendedores_historico(db: Session, agora: datetime | None = None) -> int:
@@ -467,8 +483,14 @@ class RequestGate:
     espacamento por cliente.
     """
 
-    def __init__(self, minimo: float, maximo: float, clock=time.monotonic,
-                 sleep=time.sleep, ruido=random.uniform):
+    def __init__(
+        self,
+        minimo: float,
+        maximo: float,
+        clock=time.monotonic,
+        sleep=time.sleep,
+        ruido=random.uniform,
+    ):
         self._minimo = minimo
         self._maximo = maximo
         self._clock = clock

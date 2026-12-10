@@ -4,20 +4,24 @@ A aba Perfis saiu: criar, mudar ou remover um perfil virou trabalho de codigo
 (um arquivo em app/products/, com teste). A saude de cada perfil mora na aba
 Status.
 """
+
 import pytest
 
 from tests.factories import make_comparaveis, make_search
 
 
-@pytest.mark.parametrize("metodo,caminho", [
-    ("get", "/profiles"),
-    ("post", "/profiles"),
-    ("get", "/profiles/sugestao/pedido"),
-    ("post", "/profiles/sugestao"),
-    ("post", "/profiles/sugestao/colar"),
-    ("post", "/profiles/iphone/override"),
-    ("post", "/profiles/iphone/override/apagar"),
-])
+@pytest.mark.parametrize(
+    "metodo,caminho",
+    [
+        ("get", "/profiles"),
+        ("post", "/profiles"),
+        ("get", "/profiles/sugestao/pedido"),
+        ("post", "/profiles/sugestao"),
+        ("post", "/profiles/sugestao/colar"),
+        ("post", "/profiles/iphone/override"),
+        ("post", "/profiles/iphone/override/apagar"),
+    ],
+)
 def test_rotas_da_aba_perfis_sairam(web, metodo, caminho):
     client, _app = web
     resp = getattr(client, metodo)(caminho)

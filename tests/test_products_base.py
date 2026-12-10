@@ -1,4 +1,5 @@
 """Testes da espinha dos perfis de produto (registro, sobreposicao, estado)."""
+
 import json
 from pathlib import Path
 
@@ -93,8 +94,15 @@ class TestRegistro:
         # e ela que define a ordem do `<select>` de tipo de produto: perfil
         # novo entra no fim, e os criados pelo painel vem depois, alfabeticos.
         assert chaves == [
-            "generico", "iphone", "macbook", "ipad", "watch", "rayban",
-            "veiculo", "aaa", "zzz",
+            "generico",
+            "iphone",
+            "macbook",
+            "ipad",
+            "watch",
+            "rayban",
+            "veiculo",
+            "aaa",
+            "zzz",
         ]
 
 
@@ -224,12 +232,8 @@ class TestTextoForte:
     def test_nao_dobra_a_pontuacao_que_ja_existe(self):
         from app.products.base import texto_forte
 
-        assert texto_forte("Apple Watch Ultra.", "Impecable") == (
-            "Apple Watch Ultra. Impecable"
-        )
-        assert texto_forte("Apple Watch Ultra!", "Impecable") == (
-            "Apple Watch Ultra! Impecable"
-        )
+        assert texto_forte("Apple Watch Ultra.", "Impecable") == ("Apple Watch Ultra. Impecable")
+        assert texto_forte("Apple Watch Ultra!", "Impecable") == ("Apple Watch Ultra! Impecable")
 
     @pytest.mark.parametrize(
         "partes,esperado",
@@ -292,12 +296,13 @@ class TestEstadoDeclarado:
         assert estado_declarado({"condition": "Lo ha dado todo"}) is None
         assert declarou_defeito({"condition": "Lo ha dado todo"}) is False
         # a forma achatada que VALE e a chave dedicada
-        assert estado_declarado({"condition_value": "has_given_it_all"}) \
-            == "has_given_it_all"
+        assert estado_declarado({"condition_value": "has_given_it_all"}) == "has_given_it_all"
         assert declarou_defeito({"condition_value": "has_given_it_all"}) is True
 
     def test_valor_de_maquina_vence_o_texto_de_exibicao(self):
-        attrs = {"condition": {"value": "good", "text": "En buen estado"},
-                 "condition_value": "has_given_it_all"}
+        attrs = {
+            "condition": {"value": "good", "text": "En buen estado"},
+            "condition_value": "has_given_it_all",
+        }
         assert estado_declarado(attrs) == "has_given_it_all"
         assert declarou_defeito(attrs) is True

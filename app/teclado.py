@@ -9,6 +9,7 @@ Bateria NAO e trava (decisao do dono: so avisar).
 Le so o texto do vendedor e os `defects` que a IA copiou dele. Modulo PURO:
 o portao depende dele.
 """
+
 from __future__ import annotations
 
 import re
@@ -17,19 +18,26 @@ from app.aparelho import _negado
 
 _FRASES = re.compile(r"[.!?;,()\n\r•|*]+|\s[-–—]\s|✅|⚠️|❌|📌")
 
-_PECA = (r"(?:teclado|teclas?|letras?|trackpad|touch\s*pad|panel\s+t[áa]ctil"
-         r"|click|clic|touch\s*id|lector\s+de\s+huellas?|sensor\s+de\s+huellas?)")
-_FALHA = (r"(?:no\s+(?:le\s+)?(?:funcionan?|van?|responden?|hacen?|lee|reconoce|detecta|se\s+escucha)"
-          r"|fallan?\b|fallo\b|falla\s+de|estropead|averiad|\brot[oa]s?\b"
-          r"|da[ñn]ad|hundid|pegad[oa]s?\b|se\s+quedan?\s+pegad|repite)")
+_PECA = (
+    r"(?:teclado|teclas?|letras?|trackpad|touch\s*pad|panel\s+t[áa]ctil"
+    r"|click|clic|touch\s*id|lector\s+de\s+huellas?|sensor\s+de\s+huellas?)"
+)
+_FALHA = (
+    r"(?:no\s+(?:le\s+)?(?:funcionan?|van?|responden?|hacen?|lee|reconoce|detecta|se\s+escucha)"
+    r"|fallan?\b|fallo\b|falla\s+de|estropead|averiad|\brot[oa]s?\b"
+    r"|da[ñn]ad|hundid|pegad[oa]s?\b|se\s+quedan?\s+pegad|repite)"
+)
 _ASPA = r"[\"“”'«»]?"
 
-_REGRAS = tuple(re.compile(p) for p in (
-    # "teclado ... no funciona", "touch id no funciona", "algunas letras no funcionan"
-    rf"{_PECA}{_ASPA}(?:(?!\bpero\b|\baunque\b|\bsalvo\b)[^\n]){{0,35}}?{_FALHA}",
-    # "no funciona el click del touchpad", "falla la tecla de mayuscula"
-    rf"{_FALHA}\s+(?:el|la|las|los|algunas|algunos|una|un|del)?\s*{_ASPA}{_PECA}",
-))
+_REGRAS = tuple(
+    re.compile(p)
+    for p in (
+        # "teclado ... no funciona", "touch id no funciona", "algunas letras no funcionan"
+        rf"{_PECA}{_ASPA}(?:(?!\bpero\b|\baunque\b|\bsalvo\b)[^\n]){{0,35}}?{_FALHA}",
+        # "no funciona el click del touchpad", "falla la tecla de mayuscula"
+        rf"{_FALHA}\s+(?:el|la|las|los|algunas|algunos|una|un|del)?\s*{_ASPA}{_PECA}",
+    )
+)
 _ALVO_FALHA = re.compile(_FALHA)
 # Teclado de outro pais sem a tecla "ñ" nao e falha, e layout (o dono aceita
 # qualquer um): "al comprarlo en otro pais no le va la letra ñ".

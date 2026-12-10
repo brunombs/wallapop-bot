@@ -18,6 +18,7 @@ Cuidado ao acrescentar campo aqui: so entra o que e seguro trocar a quente. Os
 campos de infraestrutura (`db_path`, `backup_dir`, `log_level`) ficam de fora
 porque sao lidos antes de existir banco para consultar.
 """
+
 from __future__ import annotations
 
 import logging
@@ -85,7 +86,8 @@ def valores_no_banco(session: Session) -> dict[str, str]:
     """
     chaves = [chave for chave, _conv in CAMPOS_NO_BANCO.values()]
     linhas = session.execute(
-        select(Setting.key, Setting.value).where(Setting.key.in_(chaves))).all()
+        select(Setting.key, Setting.value).where(Setting.key.in_(chaves))
+    ).all()
     por_chave = {k: v.strip() for k, v in linhas if v and v.strip()}
     return {
         campo: por_chave[chave]
@@ -106,8 +108,11 @@ def config_efetiva(session: Session, cfg: Config | None = None) -> Config:
         except (TypeError, ValueError):
             # Valor impossivel no banco nao pode derrubar a configuracao
             # inteira: cai para o env e avisa alto, senao vira silencio.
-            log.warning("config: valor invalido em settings.%s (%r), usando o do .env",
-                        chave_de(campo), bruto)
+            log.warning(
+                "config: valor invalido em settings.%s (%r), usando o do .env",
+                chave_de(campo),
+                bruto,
+            )
     return replace(cfg, **mudancas) if mudancas else cfg
 
 

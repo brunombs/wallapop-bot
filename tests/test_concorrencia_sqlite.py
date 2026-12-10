@@ -1,4 +1,5 @@
 """Regressao integrada para o lock entre o aceite HTTP e o commit do Telegram."""
+
 from __future__ import annotations
 
 import threading
@@ -61,9 +62,9 @@ def seed_pending_notification(sf) -> int:
         return row.id
 
 
-def hold_write_lock_until_persist_fails(sf, http, persist_locked,
-                                        release_lock, writer_released):
+def hold_write_lock_until_persist_fails(sf, http, persist_locked, release_lock, writer_released):
     """Retem uma escrita ate o sender realmente observar o lock do SQLite."""
+
     def hold_lock():
         assert http.accepted.wait(1), "o Telegram nao aceitou a mensagem"
         with sf() as session:
@@ -89,7 +90,8 @@ def test_writers_concorrentes_nao_duplicam_telegram(tmp_path):
     writer_released = threading.Event()
     http = BlockingFakeTelegram(writer_locked)
     blocker = hold_write_lock_until_persist_fails(
-        sf, http, persist_locked, release_lock, writer_released)
+        sf, http, persist_locked, release_lock, writer_released
+    )
 
     @event.listens_for(engine, "handle_error")
     def _release_writer_after_real_lock(context):

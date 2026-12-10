@@ -1,9 +1,10 @@
 """Migracoes. Banco pre-Alembic (create_all puro) e carimbado, nunca recriado."""
-from contextlib import closing
-from datetime import datetime, timezone
+
 import os
-from pathlib import Path
 import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 from alembic import command
@@ -53,7 +54,7 @@ def _verify_backup(path: Path) -> None:
 def create_pre_migration_backup(db_path: str, backup_dir: str) -> Path:
     directory = Path(backup_dir)
     directory.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     token = uuid4().hex
     temporary = directory / f".pre-migration-{token}.tmp"
     final = directory / f"pre-migration-wallapop-{stamp}-{token}.db"
@@ -63,8 +64,10 @@ def create_pre_migration_backup(db_path: str, backup_dir: str) -> Path:
         # modo; aberta, ela mantinha `.tmp-wal`/`.tmp-shm` ao lado e eles
         # sobravam na pasta depois do rename. Voltar a copia para DELETE
         # (checkpoint e apaga os dois) faz do backup um arquivo so.
-        with closing(sqlite3.connect(db_path)) as source, \
-                closing(sqlite3.connect(temporary)) as target:
+        with (
+            closing(sqlite3.connect(db_path)) as source,
+            closing(sqlite3.connect(temporary)) as target,
+        ):
             source.backup(target)
             target.execute("PRAGMA journal_mode=DELETE")
         _verify_backup(temporary)
@@ -74,14 +77,12 @@ def create_pre_migration_backup(db_path: str, backup_dir: str) -> Path:
             old.unlink()
         return final
     except Exception:
-        for resto in (temporary, Path(f"{temporary}-wal"),
-                      Path(f"{temporary}-shm")):
+        for resto in (temporary, Path(f"{temporary}-wal"), Path(f"{temporary}-shm")):
             resto.unlink(missing_ok=True)
         raise
 
 
-def run_migrations(engine: Engine,
-                   backup_dir: str | None = None) -> Path | None:
+def run_migrations(engine: Engine, backup_dir: str | None = None) -> Path | None:
     cfg = _cfg(engine)
     with engine.connect() as connection:
         current = MigrationContext.configure(connection).get_current_revision()
@@ -95,8 +96,7 @@ def run_migrations(engine: Engine,
             # alguma a executar. Falhar antes do backup evita copiar o banco
             # inteiro a cada reinicio automatico do container.
             raise RuntimeError(
-                "Banco usa revisao Alembic desconhecida por esta versao "
-                f"do aplicativo: {current}"
+                f"Banco usa revisao Alembic desconhecida por esta versao do aplicativo: {current}"
             ) from exc
     insp = inspect(engine)
     has_schema = insp.has_table("searches")
@@ -114,8 +114,6 @@ def run_migrations(engine: Engine,
         command.upgrade(cfg, HEAD)
     except Exception as exc:
         if backup is not None:
-            raise RuntimeError(
-                f"Migracao interrompida; backup preservado em {backup}"
-            ) from exc
+            raise RuntimeError(f"Migracao interrompida; backup preservado em {backup}") from exc
         raise
     return backup

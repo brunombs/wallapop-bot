@@ -5,7 +5,7 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 FROM base AS test
 COPY requirements.txt requirements-dev.txt ./
 RUN pip install --no-cache-dir -r requirements-dev.txt
-COPY alembic.ini pytest.ini ./
+COPY alembic.ini pytest.ini ruff.toml ./
 COPY migrations ./migrations
 COPY app ./app
 COPY scripts ./scripts

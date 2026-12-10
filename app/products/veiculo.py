@@ -8,6 +8,7 @@ vocabulario sao os mesmos, entao o acervo e a mediana continuam.
 O perfil so diz o que o anuncio AFIRMA. O que vale ponto ou descarta e gosto do
 dono e mora em `app/preferencias.py`, ligado por busca.
 """
+
 from __future__ import annotations
 
 import re
@@ -49,51 +50,55 @@ _SINONIMOS = {
     "140_i": "140i",
     "140i_140i": "140i",
 }
-_RUIDO = frozenset({
-    "gris",
-    "blanco",
-    "blanca",
-    "negro",
-    "negra",
-    "azul",
-    "rojo",
-    "roja",
-    "plateado",
-    "plateada",
-    "naranja",
-    "gasolina",
-    "diesel",
-    "manual",
-    "automatico",
-    "automatica",
-    "aut",
-    "cv",
-    "puerta",
-    "puertas",
-    "pack",
-    "sport",
-    "line",
-    "lci",
-    "shadow",
-})
-_ACOMPANHA = frozenset({
-    "llave",
-    "llaves",
-    "libro",
-    "mantenimiento",
-    "historial",
-    "rueda",
-    "ruedas",
-    "neumatico",
-    "neumaticos",
-    "dos",
-})
+_RUIDO = frozenset(
+    {
+        "gris",
+        "blanco",
+        "blanca",
+        "negro",
+        "negra",
+        "azul",
+        "rojo",
+        "roja",
+        "plateado",
+        "plateada",
+        "naranja",
+        "gasolina",
+        "diesel",
+        "manual",
+        "automatico",
+        "automatica",
+        "aut",
+        "cv",
+        "puerta",
+        "puertas",
+        "pack",
+        "sport",
+        "line",
+        "lci",
+        "shadow",
+    }
+)
+_ACOMPANHA = frozenset(
+    {
+        "llave",
+        "llaves",
+        "libro",
+        "mantenimiento",
+        "historial",
+        "rueda",
+        "ruedas",
+        "neumatico",
+        "neumaticos",
+        "dos",
+    }
+)
 
 _MOTOR = Motor(
     prefixo="veiculo_",
     vocabulario=Vocabulario(
-        {**g._SINONIMOS, **_SINONIMOS}, g._REGRAS,
-        frozenset({*g._RUIDO, *_RUIDO})),
+        {**g._SINONIMOS, **_SINONIMOS}, g._REGRAS, frozenset({*g._RUIDO, *_RUIDO})
+    ),
     acompanha=frozenset({*g._ACOMPANHA, *_ACOMPANHA}),
 )
 
@@ -144,30 +149,46 @@ _PROMPT_RULES = """\
 _TRECHO = {"type": "string"}
 _EXTRA_FIELDS = {
     **g.PROFILE.extra_fields,
-    **{campo: _TRECHO for campo in (
-        "trecho_importado", "trecho_volante_direita", "trecho_sem_matricula",
-        "trecho_motor_quebrado", "trecho_para_conserto",
-        "trecho_embreagem_trocada",
-        "trecho_corrente_trocada", "trecho_factura", "trecho_pneus_novos",
-        "trecho_itv")},
+    **{
+        campo: _TRECHO
+        for campo in (
+            "trecho_importado",
+            "trecho_volante_direita",
+            "trecho_sem_matricula",
+            "trecho_motor_quebrado",
+            "trecho_para_conserto",
+            "trecho_embreagem_trocada",
+            "trecho_corrente_trocada",
+            "trecho_factura",
+            "trecho_pneus_novos",
+            "trecho_itv",
+        )
+    },
     "itv": {"type": "string", "enum": ["recente", "em_vigor", "pendente"]},
 }
 
 PROFILE = ProductProfile(
-    key="veiculo", display_name="Veículo",
-    display_name_plural="Veículos", noun="veiculo",
-    prompt_rules=_PROMPT_RULES, extra_fields=_EXTRA_FIELDS,
-    build_keys=_MOTOR.build_keys, label=_MOTOR.label,
+    key="veiculo",
+    display_name="Veículo",
+    display_name_plural="Veículos",
+    noun="veiculo",
+    prompt_rules=_PROMPT_RULES,
+    extra_fields=_EXTRA_FIELDS,
+    build_keys=_MOTOR.build_keys,
+    label=_MOTOR.label,
     corroborate=_MOTOR.corroborate,
-    grave_defect_rx=_GRAVE_RX, text_flags=_text_flags,
+    grave_defect_rx=_GRAVE_RX,
+    text_flags=_text_flags,
     score_penalty=_score_penalty,
     afirma_chaves_conhecidas=True,
     spec_props=g.PROFILE.spec_props,
     # Carro completo nao existe abaixo disso: o que aparece e peca ou parcela.
     ref_price_floor_eur=2000,
     limite_descricao=2500,
-    example_url=("https://es.wallapop.com/search?category_id=100&brand=BMW"
-                 "&model=Serie+1&min_year=2012&max_year=2015"),
+    example_url=(
+        "https://es.wallapop.com/search?category_id=100&brand=BMW"
+        "&model=Serie+1&min_year=2012&max_year=2015"
+    ),
 )
 
 register(PROFILE)

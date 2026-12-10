@@ -17,6 +17,7 @@ viram duas chaves, cada uma junta 3 anúncios, nenhuma chega aos 5 mínimos, e a
 duas ficam mudas para sempre, sem erro e sem log. Tudo que parece excesso de
 zelo aqui existe contra isso.
 """
+
 from __future__ import annotations
 
 import re
@@ -145,7 +146,7 @@ class Motor:
             for t in tokens
         ]
         for i, token in enumerate(tokens):
-            if token in _PREPOSICOES and not any(mantidos[i + 1:i + 2]):
+            if token in _PREPOSICOES and not any(mantidos[i + 1 : i + 2]):
                 mantidos[i] = False
         # `sorted(set(...))` reproduz o que `ordenar=True` faria: "256gb wifi" e
         # "wifi 256gb" continuam produzindo a mesma chave.

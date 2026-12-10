@@ -20,10 +20,17 @@ URL = "https://es.wallapop.com/search?keywords=iphone+13+pro&min_sale_price=150"
 
 def _create(client, app, url=URL, name="iphone 13 pro", **extra):
     app.state.client_factory = lambda: FakeWallapopClient(
-        pages=[[item("x1"), item("x2"), item("x3")]])
-    dados = {"name": name, "url": url, "chat_id": "-100555",
-             "min_score": "70", "interval_minutes": "5", "price_drop_pct": "10",
-             "profile_key": "iphone"}
+        pages=[[item("x1"), item("x2"), item("x3")]]
+    )
+    dados = {
+        "name": name,
+        "url": url,
+        "chat_id": "-100555",
+        "min_score": "70",
+        "interval_minutes": "5",
+        "price_drop_pct": "10",
+        "profile_key": "iphone",
+    }
     dados.update(extra)
     # None em `extra` quer dizer "campo ausente do POST"
     dados = {k: v for k, v in dados.items() if v is not None}
@@ -34,7 +41,9 @@ def test_criar_busca_valida_na_hora(web):
     client, app = web
     resp = _create(client, app)
     assert resp.status_code == 303
-    assert "3%20anuncios" in resp.headers["location"] or "3+anuncios" in resp.headers["location"].replace("%20", "+")
+    assert "3%20anuncios" in resp.headers["location"] or "3+anuncios" in resp.headers[
+        "location"
+    ].replace("%20", "+")
     with app.state.sf() as s:
         search = s.query(Search).one()
         assert search.name == "iphone 13 pro"
@@ -57,8 +66,13 @@ def test_busca_nova_nasce_sem_teto_e_sem_lista_de_variantes(sf):
 
 def test_criar_busca_grava_teto_margem_e_variantes(web):
     client, app = web
-    _create(client, app, teto_eur="120", margem_pct="25",
-            variantes_permitidas="iphone_12_pro*, iphone_12_pro_max*")
+    _create(
+        client,
+        app,
+        teto_eur="120",
+        margem_pct="25",
+        variantes_permitidas="iphone_12_pro*, iphone_12_pro_max*",
+    )
     with app.state.sf() as s:
         busca = s.query(Search).one()
         assert busca.teto_eur == 120
@@ -113,11 +127,18 @@ def test_criar_busca_trava_intervalo_fora_da_faixa_segura(web):
     client, app = web
     app.state.client_factory = lambda: FakeWallapopClient(pages=[[item("x1")]])
 
-    client.post("/searches", data={
-        "name": "intervalo ruim", "url": URL, "chat_id": "",
-        "min_score": "70", "interval_minutes": "0", "price_drop_pct": "10",
-        "profile_key": "iphone",
-    })
+    client.post(
+        "/searches",
+        data={
+            "name": "intervalo ruim",
+            "url": URL,
+            "chat_id": "",
+            "min_score": "70",
+            "interval_minutes": "0",
+            "price_drop_pct": "10",
+            "profile_key": "iphone",
+        },
+    )
 
     with app.state.sf() as s:
         assert s.query(Search).one().interval_minutes == 1
@@ -127,11 +148,18 @@ def test_criar_busca_trava_score_na_escala_de_zero_a_cem(web):
     client, app = web
     app.state.client_factory = lambda: FakeWallapopClient(pages=[[item("x1")]])
 
-    client.post("/searches", data={
-        "name": "score ruim", "url": URL, "chat_id": "",
-        "min_score": "-1", "interval_minutes": "5", "price_drop_pct": "10",
-        "profile_key": "iphone",
-    })
+    client.post(
+        "/searches",
+        data={
+            "name": "score ruim",
+            "url": URL,
+            "chat_id": "",
+            "min_score": "-1",
+            "interval_minutes": "5",
+            "price_drop_pct": "10",
+            "profile_key": "iphone",
+        },
+    )
 
     with app.state.sf() as s:
         assert s.query(Search).one().min_score == 0
@@ -150,13 +178,24 @@ def test_acoes_toggle_rebaseline_archive_update(web):
     with app.state.sf() as s:
         assert s.get(Search, sid).active is False
 
-    client.post(f"/searches/{sid}/update", data={
-        "name": "iphone 13 pro ES", "chat_id": "-100777",
-        "min_score": "80", "interval_minutes": "10", "price_drop_pct": "15"})
+    client.post(
+        f"/searches/{sid}/update",
+        data={
+            "name": "iphone 13 pro ES",
+            "chat_id": "-100777",
+            "min_score": "80",
+            "interval_minutes": "10",
+            "price_drop_pct": "15",
+        },
+    )
     with app.state.sf() as s:
         search = s.get(Search, sid)
-        assert (search.min_score, search.interval_minutes,
-                search.price_drop_pct, search.chat_id) == (80, 10, 15, "-100777")
+        assert (
+            search.min_score,
+            search.interval_minutes,
+            search.price_drop_pct,
+            search.chat_id,
+        ) == (80, 10, 15, "-100777")
 
     client.post(f"/searches/{sid}/rebaseline")
     with app.state.sf() as s:
@@ -176,14 +215,20 @@ def test_update_sem_os_campos_de_alvo_nao_apaga_o_alvo(web):
     silencio, que e o pior jeito de errar aqui.
     """
     client, app = web
-    _create(client, app, teto_eur="120", margem_pct="30",
-            variantes_permitidas="iphone_12_pro*")
+    _create(client, app, teto_eur="120", margem_pct="30", variantes_permitidas="iphone_12_pro*")
     with app.state.sf() as s:
         sid = s.query(Search).one().id
 
-    client.post(f"/searches/{sid}/update", data={
-        "name": "so o nome mudou", "chat_id": "-100555", "min_score": "70",
-        "interval_minutes": "5", "price_drop_pct": "10"})
+    client.post(
+        f"/searches/{sid}/update",
+        data={
+            "name": "so o nome mudou",
+            "chat_id": "-100555",
+            "min_score": "70",
+            "interval_minutes": "5",
+            "price_drop_pct": "10",
+        },
+    )
 
     with app.state.sf() as s:
         busca = s.get(Search, sid)
@@ -200,10 +245,19 @@ def test_update_com_teto_vazio_limpa_o_teto(web):
     with app.state.sf() as s:
         sid = s.query(Search).one().id
 
-    client.post(f"/searches/{sid}/update", data={
-        "name": "n", "chat_id": "-100555", "min_score": "70",
-        "interval_minutes": "5", "price_drop_pct": "10",
-        "teto_eur": "", "margem_pct": "25", "variantes_permitidas": ""})
+    client.post(
+        f"/searches/{sid}/update",
+        data={
+            "name": "n",
+            "chat_id": "-100555",
+            "min_score": "70",
+            "interval_minutes": "5",
+            "price_drop_pct": "10",
+            "teto_eur": "",
+            "margem_pct": "25",
+            "variantes_permitidas": "",
+        },
+    )
 
     with app.state.sf() as s:
         assert s.get(Search, sid).teto_eur is None
@@ -215,10 +269,16 @@ def test_editar_busca_trava_intervalo_que_estouraria_o_agendador(web):
     with app.state.sf() as s:
         sid = s.query(Search).one().id
 
-    client.post(f"/searches/{sid}/update", data={
-        "name": "intervalo enorme", "chat_id": "", "min_score": "70",
-        "interval_minutes": str(2**63 - 1), "price_drop_pct": "10",
-    })
+    client.post(
+        f"/searches/{sid}/update",
+        data={
+            "name": "intervalo enorme",
+            "chat_id": "",
+            "min_score": "70",
+            "interval_minutes": str(2**63 - 1),
+            "price_drop_pct": "10",
+        },
+    )
 
     with app.state.sf() as s:
         assert s.get(Search, sid).interval_minutes == 525_600
@@ -230,10 +290,16 @@ def test_editar_busca_trava_score_na_escala_de_zero_a_cem(web):
     with app.state.sf() as s:
         sid = s.query(Search).one().id
 
-    client.post(f"/searches/{sid}/update", data={
-        "name": "score enorme", "chat_id": "", "min_score": "101",
-        "interval_minutes": "5", "price_drop_pct": "10",
-    })
+    client.post(
+        f"/searches/{sid}/update",
+        data={
+            "name": "score enorme",
+            "chat_id": "",
+            "min_score": "101",
+            "interval_minutes": "5",
+            "price_drop_pct": "10",
+        },
+    )
 
     with app.state.sf() as s:
         assert s.get(Search, sid).min_score == 100
@@ -251,6 +317,7 @@ def test_acao_em_busca_inexistente_redireciona(web):
 # toda busca nascia "generico" e os outros cinco perfis de codigo ficavam
 # inalcancaveis em producao (ver preocupacao #1 do relatorio da T1.12, e o
 # item designado a esta tarefa no ledger).
+
 
 def test_pagina_de_buscas_mostra_o_seletor_de_perfil(web):
     client, _app = web
@@ -307,12 +374,20 @@ def test_formulario_tem_lugar_para_sugerir_o_tipo_pela_url(web):
 
 def test_criar_busca_com_perfil_grava_profile_key(web):
     client, app = web
-    app.state.client_factory = lambda: FakeWallapopClient(
-        pages=[[item("y1")]])
-    resp = client.post("/searches", data={
-        "name": "macbooks", "url": URL, "chat_id": "-100555",
-        "min_score": "70", "interval_minutes": "5", "price_drop_pct": "10",
-        "profile_key": "macbook"}, follow_redirects=False)
+    app.state.client_factory = lambda: FakeWallapopClient(pages=[[item("y1")]])
+    resp = client.post(
+        "/searches",
+        data={
+            "name": "macbooks",
+            "url": URL,
+            "chat_id": "-100555",
+            "min_score": "70",
+            "interval_minutes": "5",
+            "price_drop_pct": "10",
+            "profile_key": "macbook",
+        },
+        follow_redirects=False,
+    )
     assert resp.status_code == 303
     with app.state.sf() as s:
         search = s.query(Search).one()
@@ -321,12 +396,20 @@ def test_criar_busca_com_perfil_grava_profile_key(web):
 
 def test_criar_busca_com_perfil_desconhecido_nao_cria(web):
     client, app = web
-    app.state.client_factory = lambda: FakeWallapopClient(
-        pages=[[item("y1")]])
-    resp = client.post("/searches", data={
-        "name": "x", "url": URL, "chat_id": "-100555",
-        "min_score": "70", "interval_minutes": "5", "price_drop_pct": "10",
-        "profile_key": "nao_existe"}, follow_redirects=False)
+    app.state.client_factory = lambda: FakeWallapopClient(pages=[[item("y1")]])
+    resp = client.post(
+        "/searches",
+        data={
+            "name": "x",
+            "url": URL,
+            "chat_id": "-100555",
+            "min_score": "70",
+            "interval_minutes": "5",
+            "price_drop_pct": "10",
+            "profile_key": "nao_existe",
+        },
+        follow_redirects=False,
+    )
     assert resp.status_code == 303
     with app.state.sf() as s:
         assert s.query(Search).count() == 0
@@ -341,10 +424,17 @@ def test_editar_busca_troca_o_perfil(web):
         s.commit()
         sid = search.id
 
-    client.post(f"/searches/{sid}/update", data={
-        "name": "iphone 13 pro ES", "chat_id": "-100777",
-        "min_score": "80", "interval_minutes": "10", "price_drop_pct": "15",
-        "profile_key": "iphone"})
+    client.post(
+        f"/searches/{sid}/update",
+        data={
+            "name": "iphone 13 pro ES",
+            "chat_id": "-100777",
+            "min_score": "80",
+            "interval_minutes": "10",
+            "price_drop_pct": "15",
+            "profile_key": "iphone",
+        },
+    )
     with app.state.sf() as s:
         assert s.get(Search, sid).profile_key == "iphone"
 
@@ -384,9 +474,16 @@ def _busca(app, **kw):
 
 
 def _form(**extra):
-    dados = {"name": "iphone", "chat_id": "", "min_score": "70",
-             "interval_minutes": "5", "price_drop_pct": "10",
-             "profile_key": "iphone", "teto_eur": "350", "margem_pct": "25"}
+    dados = {
+        "name": "iphone",
+        "chat_id": "",
+        "min_score": "70",
+        "interval_minutes": "5",
+        "price_drop_pct": "10",
+        "profile_key": "iphone",
+        "teto_eur": "350",
+        "margem_pct": "25",
+    }
     dados.update(extra)
     return {k: v for k, v in dados.items() if v is not None}
 
@@ -394,8 +491,7 @@ def _form(**extra):
 def test_update_em_json_devolve_o_resumo_da_linha(web):
     client, app = web
     sid = _busca(app, name="iphone")
-    resp = client.post(f"/searches/{sid}/update", data=_form(teto_eur="300"),
-                       headers=JSON)
+    resp = client.post(f"/searches/{sid}/update", data=_form(teto_eur="300"), headers=JSON)
     assert resp.status_code == 200
     corpo = resp.json()
     assert corpo["ok"] is True and corpo["msg"] == "Busca atualizada."
@@ -410,38 +506,41 @@ def test_update_em_json_devolve_o_resumo_da_linha(web):
 def test_update_em_json_sem_teto_resume_pela_nota(web):
     client, app = web
     sid = _busca(app)
-    corpo = client.post(f"/searches/{sid}/update",
-                        data=_form(teto_eur="", min_score="80"),
-                        headers=JSON).json()
+    corpo = client.post(
+        f"/searches/{sid}/update", data=_form(teto_eur="", min_score="80"), headers=JSON
+    ).json()
     assert corpo["busca"]["resumo"] == "nota ≥ 80"
 
 
-@pytest.mark.parametrize("extra, trecho", [
-    ({"teto_eur": "-5"}, "teto"),
-    ({"min_score": "101"}, "nota"),
-    ({"min_score": "-1"}, "nota"),
-    ({"margem_pct": "150"}, "margem"),
-    ({"interval_minutes": "0"}, "intervalo"),
-    ({"price_drop_pct": "0"}, "queda"),
-    ({"name": "   "}, "nome"),
-])
-def test_update_em_json_recusa_valor_fora_da_faixa_sem_gravar(web, extra,
-                                                              trecho):
+@pytest.mark.parametrize(
+    "extra, trecho",
+    [
+        ({"teto_eur": "-5"}, "teto"),
+        ({"min_score": "101"}, "nota"),
+        ({"min_score": "-1"}, "nota"),
+        ({"margem_pct": "150"}, "margem"),
+        ({"interval_minutes": "0"}, "intervalo"),
+        ({"price_drop_pct": "0"}, "queda"),
+        ({"name": "   "}, "nome"),
+    ],
+)
+def test_update_em_json_recusa_valor_fora_da_faixa_sem_gravar(web, extra, trecho):
     """Sem JSON o servidor arredonda em silencio (testes acima); com JSON a
     tela mostra o que o dono digitou, entao recusar e o unico jeito honesto."""
     client, app = web
     sid = _busca(app, teto_eur=200, min_score=70, name="original")
-    resp = client.post(f"/searches/{sid}/update",
-                       data=_form(**{"name": "original", "teto_eur": "200", **extra}),
-                       headers=JSON)
+    resp = client.post(
+        f"/searches/{sid}/update",
+        data=_form(**{"name": "original", "teto_eur": "200", **extra}),
+        headers=JSON,
+    )
     assert resp.status_code == 400
     corpo = resp.json()
     assert corpo["ok"] is False and trecho in corpo["msg"]
     assert corpo["busca"] is None
     with app.state.sf() as s:
         busca = s.get(Search, sid)
-        assert (busca.teto_eur, busca.min_score, busca.name) == (200, 70,
-                                                                "original")
+        assert (busca.teto_eur, busca.min_score, busca.name) == (200, 70, "original")
 
 
 def test_update_em_json_de_busca_inexistente_e_404(web):
@@ -455,9 +554,11 @@ def test_update_sem_json_segue_arredondando_e_redirecionando(web):
     """O caminho sem o cabecalho nao mudou: redirect 303 e valor travado."""
     client, app = web
     sid = _busca(app)
-    resp = client.post(f"/searches/{sid}/update",
-                       data=_form(min_score="101", teto_eur="-5"),
-                       follow_redirects=False)
+    resp = client.post(
+        f"/searches/{sid}/update",
+        data=_form(min_score="101", teto_eur="-5"),
+        follow_redirects=False,
+    )
     assert resp.status_code == 303
     assert "msg=" in resp.headers["location"]
     with app.state.sf() as s:
@@ -468,8 +569,9 @@ def test_update_sem_json_segue_arredondando_e_redirecionando(web):
 def test_update_em_json_com_erro_de_perfil_tambem_e_400(web):
     client, app = web
     sid = _busca(app)
-    resp = client.post(f"/searches/{sid}/update",
-                       data=_form(profile_key="nao_existe"), headers=JSON)
+    resp = client.post(
+        f"/searches/{sid}/update", data=_form(profile_key="nao_existe"), headers=JSON
+    )
     assert resp.status_code == 400 and resp.json()["ok"] is False
 
 
@@ -481,7 +583,8 @@ def test_update_em_json_devolve_o_topico_que_o_servidor_limpou(web):
     corpo = client.post(
         f"/searches/{sid}/update",
         data=_form(chat_id="-100888", telegram_topic_id="12"),
-        headers=JSON).json()
+        headers=JSON,
+    ).json()
     assert corpo["ok"] is True
     assert corpo["busca"]["topico"] == ""
 
@@ -533,20 +636,34 @@ def test_retomar_busca_com_topico_nulo_nao_cria_topico(web, monkeypatch):
 
 # ------------------------------------------------------ alertas dos 7 dias
 
+
 def test_alertas_de_7_dias_contam_so_enviados_dentro_da_janela(web):
     client, app = web
     agora = utcnow()
     with app.state.sf() as s:
         a = make_search(s, name="busca com alertas")
         b = make_search(s, name="busca sem alertas")
-        for status, dias in [("sent", 1), ("sent", 6), ("sent", 8),  # 8: fora
-                             ("pending", 0), ("failed", 1),          # nao
-                             ("delivery_unknown", 1), ("filtered", 1)]:
+        for status, dias in [
+            ("sent", 1),
+            ("sent", 6),
+            ("sent", 8),  # 8: fora
+            ("pending", 0),
+            ("failed", 1),  # nao
+            ("delivery_unknown", 1),
+            ("filtered", 1),
+        ]:
             anuncio = make_listing(s, a)
-            s.add(Notification(listing_id=anuncio.id, search_id=a.id,
-                               chat_id="-1", reason="new", text="x",
-                               status=status,
-                               sent_at=agora - timedelta(days=dias)))
+            s.add(
+                Notification(
+                    listing_id=anuncio.id,
+                    search_id=a.id,
+                    chat_id="-1",
+                    reason="new",
+                    text="x",
+                    status=status,
+                    sent_at=agora - timedelta(days=dias),
+                )
+            )
         s.commit()
         a_id, b_id = a.id, b.id
     with app.state.sf() as s:
@@ -563,21 +680,29 @@ def test_um_alerta_fica_no_singular(web):
     with app.state.sf() as s:
         a = make_search(s)
         anuncio = make_listing(s, a)
-        s.add(Notification(listing_id=anuncio.id, search_id=a.id, chat_id="-1",
-                           reason="new", text="x", status="sent",
-                           sent_at=utcnow()))
+        s.add(
+            Notification(
+                listing_id=anuncio.id,
+                search_id=a.id,
+                chat_id="-1",
+                reason="new",
+                text="x",
+                status="sent",
+                sent_at=utcnow(),
+            )
+        )
         s.commit()
     assert "1 alerta · 7 dias" in client.get("/searches").text
 
 
 # ------------------------------------------------------------ a pagina nova
 
+
 def test_pagina_escreve_o_estado_so_quando_nao_e_o_normal(web):
     client, app = web
     _busca(app, name="normal")
     _busca(app, name="parada", active=False)
-    _busca(app, name="travada", blocked_until=utcnow() + timedelta(minutes=40),
-           block_level=1)
+    _busca(app, name="travada", blocked_until=utcnow() + timedelta(minutes=40), block_level=1)
     _busca(app, name="primeira", baseline_done=False)
     _busca(app, name="so coleta", notify_enabled=False)
     pagina = client.get("/searches").text
@@ -596,13 +721,21 @@ def test_pagina_tem_noscript_com_salvar_dicas_e_pausar_por_formulario(web):
     client, app = web
     sid = _busca(app, name="uma busca")
     pagina = client.get("/searches").text
-    assert ('<noscript><button type="submit" class="primario">Salvar'
-            '</button></noscript>') in pagina
+    assert ('<noscript><button type="submit" class="primario">Salvar</button></noscript>') in pagina
     assert f'action="/searches/{sid}/update" class="editar"' in pagina
     assert f'action="/searches/{sid}/toggle" class="b-pausar-form"' in pagina
     assert f'formaction="/searches/{sid}/rebaseline"' in pagina
-    for chave in ("teto", "score_min", "margem", "intervalo", "variantes",
-                  "regras", "grupo", "topico", "queda"):
+    for chave in (
+        "teto",
+        "score_min",
+        "margem",
+        "intervalo",
+        "variantes",
+        "regras",
+        "grupo",
+        "topico",
+        "queda",
+    ):
         assert DICAS[chave] in pagina, chave
     # acessibilidade da linha: nome e "abrir" controlam o editor
     assert f'aria-controls="det-{sid}"' in pagina
@@ -642,8 +775,7 @@ def test_radio_do_topico_some_quando_o_topico_e_o_global(web):
         set_setting(s, "telegram_topic_id", "7")
         s.commit()
     _busca(app, name="no global", telegram_topic_id=7)
-    li = client.get("/searches").text.split('data-nome="no global"')[1] \
-        .split("</li>")[0]
+    li = client.get("/searches").text.split('data-nome="no global"')[1].split("</li>")[0]
     assert '<fieldset class="opcoes-topico" hidden>' in li
 
 
@@ -652,12 +784,13 @@ def test_textos_aprovados_da_zona_de_perigo(web):
     _busca(app, name="x", telegram_topic_id=5, chat_id="-100500")
     pagina = client.get("/searches").text
     for frase in (
-            "A busca para de rodar e sai desta lista. Nada é apagado:",
-            "No Telegram, cada busca tem um tópico próprio no grupo",
-            "Fechar o tópico (recomendado)",
-            "O tópico desta busca some da lista do grupo no Telegram.",
-            "Apaga o tópico e todas as mensagens dele no Telegram. Não tem volta.",
-            "Apaga a busca de vez, junto com os anúncios que só ela via"):
+        "A busca para de rodar e sai desta lista. Nada é apagado:",
+        "No Telegram, cada busca tem um tópico próprio no grupo",
+        "Fechar o tópico (recomendado)",
+        "O tópico desta busca some da lista do grupo no Telegram.",
+        "Apaga o tópico e todas as mensagens dele no Telegram. Não tem volta.",
+        "Apaga a busca de vez, junto com os anúncios que só ela via",
+    ):
         assert frase in pagina, frase
 
 
@@ -679,8 +812,7 @@ def test_versao_local_so_para_quem_nao_e_local_e_nao_tem_local(web):
     origem = _busca(app, name="origem")
     pagina = client.get("/searches").text
     assert f'action="/searches/{origem}/local"' in pagina
-    _busca(app, name="origem local", origem_id=origem,
-           api_params='{"distance_in_km": "25"}')
+    _busca(app, name="origem local", origem_id=origem, api_params='{"distance_in_km": "25"}')
     pagina = client.get("/searches").text
     assert f'action="/searches/{origem}/local"' not in pagina
 
@@ -709,6 +841,7 @@ def test_cada_campo_do_editor_tem_rotulo(web):
 
 # ---------------------------------------------------------------- restaurar
 
+
 def _arquivada(app, **kw):
     return _busca(app, archived=True, active=False, **kw)
 
@@ -734,8 +867,7 @@ def test_restaurar_reabre_o_topico_proprio(web, monkeypatch):
     import app.api.routes as rotas
 
     chamadas = []
-    monkeypatch.setattr(rotas, "reabrir_topico",
-                        lambda *a, **k: chamadas.append(a) or REABERTO)
+    monkeypatch.setattr(rotas, "reabrir_topico", lambda *a, **k: chamadas.append(a) or REABERTO)
     client, app = web
     _com_token(app)
     sid = _arquivada(app, telegram_topic_id=42, chat_id="-100500")
@@ -746,8 +878,7 @@ def test_restaurar_reabre_o_topico_proprio(web, monkeypatch):
         assert s.get(Search, sid).telegram_topic_id == 42
 
 
-def test_restaurar_com_topico_que_nao_existe_mais_cria_um_novo(web,
-                                                              monkeypatch):
+def test_restaurar_com_topico_que_nao_existe_mais_cria_um_novo(web, monkeypatch):
     import app.api.routes as rotas
 
     monkeypatch.setattr(rotas, "reabrir_topico", lambda *a, **k: INEXISTENTE)
@@ -764,8 +895,7 @@ def test_restaurar_com_topico_que_nao_existe_mais_cria_um_novo(web,
         assert busca.archived is False and busca.active is False
 
 
-def test_restaurar_com_topico_inexistente_e_criacao_falha_mantem_a_restauracao(
-        web, monkeypatch):
+def test_restaurar_com_topico_inexistente_e_criacao_falha_mantem_a_restauracao(web, monkeypatch):
     import app.api.routes as rotas
 
     monkeypatch.setattr(rotas, "reabrir_topico", lambda *a, **k: INEXISTENTE)
@@ -794,7 +924,7 @@ def test_restaurar_com_falha_de_rede_restaura_mesmo_assim(web, monkeypatch):
     with app.state.sf() as s:
         busca = s.get(Search, sid)
         assert busca.archived is False
-        assert busca.telegram_topic_id == 42     # nada se perde
+        assert busca.telegram_topic_id == 42  # nada se perde
 
 
 def test_restaurar_com_excecao_na_rede_restaura_mesmo_assim(web, monkeypatch):
@@ -831,8 +961,7 @@ def test_restaurar_busca_que_nao_esta_arquivada_ou_nao_existe(web):
     client, app = web
     viva = _busca(app, name="viva")
     for sid in (viva, 9999):
-        resp = client.post(f"/searches/{sid}/restaurar",
-                           follow_redirects=False)
+        resp = client.post(f"/searches/{sid}/restaurar", follow_redirects=False)
         assert resp.status_code == 303
         assert "nao encontrada" in unquote_plus(resp.headers["location"])
 
@@ -842,8 +971,7 @@ def test_restaurar_local_com_origem_arquivada_e_recusado(web):
     quebraria isso. Recusa com a causa na mensagem."""
     client, app = web
     origem = _arquivada(app, name="origem")
-    local = _arquivada(app, name="local", origem_id=origem,
-                       api_params='{"distance_in_km": "25"}')
+    local = _arquivada(app, name="local", origem_id=origem, api_params='{"distance_in_km": "25"}')
     resp = client.post(f"/searches/{local}/restaurar", follow_redirects=False)
     assert "origem esta arquivada" in unquote_plus(resp.headers["location"])
     with app.state.sf() as s:
@@ -858,18 +986,18 @@ def test_restaurar_local_com_origem_arquivada_e_recusado(web):
 def test_restaurar_local_quando_a_origem_ja_tem_outra_local_viva(web):
     client, app = web
     origem = _busca(app, name="origem")
-    _busca(app, name="local nova", origem_id=origem,
-           api_params='{"distance_in_km": "25"}')
-    antiga = _arquivada(app, name="local antiga", origem_id=origem,
-                        api_params='{"distance_in_km": "25"}')
-    resp = client.post(f"/searches/{antiga}/restaurar",
-                       follow_redirects=False)
+    _busca(app, name="local nova", origem_id=origem, api_params='{"distance_in_km": "25"}')
+    antiga = _arquivada(
+        app, name="local antiga", origem_id=origem, api_params='{"distance_in_km": "25"}'
+    )
+    resp = client.post(f"/searches/{antiga}/restaurar", follow_redirects=False)
     assert "outra versao local" in unquote_plus(resp.headers["location"])
     with app.state.sf() as s:
         assert s.get(Search, antiga).archived is True
 
 
 # ------------------------------------------------- Nova busca + versao local
+
 
 def test_criar_com_criar_local_cria_as_duas(web):
     client, app = web
@@ -912,13 +1040,22 @@ def test_falha_da_local_mantem_a_principal_e_diz_o_que_faltou(web):
             return super().search_page(params, next_page)
 
     client, app = web
-    app.state.client_factory = lambda: _QuebraNaLocal(
-        pages=[[item("x1"), item("x2")]])
-    resp = client.post("/searches", data={
-        "name": "iphone", "url": URL, "chat_id": "", "min_score": "70",
-        "interval_minutes": "5", "price_drop_pct": "10",
-        "profile_key": "iphone", "criar_local": "on", "raio_km": "30"},
-        follow_redirects=False)
+    app.state.client_factory = lambda: _QuebraNaLocal(pages=[[item("x1"), item("x2")]])
+    resp = client.post(
+        "/searches",
+        data={
+            "name": "iphone",
+            "url": URL,
+            "chat_id": "",
+            "min_score": "70",
+            "interval_minutes": "5",
+            "price_drop_pct": "10",
+            "profile_key": "iphone",
+            "criar_local": "on",
+            "raio_km": "30",
+        },
+        follow_redirects=False,
+    )
     assert resp.status_code == 303
     msg = unquote_plus(resp.headers["location"])
     assert "Busca criada" in msg

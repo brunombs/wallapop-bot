@@ -1,4 +1,5 @@
 """Enriquece alertas em sessoes curtas, com tentativas e prazo persistidos."""
+
 from __future__ import annotations
 
 import logging
@@ -28,24 +29,30 @@ def _log_notification_transition(row: Notification, seller_result: str) -> None:
     log.info(
         "notification transition notification_id=%s status=%s "
         "seller_result=%s telegram_message_id=%s",
-        row.id, row.status, seller_result, row.telegram_message_id)
+        row.id,
+        row.status,
+        seller_result,
+        row.telegram_message_id,
+    )
 
 
 def _next_attempt(row: Notification, agora: datetime) -> datetime:
-    return next((row.created_at + timedelta(seconds=offset)
-                 for offset in RETRY_AT_SECONDS
-                 if row.created_at + timedelta(seconds=offset) > agora),
-                row.seller_deadline_at)
+    return next(
+        (
+            row.created_at + timedelta(seconds=offset)
+            for offset in RETRY_AT_SECONDS
+            if row.created_at + timedelta(seconds=offset) > agora
+        ),
+        row.seller_deadline_at,
+    )
 
 
-def _apply_result(sf, notification_id: int, result: ResultadoVendedor,
-                  agora: datetime) -> None:
+def _apply_result(sf, notification_id: int, result: ResultadoVendedor, agora: datetime) -> None:
     with sf() as s:
         row = s.get(Notification, notification_id)
         if row is None or row.status != "waiting_seller":
             return
-        if (result.estado == "temporary_failure"
-                and agora < row.seller_deadline_at):
+        if result.estado == "temporary_failure" and agora < row.seller_deadline_at:
             # Os instantes sao relativos ao enqueue, mesmo depois de restart
             # ou de uma chamada lenta que atravesse mais de uma tentativa.
             row.seller_next_attempt_at = _next_attempt(row, agora)
@@ -55,29 +62,39 @@ def _apply_result(sf, notification_id: int, result: ResultadoVendedor,
             return
         listing = s.get(Listing, row.listing_id)
         search = s.get(Search, row.search_id)
-        analysis = s.execute(select(Analysis).where(
-            Analysis.listing_id == row.listing_id).order_by(
-                Analysis.id.desc()).limit(1)).scalar_one_or_none()
+        analysis = s.execute(
+            select(Analysis)
+            .where(Analysis.listing_id == row.listing_id)
+            .order_by(Analysis.id.desc())
+            .limit(1)
+        ).scalar_one_or_none()
         row.seller_error_kind = None if result.estado == "ready" else result.estado
         row.seller_next_attempt_at = None
         row.seller_deadline_at = None
         motivo = None
         if listing is not None and search is not None and analysis is not None:
             # `not_found`: conta apagada nao avisa (07/12/2026).
-            motivo = (MOTIVO_CONTA_APAGADA if result.estado == "not_found"
-                      else motivo_do_silencio(s, listing, search, analysis))
-        if (listing is None or search is None or analysis is None
-                or motivo is not None):
+            motivo = (
+                MOTIVO_CONTA_APAGADA
+                if result.estado == "not_found"
+                else motivo_do_silencio(s, listing, search, analysis)
+            )
+        if listing is None or search is None or analysis is None or motivo is not None:
             row.status = "filtered"
             registrar_silencio(s, listing, search, analysis, motivo)
         else:
             seller = s.get(Seller, listing.seller_id) if listing.seller_id else None
             row.text = render_alert(
-                listing, analysis, row.reason, search, seller=seller,
+                listing,
+                analysis,
+                row.reason,
+                search,
+                seller=seller,
                 prev_price=_previous_price(s, listing.id),
                 realert=row.text.startswith("🔻 PRECO CAIU"),
                 seller_error_kind=row.seller_error_kind,
-                origem=origem_do_dono(s))
+                origem=origem_do_dono(s),
+            )
             row.price_at = listing.price
             row.score = analysis.score
             row.status = "pending"
@@ -87,26 +104,40 @@ def _apply_result(sf, notification_id: int, result: ResultadoVendedor,
 
 def _release_expired(sf, agora: datetime) -> int:
     with sf() as s:
-        expired = s.execute(select(Notification.id).where(
-            Notification.status == "waiting_seller",
-            Notification.seller_deadline_at <= agora)).scalars().all()
+        expired = (
+            s.execute(
+                select(Notification.id).where(
+                    Notification.status == "waiting_seller",
+                    Notification.seller_deadline_at <= agora,
+                )
+            )
+            .scalars()
+            .all()
+        )
     for nid in expired:
         _apply_result(sf, nid, ResultadoVendedor("temporary_failure", None), agora)
     return len(expired)
 
 
-def processar_fila_vendedores(sf, client, agora: datetime | None = None,
-                              limite: int = 5) -> int:
+def processar_fila_vendedores(sf, client, agora: datetime | None = None, limite: int = 5) -> int:
     """Processa primeiro os vencidos, depois ate `limite` consultas ao vivo."""
     agora_consulta = agora
     agora = agora or utcnow()
     processed = _release_expired(sf, agora)
     with sf() as s:
-        ids = s.execute(select(Notification.id).where(
-            Notification.status == "waiting_seller",
-            Notification.seller_next_attempt_at <= agora).order_by(
-                Notification.seller_next_attempt_at, Notification.id)
-            .limit(limite)).scalars().all()
+        ids = (
+            s.execute(
+                select(Notification.id)
+                .where(
+                    Notification.status == "waiting_seller",
+                    Notification.seller_next_attempt_at <= agora,
+                )
+                .order_by(Notification.seller_next_attempt_at, Notification.id)
+                .limit(limite)
+            )
+            .scalars()
+            .all()
+        )
     for nid in ids:
         instante = agora_consulta or utcnow()
         with sf() as s:
@@ -127,8 +158,9 @@ def processar_fila_vendedores(sf, client, agora: datetime | None = None,
             _apply_result(sf, nid, ResultadoVendedor("temporary_failure", seller_id), instante)
             continue
         try:
-            result = consulta_vendedor(sf, client, seller_id,
-                                       prioridade="alerta", agora=agora_consulta)
+            result = consulta_vendedor(
+                sf, client, seller_id, prioridade="alerta", agora=agora_consulta
+            )
         except WallapopBlocked:
             # Mesmo se a rede atravesse o prazo, o bloqueio preserva a espera
             # neste ciclo; o worker registra o freio antes de qualquer outra chamada.
@@ -146,10 +178,12 @@ def processar_fila_vendedores(sf, client, agora: datetime | None = None,
 def segundos_ate_proximo_vendedor(sf, agora: datetime | None = None) -> float | None:
     agora = agora or utcnow()
     with sf() as s:
-        tentativa, prazo = s.execute(select(
-            func.min(Notification.seller_next_attempt_at),
-            func.min(Notification.seller_deadline_at)).where(
-                Notification.status == "waiting_seller")).one()
+        tentativa, prazo = s.execute(
+            select(
+                func.min(Notification.seller_next_attempt_at),
+                func.min(Notification.seller_deadline_at),
+            ).where(Notification.status == "waiting_seller")
+        ).one()
     datas = [data for data in (tentativa, prazo) if data is not None]
     return max(0.0, (min(datas) - agora).total_seconds()) if datas else None
 
@@ -162,24 +196,34 @@ def backfill_um_vendedor(sf, client, agora: datetime | None = None) -> int:
         return 0
     with sf() as s:
         live_listing = aliased(Listing)
-        live_sellers = select(live_listing.seller_id).join(
-            Notification, Notification.listing_id == live_listing.id).where(
-                Notification.status == "waiting_seller",
-                live_listing.seller_id.is_not(None))
-        seller_id = s.execute(select(Listing.seller_id).outerjoin(
-            Seller, Seller.id == Listing.seller_id).where(
+        live_sellers = (
+            select(live_listing.seller_id)
+            .join(Notification, Notification.listing_id == live_listing.id)
+            .where(Notification.status == "waiting_seller", live_listing.seller_id.is_not(None))
+        )
+        seller_id = s.execute(
+            select(Listing.seller_id)
+            .outerjoin(Seller, Seller.id == Listing.seller_id)
+            .where(
                 Listing.status == "active",
                 Listing.discarded.is_(False),
                 Listing.seller_id.is_not(None),
                 Listing.seller_id != "",
                 Listing.seller_id.not_in(live_sellers),
-                or_(Seller.id.is_(None),
+                or_(
+                    Seller.id.is_(None),
                     Seller.visto_em < agora - timedelta(days=VALIDADE_DIAS),
-                    and_(Seller.situacao == "ok", Seller.vendas.is_(None),
-                         Seller.registrado_em > agora - timedelta(days=DIAS_DE_CONTA_NOVA)))
-            ).order_by(Listing.first_seen_at.desc(), Listing.id).limit(1)).scalar_one_or_none()
+                    and_(
+                        Seller.situacao == "ok",
+                        Seller.vendas.is_(None),
+                        Seller.registrado_em > agora - timedelta(days=DIAS_DE_CONTA_NOVA),
+                    ),
+                ),
+            )
+            .order_by(Listing.first_seen_at.desc(), Listing.id)
+            .limit(1)
+        ).scalar_one_or_none()
     if seller_id is None:
         return 0
-    result = consulta_vendedor(sf, client, seller_id, prioridade="historico",
-                               agora=agora_consulta)
+    result = consulta_vendedor(sf, client, seller_id, prioridade="historico", agora=agora_consulta)
     return int(result.estado in ("ready", "not_found"))

@@ -3,6 +3,7 @@
 A varredura completa e a baseline removem time_filter: se ficasse, a busca
 so veria a ultima semana e marcaria como vendido tudo que e mais antigo.
 """
+
 from __future__ import annotations
 
 import logging
@@ -64,7 +65,8 @@ def search_url_to_params(url: str, cfg: Config | None = None) -> dict[str, str]:
         if rest:
             logger.warning(
                 "category_ids veio com lista (%s); usando so o primeiro (%s)",
-                category_ids, first,
+                category_ids,
+                first,
             )
         params.setdefault("category_id", first)
     # O `shipping=true` que o site poe na URL NAO filtra nada na API: medido

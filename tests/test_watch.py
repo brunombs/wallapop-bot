@@ -13,6 +13,7 @@ ultimos eixos so entram COM ECO: o que o vendedor nao escreve cai para a
 configuracao mais barata (42mm, aluminio, GPS). O Ultra nao tem eixo nenhum,
 porque a Apple vende uma configuracao unica dele (49mm, titanio, celular).
 """
+
 import subprocess
 import sys
 from pathlib import Path
@@ -89,9 +90,7 @@ class TestRegistro:
 
     def test_importar_o_pacote_basta_para_registrar(self):
         codigo = "import app.products as p; print(p.get_profile('watch').key)"
-        r = subprocess.run(
-            [sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True
-        )
+        r = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == "watch"
 
@@ -119,10 +118,10 @@ class TestCatalogo:
 
     def test_cortes_e_bases(self):
         assert _SERIES_MIN == 10
-        assert _GERACAO_MAX_CONHECIDA == max(_SERIES)
-        assert _ULTRA_MAX_CONHECIDO == max(_ULTRA)
+        assert max(_SERIES) == _GERACAO_MAX_CONHECIDA
+        assert max(_ULTRA) == _ULTRA_MAX_CONHECIDO
         # A base e a config MAIS BARATA: se o preco e bom no pior caso, e bom.
-        assert _CAIXA_BASE == min(min(caixas) for _a, caixas, _m in _SERIES.values())
+        assert min(min(caixas) for _a, caixas, _m in _SERIES.values()) == _CAIXA_BASE
         assert _MATERIAL_BASE == "aluminio"
 
     def test_toda_entrada_do_catalogo_sobrevive_a_normalizacao(self):
@@ -161,10 +160,17 @@ class TestNormalizacao:
     @pytest.mark.parametrize(
         "linha,geracao",
         [
-            ("se", None), ("se", 2), ("se", 3), ("SE", 2),   # o SE inteiro fica fora
-            ("series", 9), ("series", 8), ("series", 3),     # abaixo do corte
-            ("series", None),                                # "Apple Watch" seco
-            ("unknown", 10), (None, 10), ("", 10),
+            ("se", None),
+            ("se", 2),
+            ("se", 3),
+            ("SE", 2),  # o SE inteiro fica fora
+            ("series", 9),
+            ("series", 8),
+            ("series", 3),  # abaixo do corte
+            ("series", None),  # "Apple Watch" seco
+            ("unknown", 10),
+            (None, 10),
+            ("", 10),
         ],
     )
     def test_fora_do_escopo_devolve_none(self, linha, geracao):
@@ -248,8 +254,13 @@ class TestChaves:
         # A Apple vende um Ultra so: 49mm, titanio, celular. Aceitar eixo ali
         # partiria a amostra da variante sem nenhum ganho de precisao.
         vk, _fb, assumed = WATCH.build_keys(
-            {"linha": "ultra", "geracao": 2, "caixa_mm": 42,
-             "material": "aluminio", "cellular": False}
+            {
+                "linha": "ultra",
+                "geracao": 2,
+                "caixa_mm": 42,
+                "material": "aluminio",
+                "cellular": False,
+            }
         )
         assert vk == "watch_ultra_2"
         assert assumed == []
@@ -272,8 +283,7 @@ class TestLabel:
         "chave,rotulo",
         [
             ("watch_series_10_46_aluminio_gps", "Apple Watch Series 10 46mm alumínio GPS"),
-            ("watch_series_11_42_titanio_cell",
-             "Apple Watch Series 11 42mm titânio Cellular"),
+            ("watch_series_11_42_titanio_cell", "Apple Watch Series 11 42mm titânio Cellular"),
             ("watch_ultra_2", "Apple Watch Ultra 2"),
             # O primeiro Ultra nao tem numero no nome comercial.
             ("watch_ultra_1", "Apple Watch Ultra"),
@@ -291,8 +301,14 @@ class TestLabel:
 
     @pytest.mark.parametrize(
         "chave",
-        ["", "watch_series_10_42", "watch_pro_10", "ipad_air_6_256_wifi",
-         "watch_series_dez_42_aluminio_gps", "watch_series_10_42_aluminio_4g"],
+        [
+            "",
+            "watch_series_10_42",
+            "watch_pro_10",
+            "ipad_air_6_256_wifi",
+            "watch_series_dez_42_aluminio_gps",
+            "watch_series_10_42_aluminio_4g",
+        ],
     )
     def test_chave_estranha_nao_explode_dentro_da_notificacao(self, chave):
         # O rotulo e lido de chave GRAVADA, que pode ser de uma versao anterior
@@ -341,8 +357,7 @@ class TestCorroboracaoDoModelo:
         assert vk == "watch_series_10_42_aluminio_gps"
 
     def test_texto_com_duas_geracoes_nao_corrige_a_ia(self):
-        vk, _assumed, ev = _chave(
-            _series(11), "apple watch series 10. cambio por series 9")
+        vk, _assumed, ev = _chave(_series(11), "apple watch series 10. cambio por series 9")
         assert ev.get("model") == "none"
         assert vk is None
 
@@ -560,13 +575,11 @@ class TestGeracaoDoUltraVemDoTexto:
     def test_numeral_acima_do_catalogo_nao_vira_geracao_pelo_texto(self):
         from app.products.watch import _ULTRA_MAX_CONHECIDO, _geracoes_ultra_no_texto
 
-        assert _geracoes_ultra_no_texto(
-            f"apple watch ultra {_ULTRA_MAX_CONHECIDO + 1}"
-        ) == {_ULTRA_MAX_CONHECIDO + 1}
+        assert _geracoes_ultra_no_texto(f"apple watch ultra {_ULTRA_MAX_CONHECIDO + 1}") == {
+            _ULTRA_MAX_CONHECIDO + 1
+        }
         # Um a mais que isso nao tem lugar no catalogo: e ruido, nao geracao.
-        assert _geracoes_ultra_no_texto(
-            f"apple watch ultra {_ULTRA_MAX_CONHECIDO + 2}"
-        ) == set()
+        assert _geracoes_ultra_no_texto(f"apple watch ultra {_ULTRA_MAX_CONHECIDO + 2}") == set()
 
     @pytest.mark.parametrize(
         "texto",
@@ -601,9 +614,7 @@ class TestGeracaoDoUltraVemDoTexto:
 
 
 class TestCorroboracaoDaCaixa:
-    @pytest.mark.parametrize(
-        "texto", ["apple watch series 10 46mm", "apple watch series 10 46 mm"]
-    )
+    @pytest.mark.parametrize("texto", ["apple watch series 10 46mm", "apple watch series 10 46 mm"])
     def test_caixa_com_mm_ecoa(self, texto):
         vk, assumed, _ev = _chave(_series(10, caixa_mm=46), texto)
         assert vk.startswith("watch_series_10_46_")
@@ -673,9 +684,7 @@ class TestCorroboracaoDaCaixa:
 
 class TestCorroboracaoDoMaterial:
     def test_titanio_exige_eco(self):
-        vk, assumed, ev = _chave(
-            _series(10, material="titanio"), "apple watch series 10 negro"
-        )
+        vk, assumed, ev = _chave(_series(10, material="titanio"), "apple watch series 10 negro")
         assert "_aluminio_" in vk
         assert "material" in assumed
         assert ev.get("material") == "none"
@@ -717,9 +726,7 @@ class TestCorroboracaoDoCelular:
     def test_celular_sem_eco_cai_para_gps(self):
         # Celular custa mais caro que GPS: sem a palavra do vendedor o aparelho
         # e comparado contra a mediana mais barata, o pior caso.
-        vk, assumed, ev = _chave(
-            _series(10, cellular=True), "apple watch series 10 impecable"
-        )
+        vk, assumed, ev = _chave(_series(10, cellular=True), "apple watch series 10 impecable")
         assert vk.endswith("_gps")
         assert "conectividade" in assumed
         assert ev.get("cellular") == "none"
@@ -741,9 +748,7 @@ class TestCorroboracaoDoCelular:
         assert "conectividade" not in assumed
 
     def test_conectividade_negada_pelo_vendedor_nao_e_suposicao(self):
-        vk, assumed, _ev = _chave(
-            _series(10, cellular=False), "apple watch series 10 solo gps"
-        )
+        vk, assumed, _ev = _chave(_series(10, cellular=False), "apple watch series 10 solo gps")
         assert vk.endswith("_gps")
         assert "conectividade" not in assumed
 
@@ -841,9 +846,7 @@ class TestPrompt:
         )
 
     def test_modelo_novo_no_catalogo_entra_na_frase_sozinho(self):
-        frase = _frase_modelos_reais(
-            series={12: (2026, (42, 46), ("aluminio",))}, ultra={4: 2026}
-        )
+        frase = _frase_modelos_reais(series={12: (2026, (42, 46), ("aluminio",))}, ultra={4: 2026})
         assert frase == "Series 12 (2026), Ultra 4 (2026)"
 
     def test_o_prompt_afirma_que_os_modelos_existem(self):
@@ -879,46 +882,58 @@ class TestRecusaContraditoria:
     """ADR 0019: a IA de lote recusa o modelo novo em bloco e mata o lote."""
 
     def test_modelo_do_catalogo_recusado_volta_para_a_fila(self):
-        assert _denied_spec(
-            {
-                "is_target": False,
-                "linha": "ultra",
-                "geracao": 3,
-                "inconsistencies": ["el apple watch ultra 3 no existe"],
-            }
-        ) == "watch_ultra_3"
+        assert (
+            _denied_spec(
+                {
+                    "is_target": False,
+                    "linha": "ultra",
+                    "geracao": 3,
+                    "inconsistencies": ["el apple watch ultra 3 no existe"],
+                }
+            )
+            == "watch_ultra_3"
+        )
 
     def test_recusa_correta_de_clone_nao_e_protegida(self):
-        assert _denied_spec(
-            {
-                "is_target": False,
-                "linha": "unknown",
-                "inconsistencies": ["el smartwatch chino no existe como apple watch"],
-            }
-        ) is None
+        assert (
+            _denied_spec(
+                {
+                    "is_target": False,
+                    "linha": "unknown",
+                    "inconsistencies": ["el smartwatch chino no existe como apple watch"],
+                }
+            )
+            is None
+        )
 
     def test_anuncio_aceito_nao_e_reavaliado(self):
-        assert _denied_spec(
-            {
-                "is_target": True,
-                "linha": "series",
-                "geracao": 11,
-                "inconsistencies": ["el series 11 no existe"],
-            }
-        ) is None
+        assert (
+            _denied_spec(
+                {
+                    "is_target": True,
+                    "linha": "series",
+                    "geracao": 11,
+                    "inconsistencies": ["el series 11 no existe"],
+                }
+            )
+            is None
+        )
 
     def test_negacao_longe_do_modelo_nao_conta(self):
-        assert _denied_spec(
-            {
-                "is_target": False,
-                "linha": "series",
-                "geracao": 11,
-                "inconsistencies": [
-                    "el numero de serie no existe en la base de datos, y aparte de "
-                    "eso el vendedor dice que es un series 11"
-                ],
-            }
-        ) is None
+        assert (
+            _denied_spec(
+                {
+                    "is_target": False,
+                    "linha": "series",
+                    "geracao": 11,
+                    "inconsistencies": [
+                        "el numero de serie no existe en la base de datos, y aparte de "
+                        "eso el vendedor dice que es un series 11"
+                    ],
+                }
+            )
+            is None
+        )
 
 
 class TestSinais:
@@ -1082,15 +1097,27 @@ class TestGeracaoOmitidaPelaIA:
         "linha,texto,esperado",
         [
             # Frases reais do banco de producao.
-            ("series", "Apple Watch Series 10 (GPS). En buen estado, fotos "
-             "reales al final. Bateria al 98%.",
-             "watch_series_10_42_aluminio_gps"),
-            ("series", "Apple Watch Series 10 46mm. Apple Watch Series 10 con "
-             "caja de 46 mm.", "watch_series_10_42_aluminio_gps"),
-            (None, "Apple Watch Series 11 46mm gps gris espacial",
-             "watch_series_11_42_aluminio_gps"),
-            ("series", "Apple Watch Series 12 GPS 46mm. Reloj apple watch "
-             "series 12 gps de 46mm.", "watch_series_12_42_aluminio_gps"),
+            (
+                "series",
+                "Apple Watch Series 10 (GPS). En buen estado, fotos "
+                "reales al final. Bateria al 98%.",
+                "watch_series_10_42_aluminio_gps",
+            ),
+            (
+                "series",
+                "Apple Watch Series 10 46mm. Apple Watch Series 10 con caja de 46 mm.",
+                "watch_series_10_42_aluminio_gps",
+            ),
+            (
+                None,
+                "Apple Watch Series 11 46mm gps gris espacial",
+                "watch_series_11_42_aluminio_gps",
+            ),
+            (
+                "series",
+                "Apple Watch Series 12 GPS 46mm. Reloj apple watch series 12 gps de 46mm.",
+                "watch_series_12_42_aluminio_gps",
+            ),
             ("series", "Apple Watch S10 46mm", "watch_series_10_42_aluminio_gps"),
             (None, "Apple Watch Ultra 1 impecable 23/9/23", "watch_ultra_1"),
             (None, "Apple Watch Ultra 2 49mm", "watch_ultra_2"),
@@ -1109,7 +1136,8 @@ class TestGeracaoOmitidaPelaIA:
     def test_caixa_da_ia_continua_valendo_com_a_geracao_do_texto(self):
         vk, _assumed, _ev = _chave(
             {"linha": "series", "caixa_mm": 46},
-            "apple watch series 10 46mm. apple watch series 10 con caja de 46 mm.")
+            "apple watch series 10 46mm. apple watch series 10 con caja de 46 mm.",
+        )
         assert vk == "watch_series_10_46_aluminio_gps"
 
     @pytest.mark.parametrize(
@@ -1119,8 +1147,10 @@ class TestGeracaoOmitidaPelaIA:
             (None, "apple watch se 2 40mm"),
             ("se", "apple watch serie 10 se caja de 40 mm"),
             # Dois modelos no texto: ambiguo, segue sem chave como antes.
-            ("series", "apple watch series 11. reloj inteligente apple watch "
-             "series 7 en color negro"),
+            (
+                "series",
+                "apple watch series 11. reloj inteligente apple watch series 7 en color negro",
+            ),
             (None, "apple watch series 9 ultra"),
             # Numero que nao e geracao.
             (None, "apple watch 2 correas de regalo"),
@@ -1152,25 +1182,27 @@ class TestCaixa46SemGeracao:
     """A12 (09/12/2026): 46 mm so existe do Series 10 em diante."""
 
     def test_46mm_sozinho_vira_series_10(self):
-        eff, _ev = WATCH.corroborate({"linha": None, "geracao": None},
-                                     "apple watch 46 mm", "")
+        eff, _ev = WATCH.corroborate({"linha": None, "geracao": None}, "apple watch 46 mm", "")
         variante, _fb, _ass = WATCH.build_keys(eff)
         assert variante.startswith("watch_series_10_46")
 
-    @pytest.mark.parametrize("texto", [
-        "apple watch con correa de 46 mm",
-        "apple watch 44mm correa 46 mm",
-    ])
+    @pytest.mark.parametrize(
+        "texto",
+        [
+            "apple watch con correa de 46 mm",
+            "apple watch 44mm correa 46 mm",
+        ],
+    )
     def test_correa_ou_outra_caixa_nao_conta(self, texto):
         eff, _ev = WATCH.corroborate({"linha": None, "geracao": None}, texto, "")
         assert WATCH.build_keys(eff)[0] is None
 
     def test_ultra_46mm_nao_vira_series(self):
-        eff, _ev = WATCH.corroborate({"linha": None, "geracao": None},
-                                     "apple watch ultra 46mm", "")
+        eff, _ev = WATCH.corroborate({"linha": None, "geracao": None}, "apple watch ultra 46mm", "")
         assert not (WATCH.build_keys(eff)[0] or "").startswith("watch_series")
 
     def test_series_9_46mm_segue_fora(self):
-        eff, _ev = WATCH.corroborate({"linha": None, "geracao": None},
-                                     "apple watch series 9 46mm", "")
+        eff, _ev = WATCH.corroborate(
+            {"linha": None, "geracao": None}, "apple watch series 9 46mm", ""
+        )
         assert WATCH.build_keys(eff)[0] is None

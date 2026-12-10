@@ -1,5 +1,6 @@
 """Coleta e cache do perfil do vendedor: melhor esforco, com balde proprio."""
-from datetime import datetime, timedelta, timezone
+
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -49,24 +50,35 @@ class _ClienteFalso:
         resultado = self.stats.get(user_id)
         if isinstance(resultado, Exception):
             raise resultado
-        return resultado or {"vendas": None, "avaliacoes": None,
-                             "denuncias": None, "nota": None, "raw": {}}
+        return resultado or {
+            "vendas": None,
+            "avaliacoes": None,
+            "denuncias": None,
+            "nota": None,
+            "raw": {},
+        }
 
 
 def _ms(dt: datetime) -> int:
-    return int(dt.replace(tzinfo=timezone.utc).timestamp() * 1000)
+    return int(dt.replace(tzinfo=UTC).timestamp() * 1000)
 
 
 def perfil(user_id, dias_de_conta, **kw):
-    base = dict(id=user_id, registrado_em_ms=_ms(AGORA - timedelta(days=dias_de_conta)),
-                tipo="normal", featured=False, raw={"id": user_id})
+    base = dict(
+        id=user_id,
+        registrado_em_ms=_ms(AGORA - timedelta(days=dias_de_conta)),
+        tipo="normal",
+        featured=False,
+        raw={"id": user_id},
+    )
     base.update(kw)
     return base
 
 
 def stats(vendas, avaliacoes=0, denuncias=0, nota=0.0):
-    return dict(vendas=vendas, avaliacoes=avaliacoes, denuncias=denuncias,
-                nota=nota, raw={"counters": []})
+    return dict(
+        vendas=vendas, avaliacoes=avaliacoes, denuncias=denuncias, nota=nota, raw={"counters": []}
+    )
 
 
 def _anuncio(s, listing_id, seller_id):
@@ -77,8 +89,9 @@ def _anuncio(s, listing_id, seller_id):
 def test_grava_o_vendedor_com_os_campos_derivados(sf):
     with sf() as s:
         _anuncio(s, "a1", "v1")
-    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 10)},
-                            stats={"v1": stats(vendas=0, avaliacoes=0)})
+    cliente = _ClienteFalso(
+        perfis={"v1": perfil("v1", 10)}, stats={"v1": stats(vendas=0, avaliacoes=0)}
+    )
     atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
     with sf() as s:
         vendedor = s.get(Seller, "v1")
@@ -107,8 +120,7 @@ def test_o_atalho_nao_consulta_stats_de_conta_estabelecida(sf):
 def test_conta_nova_consulta_stats(sf):
     with sf() as s:
         _anuncio(s, "a1", "v1")
-    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 10)},
-                            stats={"v1": stats(vendas=2)})
+    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 10)}, stats={"v1": stats(vendas=2)})
     atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
     assert cliente.chamadas_stats == ["v1"]
     with sf() as s:
@@ -121,8 +133,7 @@ def test_cache_nao_reconsulta_dentro_da_validade(sf):
         _anuncio(s, "a2", "v1")  # mesmo vendedor, outro anuncio
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 1200)})
     atualiza_vendedores(sf, cliente, ["a1", "a2"], agora=AGORA)
-    atualiza_vendedores(sf, cliente, ["a1", "a2"],
-                        agora=AGORA + timedelta(days=VALIDADE_DIAS - 1))
+    atualiza_vendedores(sf, cliente, ["a1", "a2"], agora=AGORA + timedelta(days=VALIDADE_DIAS - 1))
     # Uma consulta para dois anuncios, e nenhuma na segunda volta: e esse
     # aproveitamento que torna a coleta pagavel (medido: 4.717 anuncios com
     # detalhe para 3.274 vendedores distintos).
@@ -134,8 +145,7 @@ def test_cache_reconsulta_depois_da_validade(sf):
         _anuncio(s, "a1", "v1")
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 1200)})
     atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
-    atualiza_vendedores(sf, cliente, ["a1"],
-                        agora=AGORA + timedelta(days=VALIDADE_DIAS + 1))
+    atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA + timedelta(days=VALIDADE_DIAS + 1))
     assert cliente.chamadas_perfil == ["v1", "v1"]
 
 
@@ -205,18 +215,22 @@ def test_sem_data_de_registro_grava_null_nunca_epoch(sf):
 def test_consulta_sem_id_devolve_missing_id(sf, seller_id):
     cliente = _ClienteFalso()
     resultado = vendedores.consulta_vendedor(
-        sf, cliente, seller_id, prioridade="alerta", agora=AGORA)
+        sf, cliente, seller_id, prioridade="alerta", agora=AGORA
+    )
     assert resultado.estado == "missing_id"
     assert resultado.seller_id == seller_id
     assert cliente.chamadas_perfil == []
 
 
 def test_consulta_distingue_limite_de_falha_temporaria(sf):
-    for erro, estado in [(vendedores.SellerQuotaExhausted(), "quota_exhausted"),
-                         (WallapopError("timeout"), "temporary_failure")]:
+    for erro, estado in [
+        (vendedores.SellerQuotaExhausted(), "quota_exhausted"),
+        (WallapopError("timeout"), "temporary_failure"),
+    ]:
         cliente = _ClienteFalso(perfis={"v1": erro})
         resultado = vendedores.consulta_vendedor(
-            sf, cliente, "v1", prioridade="alerta", agora=AGORA)
+            sf, cliente, "v1", prioridade="alerta", agora=AGORA
+        )
         assert resultado == vendedores.ResultadoVendedor(estado, "v1")
         with sf() as s:
             assert s.get(Seller, "v1") is None
@@ -224,68 +238,85 @@ def test_consulta_distingue_limite_de_falha_temporaria(sf):
 
 def test_consulta_404_fica_em_cache_mesmo_sem_cota(sf):
     cliente = _ClienteFalso()
-    resultado = vendedores.consulta_vendedor(
-        sf, cliente, "v1", prioridade="alerta", agora=AGORA)
+    resultado = vendedores.consulta_vendedor(sf, cliente, "v1", prioridade="alerta", agora=AGORA)
     assert resultado.estado == "not_found"
     with sf() as s:
         set_setting(s, CHAVE_VENDEDORES_DIA, "0")
         s.commit()
-    assert vendedores.consulta_vendedor(
-        sf, cliente, "v1", prioridade="historico", agora=AGORA).estado == "not_found"
+    assert (
+        vendedores.consulta_vendedor(sf, cliente, "v1", prioridade="historico", agora=AGORA).estado
+        == "not_found"
+    )
     assert cliente.chamadas_perfil == ["v1"]
 
 
-@pytest.mark.parametrize("gasto,prioridade,estado,chamadas", [
-    (798, "historico", "ready", ["v1"]),
-    (799, "historico", "quota_exhausted", []),
-    (800, "historico", "quota_exhausted", []),
-    (1199, "alerta", "ready", ["v1"]),
-    (1200, "alerta", "quota_exhausted", []),
-])
+@pytest.mark.parametrize(
+    "gasto,prioridade,estado,chamadas",
+    [
+        (798, "historico", "ready", ["v1"]),
+        (799, "historico", "quota_exhausted", []),
+        (800, "historico", "quota_exhausted", []),
+        (1199, "alerta", "ready", ["v1"]),
+        (1200, "alerta", "quota_exhausted", []),
+    ],
+)
 def test_consulta_reserva_historico_e_libera_resto_para_alertas(
-        sf, gasto, prioridade, estado, chamadas):
+    sf, gasto, prioridade, estado, chamadas
+):
     with sf() as s:
         limites.registrar_consumo(s, vendedores=gasto, agora=AGORA)
         s.commit()
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 1200)})
-    resultado = vendedores.consulta_vendedor(
-        sf, cliente, "v1", prioridade=prioridade, agora=AGORA)
+    resultado = vendedores.consulta_vendedor(sf, cliente, "v1", prioridade=prioridade, agora=AGORA)
     assert resultado.estado == estado
     assert cliente.chamadas_perfil == chamadas
 
 
 def test_consulta_cache_completo_dura_sete_dias_e_independe_de_cota(sf):
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 1200)})
-    assert vendedores.consulta_vendedor(
-        sf, cliente, "v1", prioridade="alerta", agora=AGORA).estado == "ready"
+    assert (
+        vendedores.consulta_vendedor(sf, cliente, "v1", prioridade="alerta", agora=AGORA).estado
+        == "ready"
+    )
     with sf() as s:
         set_setting(s, CHAVE_VENDEDORES_DIA, "0")
         s.commit()
-    assert vendedores.consulta_vendedor(
-        sf, cliente, "v1", prioridade="historico",
-        agora=AGORA + timedelta(days=7)).estado == "ready"
-    assert vendedores.consulta_vendedor(
-        sf, cliente, "v1", prioridade="alerta",
-        agora=AGORA + timedelta(days=7, seconds=1)).estado == "quota_exhausted"
+    assert (
+        vendedores.consulta_vendedor(
+            sf, cliente, "v1", prioridade="historico", agora=AGORA + timedelta(days=7)
+        ).estado
+        == "ready"
+    )
+    assert (
+        vendedores.consulta_vendedor(
+            sf, cliente, "v1", prioridade="alerta", agora=AGORA + timedelta(days=7, seconds=1)
+        ).estado
+        == "quota_exhausted"
+    )
     assert cliente.chamadas_perfil == ["v1"]
 
 
 @pytest.mark.parametrize("falha", ["timeout", "quota", "ausente"])
 def test_consulta_repete_so_stats_apos_perfil_parcial(sf, falha):
-    erro = (vendedores.SellerQuotaExhausted() if falha == "quota" else
-            WallapopError("timeout") if falha == "timeout" else stats(None))
+    erro = (
+        vendedores.SellerQuotaExhausted()
+        if falha == "quota"
+        else WallapopError("timeout")
+        if falha == "timeout"
+        else stats(None)
+    )
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 10)}, stats={"v1": erro})
-    resultado = vendedores.consulta_vendedor(
-        sf, cliente, "v1", prioridade="alerta", agora=AGORA)
-    assert resultado.estado == ("quota_exhausted" if falha == "quota" else
-                                "temporary_failure")
+    resultado = vendedores.consulta_vendedor(sf, cliente, "v1", prioridade="alerta", agora=AGORA)
+    assert resultado.estado == ("quota_exhausted" if falha == "quota" else "temporary_failure")
     with sf() as s:
         vendedor = s.get(Seller, "v1")
         assert vendedor.registrado_em == AGORA - timedelta(days=10)
         assert vendedor.vendas is None
     cliente.stats["v1"] = stats(2)
-    assert vendedores.consulta_vendedor(
-        sf, cliente, "v1", prioridade="alerta", agora=AGORA).estado == "ready"
+    assert (
+        vendedores.consulta_vendedor(sf, cliente, "v1", prioridade="alerta", agora=AGORA).estado
+        == "ready"
+    )
     assert cliente.chamadas_perfil == ["v1"]
     assert cliente.chamadas_stats == ["v1", "v1"]
     with sf() as s:
@@ -296,11 +327,10 @@ def test_consulta_repete_so_stats_apos_perfil_parcial(sf, falha):
 def test_consulta_bloqueio_continua_subindo(sf, endpoint):
     erro = WallapopBlocked("403")
     cliente = _ClienteFalso(
-        perfis={"v1": erro if endpoint == "perfil" else perfil("v1", 10)},
-        stats={"v1": erro})
+        perfis={"v1": erro if endpoint == "perfil" else perfil("v1", 10)}, stats={"v1": erro}
+    )
     with pytest.raises(WallapopBlocked):
-        vendedores.consulta_vendedor(
-            sf, cliente, "v1", prioridade="alerta", agora=AGORA)
+        vendedores.consulta_vendedor(sf, cliente, "v1", prioridade="alerta", agora=AGORA)
 
 
 @pytest.mark.parametrize("endpoint", ["user_profile", "user_stats"])
@@ -320,6 +350,7 @@ def test_cliente_contado_debita_antes_da_rede_e_distingue_cota(sf, monkeypatch, 
                 with sf() as s:
                     assert resta_vendedores(s, AGORA) == 0
                 raise WallapopError("timeout depois do debito")
+
             return chamada
 
     cliente = _ClienteContado(Rede(), sf)
@@ -338,6 +369,8 @@ def test_consulta_reserva_usa_o_dia_de_madrid_apos_meia_noite(sf, monkeypatch):
         limites.registrar_consumo(s, vendedores=799)
         s.commit()
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 1200)})
-    assert vendedores.consulta_vendedor(
-        sf, cliente, "v1", prioridade="historico").estado == "quota_exhausted"
+    assert (
+        vendedores.consulta_vendedor(sf, cliente, "v1", prioridade="historico").estado
+        == "quota_exhausted"
+    )
     assert cliente.chamadas_perfil == []

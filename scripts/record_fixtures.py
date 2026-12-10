@@ -10,6 +10,7 @@ O perfil do vendedor sai do `user_id` do primeiro item da busca, e a foto dele
 e DESCARTADA antes de gravar: nenhum teste le a imagem, e ela e o unico campo
 do payload que carrega o rosto de uma pessoa real para dentro do repositorio.
 """
+
 from __future__ import annotations
 
 import base64
@@ -57,8 +58,9 @@ def _remaining_documents(next_page: str) -> int | None:
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     session = requests.Session(impersonate="chrome")
-    resp = session.get("https://api.wallapop.com/api/v3/search",
-                       params=PARAMS, headers=HEADERS, timeout=30)
+    resp = session.get(
+        "https://api.wallapop.com/api/v3/search", params=PARAMS, headers=HEADERS, timeout=30
+    )
     resp.raise_for_status()
     data = resp.json()
     items = data["data"]["section"]["payload"]["items"]
@@ -67,24 +69,25 @@ def main() -> None:
             item["description"] = item["description"][:300]
         item["images"] = item.get("images", [])[:1]
     data["data"]["section"]["payload"]["items"] = items
-    (OUT / "search_page_full.json").write_text(
-        json.dumps(data, ensure_ascii=False, indent=1))
+    (OUT / "search_page_full.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
     next_page = (data.get("meta") or {}).get("next_page")
     remaining = _remaining_documents(next_page) if next_page else None
-    print(f"busca: {len(items)} itens, next_page presente: {bool(next_page)}, "
-          f"remaining_documents: {remaining}")
+    print(
+        f"busca: {len(items)} itens, next_page presente: {bool(next_page)}, "
+        f"remaining_documents: {remaining}"
+    )
 
     time.sleep(3)
     item_id = items[0]["id"]
-    resp = session.get(f"https://api.wallapop.com/api/v3/items/{item_id}",
-                       headers=HEADERS, timeout=30)
+    resp = session.get(
+        f"https://api.wallapop.com/api/v3/items/{item_id}", headers=HEADERS, timeout=30
+    )
     resp.raise_for_status()
     detail = resp.json()
     if isinstance(detail.get("description"), str):
         detail["description"] = detail["description"][:500]
     detail["images"] = detail.get("images", [])[:1]
-    (OUT / "item_detail.json").write_text(
-        json.dumps(detail, ensure_ascii=False, indent=1))
+    (OUT / "item_detail.json").write_text(json.dumps(detail, ensure_ascii=False, indent=1))
     print(f"detalhe gravado: {item_id}")
 
     # Percorre os itens ate achar um vendedor que ainda existe. Conta apagada
@@ -93,8 +96,9 @@ def main() -> None:
     user_id = None
     for candidato in [i["user_id"] for i in items if i.get("user_id")]:
         time.sleep(3)
-        resp = session.get(f"https://api.wallapop.com/api/v3/users/{candidato}",
-                           headers=HEADERS, timeout=30)
+        resp = session.get(
+            f"https://api.wallapop.com/api/v3/users/{candidato}", headers=HEADERS, timeout=30
+        )
         if resp.status_code == 200:
             user_id, perfil = candidato, resp.json()
             break
@@ -102,14 +106,13 @@ def main() -> None:
     if user_id is None:
         raise SystemExit("nenhum vendedor da pagina respondeu 200")
     time.sleep(3)
-    resp = session.get(f"https://api.wallapop.com/api/v3/users/{user_id}/stats",
-                       headers=HEADERS, timeout=30)
+    resp = session.get(
+        f"https://api.wallapop.com/api/v3/users/{user_id}/stats", headers=HEADERS, timeout=30
+    )
     resp.raise_for_status()
-    for payload, arquivo in ((perfil, "user_profile.json"),
-                             (resp.json(), "user_stats.json")):
+    for payload, arquivo in ((perfil, "user_profile.json"), (resp.json(), "user_stats.json")):
         payload.pop("image", None)
-        (OUT / arquivo).write_text(
-            json.dumps(payload, ensure_ascii=False, indent=1))
+        (OUT / arquivo).write_text(json.dumps(payload, ensure_ascii=False, indent=1))
     print(f"vendedor gravado: {user_id}")
 
 

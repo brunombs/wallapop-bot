@@ -2,6 +2,7 @@
 
 Padroes de filtro, JSON dos POSTs, atalhos, Resumo e o export intacto.
 """
+
 import json
 from datetime import datetime
 from pathlib import Path
@@ -69,8 +70,13 @@ def test_calados_lista_motivos_como_links_com_contagem(web):
 def test_atalhos_e_estrutura_do_cartao(web):
     client, _app = _dois_alertas(web)
     t = client.get("/enviados?comentario=todos").text
-    for atalho in ("bom negócio", "preço não compensa", "modelo errado",
-                   "tem defeito", "não é o produto"):
+    for atalho in (
+        "bom negócio",
+        "preço não compensa",
+        "modelo errado",
+        "tem defeito",
+        "não é o produto",
+    ):
         assert f'data-atalho="{atalho}"' in t
     assert "Detalhes" in t and 'role="status"' in t
     assert 'rel="noopener"' in t and "Salvar" in t
@@ -95,9 +101,17 @@ def test_cartao_renderiza_sem_anuncio_e_sem_foto(web):
         b = make_search(s)
         lst = make_listing(s, b, title="Sem foto")
         lst.image_url = None
-        s.add(Notification(listing_id=None, search_id=b.id, chat_id="1",
-                           reason="new", text="sem anuncio", status="sent",
-                           sent_at=utcnow()))
+        s.add(
+            Notification(
+                listing_id=None,
+                search_id=b.id,
+                chat_id="1",
+                reason="new",
+                text="sem anuncio",
+                status="sent",
+                sent_at=utcnow(),
+            )
+        )
         _sil(s, b, lst)
         s.commit()
     r = client.get("/enviados")
@@ -109,32 +123,30 @@ def test_cartao_renderiza_sem_anuncio_e_sem_foto(web):
 def test_comentario_json_ok_e_invalida_o_menu(web):
     client, app = _dois_alertas(web)
     with app.state.sf() as s:
-        nid = s.query(Notification).filter(
-            Notification.comentario.is_(None)).one().id
+        nid = s.query(Notification).filter(Notification.comentario.is_(None)).one().id
     # o menu cacheia 15 s: a primeira pagina enche o cache com "1"
     assert '<span class="conta">1</span>' in client.get("/enviados").text
-    r = client.post(f"/enviados/{nid}/comentario",
-                    data={"comentario": " bom ", "volta": "/enviados"},
-                    headers=JSON)
+    r = client.post(
+        f"/enviados/{nid}/comentario",
+        data={"comentario": " bom ", "volta": "/enviados"},
+        headers=JSON,
+    )
     assert r.status_code == 200
     j = r.json()
     assert j["ok"] is True and j["id"] == nid and j["comentario"] == "bom"
     assert j["revisado"] is True and j["sem_revisao"] == 0
     # cache invalidado: a proxima pagina ja vem sem o numero
     assert 'class="conta"' not in client.get("/enviados?comentario=todos").text
-    r = client.post(f"/enviados/{nid}/comentario", data={"comentario": ""},
-                    headers=JSON)
+    r = client.post(f"/enviados/{nid}/comentario", data={"comentario": ""}, headers=JSON)
     assert r.json()["revisado"] is False and r.json()["sem_revisao"] == 1
 
 
 def test_json_de_erro_e_caminho_sem_json_intacto(web):
     client, _app = web
-    r = client.post("/enviados/999/comentario", data={"comentario": "x"},
-                    headers=JSON)
+    r = client.post("/enviados/999/comentario", data={"comentario": "x"}, headers=JSON)
     assert r.status_code == 404 and r.json()["ok"] is False
     assert r.json()["msg"].startswith("Erro")
-    r = client.post("/enviados/999/comentario", data={"comentario": "x"},
-                    follow_redirects=False)
+    r = client.post("/enviados/999/comentario", data={"comentario": "x"}, follow_redirects=False)
     assert r.status_code == 303 and "msg=Erro" in r.headers["location"]
     r = client.post("/calados/999", data={"comentario": "x"}, headers=JSON)
     assert r.status_code == 404 and r.json()["ok"] is False
@@ -144,10 +156,11 @@ def test_comentario_sem_json_preserva_volta_com_ancora(web):
     client, app = _dois_alertas(web)
     with app.state.sf() as s:
         nid = s.query(Notification).first().id
-    r = client.post(f"/enviados/{nid}/comentario",
-                    data={"comentario": "a",
-                          "volta": f"/enviados?busca=1&comentario=sem#n{nid}"},
-                    follow_redirects=False)
+    r = client.post(
+        f"/enviados/{nid}/comentario",
+        data={"comentario": "a", "volta": f"/enviados?busca=1&comentario=sem#n{nid}"},
+        follow_redirects=False,
+    )
     assert r.status_code == 303
     # o aviso fica na query (o servidor o le); a ancora vai por ultimo
     loc = r.headers["location"]
@@ -161,9 +174,9 @@ def test_calado_json_marca_devia_avisar(web):
         b = make_search(s)
         sid = _sil(s, b, make_listing(s, b)).id
         s.commit()
-    r = client.post(f"/calados/{sid}",
-                    data={"comentario": "devia avisar", "devia_avisar": "1"},
-                    headers=JSON)
+    r = client.post(
+        f"/calados/{sid}", data={"comentario": "devia avisar", "devia_avisar": "1"}, headers=JSON
+    )
     j = r.json()
     assert r.status_code == 200 and j["ok"] and j["devia_avisar"] is True
     assert j["revisado"] is True and j["comentario"] == "devia avisar"
@@ -185,7 +198,10 @@ def test_resumo_tem_tres_numeros_e_exportar(web):
         s.commit()
     with app.state.sf() as s:
         assert revisao.totais_do_resumo(s, 30) == {
-            "enviados": 3, "nao_revisados": 2, "devia_avisar": 1}
+            "enviados": 3,
+            "nao_revisados": 2,
+            "devia_avisar": 1,
+        }
     t = client.get("/revisao").text
     for rotulo in ("alertas enviados", "não revisados", "devia avisar"):
         assert rotulo in t
@@ -196,22 +212,27 @@ def test_resumo_tem_tres_numeros_e_exportar(web):
 
 # ------------------------------------------------- export intacto (antes x depois)
 
+
 def _dados_fixos(app):
     """Dados com datas fixas e ids previsiveis para o export de referencia."""
     with app.state.sf() as s:
         b = make_search(s, name="b-ref", teto_eur=300)
-        l1 = make_listing(s, b, id="ref1", title="Um", price=100.0,
-                          description="d1", web_url="https://x/ref1")
-        l2 = make_listing(s, b, id="ref2", title="Dois", price=200.0,
-                          web_url="https://x/ref2")
+        l1 = make_listing(
+            s, b, id="ref1", title="Um", price=100.0, description="d1", web_url="https://x/ref1"
+        )
+        l2 = make_listing(s, b, id="ref2", title="Dois", price=200.0, web_url="https://x/ref2")
         n1 = _notif(s, b, l1, motivo="preco abaixo do teto")
         n2 = _notif(s, b, l2, comentario="bom negocio")
         n1.sent_at = datetime(2026, 12, 1, 10, 0)
         n2.sent_at = datetime(2026, 12, 2, 10, 0)
         n2.comentado_em = datetime(2026, 12, 3, 9, 0)
-        x1 = _sil(s, b, make_listing(s, b, id="ref3", title="Tres",
-                                     web_url="https://x/ref3"), devia_avisar=True,
-                  comentario="devia")
+        x1 = _sil(
+            s,
+            b,
+            make_listing(s, b, id="ref3", title="Tres", web_url="https://x/ref3"),
+            devia_avisar=True,
+            comentario="devia",
+        )
         x1.atualizado_em = datetime(2026, 12, 4, 8, 0)
         x1.comentado_em = datetime(2026, 12, 4, 9, 0)
         s.commit()

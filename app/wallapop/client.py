@@ -1,4 +1,5 @@
 """Cliente da API interna do Wallapop. Toda chamada ao Wallapop passa por aqui."""
+
 from __future__ import annotations
 
 import time
@@ -128,7 +129,7 @@ def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
         price = float(raw["price"]["amount"])
         currency = raw["price"].get("currency", "EUR")
     except (TypeError, KeyError, ValueError) as exc:
-        raise WallapopSchemaError(f"preco em formato inesperado: {exc}")
+        raise WallapopSchemaError(f"preco em formato inesperado: {exc}") from exc
     images = raw.get("images") or []
     urls = (images[0].get("urls") if images else {}) or {}
     return {
@@ -220,7 +221,7 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
         views = int(counters.get("views") or 0)
         favorites = int(counters.get("favorites") or 0)
     except (ValueError, TypeError):
-        raise WallapopSchemaError("contadores em formato inesperado")
+        raise WallapopSchemaError("contadores em formato inesperado") from None
     return {
         "id": str(raw["id"]),
         "description": _extract_description(raw.get("description")),
@@ -305,8 +306,7 @@ class WallapopClient:
         # mais rapido do que qualquer um dos dois sozinho. O `gate` injetado e o
         # compartilhado (`app.state.gate`); o proprio so existe para o cliente
         # avulso de um teste ou de um script.
-        self._gate = gate or RequestGate(cfg.request_delay_min,
-                                         cfg.request_delay_max, sleep=sleep)
+        self._gate = gate or RequestGate(cfg.request_delay_min, cfg.request_delay_max, sleep=sleep)
         device_id = str(uuid.uuid4())
         mpid = str(-(uuid.uuid4().int >> 65))
         self._headers = build_headers(device_id, mpid)
@@ -321,8 +321,7 @@ class WallapopClient:
             # verdade e conta no espacamento como qualquer outra.
             self._gate.wait()
             try:
-                resp = self._session.get(url, params=params,
-                                         headers=self._headers, timeout=30)
+                resp = self._session.get(url, params=params, headers=self._headers, timeout=30)
             except Exception as exc:  # rede caiu, timeout, etc
                 last_error = exc
                 continue
@@ -340,11 +339,12 @@ class WallapopClient:
             try:
                 return resp.json()
             except Exception as exc:
-                raise WallapopSchemaError(f"resposta nao é JSON: {exc}")
+                raise WallapopSchemaError(f"resposta nao é JSON: {exc}") from exc
         raise WallapopError(f"falha apos retries: {last_error}")
 
-    def search_page(self, params: dict[str, str],
-                    next_page: str | None = None) -> tuple[list[dict], str | None]:
+    def search_page(
+        self, params: dict[str, str], next_page: str | None = None
+    ) -> tuple[list[dict], str | None]:
         query = dict(params)
         if next_page:
             query["next_page"] = next_page
@@ -353,7 +353,7 @@ class WallapopClient:
             secao = raw["data"]["section"]
             raw_items = secao["payload"]["items"]
         except (KeyError, TypeError):
-            raise WallapopSchemaError("busca sem data.section.payload.items")
+            raise WallapopSchemaError("busca sem data.section.payload.items") from None
         # Acabados os resultados, vem os "parecidos": para quem varre, a busca
         # terminou. So o nome conhecido corta; secao desconhecida segue.
         if secao.get("type") == _SECAO_DOS_PARECIDOS:

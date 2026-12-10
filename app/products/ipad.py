@@ -31,16 +31,15 @@ dois a amostra de todas elas, e variante sem amostra fica muda para sempre.
 O catálogo, os cortes, as regexes e os pesos abaixo vêm do brief da tarefa
 (T1.9) e estão preservados como foram escritos, porque eles são a fonte.
 """
+
 from __future__ import annotations
 
 import re
 
 from app.products import senales_es
 from app.products.base import ProductProfile, register
-from app.products.canon import (
-    para_inteiro as _to_int,
-    texto_comparavel as _texto,
-)
+from app.products.canon import para_inteiro as _to_int
+from app.products.canon import texto_comparavel as _texto
 
 # --- Catálogo ---------------------------------------------------------------
 # Modelo canônico -> (ano, capacidade base GB). Derivado + tabelado: base e mini
@@ -52,9 +51,9 @@ from app.products.canon import (
 _MODELOS: dict[str, tuple[int, int]] = {
     "ipad_10": (2022, 64),
     "ipad_11": (2025, 128),
-    "ipad_air_5": (2022, 64),      # M1
-    "ipad_air_6": (2024, 128),     # M2
-    "ipad_air_7": (2025, 128),     # M3
+    "ipad_air_5": (2022, 64),  # M1
+    "ipad_air_6": (2024, 128),  # M2
+    "ipad_air_7": (2025, 128),  # M3
     "ipad_pro_m1": (2021, 128),
     "ipad_pro_m2": (2022, 128),
     "ipad_pro_m4": (2024, 256),
@@ -66,7 +65,7 @@ _MINIMOS = {"ipad": 10, "ipad_air": 5, "ipad_mini": 7}
 # O Pro corta por chip: pro_m{n} com n >= 1. O M3 nunca existiu em iPad Pro,
 # mas recusá-lo seria apostar contra a Apple: aceita.
 _PRO_CHIPS_MIN = 1
-_AIR_CHIP_ALIAS = {"m1": 5, "m2": 6, "m3": 7}   # "iPad Air M2" -> ipad_air_6
+_AIR_CHIP_ALIAS = {"m1": 5, "m2": 6, "m3": 7}  # "iPad Air M2" -> ipad_air_6
 # O Pro sem chip dito, mas com ano: "iPad Pro 2021" é o M1. Só vale quando o
 # chip NÃO vem no texto (o chip é o dado forte); ano fora desta tabela é iPad
 # Pro da era A-series, que está fora do escopo.
@@ -79,16 +78,25 @@ _ANO_FUTURO = 2026
 # A numeração do Air anda junto com a do chip desde 2022 (M1 = Air 5), então o
 # Air de um chip futuro é derivado em vez de tabelado: "iPad Air M4" é o Air 8
 # no dia em que a Apple o lançar, e ninguém precisa abrir este arquivo.
-_AIR_CHIP_OFFSET = min(_AIR_CHIP_ALIAS.values()) - min(
-    int(c[1:]) for c in _AIR_CHIP_ALIAS
-)
+_AIR_CHIP_OFFSET = min(_AIR_CHIP_ALIAS.values()) - min(int(c[1:]) for c in _AIR_CHIP_ALIAS)
 
 # Ordinais que o anúncio espanhol usa por extenso ("décima generación"). Os
 # acentos já caíram em `_texto`, então a chave é a forma sem acento.
 _ORDINAIS = {
-    "primera": 1, "segunda": 2, "tercera": 3, "cuarta": 4, "quinta": 5,
-    "sexta": 6, "septima": 7, "octava": 8, "novena": 9, "decima": 10,
-    "undecima": 11, "decimoprimera": 11, "duodecima": 12, "decimosegunda": 12,
+    "primera": 1,
+    "segunda": 2,
+    "tercera": 3,
+    "cuarta": 4,
+    "quinta": 5,
+    "sexta": 6,
+    "septima": 7,
+    "octava": 8,
+    "novena": 9,
+    "decima": 10,
+    "undecima": 11,
+    "decimoprimera": 11,
+    "duodecima": 12,
+    "decimosegunda": 12,
 }
 
 # Linha da vez, na ordem em que precisa ser testada: "mini" antes de "pro"
@@ -312,7 +320,7 @@ def _nome(model_key: str, com_parenteses: bool = False) -> str:
     if linha == "ipad_pro":
         return f"iPad Pro {sufixo.upper()}"
     if linha == "ipad_mini":
-        return f"iPad mini {sufixo}"   # a Apple escreve "mini" em minúscula
+        return f"iPad mini {sufixo}"  # a Apple escreve "mini" em minúscula
     if linha == "ipad_air":
         chip = _chip_do_air(int(sufixo))
         if not chip:
@@ -444,7 +452,7 @@ def _tem_celular(texto: str) -> bool:
     return bool(_CELULAR_RX.search(texto))
 
 
-def _eco_rx(model_key: str) -> "re.Pattern[str]":
+def _eco_rx(model_key: str) -> re.Pattern[str]:
     """As grafias que PROVAM aquele modelo no texto do vendedor.
 
     Cada linha aceita o que o vendedor realmente escreve: o Air 6 aceita
@@ -463,9 +471,7 @@ def _eco_rx(model_key: str) -> "re.Pattern[str]":
         # outro modelo nao confirma este (2022 nao ecoa m1), entao o unico
         # ruido possivel e um "2021" que fale de outra coisa num anuncio em que
         # a IA JA leu M1.
-        alternativas += [
-            str(ano) for ano, chip in _ANO_PARA_CHIP_PRO.items() if chip == sufixo
-        ]
+        alternativas += [str(ano) for ano, chip in _ANO_PARA_CHIP_PRO.items() if chip == sufixo]
     elif linha == "ipad":
         alternativas = [rf"{sufixo}a?"]
         alternativas += [p for p, n in _ORDINAIS.items() if str(n) == sufixo]
@@ -527,7 +533,7 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
 # --- Escopo comercial pelo título (espanhol) ---------------------------------
 # Modelo fora de escopo nomeado no título: nem vale a requisição do detalhe.
 _TITULO_FORA_RX = re.compile(
-    r"\bipad\s*(?:[1-9])\b(?!\d)"                  # ipad 1..9
+    r"\bipad\s*(?:[1-9])\b(?!\d)"  # ipad 1..9
     r"|\bipad\s*(?:2017|2018|2019|2020|2021)\b"
     r"|\bipad\s*air\s*[1-4]\b"
     r"|\bipad\s*mini\s*[1-6]\b"
@@ -660,7 +666,7 @@ PROFILE = ProductProfile(
     extra_fields=_EXTRA_FIELDS,
     build_keys=_build_keys,
     unknown_spec=_unknown_spec,  # sem isto um modelo novo sumiria calado (ADR 0018)
-    denied_spec=_denied_spec,    # sem isto a recusa em bloco mata o lote (ADR 0019)
+    denied_spec=_denied_spec,  # sem isto a recusa em bloco mata o lote (ADR 0019)
     grave_defect_rx=_GRAVE_RX,
     text_flags=_text_flags,
     score_penalty=_score_penalty,

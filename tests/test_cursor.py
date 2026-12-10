@@ -1,5 +1,6 @@
 import base64
 import json
+from pathlib import Path
 
 from app.wallapop import cursor
 
@@ -16,8 +17,9 @@ def test_decode_extrai_payload_sem_validar_assinatura():
 
 
 def test_remaining_documents_no_envelope_do_search_section():
-    tok = _token({"params": {"nextPageParams": {
-        "pointers": {"ORGANIC": {"remaining_documents": 6512}}}}})
+    tok = _token(
+        {"params": {"nextPageParams": {"pointers": {"ORGANIC": {"remaining_documents": 6512}}}}}
+    )
     assert cursor.remaining_documents(tok) == 6512
 
 
@@ -32,6 +34,6 @@ def test_token_lixo_vira_none_sem_excecao():
 
 
 def test_cursor_da_fixture_real_decodifica():
-    raw = json.loads(open("tests/fixtures/search_page_full.json").read())
+    raw = json.loads(Path("tests/fixtures/search_page_full.json").read_text())
     tok = raw["meta"]["next_page"]
     assert cursor.decode(tok) is not None

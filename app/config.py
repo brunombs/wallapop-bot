@@ -1,4 +1,5 @@
 """Configuracao por variaveis de ambiente com padroes seguros."""
+
 from __future__ import annotations
 
 import os
@@ -54,7 +55,8 @@ class Config:
     # - sai o `gemma-4-31b-it`: 5 respostas em 47 chamadas (41 HTTP 503);
     # - o Groq saiu do projeto (39% das respostas fora do formato).
     gemini_analyze_models: str = (
-        "gemini-3.5-flash-lite:500:4:minimal,gemini-3.1-flash-lite:500:4:minimal")
+        "gemini-3.5-flash-lite:500:4:minimal,gemini-3.1-flash-lite:500:4:minimal"
+    )
     # O juiz premium e a segunda olhada sairam em 11/2026: o juiz vetava cerca
     # de 2% do que lia e metade das chamadas falhava. No lugar dele, regras de
     # texto no portao (`app/lixo.py`, `app/tela.py`).
@@ -98,8 +100,7 @@ def load_config() -> Config:
         ai_backlog_alert=_get("AI_BACKLOG_ALERT", 50, int),
         block_alert_minutes=_get("BLOCK_ALERT_MINUTES", 30, int),
         gemini_api_key=_get("GEMINI_API_KEY", "", str),
-        gemini_analyze_models=_get(
-            "GEMINI_ANALYZE_MODELS", Config.gemini_analyze_models, str),
+        gemini_analyze_models=_get("GEMINI_ANALYZE_MODELS", Config.gemini_analyze_models, str),
         center_lat=_get("CENTER_LAT", "40.4168", str),
         center_lon=_get("CENTER_LON", "-3.7038", str),
         teto_banco_mb=_get("TETO_BANCO_MB", 5000, int),

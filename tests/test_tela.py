@@ -2,6 +2,7 @@
 
 Frases tiradas de anuncios reais da producao (28/11/2026).
 """
+
 import pytest
 
 from app.ai.portao import MOTIVO_ABAIXO_DO_PISO, MOTIVO_TELA, explica_alvo
@@ -132,7 +133,7 @@ SEM_PROBLEMA = [
     "la raja de la pantalla es el cristal de protección",
     "la manchita de la pantalla es una burbuja de aire del protector",
     "la cámara del 0,5 tiene una manchita blanca a causa de una grieta",
-    "Pantalla táctil de 12,3\" compatible con lápiz",
+    'Pantalla táctil de 12,3" compatible con lápiz',
     "solo defectos meramente estéticos en la pantalla y la carcasa",
     "tiene pequeños defectos de arañazos en la pantalla",
     "No tiene ni un solo arañazo, golpe ni defecto estético en pantalla, bordes",
@@ -182,22 +183,31 @@ def test_troca_que_continua_calando(texto):
 
 
 def test_troca_na_apple_no_titulo_vale_para_a_descricao():
-    assert problema_de_tela("iPhone 14", "Pantalla cambiada en Apple con factura",
-                            "pantalla cambiada") is None
+    assert (
+        problema_de_tela("iPhone 14", "Pantalla cambiada en Apple con factura", "pantalla cambiada")
+        is None
+    )
 
 
 def test_dano_na_apple_nunca_e_desculpado():
-    assert problema_de_tela("iPhone", "cambiada en Apple la pantalla",
-                            "pantalla rota") is not None
+    assert problema_de_tela("iPhone", "cambiada en Apple la pantalla", "pantalla rota") is not None
 
 
 def _cenario(preco=100.0, teto=550, descricao="", perfil="iphone", extracted=None):
-    search = Search(name="alvo", url="u", api_params="{}", min_score=70,
-                    teto_eur=teto, margem_pct=10, variantes_permitidas="",
-                    profile_key=perfil)
+    search = Search(
+        name="alvo",
+        url="u",
+        api_params="{}",
+        min_score=70,
+        teto_eur=teto,
+        margem_pct=10,
+        variantes_permitidas="",
+        profile_key=perfil,
+    )
     listing = Listing(id="x1", title="iPhone", description=descricao, price=preco)
-    analysis = Analysis(listing_id="x1", trigger="new", score=80,
-                        profile_key=perfil, extracted=extracted)
+    analysis = Analysis(
+        listing_id="x1", trigger="new", score=80, profile_key=perfil, extracted=extracted
+    )
     return search, listing, analysis
 
 
@@ -213,8 +223,7 @@ def test_portao_le_tambem_os_defeitos_extraidos():
 
 
 def test_carro_com_tela_quebrada_no_painel_nao_e_assunto():
-    cenario = _cenario(perfil="veiculo", descricao="Pantalla rota", preco=5000,
-                       teto=6000)
+    cenario = _cenario(perfil="veiculo", descricao="Pantalla rota", preco=5000, teto=6000)
     assert explica_alvo(*cenario)[0] is True
 
 
@@ -229,19 +238,25 @@ def test_sem_teto_nao_ha_piso():
 
 
 # 10/12/2026, anuncios reais do corpus
-@pytest.mark.parametrize("texto", [
-    "pantalla estropeada falta cambiarla",
-    "pantalla en negro, no responde",
-    "con la pantalla encendida no se ve nada",
-])
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "pantalla estropeada falta cambiarla",
+        "pantalla en negro, no responde",
+        "con la pantalla encendida no se ve nada",
+    ],
+)
 def test_estropeada_e_tela_apagada_sem_imagem_calam(texto):
     assert problema_de_tela(texto) is not None
 
 
-@pytest.mark.parametrize("texto", [
-    "pequeño golpe mirar imagenes por lo demás perfecto pantalla perfecta",
-    "tiene un golpe en el lateral, solo se ve con la pantalla en negro",
-    "un pequeño arañazo, pero con la pantalla encendida no se ve",
-])
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "pequeño golpe mirar imagenes por lo demás perfecto pantalla perfecta",
+        "tiene un golpe en el lateral, solo se ve con la pantalla en negro",
+        "un pequeño arañazo, pero con la pantalla encendida no se ve",
+    ],
+)
 def test_golpe_fora_da_tela_e_tela_apagada_passam(texto):
     assert problema_de_tela(texto) is None

@@ -1,9 +1,11 @@
 """A regra do vendedor suspeito. Modulo puro: sem banco, sem rede."""
+
 from datetime import datetime, timedelta
 
 import pytest
 
 from app.ai.vendedor import (
+    DESCONHECIDO,
     DIAS_DE_CONTA_NOVA,
     DIAS_DE_CONTA_NOVISSIMA,
     MOTIVO_CONTA_NOVA_SEM_VENDAS,
@@ -13,7 +15,6 @@ from app.ai.vendedor import (
     MOTIVO_VENDAS_NAO_MEDIDAS,
     OK,
     SUSPEITO,
-    DESCONHECIDO,
     avalia_vendedor,
     data_do_anuncio,
     precisa_das_vendas,
@@ -45,14 +46,17 @@ def test_o_caso_que_motivou_a_regra_e_suspeito():
     assert motivo == MOTIVO_CONTA_NOVISSIMA
 
 
-@pytest.mark.parametrize("dias, vendas, esperado", [
-    # Medidos ao vivo em 03/09/2026, nos vendedores do proprio acervo.
-    (26, 0, SUSPEITO),    # nz0mxw7q23jo, o "Lote PS5 Sony Blanco"
-    (405, 5, OK),         # xzo80kk20569
-    (1498, 7, OK),        # xzo88qw4ew69
-    (2969, 45, OK),       # kp6113q42g65
-    (4482, 106, OK),      # 8x6q57y5n6y2
-])
+@pytest.mark.parametrize(
+    "dias, vendas, esperado",
+    [
+        # Medidos ao vivo em 03/09/2026, nos vendedores do proprio acervo.
+        (26, 0, SUSPEITO),  # nz0mxw7q23jo, o "Lote PS5 Sony Blanco"
+        (405, 5, OK),  # xzo80kk20569
+        (1498, 7, OK),  # xzo88qw4ew69
+        (2969, 45, OK),  # kp6113q42g65
+        (4482, 106, OK),  # 8x6q57y5n6y2
+    ],
+)
 def test_vendedores_reais_do_acervo(dias, vendas, esperado):
     assert avalia_vendedor(_Seller(dias=dias, vendas=vendas), AGORA)[0] == esperado
 
@@ -88,18 +92,16 @@ def test_conta_antiga_sem_nenhuma_venda_nao_e_suspeita():
 
 
 def test_fronteira_dos_7_dias():
-    assert avalia_vendedor(
-        _Seller(dias=DIAS_DE_CONTA_NOVISSIMA - 1, vendas=2), AGORA)[0] == SUSPEITO
-    assert avalia_vendedor(
-        _Seller(dias=DIAS_DE_CONTA_NOVISSIMA, vendas=2), AGORA)[0] == OK
+    assert (
+        avalia_vendedor(_Seller(dias=DIAS_DE_CONTA_NOVISSIMA - 1, vendas=2), AGORA)[0] == SUSPEITO
+    )
+    assert avalia_vendedor(_Seller(dias=DIAS_DE_CONTA_NOVISSIMA, vendas=2), AGORA)[0] == OK
 
 
 def test_fronteira_dos_30_dias():
     # Um dia antes do corte ainda e conta nova; no corte, ja nao e.
-    assert avalia_vendedor(
-        _Seller(dias=DIAS_DE_CONTA_NOVA - 1, vendas=0), AGORA)[0] == SUSPEITO
-    assert avalia_vendedor(
-        _Seller(dias=DIAS_DE_CONTA_NOVA, vendas=0), AGORA)[0] == OK
+    assert avalia_vendedor(_Seller(dias=DIAS_DE_CONTA_NOVA - 1, vendas=0), AGORA)[0] == SUSPEITO
+    assert avalia_vendedor(_Seller(dias=DIAS_DE_CONTA_NOVA, vendas=0), AGORA)[0] == OK
 
 
 # ----------------------------------- o que NAO se sabe nunca vira acusacao
@@ -134,8 +136,7 @@ def test_conta_sumiu_tem_motivo_proprio():
 
 
 def test_situacao_de_erro_e_desconhecido():
-    assert avalia_vendedor(_Seller(dias=3, vendas=0, situacao="erro"),
-                           AGORA)[0] == DESCONHECIDO
+    assert avalia_vendedor(_Seller(dias=3, vendas=0, situacao="erro"), AGORA)[0] == DESCONHECIDO
 
 
 # ------------------------------------------- o atalho que poupa requisicao
@@ -159,8 +160,9 @@ def test_o_atalho_concorda_com_a_regra():
         if not precisa_das_vendas(registrado, AGORA):
             # Pulou o /stats: o veredito nao pode depender do que nao se
             # perguntou.
-            vereditos = {avalia_vendedor(_Seller(dias=dias, vendas=v), AGORA)[0]
-                         for v in (None, 0, 5)}
+            vereditos = {
+                avalia_vendedor(_Seller(dias=dias, vendas=v), AGORA)[0] for v in (None, 0, 5)
+            }
             assert len(vereditos) == 1, (dias, vereditos)
             assert vereditos != {DESCONHECIDO}, dias
 

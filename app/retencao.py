@@ -38,6 +38,7 @@ serie de um anuncio que nao existe mais) e a linha de `notifications` (a
 memoria de "isto voce ja viu"). Se o Wallapop reapresentar o mesmo id depois
 de 120 dias invisivel, e anuncio novo de verdade e merece ser avisado.
 """
+
 from __future__ import annotations
 
 import logging
@@ -51,8 +52,15 @@ from sqlalchemy.orm import Session
 from app import espaco
 from app.config import Config
 from app.db import devolver_paginas, utcnow
-from app.models import (Analysis, Listing, ListingSearch, Notification,
-                        PricePoint, SegundaOlhada, Silencio)
+from app.models import (
+    Analysis,
+    Listing,
+    ListingSearch,
+    Notification,
+    PricePoint,
+    SegundaOlhada,
+    Silencio,
+)
 from app.settings_store import set_setting
 from app.silencios import apagar_silencios_velhos
 from app.telegram import notify_ops
@@ -96,8 +104,7 @@ def _inativo():
 # --- poda de payload --------------------------------------------------------
 
 
-def _podar_coluna(session: Session, coluna, idade, corte,
-                  maximo: int | None) -> int:
+def _podar_coluna(session: Session, coluna, idade, corte, maximo: int | None) -> int:
     """Zera UMA coluna de payload, em lotes, ate acabar ou bater o orcamento.
 
     O `UPDATE` do SQLite nao aceita `LIMIT` na compilacao padrao, dai a
@@ -112,13 +119,14 @@ def _podar_coluna(session: Session, coluna, idade, corte,
     """
     total = 0
     while maximo is None or total < maximo:
-        tamanho = LOTE_PAYLOAD if maximo is None else min(LOTE_PAYLOAD,
-                                                          maximo - total)
-        alvo = (select(Listing.id)
-                .where(idade < corte, coluna.is_not(None))
-                .order_by(idade)
-                .limit(tamanho)
-                .scalar_subquery())
+        tamanho = LOTE_PAYLOAD if maximo is None else min(LOTE_PAYLOAD, maximo - total)
+        alvo = (
+            select(Listing.id)
+            .where(idade < corte, coluna.is_not(None))
+            .order_by(idade)
+            .limit(tamanho)
+            .scalar_subquery()
+        )
         n = session.execute(
             update(Listing).where(Listing.id.in_(alvo)).values({coluna: null()}),
             execution_options={"synchronize_session": False},
@@ -133,8 +141,9 @@ def _podar_coluna(session: Session, coluna, idade, corte,
     return total
 
 
-def podar_payloads(session: Session, cfg: Config,
-                   maximo: int | None = MAX_PAYLOAD_POR_RODADA) -> int:
+def podar_payloads(
+    session: Session, cfg: Config, maximo: int | None = MAX_PAYLOAD_POR_RODADA
+) -> int:
     """Zera o JSON cru do Wallapop (`raw` e `detail_raw`) ja maduro.
 
     A LINHA do anuncio nao e tocada: some so o payload guardado para
@@ -160,15 +169,12 @@ def podar_payloads(session: Session, cfg: Config,
     Devolve quantas colunas foram zeradas (soma das duas passagens).
     """
     corte = utcnow() - timedelta(days=cfg.poda_payload_dias)
-    n_raw = _podar_coluna(session, Listing.raw, Listing.first_seen_at, corte,
-                          maximo)
-    n_detail = _podar_coluna(session, Listing.detail_raw,
-                             Listing.detail_fetched_at, corte, maximo)
+    n_raw = _podar_coluna(session, Listing.raw, Listing.first_seen_at, corte, maximo)
+    n_detail = _podar_coluna(session, Listing.detail_raw, Listing.detail_fetched_at, corte, maximo)
     espaco.carimbar(session, espaco.CHAVE_ULTIMA_PODA)
     session.commit()
     if n_raw or n_detail:
-        log.info("faxina: payload bruto zerado (%d raw, %d detail_raw)",
-                 n_raw, n_detail)
+        log.info("faxina: payload bruto zerado (%d raw, %d detail_raw)", n_raw, n_detail)
     return n_raw + n_detail
 
 
@@ -180,8 +186,7 @@ def podar_payloads(session: Session, cfg: Config,
 # `tests/test_retencao.py` compara este conjunto com as FKs que o proprio
 # SQLite declara apontar para `listings`, entao uma tabela nova que referencie
 # anuncio quebra o teste ate alguem vir aqui e decidir o que fazer com ela.
-SATELITES = (PricePoint, Analysis, Notification, ListingSearch, SegundaOlhada,
-             Silencio)
+SATELITES = (PricePoint, Analysis, Notification, ListingSearch, SegundaOlhada, Silencio)
 
 
 def apagar_anuncios(session: Session, alvo) -> int:
@@ -202,10 +207,12 @@ def apagar_anuncios(session: Session, alvo) -> int:
     """
     opcoes = {"synchronize_session": False}
     for satelite in SATELITES:
-        session.execute(delete(satelite).where(satelite.listing_id.in_(alvo)),
-                        execution_options=opcoes)
-    return session.execute(delete(Listing).where(Listing.id.in_(alvo)),
-                           execution_options=opcoes).rowcount
+        session.execute(
+            delete(satelite).where(satelite.listing_id.in_(alvo)), execution_options=opcoes
+        )
+    return session.execute(
+        delete(Listing).where(Listing.id.in_(alvo)), execution_options=opcoes
+    ).rowcount
 
 
 def _apagar_lote(session: Session, criterio, ordem, tamanho: int) -> int:
@@ -217,8 +224,7 @@ def _apagar_lote(session: Session, criterio, ordem, tamanho: int) -> int:
     meio, e ai sobra satelite de anuncio ja apagado ou o delete de `listings`
     estoura na FK.
     """
-    ids = session.scalars(
-        select(Listing.id).where(*criterio).order_by(ordem).limit(tamanho)).all()
+    ids = session.scalars(select(Listing.id).where(*criterio).order_by(ordem).limit(tamanho)).all()
     if not ids:
         return 0
     n = apagar_anuncios(session, list(ids))
@@ -231,8 +237,7 @@ def _apagar_lote(session: Session, criterio, ordem, tamanho: int) -> int:
     return n
 
 
-def apagar_em_lotes(session: Session, criterio, ordem,
-                    maximo: int | None) -> int:
+def apagar_em_lotes(session: Session, criterio, ordem, maximo: int | None) -> int:
     """Repete `_apagar_lote` ate esgotar o criterio ou gastar o orcamento.
 
     `maximo` conta ANUNCIOS, e o ultimo lote e aparado para caber nele: o
@@ -241,8 +246,7 @@ def apagar_em_lotes(session: Session, criterio, ordem,
     """
     total = 0
     while maximo is None or total < maximo:
-        tamanho = LOTE_RETENCAO if maximo is None else min(LOTE_RETENCAO,
-                                                           maximo - total)
+        tamanho = LOTE_RETENCAO if maximo is None else min(LOTE_RETENCAO, maximo - total)
         n = _apagar_lote(session, criterio, ordem, tamanho)
         total += n
         if n == 0:
@@ -258,14 +262,28 @@ def _fora_da_revisao():
     ou alerta enviado ha menos de DIAS_DE_REVISAO. Sem ele a revisao perde o
     titulo, a descricao e o preco que explicam o comentario."""
     corte = utcnow() - timedelta(days=DIAS_DE_REVISAO)
-    comentado = select(1).where(Notification.listing_id == Listing.id,
-                                Notification.comentario.is_not(None)).exists()
-    recente = select(1).where(Notification.listing_id == Listing.id,
-                              Notification.status == "sent",
-                              Notification.sent_at >= corte).exists()
-    marcado = select(1).where(Silencio.listing_id == Listing.id,
-                              or_(Silencio.comentario.is_not(None),
-                                  Silencio.devia_avisar.is_not(None))).exists()
+    comentado = (
+        select(1)
+        .where(Notification.listing_id == Listing.id, Notification.comentario.is_not(None))
+        .exists()
+    )
+    recente = (
+        select(1)
+        .where(
+            Notification.listing_id == Listing.id,
+            Notification.status == "sent",
+            Notification.sent_at >= corte,
+        )
+        .exists()
+    )
+    marcado = (
+        select(1)
+        .where(
+            Silencio.listing_id == Listing.id,
+            or_(Silencio.comentario.is_not(None), Silencio.devia_avisar.is_not(None)),
+        )
+        .exists()
+    )
     return and_(~comentado, ~recente, ~marcado)
 
 
@@ -289,24 +307,31 @@ def _criterio_da_retencao(cfg: Config):
     """
     corte = utcnow() - timedelta(days=espaco.prazo_de_retencao(cfg))
     piso = utcnow() - timedelta(days=espaco.piso_de_seguranca(cfg))
-    return (_inativo(), Listing.last_seen_at < corte,
-            Listing.first_seen_at < piso, _fora_da_revisao())
+    return (
+        _inativo(),
+        Listing.last_seen_at < corte,
+        Listing.first_seen_at < piso,
+        _fora_da_revisao(),
+    )
 
 
-def aplicar_retencao(session: Session, cfg: Config,
-                     maximo: int | None = MAX_RETENCAO_POR_RODADA) -> int:
+def aplicar_retencao(
+    session: Session, cfg: Config, maximo: int | None = MAX_RETENCAO_POR_RODADA
+) -> int:
     """Apaga anuncios inativos nao vistos ha mais que o prazo do acervo.
 
     Do mais velho para o mais novo (`order_by last_seen_at`), para que um
     orcamento esgotado deixe para tras sempre o acervo menos antigo.
     """
-    n = apagar_em_lotes(session, _criterio_da_retencao(cfg),
-                        Listing.last_seen_at, maximo)
+    n = apagar_em_lotes(session, _criterio_da_retencao(cfg), Listing.last_seen_at, maximo)
     espaco.carimbar(session, espaco.CHAVE_ULTIMA_RETENCAO)
     session.commit()
     if n:
-        log.info("retencao: %d anuncios apagados (inativos sem serem vistos ha "
-                 "%d dias)", n, espaco.prazo_de_retencao(cfg))
+        log.info(
+            "retencao: %d anuncios apagados (inativos sem serem vistos ha %d dias)",
+            n,
+            espaco.prazo_de_retencao(cfg),
+        )
     return n
 
 
@@ -356,20 +381,18 @@ def guardiao_de_teto(session: Session, cfg: Config) -> PassagemDoTeto:
     banco = espaco.tamanho_do_banco(cfg.db_path)
     teto = cfg.teto_banco_mb * espaco.MB
     if banco < teto:
-        return PassagemDoTeto(banco_bytes=banco, teto_bytes=teto,
-                              acima_do_teto=False)
-    if espaco.em_repouso(session, espaco.CHAVE_ULTIMA_PASSAGEM_TETO,
-                         REPOUSO_HORAS):
-        return PassagemDoTeto(banco_bytes=banco, teto_bytes=teto,
-                              acima_do_teto=True, em_repouso=True)
+        return PassagemDoTeto(banco_bytes=banco, teto_bytes=teto, acima_do_teto=False)
+    if espaco.em_repouso(session, espaco.CHAVE_ULTIMA_PASSAGEM_TETO, REPOUSO_HORAS):
+        return PassagemDoTeto(
+            banco_bytes=banco, teto_bytes=teto, acima_do_teto=True, em_repouso=True
+        )
 
     total = session.scalar(select(func.count()).select_from(Listing)) or 0
     if total == 0:
         # Banco acima do teto sem nenhum anuncio nao e problema de acervo, e
         # nao ha por anuncio para dividir. Sair aqui tambem evita carimbar um
         # repouso de 24 h por uma passagem que nao fez nada.
-        return PassagemDoTeto(banco_bytes=banco, teto_bytes=teto,
-                              acima_do_teto=True)
+        return PassagemDoTeto(banco_bytes=banco, teto_bytes=teto, acima_do_teto=True)
     # 20% a mais que o estritamente necessario, para a passagem valer mais que
     # um dia de entrada e o guardiao nao virar rotina diaria permanente.
     por_anuncio = banco / total
@@ -381,12 +404,23 @@ def guardiao_de_teto(session: Session, cfg: Config) -> PassagemDoTeto:
 
     espaco.carimbar(session, espaco.CHAVE_ULTIMA_PASSAGEM_TETO)
     session.commit()
-    log.warning("teto de espaco: banco em %d bytes contra teto de %d. Meta de "
-                "%d anuncios, %d apagados (piso de %d dias).",
-                banco, teto, meta, apagados, espaco.piso_de_seguranca(cfg))
-    return PassagemDoTeto(banco_bytes=banco, teto_bytes=teto, acima_do_teto=True,
-                          meta=meta, apagados=apagados,
-                          piso_bloqueou=apagados < meta)
+    log.warning(
+        "teto de espaco: banco em %d bytes contra teto de %d. Meta de "
+        "%d anuncios, %d apagados (piso de %d dias).",
+        banco,
+        teto,
+        meta,
+        apagados,
+        espaco.piso_de_seguranca(cfg),
+    )
+    return PassagemDoTeto(
+        banco_bytes=banco,
+        teto_bytes=teto,
+        acima_do_teto=True,
+        meta=meta,
+        apagados=apagados,
+        piso_bloqueou=apagados < meta,
+    )
 
 
 # --- a faxina inteira, do jeito que o worker chama --------------------------
@@ -398,13 +432,11 @@ def _tamanho_legivel(b: int) -> str:
     descobriu onde o peso estava."""
     exato = f"{b:,}".replace(",", ".")
     if b >= 1024 * espaco.MB:
-        return f"{exato} bytes ({b / (1024 * espaco.MB):.1f} GB)".replace(
-            ".", ",", 1)
+        return f"{exato} bytes ({b / (1024 * espaco.MB):.1f} GB)".replace(".", ",", 1)
     return f"{exato} bytes ({b / espaco.MB:.0f} MB)"
 
 
-def _avisar_virada_de_faixa(session: Session, faixa_agora: str, banco: int,
-                            cfg: Config) -> None:
+def _avisar_virada_de_faixa(session: Session, faixa_agora: str, banco: int, cfg: Config) -> None:
     """Avisa quando a faixa MUDA, e so entao.
 
     O estado mora em `settings` e nao em memoria pelo mesmo motivo do repouso
@@ -421,25 +453,32 @@ def _avisar_virada_de_faixa(session: Session, faixa_agora: str, banco: int,
     if anterior is None:
         return  # primeira medicao da instalacao: nao e virada, e o comeco
     if faixa_agora == "atencao":
-        notify_ops(session, (
-            f"🟡 Banco de dados em {_tamanho_legivel(banco)}, acima da faixa de "
-            f"atencao ({_tamanho_legivel(cfg.alerta_banco_mb * espaco.MB)}). "
-            f"Nada e apagado por isto. O teto e "
-            f"{_tamanho_legivel(cfg.teto_banco_mb * espaco.MB)}."))
+        notify_ops(
+            session,
+            (
+                f"🟡 Banco de dados em {_tamanho_legivel(banco)}, acima da faixa de "
+                f"atencao ({_tamanho_legivel(cfg.alerta_banco_mb * espaco.MB)}). "
+                f"Nada e apagado por isto. O teto e "
+                f"{_tamanho_legivel(cfg.teto_banco_mb * espaco.MB)}."
+            ),
+        )
     elif faixa_agora == "alerta":
-        notify_ops(session, (
-            f"🔴 Banco de dados em {_tamanho_legivel(banco)}, acima do teto de "
-            f"{_tamanho_legivel(cfg.teto_banco_mb * espaco.MB)}. A partir de "
-            f"agora o bot apaga o acervo mais antigo, do mais velho para o mais "
-            f"novo, ate uma vez por dia. Nenhum anuncio com menos de "
-            f"{espaco.piso_de_seguranca(cfg)} dias e tocado, e a varredura "
-            f"continua normalmente."))
+        notify_ops(
+            session,
+            (
+                f"🔴 Banco de dados em {_tamanho_legivel(banco)}, acima do teto de "
+                f"{_tamanho_legivel(cfg.teto_banco_mb * espaco.MB)}. A partir de "
+                f"agora o bot apaga o acervo mais antigo, do mais velho para o mais "
+                f"novo, ate uma vez por dia. Nenhum anuncio com menos de "
+                f"{espaco.piso_de_seguranca(cfg)} dias e tocado, e a varredura "
+                f"continua normalmente."
+            ),
+        )
     else:
         # Voltou ao verde. Existe porque o dono precisa saber que funcionou: um
         # sistema que so fala quando piora ensina que toda mensagem dele e ma
         # noticia, e ai ninguem le as que importam.
-        notify_ops(session, f"🟢 Banco de dados de volta ao normal: "
-                            f"{_tamanho_legivel(banco)}.")
+        notify_ops(session, f"🟢 Banco de dados de volta ao normal: {_tamanho_legivel(banco)}.")
 
 
 def faxina_de_espaco(session: Session, cfg: Config) -> None:
@@ -455,8 +494,7 @@ def faxina_de_espaco(session: Session, cfg: Config) -> None:
     """
     if not espaco.em_repouso(session, espaco.CHAVE_ULTIMA_PODA, REPOUSO_HORAS):
         podar_payloads(session, cfg)
-    if not espaco.em_repouso(session, espaco.CHAVE_ULTIMA_RETENCAO,
-                             REPOUSO_HORAS):
+    if not espaco.em_repouso(session, espaco.CHAVE_ULTIMA_RETENCAO, REPOUSO_HORAS):
         apagar_silencios_velhos(session)
         session.commit()
         aplicar_retencao(session, cfg)
@@ -467,20 +505,30 @@ def faxina_de_espaco(session: Session, cfg: Config) -> None:
 
     passagem = guardiao_de_teto(session, cfg)
     if passagem.apagados:
-        notify_ops(session, (
-            f"🧹 Espaco: {passagem.apagados} anuncios antigos apagados para o "
-            f"banco voltar ao teto ({_tamanho_legivel(passagem.banco_bytes)} "
-            f"contra {_tamanho_legivel(passagem.teto_bytes)}). So acervo "
-            f"inativo com mais de {espaco.piso_de_seguranca(cfg)} dias, do mais "
-            f"velho para o mais novo. A varredura nao parou."), rotina=True)
+        notify_ops(
+            session,
+            (
+                f"🧹 Espaco: {passagem.apagados} anuncios antigos apagados para o "
+                f"banco voltar ao teto ({_tamanho_legivel(passagem.banco_bytes)} "
+                f"contra {_tamanho_legivel(passagem.teto_bytes)}). So acervo "
+                f"inativo com mais de {espaco.piso_de_seguranca(cfg)} dias, do mais "
+                f"velho para o mais novo. A varredura nao parou."
+            ),
+            rotina=True,
+        )
     if passagem.piso_bloqueou and not espaco.em_repouso(
-            session, espaco.CHAVE_AVISO_DO_PISO, REPOUSO_HORAS):
+        session, espaco.CHAVE_AVISO_DO_PISO, REPOUSO_HORAS
+    ):
         espaco.carimbar(session, espaco.CHAVE_AVISO_DO_PISO)
-        notify_ops(session, (
-            f"⚠️ Espaco: o banco esta em "
-            f"{_tamanho_legivel(passagem.banco_bytes)}, acima do teto, e nao ha "
-            f"mais acervo antigo o bastante para apagar (o piso e "
-            f"{espaco.piso_de_seguranca(cfg)} dias, e abaixo dele o que se "
-            f"perde e a regua que compara os precos). A varredura continua. "
-            f"Aumente o teto no painel ou libere disco."))
+        notify_ops(
+            session,
+            (
+                f"⚠️ Espaco: o banco esta em "
+                f"{_tamanho_legivel(passagem.banco_bytes)}, acima do teto, e nao ha "
+                f"mais acervo antigo o bastante para apagar (o piso e "
+                f"{espaco.piso_de_seguranca(cfg)} dias, e abaixo dele o que se "
+                f"perde e a regua que compara os precos). A varredura continua. "
+                f"Aumente o teto no painel ou libere disco."
+            ),
+        )
     session.commit()

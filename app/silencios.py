@@ -7,6 +7,7 @@ Este modulo e folha: importa so models, db, sqlalchemy e `app.ai.portao`
 (puro). NUNCA importar `app.telegram` nem `app.ai.analyze` (eles importam
 este modulo).
 """
+
 from __future__ import annotations
 
 from datetime import timedelta
@@ -31,9 +32,16 @@ MOTIVO_JA_NA_FILA = "alerta ja na fila"
 MOTIVO_MESMO_PRECO = "ja avisado neste preco"
 
 # Estado de passagem ou decisao do proprio dono: nao e silencio a revisar.
-NAO_REGISTRA = frozenset({MOTIVO_SENSOR, MOTIVO_ANTES_DA_BASELINE, MOTIVO_SUMIU,
-                          MOTIVO_JA_NA_FILA, MOTIVO_MESMO_PRECO,
-                          MOTIVO_DESCARTADO_NA_MAO})
+NAO_REGISTRA = frozenset(
+    {
+        MOTIVO_SENSOR,
+        MOTIVO_ANTES_DA_BASELINE,
+        MOTIVO_SUMIU,
+        MOTIVO_JA_NA_FILA,
+        MOTIVO_MESMO_PRECO,
+        MOTIVO_DESCARTADO_NA_MAO,
+    }
+)
 DIAS_DO_SILENCIO = 60
 
 
@@ -49,27 +57,45 @@ def na_faixa_do_teto(search, listing, analysis) -> bool:
 
 def registrar_silencio(session, listing, search, analysis, motivo) -> bool:
     """Upsert do par. Sem commit (quem chama commita). Devolve se gravou."""
-    if (not motivo or motivo in NAO_REGISTRA or listing is None
-            or search is None or analysis is None):
+    if (
+        not motivo
+        or motivo in NAO_REGISTRA
+        or listing is None
+        or search is None
+        or analysis is None
+    ):
         return False
     if not na_faixa_do_teto(search, listing, analysis):
         return False
     agora = utcnow()
     t = Silencio.__table__
     stmt = sqlite_insert(t).values(
-        listing_id=listing.id, search_id=search.id, motivo=motivo,
-        price_at=listing.price, score=analysis.score,
-        criado_em=agora, atualizado_em=agora)
+        listing_id=listing.id,
+        search_id=search.id,
+        motivo=motivo,
+        price_at=listing.price,
+        score=analysis.score,
+        criado_em=agora,
+        atualizado_em=agora,
+    )
     stmt = stmt.on_conflict_do_update(
         index_elements=["listing_id", "search_id"],
-        set_={"motivo": stmt.excluded.motivo,
-              "price_at": stmt.excluded.price_at,
-              "score": stmt.excluded.score,
-              "atualizado_em": stmt.excluded.atualizado_em},
+        set_={
+            "motivo": stmt.excluded.motivo,
+            "price_at": stmt.excluded.price_at,
+            "score": stmt.excluded.score,
+            "atualizado_em": stmt.excluded.atualizado_em,
+        },
         # So reescreve se mudou algo, e NUNCA a linha que o dono ja marcou.
-        where=and_(t.c.comentario.is_(None), t.c.devia_avisar.is_(None),
-                   or_(t.c.motivo != stmt.excluded.motivo,
-                       t.c.price_at.is_distinct_from(stmt.excluded.price_at))))
+        where=and_(
+            t.c.comentario.is_(None),
+            t.c.devia_avisar.is_(None),
+            or_(
+                t.c.motivo != stmt.excluded.motivo,
+                t.c.price_at.is_distinct_from(stmt.excluded.price_at),
+            ),
+        ),
+    )
     session.execute(stmt)
     return True
 
@@ -78,6 +104,10 @@ def apagar_silencios_velhos(session, agora=None) -> int:
     """Sem comentario nem marca e mais velho que DIAS_DO_SILENCIO. Sem commit."""
     agora = agora or utcnow()
     corte = agora - timedelta(days=DIAS_DO_SILENCIO)
-    return session.execute(delete(Silencio).where(
-        Silencio.atualizado_em < corte, Silencio.comentario.is_(None),
-        Silencio.devia_avisar.is_(None))).rowcount
+    return session.execute(
+        delete(Silencio).where(
+            Silencio.atualizado_em < corte,
+            Silencio.comentario.is_(None),
+            Silencio.devia_avisar.is_(None),
+        )
+    ).rowcount

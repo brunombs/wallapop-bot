@@ -1,4 +1,5 @@
 """Botao "Criar versao local": a irma de uma busca, restrita a um raio."""
+
 import json
 import re
 from urllib.parse import parse_qs, urlparse
@@ -16,15 +17,28 @@ def _nacional(app, **kw) -> int:
     dados = dict(
         name="iPhone 15 Pro Max",
         url="https://es.wallapop.com/search?keywords=iphone+15+pro+max"
-            "&shipping=true&min_sale_price=200",
-        api_params=json.dumps({
-            "keywords": "iphone 15 pro max", "min_sale_price": "200",
-            "is_shippable": "true", "source": "search_box",
-            "latitude": "40.4168", "longitude": "-3.7038"}),
-        teto_eur=500, margem_pct=15, min_score=65, price_drop_pct=8,
-        profile_key="iphone", variantes_permitidas="iphone_15_pro_max*",
-        chat_id="-100555", telegram_topic_id=12,
-        bloquear_vendedor_suspeito=False, interval_minutes=5)
+        "&shipping=true&min_sale_price=200",
+        api_params=json.dumps(
+            {
+                "keywords": "iphone 15 pro max",
+                "min_sale_price": "200",
+                "is_shippable": "true",
+                "source": "search_box",
+                "latitude": "40.4168",
+                "longitude": "-3.7038",
+            }
+        ),
+        teto_eur=500,
+        margem_pct=15,
+        min_score=65,
+        price_drop_pct=8,
+        profile_key="iphone",
+        variantes_permitidas="iphone_15_pro_max*",
+        chat_id="-100555",
+        telegram_topic_id=12,
+        bloquear_vendedor_suspeito=False,
+        interval_minutes=5,
+    )
     dados.update(kw)
     with app.state.sf() as s:
         set_setting(s, "center_lat", CENTRO[0])
@@ -35,11 +49,14 @@ def _nacional(app, **kw) -> int:
 
 
 def _criar_local(client, origem_id, **extra):
-    dados = {"name": "iPhone 15 Pro Max · Cáceres", "raio_km": "25",
-             "teto_eur": "500", "interval_minutes": "30"}
+    dados = {
+        "name": "iPhone 15 Pro Max · Cáceres",
+        "raio_km": "25",
+        "teto_eur": "500",
+        "interval_minutes": "30",
+    }
     dados.update(extra)
-    return client.post(f"/searches/{origem_id}/local", data=dados,
-                       follow_redirects=False)
+    return client.post(f"/searches/{origem_id}/local", data=dados, follow_redirects=False)
 
 
 def _locais(app, origem_id):
@@ -54,15 +71,26 @@ def test_cria_a_local_copiando_a_busca_e_tirando_o_envio(web):
     [local] = _locais(app, origem)
     params = json.loads(local.api_params)
     assert params == {
-        "keywords": "iphone 15 pro max", "min_sale_price": "200",
-        "source": "search_box", "distance_in_km": "25",
-        "latitude": CENTRO[0], "longitude": CENTRO[1]}
+        "keywords": "iphone 15 pro max",
+        "min_sale_price": "200",
+        "source": "search_box",
+        "distance_in_km": "25",
+        "latitude": CENTRO[0],
+        "longitude": CENTRO[1],
+    }
     assert local.exige_envio is False
     consulta = parse_qs(urlparse(local.url).query)
-    assert consulta == {"keywords": ["iphone 15 pro max"],
-                        "min_sale_price": ["200"], "distance_in_km": ["25"]}
-    assert (local.teto_eur, local.margem_pct, local.min_score,
-            local.price_drop_pct) == (500, 15, 65, 8)
+    assert consulta == {
+        "keywords": ["iphone 15 pro max"],
+        "min_sale_price": ["200"],
+        "distance_in_km": ["25"],
+    }
+    assert (local.teto_eur, local.margem_pct, local.min_score, local.price_drop_pct) == (
+        500,
+        15,
+        65,
+        8,
+    )
     assert local.profile_key == "iphone"
     assert local.variantes_permitidas == "iphone_15_pro_max*"
     assert local.chat_id == "-100555"
@@ -78,8 +106,7 @@ def test_cria_a_local_copiando_a_busca_e_tirando_o_envio(web):
 def test_padroes_da_rota_sao_25_km_e_30_minutos(web):
     client, app = web
     origem = _nacional(app)
-    client.post(f"/searches/{origem}/local", data={"name": "local"},
-                follow_redirects=False)
+    client.post(f"/searches/{origem}/local", data={"name": "local"}, follow_redirects=False)
     [local] = _locais(app, origem)
     assert json.loads(local.api_params)["distance_in_km"] == "25"
     assert local.interval_minutes == 30
@@ -129,12 +156,16 @@ def test_botao_so_aparece_em_quem_ainda_nao_tem_local(web):
 
 
 def _editar(client, busca, **extra):
-    dados = {"name": busca.name, "chat_id": busca.chat_id, "min_score": "65",
-             "interval_minutes": "30", "price_drop_pct": "8",
-             "profile_key": "iphone"}
+    dados = {
+        "name": busca.name,
+        "chat_id": busca.chat_id,
+        "min_score": "65",
+        "interval_minutes": "30",
+        "price_drop_pct": "8",
+        "profile_key": "iphone",
+    }
     dados.update(extra)
-    return client.post(f"/searches/{busca.id}/update", data=dados,
-                       follow_redirects=False)
+    return client.post(f"/searches/{busca.id}/update", data=dados, follow_redirects=False)
 
 
 def test_editar_o_raio_muda_params_url_e_descarta_cursores(web):

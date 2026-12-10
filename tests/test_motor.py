@@ -5,6 +5,7 @@ nenhum (os seis chegam nas tarefas seguintes, cada um com o seu). O que se
 exercita e o MECANISMO de montar chave, que e igual para todos os perfis sem
 catalogo fechado.
 """
+
 import re
 
 import pytest
@@ -14,12 +15,40 @@ from app.products.motor import _PREPOSICOES, Motor
 
 # "con" e "sin" NUNCA entram no ruido: sao a diferenca entre PS5 normal e PS5
 # Digital, dois precos distintos.
-_RUIDO = frozenset({
-    "nuevo", "nueva", "usado", "usada", "seminuevo", "precintado", "original",
-    "impecable", "urgente", "barato", "acepto", "tarjeta", "envio", "modelo",
-    "version", "generacion", "de", "del", "la", "el", "los", "las", "y",
-    "todo", "toda", "todos", "todas", "articulos", "articulo", "incluye",
-})
+_RUIDO = frozenset(
+    {
+        "nuevo",
+        "nueva",
+        "usado",
+        "usada",
+        "seminuevo",
+        "precintado",
+        "original",
+        "impecable",
+        "urgente",
+        "barato",
+        "acepto",
+        "tarjeta",
+        "envio",
+        "modelo",
+        "version",
+        "generacion",
+        "de",
+        "del",
+        "la",
+        "el",
+        "los",
+        "las",
+        "y",
+        "todo",
+        "toda",
+        "todos",
+        "todas",
+        "articulos",
+        "articulo",
+        "incluye",
+    }
+)
 
 _SINONIMOS: dict[str, str] = {
     "ps5": "playstation_5",
@@ -50,14 +79,25 @@ _REGRAS: tuple[tuple["re.Pattern[str]", object], ...] = (
 # O que ACOMPANHA a venda, barrado so na variante. "lector" NAO entra: e a
 # diferenca entre PS5 normal e PS5 Digital, pelo mesmo motivo que "con"/"sin"
 # ficam fora do ruido.
-_ACOMPANHA = frozenset({
-    "caja", "embalaje", "precinto", "factura", "recibo", "manual", "garantia",
-    "cargador", "cable", "fuente", "funda", "protector", "regalo",
-})
-
-MARCA_GIGANTE = (
-    "Apple Store Oficial Autorizado Distribuidor Premium Diamond Elite Regalo"
+_ACOMPANHA = frozenset(
+    {
+        "caja",
+        "embalaje",
+        "precinto",
+        "factura",
+        "recibo",
+        "manual",
+        "garantia",
+        "cargador",
+        "cable",
+        "fuente",
+        "funda",
+        "protector",
+        "regalo",
+    }
 )
+
+MARCA_GIGANTE = "Apple Store Oficial Autorizado Distribuidor Premium Diamond Elite Regalo"
 MODELO_TV = "Smart TV Neo QLED 8K Serie QN900D Diseño Infinito Procesador Neural Quantum"
 
 
@@ -106,21 +146,13 @@ class TestChaves:
     def test_capacidades_diferentes_compartilham_a_chave_grossa(self, m):
         # O outro lado: 64 e 256 da MESMA geracao se encontram no nivel grosso
         # quando faltar amostra no fino.
-        _, g64, _ = m.build_keys(
-            {"marca": "Apple", "modelo": "iPad Air 5", "variante": "64GB"}
-        )
-        _, g256, _ = m.build_keys(
-            {"marca": "Apple", "modelo": "iPad Air 5", "variante": "256GB"}
-        )
+        _, g64, _ = m.build_keys({"marca": "Apple", "modelo": "iPad Air 5", "variante": "64GB"})
+        _, g256, _ = m.build_keys({"marca": "Apple", "modelo": "iPad Air 5", "variante": "256GB"})
         assert g64 == g256 == "gen_apple_ipad_air_5"
 
     def test_a_ordem_da_variante_e_irrelevante(self, m):
-        a, _, _ = m.build_keys(
-            {"marca": "Apple", "modelo": "iPad Air 5", "variante": "256GB WiFi"}
-        )
-        b, _, _ = m.build_keys(
-            {"marca": "Apple", "modelo": "iPad Air 5", "variante": "WiFi 256GB"}
-        )
+        a, _, _ = m.build_keys({"marca": "Apple", "modelo": "iPad Air 5", "variante": "256GB WiFi"})
+        b, _, _ = m.build_keys({"marca": "Apple", "modelo": "iPad Air 5", "variante": "WiFi 256GB"})
         assert a == b == "gen_apple_ipad_air_5_256gb_wifi"
 
     def test_sem_variante_nasce_direto_no_nivel_grosso(self, m):
@@ -156,11 +188,13 @@ class TestChaves:
 
 class TestCortesEColisoes:
     def test_respeita_o_limite_das_colunas(self, m):
-        fina, grossa, _ = m.build_keys({
-            "marca": MARCA_GIGANTE,
-            "modelo": MODELO_TV + " de 85 pulgadas",
-            "variante": "con marco infinito y procesador neural quantum 8k",
-        })
+        fina, grossa, _ = m.build_keys(
+            {
+                "marca": MARCA_GIGANTE,
+                "modelo": MODELO_TV + " de 85 pulgadas",
+                "variante": "con marco infinito y procesador neural quantum 8k",
+            }
+        )
         assert len(grossa) <= 60
         assert fina is None or len(fina) <= 80
 
@@ -230,11 +264,13 @@ class TestCortesEColisoes:
         # variante e comprido demais para caber no que sobrou, entao
         # `cortar_cauda` come a variante inteira.
         variante = "esternocleidomastoideo"
-        fina, grossa, _ = m.build_keys({
-            "marca": "Samsung",
-            "modelo": MODELO_TV + " 65 pulgadas",
-            "variante": variante,
-        })
+        fina, grossa, _ = m.build_keys(
+            {
+                "marca": "Samsung",
+                "modelo": MODELO_TV + " 65 pulgadas",
+                "variante": variante,
+            }
+        )
         assert grossa == "gen_tv_neo_qled_8k_serie_qn900d_diseno_infinito_65_pulgadas"
         assert len(grossa) + 1 + len(variante) > m.max_fina
         assert fina is None
@@ -252,11 +288,13 @@ class TestLimpezaDaVariante:
         # o modelo copia a CHAVE em vez de descrever o atributo. Como
         # `fina = grossa + variante`, marca e modelo se duplicavam dentro da
         # propria chave e o produto se repartia em variantes de 1 anuncio.
-        fina, grossa, _ = m.build_keys({
-            "marca": "Logitech",
-            "modelo": "MX Master 3S",
-            "variante": "gen_logitech_mx_master_3s_caja",
-        })
+        fina, grossa, _ = m.build_keys(
+            {
+                "marca": "Logitech",
+                "modelo": "MX Master 3S",
+                "variante": "gen_logitech_mx_master_3s_caja",
+            }
+        )
         assert fina is None
         assert grossa == "gen_logitech_mx_master_3s"
 
@@ -285,26 +323,30 @@ class TestLimpezaDaVariante:
     def test_o_que_acompanha_a_venda_nao_e_configuracao(self, m):
         # Anuncio com caixa custa mais caro: uma regua propria de "con caja"
         # nasceria inflada e o produto nunca mais acusaria oportunidade.
-        assert m.build_keys(
-            {"marca": "Logitech", "modelo": "MX Master 3S", "variante": "con caja"}
-        )[0] is None
-        assert m.build_keys(
-            {"marca": "Logitech", "modelo": "MX Master 3S", "variante": "todos los articulos"}
-        )[0] is None
+        assert (
+            m.build_keys({"marca": "Logitech", "modelo": "MX Master 3S", "variante": "con caja"})[0]
+            is None
+        )
+        assert (
+            m.build_keys(
+                {"marca": "Logitech", "modelo": "MX Master 3S", "variante": "todos los articulos"}
+            )[0]
+            is None
+        )
 
     def test_a_configuracao_sobrevive_ao_que_acompanha(self, m):
-        fina, _, _ = m.build_keys({
-            "marca": "Logitech",
-            "modelo": "MX Master 3S",
-            "variante": "gris con caja y factura",
-        })
+        fina, _, _ = m.build_keys(
+            {
+                "marca": "Logitech",
+                "modelo": "MX Master 3S",
+                "variante": "gris con caja y factura",
+            }
+        )
         assert fina == "gen_logitech_mx_master_3s_gris"
 
     def test_as_grafias_do_mesmo_produto_convergem(self, m):
         chaves = {
-            m.build_keys(
-                {"marca": "Logitech", "modelo": "MX Master 3S", "variante": v}
-            )[0]
+            m.build_keys({"marca": "Logitech", "modelo": "MX Master 3S", "variante": v})[0]
             for v in (
                 "gris",
                 "gris con caja y factura",
@@ -327,11 +369,13 @@ class TestPreposicaoOrfa:
         # "gris con caja y factura" perdia caja/factura e sobrava `con_gris`,
         # uma chave diferente do `gris` do vizinho: o mesmo produto em duas
         # medianas.
-        fina, _, _ = m.build_keys({
-            "marca": "Logitech",
-            "modelo": "MX Master 3S",
-            "variante": "gris con caja",
-        })
+        fina, _, _ = m.build_keys(
+            {
+                "marca": "Logitech",
+                "modelo": "MX Master 3S",
+                "variante": "gris con caja",
+            }
+        )
         assert fina == "gen_logitech_mx_master_3s_gris"
         assert "con" not in fina.split("_")
 
@@ -375,9 +419,7 @@ class TestPlacaDeVideo:
         assert fina == "gen_amd_rx_580_8gb"
 
     def test_memoria_no_modelo_e_na_variante_nao_duplica_o_token(self, m):
-        fina, _, _ = m.build_keys(
-            {"marca": "XFX", "modelo": "RX 580 8GB", "variante": "8gb"}
-        )
+        fina, _, _ = m.build_keys({"marca": "XFX", "modelo": "RX 580 8GB", "variante": "8gb"})
         assert fina == "gen_amd_rx_580_8gb"
 
     def test_nvidia_e_intel_tambem_saem_do_proprio_modelo(self, m):
@@ -455,9 +497,7 @@ class TestCorroboracao:
     def test_o_eco_e_procurado_na_forma_canonica(self, m):
         # O vendedor escreve "256 GB" e a IA devolve "256gb": sem normalizar
         # os dois lados, uma variante correta viraria assumida.
-        _, ev = m.corroborate(
-            {"variante": "256gb"}, "iPad con 256 GB de almacenamiento", ""
-        )
+        _, ev = m.corroborate({"variante": "256gb"}, "iPad con 256 GB de almacenamiento", "")
         assert ev["variante"] == "text"
 
     def test_atributo_estruturado_do_wallapop_nao_serve_de_eco(self, m):

@@ -1,4 +1,5 @@
 """Dubles de teste com a mesma interface dos objetos reais."""
+
 import base64
 import json
 import re
@@ -18,20 +19,30 @@ def token_de_cursor(remaining: int | None = None) -> str:
     so precisa do corpo em base64url. E dele que sai o `remaining_documents`
     que a varredura persiste em `Search.total_remoto`.
     """
-    pointers = ({"ORGANIC": {"remaining_documents": remaining}}
-                if remaining is not None else {})
+    pointers = {"ORGANIC": {"remaining_documents": remaining}} if remaining is not None else {}
     corpo = {"params": {"nextPageParams": {"pointers": pointers}}}
     cabeca = base64.urlsafe_b64encode(b'{"alg":"HS256"}').rstrip(b"=").decode()
-    meio = base64.urlsafe_b64encode(
-        json.dumps(corpo).encode()).rstrip(b"=").decode()
+    meio = base64.urlsafe_b64encode(json.dumps(corpo).encode()).rstrip(b"=").decode()
     return f"{cabeca}.{meio}.assinatura-falsa"
 
 
 def item(i: str, price: float = 250.0, **kw) -> dict:
-    base = dict(id=i, title=f"iPhone 13 Pro {i}", description="", price=price,
-                currency="EUR", reserved=False, shipping=True, refurbished=False,
-                bumped=False, posted_at_ms=1784581520749, web_slug=f"slug-{i}",
-                user_id="u1", city="Madrid", image_url="https://cdn/img.jpg")
+    base = dict(
+        id=i,
+        title=f"iPhone 13 Pro {i}",
+        description="",
+        price=price,
+        currency="EUR",
+        reserved=False,
+        shipping=True,
+        refurbished=False,
+        bumped=False,
+        posted_at_ms=1784581520749,
+        web_slug=f"slug-{i}",
+        user_id="u1",
+        city="Madrid",
+        image_url="https://cdn/img.jpg",
+    )
     base.update(kw)
     return base
 
@@ -42,20 +53,29 @@ def detail(i: str, **kw) -> dict:
     # envio de apply_detail.
     # `price` acompanha `normalize_detail`, que tambem o emite (None quando o
     # payload nao traz): e ele que corrige o preco na re-busca de detalhe.
-    base = dict(id=i, description="Perfecto estado, con caja y factura",
-                attrs={"brand": "Apple", "model": "iPhone 13 Pro",
-                       "storage_capacity": "128 GB", "condition": "Good condition"},
-                shipping=True, views=10, favorites=2, price=None)
+    base = dict(
+        id=i,
+        description="Perfecto estado, con caja y factura",
+        attrs={
+            "brand": "Apple",
+            "model": "iPhone 13 Pro",
+            "storage_capacity": "128 GB",
+            "condition": "Good condition",
+        },
+        shipping=True,
+        views=10,
+        favorites=2,
+        price=None,
+    )
     base.update(kw)
     return base
 
 
 class FakeWallapopClient:
-    def __init__(self, pages=None, details=None, tokens=None,
-                 sellers=None, seller_stats=None):
-        self.pages = pages or []      # list[list[dict]]
+    def __init__(self, pages=None, details=None, tokens=None, sellers=None, seller_stats=None):
+        self.pages = pages or []  # list[list[dict]]
         self.details = details or {}  # id -> dict
-        self.sellers = sellers or {}        # user_id -> perfil normalizado
+        self.sellers = sellers or {}  # user_id -> perfil normalizado
         self.seller_stats = seller_stats or {}  # user_id -> stats normalizados
         # token devolvido por cada pagina; sem isto o duble usa o proprio
         # indice como token. Quem quer exercitar o cursor de verdade (total
@@ -106,9 +126,10 @@ class FakeWallapopClient:
 
     def user_stats(self, user_id):
         self.seller_stats_calls.append(user_id)
-        return self.seller_stats.get(user_id, {
-            "vendas": None, "avaliacoes": None, "denuncias": None,
-            "nota": None, "raw": {}})
+        return self.seller_stats.get(
+            user_id,
+            {"vendas": None, "avaliacoes": None, "denuncias": None, "nota": None, "raw": {}},
+        )
 
 
 def extraido(listing_id: str, **kw) -> dict:
@@ -121,9 +142,11 @@ def extraido(listing_id: str, **kw) -> dict:
 def nota_fixa(valor: int):
     """A nota de verdade vem da estatistica (app/ai/score.py); aqui ela e fixa
     porque o que se testa e a ORQUESTRACAO, nao a regua de preco."""
+
     def pontuar(_session, _cfg, _listing, analysis):
         analysis.score = valor
         analysis.score_version = SCORE_VERSION
+
     return pontuar
 
 
@@ -142,14 +165,29 @@ class FakePool:
         # cota por modelo, no formato de ProviderPool.quotas_today
         self._quotas = quotas or []
 
-    def complete_json(self, chain, system, user, exclude=frozenset(),
-                      response_schema=None, rotulo=None, anuncios=0,
-                      max_saida=None):
-        self.calls.append({"chain": list(chain), "exclude": set(exclude),
-                           "user": user, "schema": response_schema,
-                           "rotulo": rotulo, "anuncios": anuncios,
-                           "max_saida": max_saida,
-                           "ids": re.findall(r"### id=(\S+)", user)})
+    def complete_json(
+        self,
+        chain,
+        system,
+        user,
+        exclude=frozenset(),
+        response_schema=None,
+        rotulo=None,
+        anuncios=0,
+        max_saida=None,
+    ):
+        self.calls.append(
+            {
+                "chain": list(chain),
+                "exclude": set(exclude),
+                "user": user,
+                "schema": response_schema,
+                "rotulo": rotulo,
+                "anuncios": anuncios,
+                "max_saida": max_saida,
+                "ids": re.findall(r"### id=(\S+)", user),
+            }
+        )
         result = self.responses.pop(0)
         if isinstance(result, Exception):
             raise result

@@ -9,6 +9,7 @@ cadastro de uma busca, e o cadastro nao pode cair porque o bot perdeu o direito
 de gerenciar topicos ou porque a rede oscilou: a busca nasce sem topico e fala
 na raiz do grupo, que e visivel e conserta-se com um clique.
 """
+
 from __future__ import annotations
 
 import logging
@@ -27,8 +28,8 @@ LIMITE_DO_NOME = 128
 # ZWJ das sequencias compostas). NAO ponha emoji no NOME do topico: o Telegram
 # desenha um icone PROPRIO ao lado dele, e o emoji no texto fica duplicado.
 _EMOJI = re.compile(
-    "[\U0001F000-\U0001FAFF\U00002600-\U000027BF\U00002B00-\U00002BFF"
-    "\U00002190-\U000021FF\U00002300-\U000023FF\uFE0F\u200D]"
+    "[\U0001f000-\U0001faff\U00002600-\U000027bf\U00002b00-\U00002bff"
+    "\U00002190-\U000021ff\U00002300-\U000023ff\ufe0f\u200d]"
 )
 
 
@@ -71,8 +72,7 @@ def chat_e_forum(token: str, chat_id: str, http=None) -> bool:
     http = http or httpx.Client(timeout=30)
     data = _chamar(token, "getChat", {"chat_id": chat_id}, http)
     if not data.get("ok"):
-        log.warning("getChat recusado para %s: %s", chat_id,
-                    data.get("description"))
+        log.warning("getChat recusado para %s: %s", chat_id, data.get("description"))
         return False
     resultado = data.get("result")
     if not isinstance(resultado, dict):
@@ -94,11 +94,11 @@ def criar_topico(token: str, chat_id: str, nome: str, http=None) -> int | None:
     if not (token and chat_id and limpo):
         return None
     http = http or httpx.Client(timeout=30)
-    data = _chamar(token, "createForumTopic",
-                   {"chat_id": chat_id, "name": limpo}, http)
+    data = _chamar(token, "createForumTopic", {"chat_id": chat_id, "name": limpo}, http)
     if not data.get("ok"):
-        log.warning("createForumTopic recusado em %s (%r): %s", chat_id, limpo,
-                    data.get("description"))
+        log.warning(
+            "createForumTopic recusado em %s (%r): %s", chat_id, limpo, data.get("description")
+        )
         return None
     resultado = data.get("result")
     if not isinstance(resultado, dict):
@@ -109,8 +109,7 @@ def criar_topico(token: str, chat_id: str, nome: str, http=None) -> int | None:
     return topico
 
 
-def fechar_topico(token: str, chat_id: str, topic_id: int,
-                  apagar: bool = False, http=None) -> bool:
+def fechar_topico(token: str, chat_id: str, topic_id: int, apagar: bool = False, http=None) -> bool:
     """Arquiva o topico — ou o APAGA, quando quem chamou pediu isso.
 
     O padrao e fechar, e o padrao e a decisao: `deleteForumTopic` destroi o
@@ -127,14 +126,11 @@ def fechar_topico(token: str, chat_id: str, topic_id: int,
         return False
     http = http or httpx.Client(timeout=30)
     metodo = "deleteForumTopic" if apagar else "closeForumTopic"
-    data = _chamar(token, metodo,
-                   {"chat_id": chat_id, "message_thread_id": thread}, http)
+    data = _chamar(token, metodo, {"chat_id": chat_id, "message_thread_id": thread}, http)
     if not data.get("ok"):
-        log.warning("%s recusado em %s/%s: %s", metodo, chat_id, topic_id,
-                    data.get("description"))
+        log.warning("%s recusado em %s/%s: %s", metodo, chat_id, topic_id, data.get("description"))
         return False
-    log.info("Topico %s %s no chat %s", topic_id,
-             "apagado" if apagar else "fechado", chat_id)
+    log.info("Topico %s %s no chat %s", topic_id, "apagado" if apagar else "fechado", chat_id)
     return True
 
 
@@ -145,12 +141,10 @@ INEXISTENTE = "inexistente"
 FALHOU = "falhou"
 
 # Trechos (minusculos) que o Telegram usa quando o topico nao existe mais.
-_SUMIU = ("thread not found", "topic_id_invalid", "topic_deleted",
-          "topic not found")
+_SUMIU = ("thread not found", "topic_id_invalid", "topic_deleted", "topic not found")
 
 
-def reabrir_topico(token: str, chat_id: str, topic_id: int,
-                   http=None) -> str:
+def reabrir_topico(token: str, chat_id: str, topic_id: int, http=None) -> str:
     """Reabre um topico fechado: REABERTO, INEXISTENTE ou FALHOU.
 
     Par de `fechar_topico` (modo padrao, que so fecha). Quem restaura uma busca
@@ -166,14 +160,14 @@ def reabrir_topico(token: str, chat_id: str, topic_id: int,
         log.warning("Topico invalido para reabrir: %r", topic_id)
         return FALHOU
     http = http or httpx.Client(timeout=30)
-    data = _chamar(token, "reopenForumTopic",
-                   {"chat_id": chat_id, "message_thread_id": thread}, http)
+    data = _chamar(
+        token, "reopenForumTopic", {"chat_id": chat_id, "message_thread_id": thread}, http
+    )
     if data.get("ok"):
         log.info("Topico %s reaberto no chat %s", topic_id, chat_id)
         return REABERTO
     motivo = str(data.get("description") or "").lower()
-    log.warning("reopenForumTopic recusado em %s/%s: %s", chat_id, topic_id,
-                motivo)
+    log.warning("reopenForumTopic recusado em %s/%s: %s", chat_id, topic_id, motivo)
     if "not_modified" in motivo:
         return REABERTO
     if any(trecho in motivo for trecho in _SUMIU):

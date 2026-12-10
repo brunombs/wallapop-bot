@@ -4,6 +4,7 @@ Uma classe por armadilha, porque cada uma delas custou um defeito em
 produção no projeto irmão (scrapper-olx-ai, migração 041) e nenhuma é óbvia
 lendo só o código.
 """
+
 import json
 
 import httpx
@@ -32,12 +33,18 @@ from app.telegram_topicos import (
     reabrir_topico,
 )
 from tests.factories import make_listing, make_search
-from tests.test_telegram import FakeHttp, _R
+from tests.test_telegram import _R, FakeHttp
 
 
 def _analise(anuncio):
-    return Analysis(listing_id=anuncio.id, trigger="new", score=85, verdict="otimo preco",
-                    extracted=json.dumps({}), risk_flags="[]")
+    return Analysis(
+        listing_id=anuncio.id,
+        trigger="new",
+        score=85,
+        verdict="otimo preco",
+        extracted=json.dumps({}),
+        risk_flags="[]",
+    )
 
 
 class TestColunas:
@@ -51,9 +58,14 @@ class TestColunas:
         with sf() as s:
             busca = make_search(s)
             anuncio = make_listing(s, busca)
-            n = Notification(listing_id=anuncio.id, search_id=busca.id,
-                             chat_id="-100200300", topic_id=7,
-                             reason="new", text="oi")
+            n = Notification(
+                listing_id=anuncio.id,
+                search_id=busca.id,
+                chat_id="-100200300",
+                topic_id=7,
+                reason="new",
+                text="oi",
+            )
             s.add(n)
             s.commit()
             assert s.get(Notification, n.id).topic_id == 7
@@ -162,8 +174,7 @@ class TestPayload:
         assert "message_thread_id" not in _com_topico({"chat_id": "-1"}, None)
 
     def test_com_topico_a_chave_entra_como_inteiro(self):
-        assert _com_topico({"chat_id": "-1"}, 7) == {
-            "chat_id": "-1", "message_thread_id": 7}
+        assert _com_topico({"chat_id": "-1"}, 7) == {"chat_id": "-1", "message_thread_id": 7}
 
     def test_texto_com_espaco_ainda_vale(self):
         """O valor vem de três origens (coluna do banco, `settings` e campo
@@ -233,8 +244,9 @@ class TestPortaoDoDestinoNoShouldNotify:
     def _cenario(self, s, **kw):
         busca = make_search(s, **kw)
         anuncio = make_listing(s, busca, price=250.0)
-        analysis = Analysis(listing_id=anuncio.id, trigger="new", score=90,
-                            variant_key="iphone_13_pro_128")
+        analysis = Analysis(
+            listing_id=anuncio.id, trigger="new", score=90, variant_key="iphone_13_pro_128"
+        )
         s.add(analysis)
         s.flush()
         return busca, anuncio, analysis
@@ -242,23 +254,24 @@ class TestPortaoDoDestinoNoShouldNotify:
     def test_busca_no_forum_global_notifica(self, sf):
         """O caso que estava quebrado: `chat_id` vazio + chat global posto."""
         from app.ai.analyze import should_notify
+
         with sf() as s:
             set_setting(s, "telegram_chat_id", "-100999")
             set_setting(s, "telegram_topic_id", "5")
-            busca, anuncio, analysis = self._cenario(
-                s, chat_id="", telegram_topic_id=12)
+            busca, anuncio, analysis = self._cenario(s, chat_id="", telegram_topic_id=12)
             assert should_notify(s, anuncio, busca, analysis) is True
 
     def test_sem_chat_global_configurado_continua_barrando(self, sf):
         """Sem destino nenhum, a linha só entupiria a fila."""
         from app.ai.analyze import should_notify
+
         with sf() as s:
-            busca, anuncio, analysis = self._cenario(
-                s, chat_id="", telegram_topic_id=12)
+            busca, anuncio, analysis = self._cenario(s, chat_id="", telegram_topic_id=12)
             assert should_notify(s, anuncio, busca, analysis) is False
 
     def test_busca_com_chat_proprio_nao_regrediu(self, sf):
         from app.ai.analyze import should_notify
+
         with sf() as s:
             busca, anuncio, analysis = self._cenario(s, chat_id="-100777")
             assert should_notify(s, anuncio, busca, analysis) is True
@@ -271,10 +284,10 @@ class TestDedup:
 
     def test_a_chave_unica_nao_conhece_o_topico(self, sf):
         from sqlalchemy import inspect
+
         with sf() as s:
             indices = inspect(s.get_bind()).get_indexes("notifications")
-        unico = next(i for i in indices
-                     if i["name"] == "ix_notifications_listing_search")
+        unico = next(i for i in indices if i["name"] == "ix_notifications_listing_search")
         assert unico["column_names"] == ["listing_id", "search_id"]
         # `is True` falharia aqui: o dialeto SQLite do SQLAlchemy reflete
         # `unique` como inteiro (0/1), não como bool — checagem por
@@ -295,7 +308,7 @@ class TestDedup:
             enqueue_alert(s, anuncio, _analise(anuncio), "price_drop", busca)
             s.commit()
 
-            n = s.query(Notification).one()   # UMA linha, não duas
+            n = s.query(Notification).one()  # UMA linha, não duas
             assert n.topic_id == 77
 
 
@@ -334,19 +347,25 @@ class TestEscopoDaFalha:
     fechado como chat morto calaria TODAS as buscas do grupo.
     """
 
-    @pytest.mark.parametrize("erro", [
-        "Bad Request: message thread not found",
-        "Bad Request: TOPIC_CLOSED",
-        "Bad Request: TOPIC_DELETED",
-    ])
+    @pytest.mark.parametrize(
+        "erro",
+        [
+            "Bad Request: message thread not found",
+            "Bad Request: TOPIC_CLOSED",
+            "Bad Request: TOPIC_DELETED",
+        ],
+    )
     def test_os_tres_erros_sao_reconhecidos_como_do_topico(self, erro):
         assert _falha_e_do_topico(erro) is True
 
-    @pytest.mark.parametrize("erro", [
-        "Forbidden: bot was kicked from the supergroup chat",
-        "Bad Request: chat not found",
-        "Forbidden: bot is not a member of the supergroup chat",
-    ])
+    @pytest.mark.parametrize(
+        "erro",
+        [
+            "Forbidden: bot was kicked from the supergroup chat",
+            "Bad Request: chat not found",
+            "Forbidden: bot is not a member of the supergroup chat",
+        ],
+    )
     def test_falha_do_chat_nao_se_confunde_com_a_do_topico(self, erro):
         assert _falha_e_do_topico(erro) is False
 
@@ -368,29 +387,26 @@ class TestEscopoDaFalha:
         with sf() as s:
             self._fila(s)
         recusa = _R({"ok": False, "description": "Bad Request: TOPIC_CLOSED"})
-        http = FakeHttp([recusa, recusa])   # sendPhoto e sendMessage
+        http = FakeHttp([recusa, recusa])  # sendPhoto e sendMessage
         TelegramSender(sf, http=http, sleep=lambda _s: None).step()
         with sf() as s:
-            n = s.query(Notification).filter(
-                Notification.reason == "new").one()
+            n = s.query(Notification).filter(Notification.reason == "new").one()
             assert n.status == "failed"
-            assert n.attempts == 1          # e não 5
+            assert n.attempts == 1  # e não 5
 
     def test_topico_quebrado_avisa_ops_uma_vez_por_dia(self, sf):
         with sf() as s:
             self._fila(s)
         recusa = _R({"ok": False, "description": "Bad Request: TOPIC_CLOSED"})
-        TelegramSender(sf, http=FakeHttp([recusa, recusa]),
-                       sleep=lambda _s: None).step()
+        TelegramSender(sf, http=FakeHttp([recusa, recusa]), sleep=lambda _s: None).step()
         with sf() as s:
-            alarmes = s.query(Notification).filter(
-                Notification.reason == "ops").all()
+            alarmes = s.query(Notification).filter(Notification.reason == "ops").all()
             assert len(alarmes) == 1
             assert "12" in alarmes[0].text
             assert get_setting(s, "alarme_topico:-100999:12") == today_madrid()
 
     def test_o_alarme_nao_se_repete_no_mesmo_dia(self, sf):
-        """"Uma vez por dia" precisa de DOIS ciclos para ser testado.
+        """ "Uma vez por dia" precisa de DOIS ciclos para ser testado.
 
         O teste vizinho roda um `step()` só e afirma `len(alarmes) == 1`: com
         um ciclo, o dedup nunca chega a ser exercitado, e apagar o `if
@@ -415,9 +431,8 @@ class TestEscopoDaFalha:
             s.commit()
         enviador.step()
         with sf() as s:
-            alarmes = s.query(Notification).filter(
-                Notification.reason == "ops").all()
-            assert len(alarmes) == 1        # UM alarme, nao um por anuncio
+            alarmes = s.query(Notification).filter(Notification.reason == "ops").all()
+            assert len(alarmes) == 1  # UM alarme, nao um por anuncio
 
     def test_a_chave_do_alarme_inclui_o_topico(self, sf):
         """Com fórum, dois tópicos do mesmo chat são destinos diferentes: uma
@@ -426,22 +441,18 @@ class TestEscopoDaFalha:
             set_setting(s, "alarme_topico:-100999:12", today_madrid())
             self._fila(s, topico=13)
         recusa = _R({"ok": False, "description": "Bad Request: TOPIC_CLOSED"})
-        TelegramSender(sf, http=FakeHttp([recusa, recusa]),
-                       sleep=lambda _s: None).step()
+        TelegramSender(sf, http=FakeHttp([recusa, recusa]), sleep=lambda _s: None).step()
         with sf() as s:
-            assert s.query(Notification).filter(
-                Notification.reason == "ops").count() == 1
+            assert s.query(Notification).filter(Notification.reason == "ops").count() == 1
 
     def test_falha_permanente_do_chat_nao_reentra_na_fila(self, sf):
         """Chat removido e terminal, sem afetar o alarme proprio de topico."""
         with sf() as s:
             self._fila(s)
         recusa = _R({"ok": False, "description": "Bad Request: chat not found"})
-        TelegramSender(sf, http=FakeHttp([recusa, recusa]),
-                       sleep=lambda _s: None).step()
+        TelegramSender(sf, http=FakeHttp([recusa, recusa]), sleep=lambda _s: None).step()
         with sf() as s:
-            n = s.query(Notification).filter(
-                Notification.reason == "new").one()
+            n = s.query(Notification).filter(Notification.reason == "new").one()
             assert n.status == "failed" and n.attempts == 1
 
     def test_erro_de_topico_em_linha_sem_topico_nao_e_falha_de_topico(self, sf):
@@ -449,11 +460,9 @@ class TestEscopoDaFalha:
         with sf() as s:
             self._fila(s, topico=None)
         recusa = _R({"ok": False, "description": "Bad Request: TOPIC_CLOSED"})
-        TelegramSender(sf, http=FakeHttp([recusa, recusa]),
-                       sleep=lambda _s: None).step()
+        TelegramSender(sf, http=FakeHttp([recusa, recusa]), sleep=lambda _s: None).step()
         with sf() as s:
-            n = s.query(Notification).filter(
-                Notification.reason == "new").one()
+            n = s.query(Notification).filter(Notification.reason == "new").one()
             assert n.status == "pending"
 
 
@@ -467,8 +476,7 @@ class TestEnvio:
             anuncio = make_listing(s, busca, image_url="http://x/y.jpg")
             enqueue_alert(s, anuncio, _analise(anuncio), "new", busca)
             s.commit()
-        http = FakeHttp([_R({"ok": False, "description": "photo invalid"}),
-                         _R({"ok": True})])
+        http = FakeHttp([_R({"ok": False, "description": "photo invalid"}), _R({"ok": True})])
         TelegramSender(sf, http=http, sleep=lambda _s: None).step()
         assert http.calls[0]["json"]["message_thread_id"] == 12
         assert http.calls[1]["json"]["message_thread_id"] == 12
@@ -546,23 +554,20 @@ class TestApiDoForum:
         assert chat_e_forum("T", "-100999", http=http) is False
 
     def test_criar_topico_devolve_o_thread_id(self):
-        http = FakeHttp([_R({"ok": True,
-                             "result": {"message_thread_id": 42}})])
+        http = FakeHttp([_R({"ok": True, "result": {"message_thread_id": 42}})])
         assert criar_topico("T", "-100999", "iPhone 13 Pro", http=http) == 42
         assert http.calls[0]["json"]["name"] == "iPhone 13 Pro"
         assert "icon_custom_emoji_id" not in http.calls[0]["json"]
 
     def test_criar_topico_limpa_o_emoji_do_nome(self):
-        http = FakeHttp([_R({"ok": True,
-                             "result": {"message_thread_id": 42}})])
+        http = FakeHttp([_R({"ok": True, "result": {"message_thread_id": 42}})])
         criar_topico("T", "-100999", "📱 iPhone", http=http)
         assert http.calls[0]["json"]["name"] == "iPhone"
 
     def test_bot_sem_direito_devolve_none_em_vez_de_levantar(self):
         """Sem `can_manage_topics` o Telegram responde 400; o cadastro da
         busca não pode cair por isso."""
-        http = FakeHttp([_R({"ok": False,
-                             "description": "Bad Request: not enough rights"})])
+        http = FakeHttp([_R({"ok": False, "description": "Bad Request: not enough rights"})])
         assert criar_topico("T", "-100999", "iPhone", http=http) is None
 
     def test_nome_vazio_nao_chega_a_chamar_a_api(self):
@@ -589,12 +594,10 @@ class TestEncerrarTopico:
     def test_o_topico_vai_no_payload_como_inteiro(self):
         http = FakeHttp([_R({"ok": True, "result": True})])
         fechar_topico("T", "-100999", 12, http=http)
-        assert http.calls[0]["json"] == {"chat_id": "-100999",
-                                         "message_thread_id": 12}
+        assert http.calls[0]["json"] == {"chat_id": "-100999", "message_thread_id": 12}
 
     def test_falha_devolve_false_sem_levantar(self):
-        http = FakeHttp([_R({"ok": False,
-                             "description": "TOPIC_DELETED"})])
+        http = FakeHttp([_R({"ok": False, "description": "TOPIC_DELETED"})])
         assert fechar_topico("T", "-100999", 12, http=http) is False
 
 
@@ -605,30 +608,30 @@ class TestReabrirTopico:
         http = FakeHttp([_R({"ok": True, "result": True})])
         assert reabrir_topico("T", "-100999", 12, http=http) == REABERTO
         assert http.calls[0]["url"].endswith("/reopenForumTopic")
-        assert http.calls[0]["json"] == {"chat_id": "-100999",
-                                         "message_thread_id": 12}
+        assert http.calls[0]["json"] == {"chat_id": "-100999", "message_thread_id": 12}
 
     def test_topico_ja_aberto_conta_como_reaberto(self):
-        http = FakeHttp([_R({"ok": False,
-                             "description": "Bad Request: TOPIC_NOT_MODIFIED"})])
+        http = FakeHttp([_R({"ok": False, "description": "Bad Request: TOPIC_NOT_MODIFIED"})])
         assert reabrir_topico("T", "-100999", 12, http=http) == REABERTO
 
-    @pytest.mark.parametrize("descricao", [
-        "Bad Request: message thread not found",
-        "Bad Request: TOPIC_ID_INVALID",
-        "Bad Request: TOPIC_DELETED"])
+    @pytest.mark.parametrize(
+        "descricao",
+        [
+            "Bad Request: message thread not found",
+            "Bad Request: TOPIC_ID_INVALID",
+            "Bad Request: TOPIC_DELETED",
+        ],
+    )
     def test_topico_que_nao_existe_mais(self, descricao):
         http = FakeHttp([_R({"ok": False, "description": descricao})])
         assert reabrir_topico("T", "-100999", 12, http=http) == INEXISTENTE
 
     def test_outra_recusa_e_falha(self):
-        http = FakeHttp([_R({"ok": False,
-                             "description": "Bad Request: not enough rights"})])
+        http = FakeHttp([_R({"ok": False, "description": "Bad Request: not enough rights"})])
         assert reabrir_topico("T", "-100999", 12, http=http) == FALHOU
 
     def test_rede_fora_nao_levanta(self):
-        assert reabrir_topico("T", "-100999", 12,
-                              http=FakeHttpQueCai()) == FALHOU
+        assert reabrir_topico("T", "-100999", 12, http=FakeHttpQueCai()) == FALHOU
 
     def test_sem_token_ou_topico_invalido(self):
         assert reabrir_topico("", "-1", 12, http=FakeHttp([])) == FALHOU
@@ -665,7 +668,10 @@ class TestNuncaLevanta:
 
     def test_result_nao_dict_nao_levanta(self):
         assert chat_e_forum("T", "-1", http=FakeHttp([_R({"ok": True, "result": True})])) is False
-        assert criar_topico("T", "-1", "x", http=FakeHttp([_R({"ok": True, "result": [1, 2]})])) is None
+        assert (
+            criar_topico("T", "-1", "x", http=FakeHttp([_R({"ok": True, "result": [1, 2]})]))
+            is None
+        )
 
     def test_topico_nao_numerico_nao_levanta(self):
         assert fechar_topico("T", "-1", "abc", http=FakeHttp([])) is False
@@ -674,6 +680,7 @@ class TestNuncaLevanta:
 class TestCriacaoDoTopico:
     def test_a_busca_nasce_com_topico_quando_o_chat_e_forum(self, sf, monkeypatch):
         import app.api.routes as rotas
+
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
         monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 42)
         with sf() as s:
@@ -688,6 +695,7 @@ class TestCriacaoDoTopico:
 
     def test_grupo_comum_nao_ganha_topico(self, sf, monkeypatch):
         import app.api.routes as rotas
+
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: False)
         with sf() as s:
             set_setting(s, "telegram_token", "T")
@@ -711,11 +719,12 @@ class TestCriacaoDoTopico:
             busca_id = busca.id
         assert rotas._abrir_topico_da_busca(sf, busca_id) is None
         with sf() as s:
-            assert s.get(Search, busca_id) is not None       # a busca ficou
+            assert s.get(Search, busca_id) is not None  # a busca ficou
             assert s.get(Search, busca_id).telegram_topic_id is None
 
     def test_busca_que_ja_tem_topico_nao_ganha_outro(self, sf, monkeypatch):
         import app.api.routes as rotas
+
         monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 99)
         with sf() as s:
             set_setting(s, "telegram_token", "T")
@@ -730,6 +739,7 @@ class TestCriacaoDoTopico:
         """Sensor nunca notifica: um tópico dele seria um tópico eternamente
         vazio no fórum."""
         import app.api.routes as rotas
+
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
         monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 42)
         with sf() as s:
@@ -739,8 +749,7 @@ class TestCriacaoDoTopico:
             busca_id = busca.id
         assert rotas._abrir_topico_da_busca(sf, busca_id) is None
 
-    def test_ativar_sensor_cria_o_topico_que_ele_nao_tinha(self, web,
-                                                           monkeypatch):
+    def test_ativar_sensor_cria_o_topico_que_ele_nao_tinha(self, web, monkeypatch):
         """A transicao para alerta nao pode deixar a busca muda na raiz."""
         import app.api.routes as rotas
 
@@ -749,15 +758,22 @@ class TestCriacaoDoTopico:
         client, app = web
         with app.state.sf() as s:
             set_setting(s, "telegram_token", "T")
-            busca = make_search(
-                s, name="iPhone", chat_id="-100999", notify_enabled=False)
+            busca = make_search(s, name="iPhone", chat_id="-100999", notify_enabled=False)
             s.commit()
             busca_id = busca.id
 
-        client.post(f"/searches/{busca_id}/update", data={
-            "name": "iPhone", "chat_id": "-100999", "min_score": "70",
-            "interval_minutes": "5", "price_drop_pct": "10",
-            "profile_key": "generico", "telegram_topic_id": ""})
+        client.post(
+            f"/searches/{busca_id}/update",
+            data={
+                "name": "iPhone",
+                "chat_id": "-100999",
+                "min_score": "70",
+                "interval_minutes": "5",
+                "price_drop_pct": "10",
+                "profile_key": "generico",
+                "telegram_topic_id": "",
+            },
+        )
 
         with app.state.sf() as s:
             busca = s.get(Search, busca_id)
@@ -770,6 +786,7 @@ class TestCriacaoDoTopico:
         truthiness o 0 cairia junto com o NULL, e e assim que o defeito
         nasceu no projeto irmao."""
         import app.api.routes as rotas
+
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
         monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 99)
         with sf() as s:
@@ -786,6 +803,7 @@ class TestCriacaoDoTopico:
         chamada de rede, e nela cabe o dono escolhendo a raiz pelo painel —
         truthiness sobrescreveria a escolha com o topico recem-criado."""
         import app.api.routes as rotas
+
         with sf() as s:
             set_setting(s, "telegram_token", "T")
             busca = make_search(s, chat_id="-100999")
@@ -816,6 +834,7 @@ class TestNegativoNaoEhTopico:
 
     def test_negativo_digitado_vira_nao_escolhi(self):
         import app.api.routes as rotas
+
         assert rotas._topico_do_formulario("-5") is None
 
     def test_negativo_pela_rota_grava_null(self, web):
@@ -824,10 +843,18 @@ class TestNegativoNaoEhTopico:
             busca = make_search(s, chat_id="", telegram_topic_id=12)
             s.commit()
             sid = busca.id
-        client.post(f"/searches/{sid}/update", data={
-            "name": "iPhone", "chat_id": "", "min_score": "70",
-            "interval_minutes": "5", "price_drop_pct": "10",
-            "profile_key": "generico", "telegram_topic_id": "-5"})
+        client.post(
+            f"/searches/{sid}/update",
+            data={
+                "name": "iPhone",
+                "chat_id": "",
+                "min_score": "70",
+                "interval_minutes": "5",
+                "price_drop_pct": "10",
+                "profile_key": "generico",
+                "telegram_topic_id": "-5",
+            },
+        )
         with app.state.sf() as s:
             assert s.get(Search, sid).telegram_topic_id is None
 
@@ -848,6 +875,7 @@ class TestRotaDoTopicoDaBusca:
 
     def test_sucesso_grava_o_topico_e_diz_o_numero(self, web, monkeypatch):
         import app.api.routes as rotas
+
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
         monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 42)
         client, app = web
@@ -857,10 +885,10 @@ class TestRotaDoTopicoDaBusca:
             assert s.get(Search, sid).telegram_topic_id == 42
         assert "42" in resp.text.split('class="flash">')[1].split("</div>")[0]
 
-    def test_falha_deixa_a_busca_intacta_e_explica_o_que_conferir(
-            self, web, monkeypatch):
+    def test_falha_deixa_a_busca_intacta_e_explica_o_que_conferir(self, web, monkeypatch):
         """Grupo comum não é fórum: a busca segue viva, falando na raiz."""
         import app.api.routes as rotas
+
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: False)
         client, app = web
         sid = self._busca(app)
@@ -879,6 +907,7 @@ class TestRotaDoTopicoDeOps:
         mandaria a rotina diária para o canal de alarmes — que é exatamente
         como o alarme deixa de ser lido."""
         import app.api.routes as rotas
+
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
         monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 3)
         client, app = web
@@ -886,14 +915,12 @@ class TestRotaDoTopicoDeOps:
             set_setting(s, "telegram_token", "T")
             set_setting(s, "error_chat_id", "-100999")
             s.commit()
-        client.post("/system/telegram/topico",
-                    data={"qual": "rotina_topic_id"})
+        client.post("/system/telegram/topico", data={"qual": "rotina_topic_id"})
         with app.state.sf() as s:
             assert get_setting(s, "rotina_topic_id") == "3"
             assert get_setting(s, "error_topic_id") in (None, "")
 
-    def test_chave_desconhecida_nao_chega_a_chamar_o_telegram(
-            self, web, monkeypatch):
+    def test_chave_desconhecida_nao_chega_a_chamar_o_telegram(self, web, monkeypatch):
         """`qual` vem de um `<select>`, mas chega por POST como texto solto."""
         import app.api.routes as rotas
 
@@ -902,13 +929,12 @@ class TestRotaDoTopicoDeOps:
 
         monkeypatch.setattr(rotas, "chat_e_forum", nao_devia)
         client, app = web
-        resp = client.post("/system/telegram/topico",
-                           data={"qual": "telegram_topic_id"},
-                           follow_redirects=True)
+        resp = client.post(
+            "/system/telegram/topico", data={"qual": "telegram_topic_id"}, follow_redirects=True
+        )
         assert "desconhecido" in resp.text.lower()
 
-    def test_sem_token_ou_chat_de_ops_a_rota_avisa_em_vez_de_tentar(
-            self, web, monkeypatch):
+    def test_sem_token_ou_chat_de_ops_a_rota_avisa_em_vez_de_tentar(self, web, monkeypatch):
         import app.api.routes as rotas
 
         def nao_devia(*a, **k):
@@ -916,9 +942,9 @@ class TestRotaDoTopicoDeOps:
 
         monkeypatch.setattr(rotas, "chat_e_forum", nao_devia)
         client, _app = web
-        resp = client.post("/system/telegram/topico",
-                           data={"qual": "error_topic_id"},
-                           follow_redirects=True)
+        resp = client.post(
+            "/system/telegram/topico", data={"qual": "error_topic_id"}, follow_redirects=True
+        )
         assert "configure" in resp.text.lower()
 
     def test_falha_de_rede_nao_grava_nada(self, web, monkeypatch):
@@ -933,9 +959,9 @@ class TestRotaDoTopicoDeOps:
             set_setting(s, "telegram_token", "T")
             set_setting(s, "error_chat_id", "-100999")
             s.commit()
-        resp = client.post("/system/telegram/topico",
-                           data={"qual": "error_topic_id"},
-                           follow_redirects=True)
+        resp = client.post(
+            "/system/telegram/topico", data={"qual": "error_topic_id"}, follow_redirects=True
+        )
         with app.state.sf() as s:
             assert get_setting(s, "error_topic_id") in (None, "")
         assert "nao deu" in resp.text.lower()
@@ -951,10 +977,10 @@ class TestCadastroAbreOTopicoSozinho:
     notaria até olhar o fórum.
     """
 
-    def test_a_busca_criada_pelo_painel_ja_vem_com_topico(self, web,
-                                                          monkeypatch):
+    def test_a_busca_criada_pelo_painel_ja_vem_com_topico(self, web, monkeypatch):
         import app.api.routes as rotas
         from tests.fakes import FakeWallapopClient, item
+
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
         monkeypatch.setattr(rotas, "criar_topico", lambda *a, **k: 42)
         client, app = web
@@ -962,13 +988,19 @@ class TestCadastroAbreOTopicoSozinho:
             set_setting(s, "telegram_token", "T")
             set_setting(s, "telegram_chat_id", "-100999")
             s.commit()
-        app.state.client_factory = lambda: FakeWallapopClient(
-            pages=[[item("x1")]])
-        client.post("/searches", data={
-            "name": "iPhone 13 Pro",
-            "url": "https://es.wallapop.com/search?keywords=iphone+13+pro",
-            "chat_id": "", "min_score": "70", "interval_minutes": "5",
-            "price_drop_pct": "10", "profile_key": "generico"})
+        app.state.client_factory = lambda: FakeWallapopClient(pages=[[item("x1")]])
+        client.post(
+            "/searches",
+            data={
+                "name": "iPhone 13 Pro",
+                "url": "https://es.wallapop.com/search?keywords=iphone+13+pro",
+                "chat_id": "",
+                "min_score": "70",
+                "interval_minutes": "5",
+                "price_drop_pct": "10",
+                "profile_key": "generico",
+            },
+        )
         with app.state.sf() as s:
             assert s.query(Search).one().telegram_topic_id == 42
 
@@ -978,6 +1010,7 @@ class TestEncerrarNoArquivamento:
 
     def test_topico_exclusivo_e_devolvido_para_fechar(self, sf):
         import app.api.routes as rotas
+
         with sf() as s:
             busca = make_search(s, chat_id="-100999", telegram_topic_id=12)
             s.commit()
@@ -985,6 +1018,7 @@ class TestEncerrarNoArquivamento:
 
     def test_busca_sem_topico_proprio_nao_fecha_nada(self, sf):
         import app.api.routes as rotas
+
         with sf() as s:
             busca = make_search(s, chat_id="-100999")
             s.commit()
@@ -993,6 +1027,7 @@ class TestEncerrarNoArquivamento:
     def test_o_topico_global_nunca_e_fechado(self, sf):
         """Ele é de todo mundo: fechá-lo calaria o painel inteiro."""
         import app.api.routes as rotas
+
         with sf() as s:
             set_setting(s, "telegram_chat_id", "-100999")
             set_setting(s, "telegram_topic_id", "5")
@@ -1002,6 +1037,7 @@ class TestEncerrarNoArquivamento:
 
     def test_o_topico_de_alarmes_nunca_e_fechado(self, sf):
         import app.api.routes as rotas
+
         with sf() as s:
             set_setting(s, "error_chat_id", "-100999")
             set_setting(s, "error_topic_id", "2")
@@ -1013,6 +1049,7 @@ class TestEncerrarNoArquivamento:
         """Gemeo do de alarmes. Os dois topicos de ops vivem no mesmo chat e
         sao de todo mundo: fechar qualquer um deles calaria o painel."""
         import app.api.routes as rotas
+
         with sf() as s:
             set_setting(s, "error_chat_id", "-100999")
             set_setting(s, "rotina_topic_id", "3")
@@ -1024,6 +1061,7 @@ class TestEncerrarNoArquivamento:
         """Duas buscas no mesmo tópico é configuração legítima (ex.: "iPhone
         13" e "iPhone 14" no tópico "iPhone")."""
         import app.api.routes as rotas
+
         with sf() as s:
             uma = make_search(s, chat_id="-100999", telegram_topic_id=12)
             make_search(s, chat_id="-100999", telegram_topic_id=12)
@@ -1032,10 +1070,10 @@ class TestEncerrarNoArquivamento:
 
     def test_busca_ja_arquivada_nao_conta_como_compartilhamento(self, sf):
         import app.api.routes as rotas
+
         with sf() as s:
             uma = make_search(s, chat_id="-100999", telegram_topic_id=12)
-            make_search(s, chat_id="-100999", telegram_topic_id=12,
-                        archived=True)
+            make_search(s, chat_id="-100999", telegram_topic_id=12, archived=True)
             s.commit()
             assert rotas._topico_a_fechar(s, uma) == ("-100999", 12)
 
@@ -1043,6 +1081,7 @@ class TestEncerrarNoArquivamento:
         """O `message_thread_id` é sequencial POR GRUPO: o tópico 12 de um
         fórum não tem relação nenhuma com o tópico 12 de outro."""
         import app.api.routes as rotas
+
         with sf() as s:
             uma = make_search(s, chat_id="-100999", telegram_topic_id=12)
             make_search(s, chat_id="-100888", telegram_topic_id=12)
@@ -1061,8 +1100,7 @@ class TestEncerrarNoArquivamento:
             busca_id = busca.id
         client.post(f"/searches/{busca_id}/archive", data={"topico": "manter"})
         with app.state.sf() as s:
-            n = s.query(Notification).filter(
-                Notification.reason == "new").one()
+            n = s.query(Notification).filter(Notification.reason == "new").one()
             assert n.status == "failed"
             assert "arquivada" in (n.error or "")
 
@@ -1071,9 +1109,9 @@ class TestEncerrarNoArquivamento:
         e nao chamando `_topico_a_fechar` direto: e na rota que a bandeira
         existe, entao e la que ela poderia furar a guarda."""
         import app.api.routes as rotas
+
         chamadas = []
-        monkeypatch.setattr(rotas, "fechar_topico",
-                            lambda *a, **k: chamadas.append(k) or True)
+        monkeypatch.setattr(rotas, "fechar_topico", lambda *a, **k: chamadas.append(k) or True)
         client, app = web
         with app.state.sf() as s:
             set_setting(s, "telegram_token", "T")
@@ -1083,9 +1121,9 @@ class TestEncerrarNoArquivamento:
             s.commit()
             busca_id = busca.id
         client.post(f"/searches/{busca_id}/archive", data={"topico": "apagar"})
-        assert chamadas == []          # o topico global nao foi tocado
+        assert chamadas == []  # o topico global nao foi tocado
         with app.state.sf() as s:
-            assert s.get(Search, busca_id).archived is True   # mas arquivou
+            assert s.get(Search, busca_id).archived is True  # mas arquivou
 
 
 class TestAsTresSaidasDoArquivamento:
@@ -1104,11 +1142,15 @@ class TestAsTresSaidasDoArquivamento:
         """Busca com tópico próprio e EXCLUSIVO: nenhuma guarda de
         `_topico_a_fechar` barra, então o que sobra é a fiação da rota."""
         import app.api.routes as rotas
+
         chamadas = []
         monkeypatch.setattr(
-            rotas, "fechar_topico",
-            lambda token, chat, topico, **k: chamadas.append(
-                (chat, topico, k.get("apagar"))) or True)
+            rotas,
+            "fechar_topico",
+            lambda token, chat, topico, **k: (
+                chamadas.append((chat, topico, k.get("apagar"))) or True
+            ),
+        )
         with app.state.sf() as s:
             set_setting(s, "telegram_token", "T")
             busca = make_search(s, chat_id="-100999", telegram_topic_id=12)
@@ -1137,13 +1179,13 @@ class TestAsTresSaidasDoArquivamento:
         client.post(f"/searches/{sid}/archive", data={"topico": "apagar"})
         assert chamadas == [("-100999", 12, True)]
 
-    def test_o_recado_confirma_o_que_foi_feito_com_o_topico(self, web,
-                                                            monkeypatch):
+    def test_o_recado_confirma_o_que_foi_feito_com_o_topico(self, web, monkeypatch):
         """`encerrado` fixado em False deixaria a rota calada sobre o tópico."""
         client, app = web
         sid, _chamadas = self._cenario(app, monkeypatch)
-        resp = client.post(f"/searches/{sid}/archive",
-                           data={"topico": "apagar"}, follow_redirects=True)
+        resp = client.post(
+            f"/searches/{sid}/archive", data={"topico": "apagar"}, follow_redirects=True
+        )
         flash = resp.text.split('class="flash">')[1].split("</div>")[0]
         assert "apagado" in flash.lower()
 
@@ -1151,10 +1193,17 @@ class TestAsTresSaidasDoArquivamento:
 class TestPainel:
     def test_salvar_o_forum_grava_as_quatro_chaves(self, web):
         client, app = web
-        client.post("/system/telegram", data={
-            "telegram_token": "T", "error_chat_id": "-100999",
-            "telegram_chat_id": "-1001234567890", "telegram_topic_id": "5",
-            "error_topic_id": "2", "rotina_topic_id": "3"})
+        client.post(
+            "/system/telegram",
+            data={
+                "telegram_token": "T",
+                "error_chat_id": "-100999",
+                "telegram_chat_id": "-1001234567890",
+                "telegram_topic_id": "5",
+                "error_topic_id": "2",
+                "rotina_topic_id": "3",
+            },
+        )
         with app.state.sf() as s:
             assert get_setting(s, "telegram_chat_id") == "-1001234567890"
             assert get_setting(s, "telegram_topic_id") == "5"
@@ -1202,8 +1251,11 @@ class TestOZeroSobreviveNoJinja:
         ocorrencias nao alcanca o campo de topico, que vem depois.
         """
         pagina = client.get("/searches").text
-        return next(linha for linha in pagina.split('<li class="b"')
-                    if f'data-nome="{nome.lower()}"' in linha)
+        return next(
+            linha
+            for linha in pagina.split('<li class="b"')
+            if f'data-nome="{nome.lower()}"' in linha
+        )
 
     def test_busca_na_raiz_nao_herda_o_global_nem_ganha_o_botao_criar(self, web):
         client, app = web
@@ -1242,10 +1294,18 @@ class TestCampoDoTopicoNaRota:
             return busca.id
 
     def _editar(self, client, sid, topico):
-        return client.post(f"/searches/{sid}/update", data={
-            "name": "iPhone", "chat_id": "", "min_score": "70",
-            "interval_minutes": "5", "price_drop_pct": "10",
-            "profile_key": "generico", "telegram_topic_id": topico})
+        return client.post(
+            f"/searches/{sid}/update",
+            data={
+                "name": "iPhone",
+                "chat_id": "",
+                "min_score": "70",
+                "interval_minutes": "5",
+                "price_drop_pct": "10",
+                "profile_key": "generico",
+                "telegram_topic_id": topico,
+            },
+        )
 
     def test_zero_digitado_e_gravado_como_zero(self, web):
         """A tela promete "0 = fala na raiz do grupo". Se a rota gravar NULL,
@@ -1281,6 +1341,7 @@ class TestCampoDoTopicoNaRota:
     def test_zero_gravado_chega_na_raiz_e_nao_no_global(self, web):
         """A ponta a ponta: o 0 atravessa rota, roteamento e payload."""
         from app.telegram import _com_topico, resolve_route
+
         client, app = web
         sid = self._busca(app)
         with app.state.sf() as s:
@@ -1306,10 +1367,18 @@ class TestTrocarDeChatLimpaOTopico:
     """
 
     def _editar(self, client, sid, chat, topico):
-        return client.post(f"/searches/{sid}/update", data={
-            "name": "iPhone", "chat_id": chat, "min_score": "70",
-            "interval_minutes": "5", "price_drop_pct": "10",
-            "profile_key": "generico", "telegram_topic_id": topico})
+        return client.post(
+            f"/searches/{sid}/update",
+            data={
+                "name": "iPhone",
+                "chat_id": chat,
+                "min_score": "70",
+                "interval_minutes": "5",
+                "price_drop_pct": "10",
+                "profile_key": "generico",
+                "telegram_topic_id": topico,
+            },
+        )
 
     def test_trocar_o_chat_zera_o_topico_digitado(self, web):
         client, app = web
@@ -1331,11 +1400,19 @@ class TestTrocarDeChatLimpaOTopico:
             busca = make_search(s, chat_id="", telegram_topic_id=12)
             s.commit()
             sid = busca.id
-        resp = client.post(f"/searches/{sid}/update", data={
-            "name": "iPhone", "chat_id": "-100888", "min_score": "70",
-            "interval_minutes": "5", "price_drop_pct": "10",
-            "profile_key": "generico", "telegram_topic_id": "12"},
-            follow_redirects=True)
+        resp = client.post(
+            f"/searches/{sid}/update",
+            data={
+                "name": "iPhone",
+                "chat_id": "-100888",
+                "min_score": "70",
+                "interval_minutes": "5",
+                "price_drop_pct": "10",
+                "profile_key": "generico",
+                "telegram_topic_id": "12",
+            },
+            follow_redirects=True,
+        )
         flash = resp.text.split('class="flash">')[1].split("</div>")[0]
         assert "topico" in flash.lower() and "chat" in flash.lower()
 
@@ -1388,8 +1465,7 @@ class TestRotaTopicoRecusaSensorComMensagemHonesta:
             busca = make_search(s, notify_enabled=False)
             s.commit()
             busca_id = busca.id
-        resp = client.post(f"/searches/{busca_id}/topico",
-                           follow_redirects=True)
+        resp = client.post(f"/searches/{busca_id}/topico", follow_redirects=True)
         # A busca sensor tambem aparece com "sensor" na coluna Papel da
         # tabela, entao procurar o texto solto na pagina inteira passaria
         # mesmo sem a mensagem certa. O que importa e o flash de aviso.
@@ -1407,8 +1483,14 @@ class TestRotulosDoTelegramSaoVisiveis:
     def test_cada_campo_do_telegram_tem_label_associado(self, web):
         client, _app = web
         pagina = client.get("/system").text
-        campos = ["telegram_token", "telegram_chat_id", "telegram_topic_id",
-                  "error_chat_id", "error_topic_id", "rotina_topic_id"]
+        campos = [
+            "telegram_token",
+            "telegram_chat_id",
+            "telegram_topic_id",
+            "error_chat_id",
+            "error_topic_id",
+            "rotina_topic_id",
+        ]
         for campo in campos:
             assert f'id="{campo}"' in pagina, f"input sem id: {campo}"
             assert f'<label for="{campo}">' in pagina, f"sem label: {campo}"

@@ -1,4 +1,5 @@
 """Queda de preco: cada par (anuncio, busca) e reavaliado e avisado uma vez."""
+
 from datetime import timedelta
 
 import pytest
@@ -14,17 +15,35 @@ from tests.fakes import FakeWallapopClient, detail, item, nota_fixa
 def _seed(sf, *, old_detail=False):
     with sf() as s:
         search = make_search(s, teto_eur=350, baseline_done=True)
-        listing = make_listing(s, search, id="alvo", price=400,
-                               detail_fetched_at=(utcnow() - timedelta(days=8)
-                                                  if old_detail else utcnow()))
-        analysis = Analysis(listing_id=listing.id, trigger="new", status="done",
-                            profile_key="iphone", is_product=True,
-                            variant_key="iphone_13_pro_128", condition="bom",
-                            confidence=1.0)
+        listing = make_listing(
+            s,
+            search,
+            id="alvo",
+            price=400,
+            detail_fetched_at=(utcnow() - timedelta(days=8) if old_detail else utcnow()),
+        )
+        analysis = Analysis(
+            listing_id=listing.id,
+            trigger="new",
+            status="done",
+            profile_key="iphone",
+            is_product=True,
+            variant_key="iphone_13_pro_128",
+            condition="bom",
+            confidence=1.0,
+        )
         s.add(analysis)
-        s.add(Notification(listing_id=listing.id, search_id=search.id,
-                           chat_id=search.chat_id, reason="new", text="antigo",
-                           status="sent", price_at=400))
+        s.add(
+            Notification(
+                listing_id=listing.id,
+                search_id=search.id,
+                chat_id=search.chat_id,
+                reason="new",
+                text="antigo",
+                status="sent",
+                price_at=400,
+            )
+        )
         s.commit()
         return search.id, analysis.id
 
@@ -34,7 +53,8 @@ def test_queda_vista_na_varredura_reabre_o_alerta(sf, cfg, mode):
     search_id, _ = _seed(sf, old_detail=mode == "detail")
     client = FakeWallapopClient(
         pages=[[item("alvo", price=400 if mode == "detail" else 320)]],
-        details={"alvo": detail("alvo", price=320)})
+        details={"alvo": detail("alvo", price=320)},
+    )
     if mode == "incremental":
         run_incremental(sf, client, search_id, cfg)
     else:
@@ -61,11 +81,9 @@ def test_finalizacao_deduplica_pares_e_reusa_a_linha(sf, cfg):
         assert s.get(Analysis, analysis_id).score == 90
         first = s.query(Notification).filter_by(search_id=search_id).one()
         assert first.id == original_notification_id
-        assert (first.status, first.price_at, first.reason) == (
-            "pending", 320, "price_drop")
+        assert (first.status, first.price_at, first.reason) == ("pending", 320, "price_drop")
         second = s.query(Notification).filter_by(search_id=second_id).one()
-        assert (second.status, second.price_at, second.reason) == (
-            "pending", 320, "new")
+        assert (second.status, second.price_at, second.reason) == ("pending", 320, "new")
         assert s.query(Notification).count() == 2
 
 

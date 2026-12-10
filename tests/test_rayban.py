@@ -16,6 +16,7 @@ A chave e `rayban_meta_{gen}_{armacao}` (fina, armacao SO com eco) ou
 para fatiar a mediana em 12 celulas: vira flag informativa) e o storage tambem
 nao (e sempre 32GB, ou seja, nao discrimina preco nenhum).
 """
+
 import re
 import subprocess
 import sys
@@ -90,9 +91,7 @@ class TestRegistro:
 
     def test_importar_o_pacote_basta_para_registrar(self):
         codigo = "import app.products as p; print(p.get_profile('rayban').key)"
-        r = subprocess.run(
-            [sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True
-        )
+        r = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == "rayban"
 
@@ -100,7 +99,13 @@ class TestRegistro:
         # A ordem do registro e a do `<select>` de tipo de produto e a dos
         # grupos da aba Modelos. O Ray-Ban fecha a fase 1; o veiculo veio depois.
         assert [p.key for p in perfis_de_codigo()] == [
-            "generico", "iphone", "macbook", "ipad", "watch", "rayban", "veiculo",
+            "generico",
+            "iphone",
+            "macbook",
+            "ipad",
+            "watch",
+            "rayban",
+            "veiculo",
         ]
 
     def test_hooks_ligados_no_perfil(self):
@@ -127,7 +132,7 @@ class TestCatalogo:
     def test_a_maior_conhecida_e_a_do_catalogo(self):
         # Amarra os dois: quem acrescentar a gen 3 na tabela de anos e esquecer
         # de mover o teto (ou o contrario) quebra aqui, e nao em producao.
-        assert _GEN_MAX_CONHECIDA == max(_ANO_POR_GERACAO)
+        assert max(_ANO_POR_GERACAO) == _GEN_MAX_CONHECIDA
 
     def test_armacoes_e_lentes_do_brief(self):
         assert _ARMACOES == ("wayfarer", "skyler", "headliner")
@@ -283,12 +288,12 @@ class TestEvidenciaDeGeracao:
         #    a corroboracao existe para pegar, e sob o bruto ele sumiria calado.
         eff, _ev = _corroborate({"geracao": 2}, "gafas ray-ban meta como nuevas", "")
         assert _unknown_spec(eff) == SEM_GERACAO
-        assert _unknown_spec({"geracao": 2}) is None      # o bruto nao serve
+        assert _unknown_spec({"geracao": 2}) is None  # o bruto nao serve
         # 2. a IA OMITIU o campo e o texto declara a gen 1. O anuncio declarou a
         #    geracao (so que fora do corte): contar seria numero falso no painel.
         eff, _ev = _corroborate({}, "ray-ban meta gen 1, las primeras", "")
         assert _unknown_spec(eff) is None
-        assert _unknown_spec({}) == SEM_GERACAO           # o bruto contaria falso
+        assert _unknown_spec({}) == SEM_GERACAO  # o bruto contaria falso
 
     def test_a_geracao_declarada_1_sai_calada(self):
         # Fora do corte por decisao comercial, como o iPhone 12: avisar aqui
@@ -345,8 +350,11 @@ class TestEvidenciaDeGeracao:
             ("Gafas Ray-Ban Meta G1 RW 4008", "", None),
             # RW4006 e gen 1, e vence a "segunda generacion" da descricao
             # automatica pela regra da mais barata.
-            ("Gafas Ray-Ban Meta Wayfarer Transition RW4006",
-             "Gafas inteligentes Ray-Ban Meta de segunda generación.", None),
+            (
+                "Gafas Ray-Ban Meta Wayfarer Transition RW4006",
+                "Gafas inteligentes Ray-Ban Meta de segunda generación.",
+                None,
+            ),
         ],
     )
     def test_o_codigo_do_modelo_prova_a_geracao(self, titulo, descricao, grossa):
@@ -363,8 +371,7 @@ class TestEvidenciaDeGeracao:
             ("Gafas Ray-Ban Meta 2da Generación", "rayban_meta_2"),
             ("Ray-Ban Meta Wayfarer Generación 2", "rayban_meta_2"),
             ("Ray-Ban Meta gen. 2", "rayban_meta_2"),
-            ("Gafas inteligentes Ray-Ban Meta Wayfarer de tercera generación",
-             "rayban_meta_3"),
+            ("Gafas inteligentes Ray-Ban Meta Wayfarer de tercera generación", "rayban_meta_3"),
         ],
     )
     def test_as_grafias_do_ordinal(self, texto, grossa):
@@ -416,9 +423,7 @@ class TestEvidenciaDeGeracao:
     def test_duas_geracoes_no_texto_ficam_na_mais_barata(self):
         # "Vendo la gen 2, cambio por la gen 3" nao prova nenhuma das duas:
         # fica a mais barata, que e o pior caso e o padrao deste repositorio.
-        _f, grossa, _a, _e = _chave(
-            {"geracao": 3}, "ray-ban meta gen 2, cambio por gen 3"
-        )
+        _f, grossa, _a, _e = _chave({"geracao": 3}, "ray-ban meta gen 2, cambio por gen 3")
         assert grossa == "rayban_meta_2"
 
     @pytest.mark.parametrize(
@@ -457,9 +462,10 @@ class TestEvidenciaDeGeracao:
     def test_a_guarda_de_negacao_nao_alcanca_a_recusa_contraditoria(self):
         # La a frase INTEIRA e uma negacao ("no existen las gen 2"), e aplicar a
         # guarda apagaria justamente a mencao que a trava procura.
-        assert _denied_spec(
-            {"is_target": False, "inconsistencies": ["no existen las gen 2"]}
-        ) == "rayban_meta_2"
+        assert (
+            _denied_spec({"is_target": False, "inconsistencies": ["no existen las gen 2"]})
+            == "rayban_meta_2"
+        )
 
     def test_os_atributos_estruturados_nao_cunham_geracao(self):
         # O campo do Wallapop e auto-preenchido e ja mentiu chip (ADR 0022): a
@@ -534,9 +540,7 @@ class TestLente:
         assert grossa == "rayban_meta_2"
 
     def test_a_lente_alegada_sem_eco_e_descartada(self):
-        eff, ev = _corroborate(
-            {"geracao": 2, "lente": "graduada"}, "ray-ban meta gen 2", ""
-        )
+        eff, ev = _corroborate({"geracao": 2, "lente": "graduada"}, "ray-ban meta gen 2", "")
         assert eff["lente"] is None
         assert ev["lente"] == "none"
 
@@ -612,52 +616,67 @@ class TestRecusaContraditoria:
     """ADR 0019 da OLX: o catalogo e a fonte, a IA de lote foi treinada antes."""
 
     def test_a_gen_2_negada_volta_para_a_fila(self):
-        assert _denied_spec(
-            {
-                "is_target": False,
-                "geracao": 2,
-                "inconsistencies": ["las gen 2 no existen, es un modelo inventado"],
-            }
-        ) == "rayban_meta_2"
+        assert (
+            _denied_spec(
+                {
+                    "is_target": False,
+                    "geracao": 2,
+                    "inconsistencies": ["las gen 2 no existen, es un modelo inventado"],
+                }
+            )
+            == "rayban_meta_2"
+        )
 
     def test_a_gen_futura_negada_tambem(self):
-        assert _denied_spec(
-            {
-                "is_target": False,
-                "geracao": 3,
-                "inconsistencies": ["la gen 3 no existe todavia"],
-            }
-        ) == "rayban_meta_3"
+        assert (
+            _denied_spec(
+                {
+                    "is_target": False,
+                    "geracao": 3,
+                    "inconsistencies": ["la gen 3 no existe todavia"],
+                }
+            )
+            == "rayban_meta_3"
+        )
 
     def test_a_negacao_longe_da_geracao_nao_conta(self):
         # Sem a janela, "el numero de serie no existe ... dice que es gen 2"
         # (recusa correta) viraria contradicao.
-        assert _denied_spec(
-            {
-                "is_target": False,
-                "geracao": 2,
-                "inconsistencies": [
-                    "el numero de serie no existe en la base de datos, y ademas de "
-                    "eso el vendedor dice que son las gen 2"
-                ],
-            }
-        ) is None
+        assert (
+            _denied_spec(
+                {
+                    "is_target": False,
+                    "geracao": 2,
+                    "inconsistencies": [
+                        "el numero de serie no existe en la base de datos, y ademas de "
+                        "eso el vendedor dice que son las gen 2"
+                    ],
+                }
+            )
+            is None
+        )
 
     def test_recusa_sem_negacao_de_modelo_nao_conta(self):
         # "Estas gafas no son Ray-Ban Meta" e uma recusa CORRETA: proteger isso
         # transformaria a trava em defensora de replica.
-        assert _denied_spec(
-            {
-                "is_target": False,
-                "geracao": 2,
-                "inconsistencies": ["estas gafas no son ray-ban meta, son una copia"],
-            }
-        ) is None
+        assert (
+            _denied_spec(
+                {
+                    "is_target": False,
+                    "geracao": 2,
+                    "inconsistencies": ["estas gafas no son ray-ban meta, son una copia"],
+                }
+            )
+            is None
+        )
 
     def test_anuncio_aceito_nao_passa_pela_trava(self):
-        assert _denied_spec(
-            {"is_target": True, "geracao": 2, "inconsistencies": ["la gen 2 no existe"]}
-        ) is None
+        assert (
+            _denied_spec(
+                {"is_target": True, "geracao": 2, "inconsistencies": ["la gen 2 no existe"]}
+            )
+            is None
+        )
 
     def test_sem_inconsistencies_nao_explode(self):
         assert _denied_spec({"is_target": False, "geracao": 2}) is None
@@ -866,9 +885,7 @@ class TestPrompt:
         # (ADR 0019): listar o modelo no schema nao basta, o prompt AFIRMA.
         assert "gen 3 (2026) EXISTEM" in _PROMPT_RULES
         assert "gen 4 ou maior e REAL quando anunciada" in _PROMPT_RULES
-        assert "NUNCA registre em `inconsistencies` que a gen 2 ou a gen 3" in (
-            _PROMPT_RULES
-        )
+        assert "NUNCA registre em `inconsistencies` que a gen 2 ou a gen 3" in (_PROMPT_RULES)
 
     def test_manda_omitir_a_geracao_nao_declarada(self):
         # E o par do lado do codigo: deduzir a geracao pela data ou pelo preco e

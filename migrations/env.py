@@ -1,4 +1,5 @@
 """Ambiente do Alembic. O engine vem de app/migrate.py via config.attributes."""
+
 from __future__ import annotations
 
 from alembic import context
@@ -16,7 +17,8 @@ def _engine():
     if engine is None:
         raise RuntimeError(
             "Alembic precisa do engine em config.attributes['engine'] "
-            "(use app.migrate.run_migrations)")
+            "(use app.migrate.run_migrations)"
+        )
     return engine
 
 

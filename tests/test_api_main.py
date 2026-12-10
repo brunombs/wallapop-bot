@@ -21,8 +21,7 @@ def test_health(web):
 
 def test_health_fica_nao_saudavel_com_worker_morto(web):
     client, app = web
-    app.state.worker = SimpleNamespace(last_loop_at=None,
-                                       is_alive=lambda: False)
+    app.state.worker = SimpleNamespace(last_loop_at=None, is_alive=lambda: False)
 
     resp = client.get("/health")
 
@@ -58,6 +57,7 @@ def test_import_do_modulo_nao_cria_banco(tmp_path, monkeypatch):
     import importlib
 
     import app.api.main as main_module
+
     importlib.reload(main_module)
     assert not (tmp_path / "data").exists()
 
@@ -70,7 +70,8 @@ def test_app_nao_registra_segredos_presentes_em_urls_http(cfg, caplog):
     # Respostas locais: o httpx ainda produz seu registro INFO normal, mas
     # nenhuma requisicao sai do processo.
     transport = httpx.MockTransport(
-        lambda request: httpx.Response(200, json={"ok": True}, request=request))
+        lambda request: httpx.Response(200, json={"ok": True}, request=request)
+    )
 
     httpx_logger = logging.getLogger("httpx")
     previous_level = httpx_logger.level
@@ -79,11 +80,11 @@ def test_app_nao_registra_segredos_presentes_em_urls_http(cfg, caplog):
         with caplog.at_level(logging.INFO):
             create_app(cfg, start_threads=False)
             with httpx.Client(transport=transport) as client:
-                client.post(
-                    f"https://api.telegram.org/bot{telegram_secret}/getUpdates")
+                client.post(f"https://api.telegram.org/bot{telegram_secret}/getUpdates")
                 client.post(
                     "https://generativelanguage.googleapis.com/v1beta/models/"
-                    f"modelo:generateContent?key={gemini_secret}")
+                    f"modelo:generateContent?key={gemini_secret}"
+                )
     finally:
         httpx_logger.setLevel(previous_level)
 

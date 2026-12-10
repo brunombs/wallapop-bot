@@ -15,6 +15,7 @@ alerta seguinte, sem IA e sem repontuar o acervo.
 Modulo PURO (so importa `app.veiculo_fatos`, que tambem e): o portao depende
 dele.
 """
+
 from __future__ import annotations
 
 import json
@@ -89,8 +90,7 @@ class Avaliacao:
 def distancia_km(a: tuple[float, float], b: tuple[float, float]) -> float:
     """Linha reta entre dois pontos (formula de haversine)."""
     lat1, lon1, lat2, lon2 = map(radians, (*a, *b))
-    h = (sin((lat2 - lat1) / 2) ** 2
-         + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2) ** 2)
+    h = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2) ** 2
     return 2 * 6371 * asin(sqrt(h))
 
 
@@ -115,8 +115,11 @@ def avaliar(search, listing, analysis) -> Avaliacao | None:
         return None
     attrs = _json(getattr(listing, "attrs", None))
     achados = f.fatos(
-        listing.title, getattr(listing, "description", None),
-        _json(getattr(analysis, "extracted", None)), attrs.get("portas"))
+        listing.title,
+        getattr(listing, "description", None),
+        _json(getattr(analysis, "extracted", None)),
+        attrs.get("portas"),
+    )
 
     itens = [regras.pontos[fato] for fato in regras.pontos if fato in achados]
     bonus = min(regras.teto_bonus, sum(p for _, p in itens if p > 0))
@@ -134,13 +137,15 @@ def avaliar(search, listing, analysis) -> Avaliacao | None:
     lat, lon = _numero(attrs.get("lat")), _numero(attrs.get("lon"))
     if lat is not None and lon is not None:
         distancia = round(distancia_km(regras.centro, (lat, lon)))
-        pontos = next((p for ate, p in regras.distancia if distancia <= ate),
-                      regras.alem)
+        pontos = next((p for ate, p in regras.distancia if distancia <= ate), regras.alem)
         if pontos:
             itens.append((f"{distancia} km de {regras.cidade}", pontos))
             ajuste += pontos
 
     return Avaliacao(
         vetos=tuple(m for fato, m in regras.vetos.items() if fato in achados),
-        itens=tuple(itens), ajuste=ajuste, distancia_km=distancia,
-        km_rodados=None if rodados is None else int(rodados))
+        itens=tuple(itens),
+        ajuste=ajuste,
+        distancia_km=distancia,
+        km_rodados=None if rodados is None else int(rodados),
+    )

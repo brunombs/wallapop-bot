@@ -13,6 +13,7 @@ bateria entra como ajuste monetario da referencia.
 Os catalogos, regexes e pesos abaixo vem do brief da tarefa (T1.7) e estao
 preservados como foram escritos, porque eles sao a fonte.
 """
+
 from __future__ import annotations
 
 import re
@@ -159,9 +160,7 @@ def _storage_acima_do_catalogo(data: dict) -> int | None:
     return bruto if bruto is not None and bruto > max(_STORAGES) else None
 
 
-_STORAGE_GB_RX = re.compile(
-    rf"\b({'|'.join(str(gb) for gb in _STORAGES)})\s*g(?:b)?\b"
-)
+_STORAGE_GB_RX = re.compile(rf"\b({'|'.join(str(gb) for gb in _STORAGES)})\s*g(?:b)?\b")
 _STORAGE_TB_RX = re.compile(r"\b([12])\s*t(?:b)?\b")
 _STORAGE_CONFLICT = "_storage_conflict"
 
@@ -169,9 +168,7 @@ _STORAGE_CONFLICT = "_storage_conflict"
 def _storages_declarados(texto: str) -> set[int]:
     """Capacidades reais citadas com unidade, normalizadas para GB."""
     encontrados = {int(m.group(1)) for m in _STORAGE_GB_RX.finditer(texto)}
-    encontrados.update(
-        int(m.group(1)) * 1024 for m in _STORAGE_TB_RX.finditer(texto)
-    )
+    encontrados.update(int(m.group(1)) * 1024 for m in _STORAGE_TB_RX.finditer(texto))
     return encontrados & set(_STORAGES)
 
 
@@ -247,10 +244,7 @@ def _build_keys(data: dict):
     # porque a base ja e o que o catalogo sabe responder para toda a linha,
     # inclusive geracao plausivelmente futura. No lado de CIMA, o maior degrau
     # global conhecido e uma fronteira objetiva: ultrapassa-lo seria inventar.
-    if storage is None:
-        storage = base
-        assumed.append("capacidade")
-    elif base is not None and storage < base:
+    if storage is None or base is not None and storage < base:
         storage = base
         assumed.append("capacidade")
     return f"{model}_{storage}", model, assumed
@@ -369,7 +363,8 @@ _EXTRA_FIELDS = {
 # "iphone 15 pro max", "iphone15promax", "iphone 16e". O sufixo mais longo
 # vem primeiro na alternancia.
 _MODELO_NO_TEXTO = re.compile(
-    r"\biphone[\s\-]*(\d{1,2})[\s\-]*(pro[\s\-]*max|pro|plus|mini|max|e)?\b")
+    r"\biphone[\s\-]*(\d{1,2})[\s\-]*(pro[\s\-]*max|pro|plus|mini|max|e)?\b"
+)
 
 
 def _modelo_do_texto(texto: str) -> str | None:
@@ -428,9 +423,7 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
             # conhecido (`_SUFIXOS`): "13 pro max" e evidencia de OUTRO
             # modelo, nao do 13 base.
             sufixos_txt = "|".join(s.replace("_", r"[\s\-]*") for s in _SUFIXOS)
-            eco_rx = re.compile(
-                rf"\biphone[\s\-]*{sig}\b(?![\s\-]*(?:{sufixos_txt})\b)"
-            )
+            eco_rx = re.compile(rf"\biphone[\s\-]*{sig}\b(?![\s\-]*(?:{sufixos_txt})\b)")
         else:
             eco_rx = re.compile(rf"\b{sig}\b")
         if ev.get("model_inferido") or eco_rx.search(strong):
@@ -505,8 +498,10 @@ _TITULO_DENTRO_RX = re.compile(
 # modelo ("15 Pro Max", "Phone 16 pro"). Ver `palavra_do_produto` em base.py.
 # O titulo so com o modelo nao vale quando cita outra marca: "Xiaomi 12 Pro"
 # e o anuncio que mais aparece na busca "iphone 12 pro".
-_OUTRA_MARCA = (r"xiaomi|redmi|poco|samsung|galaxy|oppo|realme|huawei|honor"
-                r"|oneplus|motorola|moto|pixel|vivo|nothing|tcl|zte")
+_OUTRA_MARCA = (
+    r"xiaomi|redmi|poco|samsung|galaxy|oppo|realme|huawei|honor"
+    r"|oneplus|motorola|moto|pixel|vivo|nothing|tcl|zte"
+)
 _PALAVRA_RX = re.compile(
     r"i\s*-?\s*ph?o?ne?|ipho|ifone|ihpone|ihone|ipone|iphne"
     rf"|^(?!.*\b(?:{_OUTRA_MARCA})\b).*(?:\bphone\b"
@@ -588,8 +583,7 @@ def _reference_discount_eur(ext: dict) -> float:
     if "face_id_inoperante" in flags:
         total += _REFERENCE_DISCOUNTS_EUR["face_id_inoperante"]
     total += max(
-        (_REFERENCE_DISCOUNTS_EUR[f]
-         for f in ("pantalla_cambiada", "pantalla_rota") if f in flags),
+        (_REFERENCE_DISCOUNTS_EUR[f] for f in ("pantalla_cambiada", "pantalla_rota") if f in flags),
         default=0.0,
     )
     for flag in ("camara_o_audio", "trasera_rota", "bateria_cambiada"):
@@ -671,7 +665,7 @@ PROFILE = ProductProfile(
     extra_fields=_EXTRA_FIELDS,
     build_keys=_build_keys,
     unknown_spec=_unknown_spec,  # sem isto um modelo novo sumiria calado (ADR 0018)
-    denied_spec=_denied_spec,    # sem isto a recusa em bloco mata o lote (ADR 0019)
+    denied_spec=_denied_spec,  # sem isto a recusa em bloco mata o lote (ADR 0019)
     grave_defect_rx=_GRAVE_RX,
     text_flags=_text_flags,
     score_penalty=_score_penalty,

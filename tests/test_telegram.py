@@ -2,8 +2,8 @@ import json
 import logging
 from contextlib import contextmanager
 
-import pytest
 import httpx
+import pytest
 from sqlalchemy.exc import OperationalError
 
 from app.models import Analysis, Notification, PricePoint
@@ -47,20 +47,30 @@ def _analysis(listing, score=85, defects=None, **kw):
     # A regua de preco (mediana, desconto, tamanho da amostra) vem da propria
     # analise: e o numero que produziu a nota, e nao uma segunda estatistica
     # calculada na hora do envio.
-    dados = dict(ref_price=285.0, discount_pct=0.2982, ref_count=41,
-                 ref_kind="exact", variant_key="iphone_13_pro_128",
-                 profile_key="iphone", condition="Bom estado")
+    dados = dict(
+        ref_price=285.0,
+        discount_pct=0.2982,
+        ref_count=41,
+        ref_kind="exact",
+        variant_key="iphone_13_pro_128",
+        profile_key="iphone",
+        condition="Bom estado",
+    )
     dados.update(kw)
-    return Analysis(listing_id=listing.id, trigger="new", score=score,
-                    extracted=json.dumps({"defects": defects or []}), **dados)
+    return Analysis(
+        listing_id=listing.id,
+        trigger="new",
+        score=score,
+        extracted=json.dumps({"defects": defects or []}),
+        **dados,
+    )
 
 
 def test_render_alert_completo(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, title="iPhone <13> Pro", price=200.0)
-        text = render_alert(listing, _analysis(listing, defects=["bateria 84%"]),
-                            "new", search)
+        text = render_alert(listing, _analysis(listing, defects=["bateria 84%"]), "new", search)
     assert "85/100" in text
     assert "iPhone &lt;13&gt; Pro" in text
     assert "200€" in text and "30% abaixo da mediana (285€)" in text
@@ -73,9 +83,12 @@ def test_render_alert_sem_mediana_so_mostra_o_preco(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=200.0)
-        text = render_alert(listing, _analysis(listing, ref_price=None,
-                                               discount_pct=None,
-                                               ref_kind="none"), "new", search)
+        text = render_alert(
+            listing,
+            _analysis(listing, ref_price=None, discount_pct=None, ref_kind="none"),
+            "new",
+            search,
+        )
     assert "200€" in text and "mediana" not in text
 
 
@@ -83,8 +96,9 @@ def test_render_alert_acima_da_mediana_nao_diz_abaixo(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=320.0)
-        text = render_alert(listing, _analysis(listing, ref_price=285.0,
-                                               discount_pct=-0.1228), "new", search)
+        text = render_alert(
+            listing, _analysis(listing, ref_price=285.0, discount_pct=-0.1228), "new", search
+        )
     assert "12% acima" in text
 
 
@@ -92,9 +106,12 @@ def test_render_alert_usa_a_chave_grossa_quando_a_mediana_veio_dela(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=200.0, title="Iphone pro 13")
-        text = render_alert(listing, _analysis(listing, ref_kind="fallback",
-                                               fallback_key="iphone_13_pro"),
-                            "new", search)
+        text = render_alert(
+            listing,
+            _analysis(listing, ref_kind="fallback", fallback_key="iphone_13_pro"),
+            "new",
+            search,
+        )
     assert text.endswith("\niPhone 13 Pro")  # o rotulo da grossa, sem a capacidade
 
 
@@ -104,15 +121,29 @@ def test_aviso_enxuto_omite_o_que_nao_muda_a_decisao(sf):
     with sf() as s:
         search = make_search(s)
         search.teto_eur = 700
-        listing = make_listing(s, search, price=697.0, shipping=True,
-                               city="Castellón de la Plana", views=0,
-                               favorites=0, attrs=json.dumps(
-                                   {"lat": 39.98, "lon": -0.05}))
+        listing = make_listing(
+            s,
+            search,
+            price=697.0,
+            shipping=True,
+            city="Castellón de la Plana",
+            views=0,
+            favorites=0,
+            attrs=json.dumps({"lat": 39.98, "lon": -0.05}),
+        )
         analise = _analysis(listing, condition="unknown")
-        text = render_alert(listing, analise, "new", search,
-                            origem=(39.4765, -6.3722))
-    for ruido in ("Cabe", "km", "unknown", "Estado", "envio", "Castell",
-                  "views", "favs", "Vendedor"):
+        text = render_alert(listing, analise, "new", search, origem=(39.4765, -6.3722))
+    for ruido in (
+        "Cabe",
+        "km",
+        "unknown",
+        "Estado",
+        "envio",
+        "Castell",
+        "views",
+        "favs",
+        "Vendedor",
+    ):
         assert ruido not in text, ruido
 
 
@@ -120,8 +151,7 @@ def test_aviso_traduz_o_estado_conhecido(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=200.0)
-        text = render_alert(listing, _analysis(listing, condition="excelente"),
-                            "new", search)
+        text = render_alert(listing, _analysis(listing, condition="excelente"), "new", search)
     assert "como novo" in text
 
 
@@ -140,8 +170,9 @@ def test_aviso_de_iphone_com_traseira_trincada_diz_o_teto_reduzido(sf):
     with sf() as s:
         search = make_search(s)
         search.teto_eur = 550
-        listing = make_listing(s, search, price=490.0,
-                               description="Defectos: cristal trasero agrietado")
+        listing = make_listing(
+            s, search, price=490.0, description="Defectos: cristal trasero agrietado"
+        )
         analise = _analysis(listing)
         analise.profile_key = "iphone"
         text = render_alert(listing, analise, "new", search)
@@ -152,8 +183,7 @@ def test_render_alert_queda_mostra_os_dois_precos(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=240.0)
-        text = render_alert(listing, _analysis(listing),
-                            "price_drop", search, prev_price=300.0)
+        text = render_alert(listing, _analysis(listing), "price_drop", search, prev_price=300.0)
     assert "300€ para 240€" in text
 
 
@@ -192,8 +222,9 @@ def test_notify_ops_exige_chat_configurado(sf):
 def test_send_test():
     ok, _msg = send_test("t", "c", http=FakeHttp([_R({"ok": True})]))
     assert ok is True
-    ok, msg = send_test("t", "c", http=FakeHttp([_R({"ok": False,
-                                                     "description": "chat not found"})]))
+    ok, msg = send_test(
+        "t", "c", http=FakeHttp([_R({"ok": False, "description": "chat not found"})])
+    )
     assert ok is False and "chat not found" in msg
 
 
@@ -201,18 +232,24 @@ def _sender_setup(sf, notifications=1, photo=True):
     with sf() as s:
         set_setting(s, "telegram_token", "tok")
         search = make_search(s)
-        for i in range(notifications):
-            listing = make_listing(s, search,
-                                   image_url="https://cdn/x.jpg" if photo else None)
-            s.add(Notification(listing_id=listing.id, chat_id="-100", reason="new",
-                               text="alerta", photo_url=listing.image_url, score=80))
+        for _ in range(notifications):
+            listing = make_listing(s, search, image_url="https://cdn/x.jpg" if photo else None)
+            s.add(
+                Notification(
+                    listing_id=listing.id,
+                    chat_id="-100",
+                    reason="new",
+                    text="alerta",
+                    photo_url=listing.image_url,
+                    score=80,
+                )
+            )
         s.commit()
 
 
 def test_sender_envia_foto_e_marca_sent(sf):
     _sender_setup(sf)
-    sender = TelegramSender(sf, http=FakeHttp([_R({"ok": True})]),
-                            sleep=lambda _s: None)
+    sender = TelegramSender(sf, http=FakeHttp([_R({"ok": True})]), sleep=lambda _s: None)
     assert sender.step() == 1
     with sf() as s:
         n = s.query(Notification).one()
@@ -228,21 +265,21 @@ def test_sender_registra_transicao_correlacionada_sem_token(sf, caplog):
         notification_id = s.query(Notification).one().id
         s.commit()
     sender = TelegramSender(
-        sf, http=FakeHttp([_R({"ok": True, "result": {"message_id": 777}})]),
-        sleep=lambda _s: None)
+        sf, http=FakeHttp([_R({"ok": True, "result": {"message_id": 777}})]), sleep=lambda _s: None
+    )
 
     with caplog.at_level(logging.INFO, logger="app.telegram"):
         assert sender.step() == 1
 
-    assert (f"notification_id={notification_id} status=sent seller_result=None "
-            "telegram_message_id=777") in caplog.text
+    assert (
+        f"notification_id={notification_id} status=sent seller_result=None telegram_message_id=777"
+    ) in caplog.text
     assert "token-ultra-secreto" not in caplog.text
 
 
 def test_sender_fallback_para_texto_quando_foto_falha(sf):
     _sender_setup(sf)
-    http = FakeHttp([_R({"ok": False, "description": "PHOTO_INVALID"}),
-                     _R({"ok": True})])
+    http = FakeHttp([_R({"ok": False, "description": "PHOTO_INVALID"}), _R({"ok": True})])
     sender = TelegramSender(sf, http=http, sleep=lambda _s: None)
     assert sender.step() == 1
     assert "sendMessage" in http.calls[1]["url"]
@@ -319,12 +356,15 @@ def test_commit_esgotado_tenta_so_persistencia_no_proximo_step(sf, monkeypatch):
         assert row.sent_at is not None
 
 
-@pytest.mark.parametrize("failure, status", [
-    (httpx.ConnectError("connection refused"), "pending"),
-    (httpx.PoolTimeout("pool unavailable"), "pending"),
-    (httpx.ReadTimeout("timeout"), "delivery_unknown"),
-    (httpx.WriteError("write interrupted"), "delivery_unknown"),
-])
+@pytest.mark.parametrize(
+    "failure, status",
+    [
+        (httpx.ConnectError("connection refused"), "pending"),
+        (httpx.PoolTimeout("pool unavailable"), "pending"),
+        (httpx.ReadTimeout("timeout"), "delivery_unknown"),
+        (httpx.WriteError("write interrupted"), "delivery_unknown"),
+    ],
+)
 def test_sender_classifica_falha_de_transporte(sf, failure, status):
     _sender_setup(sf)
 
@@ -387,8 +427,9 @@ def test_reserva_persistida_e_sessao_fechada_antes_do_http(sf):
                 assert s.query(Notification).one().status == "sending"
             return super().post(url, json=json)
 
-    sender = TelegramSender(tracked_sf, http=CheckingHttp([_R({"ok": True})]),
-                            sleep=lambda _s: None)
+    sender = TelegramSender(
+        tracked_sf, http=CheckingHttp([_R({"ok": True})]), sleep=lambda _s: None
+    )
     assert sender.step() == 1
 
 
@@ -456,7 +497,9 @@ def test_run_repete_recuperacao_bloqueada_antes_de_enviar(sf, monkeypatch):
     assert len(http.calls) == 1
     with sf() as s:
         assert [n.status for n in s.query(Notification).order_by(Notification.id)] == [
-            "delivery_unknown", "sent"]
+            "delivery_unknown",
+            "sent",
+        ]
 
 
 def test_run_respeita_parada_durante_recuperacao_bloqueada(sf, monkeypatch):
@@ -487,10 +530,12 @@ def test_sender_erro_temporario_apos_limite_continua_na_fila(sf):
         s.query(Notification).one().attempts = 4
         s.commit()
 
-    http = FakeHttp([
-        _R({"ok": False, "description": "HTTP 503 temporario"}),
-        _R({"ok": True}),
-    ])
+    http = FakeHttp(
+        [
+            _R({"ok": False, "description": "HTTP 503 temporario"}),
+            _R({"ok": True}),
+        ]
+    )
     sender = TelegramSender(sf, http=http, sleep=lambda _s: None)
 
     sender.step()
@@ -504,21 +549,24 @@ def test_sender_erro_temporario_apos_limite_continua_na_fila(sf):
         assert s.query(Notification).one().status == "sent"
 
 
-@pytest.mark.parametrize("description", [
-    "Bad Request: chat not found",
-    "Forbidden: bot was blocked by the user",
-    "Forbidden: bot was kicked from the supergroup chat",
-    "Forbidden: bot was removed from the group chat",
-    "Forbidden: bot is deactivated",
-    "Forbidden: user is deactivated",
-    "Bad Request: group chat was deactivated",
-])
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Bad Request: chat not found",
+        "Forbidden: bot was blocked by the user",
+        "Forbidden: bot was kicked from the supergroup chat",
+        "Forbidden: bot was removed from the group chat",
+        "Forbidden: bot is deactivated",
+        "Forbidden: user is deactivated",
+        "Bad Request: group chat was deactivated",
+    ],
+)
 def test_sender_falha_permanente_de_chat_nao_volta_para_fila(sf, description):
     """Remover a classificacao terminal reintroduz retry infinito no chat morto."""
     _sender_setup(sf, photo=False)
     sender = TelegramSender(
-        sf, http=FakeHttp([_R({"ok": False, "description": description})]),
-        sleep=lambda _s: None)
+        sf, http=FakeHttp([_R({"ok": False, "description": description})]), sleep=lambda _s: None
+    )
 
     assert sender.step() == 0
 
@@ -532,8 +580,7 @@ def test_sender_sem_token_nao_faz_nada(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search)
-        s.add(Notification(listing_id=listing.id, chat_id="-1", reason="new",
-                           text="x"))
+        s.add(Notification(listing_id=listing.id, chat_id="-1", reason="new", text="x"))
         s.commit()
     sender = TelegramSender(sf, http=FakeHttp([]), sleep=lambda _s: None)
     assert sender.step() == 0
@@ -548,8 +595,10 @@ def test_status_e_command_poller(sf):
     assert "iphone 13 pro" in status
     assert "m1: 3/500" in status
 
-    updates = {"ok": True, "result": [
-        {"update_id": 7, "message": {"text": "/status", "chat": {"id": -42}}}]}
+    updates = {
+        "ok": True,
+        "result": [{"update_id": 7, "message": {"text": "/status", "chat": {"id": -42}}}],
+    }
     poller = CommandPoller(sf, quotas_fn=lambda: [], http=FakeHttp([_R(updates)]))
     poller.step()
     with sf() as s:
@@ -565,9 +614,15 @@ def test_status_do_telegram_resume_freio_e_silencio_contavel(sf):
     with sf() as s:
         search = make_search(s)
         recusado = make_listing(s, search, id="recusado-tg")
-        s.add(Analysis(listing_id=recusado.id, trigger="new", status="skipped",
-                       is_product=False,
-                       extracted=json.dumps({"refused_reason": "sem motivo declarado"})))
+        s.add(
+            Analysis(
+                listing_id=recusado.id,
+                trigger="new",
+                status="skipped",
+                is_product=False,
+                extracted=json.dumps({"refused_reason": "sem motivo declarado"}),
+            )
+        )
         s.commit()
         status = build_status_text(s, [])
     assert "Autofreio: 100%" in status
@@ -577,8 +632,7 @@ def test_status_do_telegram_resume_freio_e_silencio_contavel(sf):
 def test_render_alert_escapa_url_com_ampersand(sf):
     with sf() as s:
         search = make_search(s)
-        listing = make_listing(s, search,
-                               web_url="https://es.wallapop.com/item/x?a=1&b=2")
+        listing = make_listing(s, search, web_url="https://es.wallapop.com/item/x?a=1&b=2")
         text = render_alert(listing, _analysis(listing), "new", search)
     assert 'href="https://es.wallapop.com/item/x?a=1&amp;b=2"' in text
 
@@ -596,19 +650,20 @@ def test_ficha_mostra_armazenamento_e_bateria():
     from app.models import Analysis
     from app.telegram import _linha_da_ficha
 
-    a = Analysis(listing_id="x", trigger="new",
-                 extracted='{"storage_gb": 256, "battery_health_pct": 87}')
+    a = Analysis(
+        listing_id="x", trigger="new", extracted='{"storage_gb": 256, "battery_health_pct": 87}'
+    )
     assert _linha_da_ficha(a) == "256 GB · bateria 87%"
-    assert _linha_da_ficha(Analysis(listing_id="x", trigger="new",
-                                    extracted="{}")) is None
+    assert _linha_da_ficha(Analysis(listing_id="x", trigger="new", extracted="{}")) is None
 
 
 def test_render_alert_avisa_preco_suspeito_sem_calar(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=300.0)
-        suspeito = render_alert(listing, _analysis(listing, ref_price=600.0,
-                                                   discount_pct=0.5), "new", search)
+        suspeito = render_alert(
+            listing, _analysis(listing, ref_price=600.0, discount_pct=0.5), "new", search
+        )
         normal = render_alert(listing, _analysis(listing), "new", search)
     assert "Muito abaixo do mercado" in suspeito
     assert "Muito abaixo do mercado" not in normal
@@ -621,15 +676,27 @@ def test_aviso_mostra_vendedor_so_quando_suspeito(sf):
     from app.models import Seller
 
     agora = utcnow()
-    novo = Seller(id="v-novo", registrado_em=agora - timedelta(days=2),
-                  vendas=0, situacao="ok", visto_em=agora)
-    antigo = Seller(id="v-antigo", registrado_em=agora - timedelta(days=900),
-                    vendas=40, situacao="ok", visto_em=agora)
+    novo = Seller(
+        id="v-novo",
+        registrado_em=agora - timedelta(days=2),
+        vendas=0,
+        situacao="ok",
+        visto_em=agora,
+    )
+    antigo = Seller(
+        id="v-antigo",
+        registrado_em=agora - timedelta(days=900),
+        vendas=40,
+        situacao="ok",
+        visto_em=agora,
+    )
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=200.0)
-        textos = [render_alert(listing, _analysis(listing), "new", search,
-                               seller=v) for v in (novo, antigo)]
+        textos = [
+            render_alert(listing, _analysis(listing), "new", search, seller=v)
+            for v in (novo, antigo)
+        ]
     assert "⚠️ Vendedor" in textos[0] and "nenhuma venda" in textos[0]
     assert "Vendedor" not in textos[1]
 
@@ -668,8 +735,9 @@ class _HttpRecusa:
 
     def post(self, url, json):
         if json.get("chat_id") == "-ruim":
-            return _RespRecusa({"ok": False, "error_code": 400,
-                                "description": "Bad Request: not enough rights"})
+            return _RespRecusa(
+                {"ok": False, "error_code": 400, "description": "Bad Request: not enough rights"}
+            )
         self.enviados.append(json)
         return _RespRecusa({"ok": True, "result": {"message_id": 1}})
 
@@ -679,10 +747,12 @@ def test_mensagens_recusadas_desistem_e_nao_seguram_o_alerta_novo(sf):
         set_setting(s, "telegram_token", "t")
         set_setting(s, "error_chat_id", "-ops")
         for _ in range(5):
-            s.add(Notification(chat_id="-ruim", reason="new", text="x",
-                               status="pending", score=95))
-        s.add(Notification(chat_id="-bom", reason="new", text="alerta novo",
-                           status="pending", score=80))
+            s.add(Notification(chat_id="-ruim", reason="new", text="x", status="pending", score=95))
+        s.add(
+            Notification(
+                chat_id="-bom", reason="new", text="alerta novo", status="pending", score=80
+            )
+        )
         s.commit()
     sender = TelegramSender(sf, http=_HttpRecusa(), sleep=lambda s: None)
     for _ in range(10):

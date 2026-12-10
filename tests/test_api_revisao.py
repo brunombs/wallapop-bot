@@ -1,4 +1,5 @@
 """Telas Enviados, Calados e Revisao, export e CLI (onda B, lote 3)."""
+
 import json
 from datetime import timedelta
 
@@ -9,21 +10,39 @@ from app.models import Notification, Silencio
 from tests.factories import make_listing, make_search
 
 
-def _notif(s, search, listing, *, status="sent", reason="new", dias=0,
-           texto="<b>iPhone</b> barato &amp; bom", **kw):
-    n = Notification(listing_id=listing.id, search_id=search.id,
-                     chat_id="1", reason=reason, text=texto, status=status,
-                     price_at=listing.price, score=80,
-                     photo_url="https://cdn.wallapop.com/images/x.jpg",
-                     sent_at=utcnow() - timedelta(days=dias), **kw)
+def _notif(
+    s,
+    search,
+    listing,
+    *,
+    status="sent",
+    reason="new",
+    dias=0,
+    texto="<b>iPhone</b> barato &amp; bom",
+    **kw,
+):
+    n = Notification(
+        listing_id=listing.id,
+        search_id=search.id,
+        chat_id="1",
+        reason=reason,
+        text=texto,
+        status=status,
+        price_at=listing.price,
+        score=80,
+        photo_url="https://cdn.wallapop.com/images/x.jpg",
+        sent_at=utcnow() - timedelta(days=dias),
+        **kw,
+    )
     s.add(n)
     s.flush()
     return n
 
 
 def _sil(s, search, listing, motivo="tela da frente com problema", **kw):
-    r = Silencio(listing_id=listing.id, search_id=search.id, motivo=motivo,
-                 price_at=listing.price, **kw)
+    r = Silencio(
+        listing_id=listing.id, search_id=search.id, motivo=motivo, price_at=listing.price, **kw
+    )
     s.add(r)
     s.flush()
     return r
@@ -59,9 +78,11 @@ def test_comentario_grava_edita_e_limpa(web):
         s.commit()
         nid = n.id
     url = f"/enviados/{nid}/comentario"
-    r = client.post(url, data={"comentario": "  bom achado  ",
-                               "volta": "/enviados?busca=1"},
-                    follow_redirects=False)
+    r = client.post(
+        url,
+        data={"comentario": "  bom achado  ", "volta": "/enviados?busca=1"},
+        follow_redirects=False,
+    )
     assert r.status_code == 303
     assert r.headers["location"].startswith("/enviados?busca=1&msg=")
     with app.state.sf() as s:
@@ -101,9 +122,11 @@ def test_volta_externa_e_ignorada(web):
         n = _notif(s, b, make_listing(s, b))
         s.commit()
         nid = n.id
-    r = client.post(f"/enviados/{nid}/comentario",
-                    data={"comentario": "a", "volta": "https://x"},
-                    follow_redirects=False)
+    r = client.post(
+        f"/enviados/{nid}/comentario",
+        data={"comentario": "a", "volta": "https://x"},
+        follow_redirects=False,
+    )
     assert r.headers["location"].startswith("/enviados?msg=")
 
 
@@ -135,8 +158,7 @@ def test_foto_sem_arquivo_redireciona_para_o_cdn(web):
     r = client.get(f"/enviados/{nid}/foto", follow_redirects=False)
     assert r.status_code == 302
     assert r.headers["location"] == "https://cdn.wallapop.com/images/x.jpg"
-    assert client.get(f"/enviados/{nid2}/foto",
-                      follow_redirects=False).status_code == 404
+    assert client.get(f"/enviados/{nid2}/foto", follow_redirects=False).status_code == 404
     assert client.get("/enviados/99999/foto").status_code == 404
 
 
@@ -169,9 +191,11 @@ def test_calados_marca_devia_avisar_e_comenta(web):
         _sil(s, b, lb)
         s.commit()
         sid = sa.id
-    r = client.post(f"/calados/{sid}", data={
-        "comentario": " era bom ", "devia_avisar": "1", "volta": "/calados"},
-        follow_redirects=False)
+    r = client.post(
+        f"/calados/{sid}",
+        data={"comentario": " era bom ", "devia_avisar": "1", "volta": "/calados"},
+        follow_redirects=False,
+    )
     assert r.status_code == 303
     with app.state.sf() as s:
         x = s.get(Silencio, sid)
@@ -190,17 +214,25 @@ def test_relatorio_conta_por_busca(web):
     with app.state.sf() as s:
         b = make_search(s, name="busca-relatorio")
         for i in range(3):
-            _notif(s, b, make_listing(s, b),
-                   comentario="ok" if i == 0 else None,
-                   motivo="preco abaixo do teto")
+            _notif(
+                s,
+                b,
+                make_listing(s, b),
+                comentario="ok" if i == 0 else None,
+                motivo="preco abaixo do teto",
+            )
         _sil(s, b, make_listing(s, b), devia_avisar=True)
         _sil(s, b, make_listing(s, b))
         s.commit()
     with app.state.sf() as s:
         linhas = revisao.resumo_por_busca(s, 30)
     linha = next(x for x in linhas if x["nome"] == "busca-relatorio")
-    assert (linha["enviados"], linha["comentados"], linha["calados"],
-            linha["devia_avisar"]) == (3, 1, 2, 1)
+    assert (linha["enviados"], linha["comentados"], linha["calados"], linha["devia_avisar"]) == (
+        3,
+        1,
+        2,
+        1,
+    )
     page = client.get("/revisao")
     assert page.status_code == 200
     assert "busca-relatorio" in page.text
@@ -223,8 +255,14 @@ def test_export_json(web):
     assert r.status_code == 200
     assert "attachment" in r.headers["content-disposition"]
     d = r.json()
-    assert set(d) == {"gerado_em", "dias", "buscas", "enviados",
-                      "calados_marcados", "calados_resumo"}
+    assert set(d) == {
+        "gerado_em",
+        "dias",
+        "buscas",
+        "enviados",
+        "calados_marcados",
+        "calados_resumo",
+    }
     assert d["buscas"][0]["teto_eur"] == 300
     assert len(d["enviados"]) == 2
     e = next(x for x in d["enviados"] if x["titulo"] == "Com texto")
@@ -270,7 +308,7 @@ def test_tela_antiga_saiu(web):
     assert r.status_code == 303 and r.headers["location"].startswith("/listings?")
     assert client.post("/listings/x/evaluate").status_code in (404, 405)
     t = client.get("/enviados").text
-    nav = t[t.index('<nav class="subnav"'):]
-    nav = nav[:nav.index("</nav>")]
+    nav = t[t.index('<nav class="subnav"') :]
+    nav = nav[: nav.index("</nav>")]
     assert 'href="/enviados"' in nav and 'href="/calados"' in nav
     assert "Avaliar" not in t

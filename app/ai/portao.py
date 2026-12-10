@@ -8,18 +8,24 @@ Este modulo e PURO: nao recebe `Session`, nao consulta banco e so importa
 que tambem sao puros. E isso que o
 torna testavel sem banco e incapaz de virar ciclo.
 """
+
 from __future__ import annotations
 
 import json
 from fnmatch import fnmatchcase
 
-from app.aparelho import (PERFIS_APPLE, bloqueio, camera_ou_face_id,
-                           titulo_contradiz_modelo, vidro_sem_lado,
-                           vidro_trincado)
+from app.aparelho import (
+    PERFIS_APPLE,
+    bloqueio,
+    camera_ou_face_id,
+    titulo_contradiz_modelo,
+    vidro_sem_lado,
+    vidro_trincado,
+)
 from app.lixo import motivo_de_lixo
 from app.preferencias import avaliar
-from app.teclado import falha_de_teclado
 from app.products.rayban import veto_de_oculos
+from app.teclado import falha_de_teclado
 from app.tela import PERFIS_COM_TELA, problema_de_tela
 
 # Motivos, como constantes e nao literais soltos: o simulador do portao de
@@ -76,8 +82,7 @@ def traseira_trincada(search, listing, analysis) -> str | None:
     perfil = analysis.profile_key or getattr(search, "profile_key", None)
     if perfil != "iphone":
         return None
-    return vidro_trincado(listing.title, listing.description,
-                          *_defeitos_extraidos(analysis))
+    return vidro_trincado(listing.title, listing.description, *_defeitos_extraidos(analysis))
 
 
 def teto_e_margem(search, listing, analysis) -> tuple[float | None, float]:
@@ -179,8 +184,8 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
     # aparelho com tela, por barato que seja (`app/tela.py`).
     perfil = analysis.profile_key or search.profile_key
     if perfil in PERFIS_COM_TELA and problema_de_tela(
-            listing.title, listing.description,
-            *_defeitos_extraidos(analysis)):
+        listing.title, listing.description, *_defeitos_extraidos(analysis)
+    ):
         return False, MOTIVO_TELA
 
     # iPhone: vidro trincado sem dizer o lado pode ser a tela, e cala. A
@@ -189,31 +194,28 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
     defeitos = _defeitos_extraidos(analysis)
     traseira = traseira_trincada(search, listing, analysis)
     if perfil == "iphone" and (
-            vidro_sem_lado(listing.title, listing.description, *defeitos)
-            or (traseira and search.teto_eur is None)):
+        vidro_sem_lado(listing.title, listing.description, *defeitos)
+        or (traseira and search.teto_eur is None)
+    ):
         return False, MOTIVO_VIDRO
 
     # iPhone: Face ID ou camera com defeito nunca (regra do dono, 06/12/2026).
-    if perfil == "iphone" and camera_ou_face_id(
-            listing.title, listing.description, *defeitos):
+    if perfil == "iphone" and camera_ou_face_id(listing.title, listing.description, *defeitos):
         return False, MOTIVO_CAMERA
 
     # Aparelho Apple preso a conta, operadora ou empresa nao e compravel.
-    if perfil in PERFIS_APPLE and bloqueio(
-            listing.title, listing.description, *defeitos):
+    if perfil in PERFIS_APPLE and bloqueio(listing.title, listing.description, *defeitos):
         return False, MOTIVO_BLOQUEIO
 
     # MacBook: teclado, trackpad e Touch ID vem presos ao chassi ou a placa,
     # e a falha nao tem conserto barato (regra do dono, 06/12/2026).
-    if perfil == "macbook" and falha_de_teclado(
-            listing.title, listing.description, *defeitos):
+    if perfil == "macbook" and falha_de_teclado(listing.title, listing.description, *defeitos):
         return False, MOTIVO_TECLADO
 
     # Ray-Ban Meta que nao chega ao Brasil pronto para revender: sem estojo de
     # carga, lente riscada, quebrada ou graduada sem a original, haste
     # quebrada, camera ou audio com defeito (`app/products/rayban.py`).
-    if perfil == "rayban" and veto_de_oculos(
-            listing.title, listing.description, *defeitos):
+    if perfil == "rayban" and veto_de_oculos(listing.title, listing.description, *defeitos):
         return False, MOTIVO_OCULOS
 
     # Venda para pecas ou conserto, so a foto, ou alguem querendo comprar
@@ -222,17 +224,17 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
         return False, MOTIVO_LIXO
 
     # 1. E o produto que eu quero?
-    if not casa_variante(search.variantes_permitidas,
-                         analysis.variant_key, analysis.fallback_key):
+    if not casa_variante(search.variantes_permitidas, analysis.variant_key, analysis.fallback_key):
         return False, MOTIVO_FORA_DA_VARIANTE
 
     #    No iPhone o modelo do TITULO vence a leitura da IA, que as vezes le
     #    "iPhone 14 Pro Max" como 15 Pro Max (81 casos no acervo, 06/12/2026).
     #    So vale com lista: sem lista, qualquer modelo interessa.
-    if (perfil == "iphone"
-            and padroes_de_variante(search.variantes_permitidas)[0]
-            and titulo_contradiz_modelo(
-                listing.title, analysis.variant_key or analysis.fallback_key)):
+    if (
+        perfil == "iphone"
+        and padroes_de_variante(search.variantes_permitidas)[0]
+        and titulo_contradiz_modelo(listing.title, analysis.variant_key or analysis.fallback_key)
+    ):
         return False, MOTIVO_FORA_DA_VARIANTE
 
     # 2. Sucata cala SEMPRE, e ela nao depende de mediana: em
@@ -251,16 +253,18 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
         return False, MOTIVO_SEM_PRECO
 
     # Com teto, preco muito abaixo dele nao e pechincha: e anuncio de 1 EUR.
-    if (search.teto_eur is not None
-            and listing.price < search.teto_eur * PISO_DO_TETO):
+    if search.teto_eur is not None and listing.price < search.teto_eur * PISO_DO_TETO:
         return False, MOTIVO_ABAIXO_DO_PISO
 
     # Golpe: a traseira trincada declarada explica o preco e fica de fora.
-    if (perfil == "iphone" and not traseira
-            and analysis.ref_price is not None
-            and analysis.ref_price >= GOLPE_MEDIANA_MINIMA
-            and analysis.discount_pct is not None
-            and analysis.discount_pct >= GOLPE_DESCONTO):
+    if (
+        perfil == "iphone"
+        and not traseira
+        and analysis.ref_price is not None
+        and analysis.ref_price >= GOLPE_MEDIANA_MINIMA
+        and analysis.discount_pct is not None
+        and analysis.discount_pct >= GOLPE_DESCONTO
+    ):
         return False, MOTIVO_GOLPE
 
     nota = analysis.score if regras is None else regras.nota(analysis.score)
@@ -268,16 +272,14 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
 
     # 3. Sem teto: exatamente o portao de hoje. NULL nao e zero.
     if search.teto_eur is None:
-        return ((True, MOTIVO_SEM_TETO_ACIMA) if limiar_ok
-                else (False, MOTIVO_SEM_TETO_ABAIXO))
+        return (True, MOTIVO_SEM_TETO_ACIMA) if limiar_ok else (False, MOTIVO_SEM_TETO_ABAIXO)
 
     teto, margem = teto_e_margem(search, listing, analysis)
 
     # 4. Abaixo do teto o preco decide sozinho. E este passo que faz o alvo
     #    NOVO funcionar no dia 1, sem esperar os 5 comparaveis da mediana.
     if listing.price <= teto:
-        return True, (MOTIVO_TRASEIRA_ABAIXO if traseira
-                      else MOTIVO_ABAIXO_DO_TETO)
+        return True, (MOTIVO_TRASEIRA_ABAIXO if traseira else MOTIVO_ABAIXO_DO_TETO)
 
     # 5. Banda de negociacao: o dono negocia, entao um pouco acima do teto
     #    ainda interessa — desde que o anuncio esteja MESMO barato.
@@ -298,22 +300,19 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
     #    estar barato demais. Alertar a mais custa 5 segundos de leitura;
     #    alertar a menos e perda invisivel e irreversivel.
     if listing.price <= teto * (1 + margem / 100):
-        abaixo_da_mediana = (analysis.discount_pct is not None
-                             and analysis.discount_pct > 0)
+        abaixo_da_mediana = analysis.discount_pct is not None and analysis.discount_pct > 0
         # Sem mediana nao ha nota nem desconto, e o anuncio CHEGA com "sem
         # nota" (regra do dono, 07/12/2026: Watch Ultra 1 a 230 EUR com teto
         # 200 calava, e "dava para pedir os 200"). Calar o que o bot nao sabe
         # avaliar e perda invisivel; o dono avalia sozinho.
-        sem_mediana = (analysis.score is None
-                       and analysis.discount_pct is None)
+        sem_mediana = analysis.score is None and analysis.discount_pct is None
         if sem_mediana and not traseira:
             return True, MOTIVO_BANDA_SEM_NOTA
         if not (limiar_ok or abaixo_da_mediana):
             return False, MOTIVO_BANDA_NAO
         return True, MOTIVO_TRASEIRA_BANDA if traseira else MOTIVO_BANDA_OK
 
-    return False, (MOTIVO_TRASEIRA_ACIMA if traseira
-                   else MOTIVO_ACIMA_DA_BANDA)
+    return False, (MOTIVO_TRASEIRA_ACIMA if traseira else MOTIVO_ACIMA_DA_BANDA)
 
 
 def no_alvo(search, listing, analysis) -> bool:

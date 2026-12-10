@@ -1,4 +1,5 @@
 """O que as telas dividem: templates, sessao, formulario e pool."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -59,8 +60,15 @@ def quer_json(request: Request) -> bool:
     return "application/json" in request.headers.get("accept", "")
 
 
-def _responder(request: Request, url: str, msg: str, *, ok: bool = True,
-               busca: dict | None = None, status: int | None = None):
+def _responder(
+    request: Request,
+    url: str,
+    msg: str,
+    *,
+    ok: bool = True,
+    busca: dict | None = None,
+    status: int | None = None,
+):
     """Uma resposta para os dois clientes da mesma rota.
 
     Sem `Accept: application/json` e o redirect de sempre (formulario sem JS).
@@ -70,8 +78,9 @@ def _responder(request: Request, url: str, msg: str, *, ok: bool = True,
     """
     if not quer_json(request):
         return _redirect(url, msg)
-    return JSONResponse({"ok": ok, "msg": msg, "busca": busca},
-                        status_code=status or (200 if ok else 400))
+    return JSONResponse(
+        {"ok": ok, "msg": msg, "busca": busca}, status_code=status or (200 if ok else 400)
+    )
 
 
 def _pool_atual(request: Request, cfg=None):
@@ -110,14 +119,22 @@ def _cotas_das_cadeias(session, cfg) -> tuple[list[dict], str | None]:
     linhas: dict[str, dict] = {}
     for rotulo, chain in cadeias:
         for spec in chain:
-            linha = linhas.setdefault(spec.name, {
-                "model": spec.name, "provider": spec.provider, "rpd": spec.rpd,
-                "interval_s": spec.interval_s, "pensamento": spec.pensamento,
-                "cadeias": [], "dia": dia_da_cota(spec.provider), "used": 0})
+            linha = linhas.setdefault(
+                spec.name,
+                {
+                    "model": spec.name,
+                    "provider": spec.provider,
+                    "rpd": spec.rpd,
+                    "interval_s": spec.interval_s,
+                    "pensamento": spec.pensamento,
+                    "cadeias": [],
+                    "dia": dia_da_cota(spec.provider),
+                    "used": 0,
+                },
+            )
             if rotulo not in linha["cadeias"]:
                 linha["cadeias"].append(rotulo)
-    uso = uso_de_ia_hoje(session, {nome: linha["provider"]
-                                   for nome, linha in linhas.items()})
+    uso = uso_de_ia_hoje(session, {nome: linha["provider"] for nome, linha in linhas.items()})
     for linha in linhas.values():
         state = session.get(ProviderState, linha["model"])
         if state is not None and state.day == linha["dia"]:
@@ -135,12 +152,12 @@ async def _formulario(request: Request) -> dict[str, str]:
     escondidos trazem o valor que a pagina mostrou ao abrir (ver `_intocado`).
     """
     form = await request.form()
-    return {chave: valor for chave, valor in form.items()
-            if isinstance(valor, str)}
+    return {chave: valor for chave, valor in form.items() if isinstance(valor, str)}
 
 
-def _numero(bruto: str, conversor, rotulo: str,
-            minimo: float | None = None, maximo: float | None = None) -> None:
+def _numero(
+    bruto: str, conversor, rotulo: str, minimo: float | None = None, maximo: float | None = None
+) -> None:
     """Confere que o texto vira numero (e cabe na faixa), ou levanta ValueError.
 
     Sem isto, "abc" ia parar no banco: `config_efetiva` descartava com um
@@ -151,8 +168,7 @@ def _numero(bruto: str, conversor, rotulo: str,
     try:
         valor = conversor(bruto)
     except (TypeError, ValueError):
-        raise ValueError(f"{rotulo} precisa ser um numero ('{bruto}' nao e)")
-    fora = ((minimo is not None and valor < minimo)
-            or (maximo is not None and valor > maximo))
+        raise ValueError(f"{rotulo} precisa ser um numero ('{bruto}' nao e)") from None
+    fora = (minimo is not None and valor < minimo) or (maximo is not None and valor > maximo)
     if fora:
         raise ValueError(f"{rotulo} precisa estar entre {minimo} e {maximo}")

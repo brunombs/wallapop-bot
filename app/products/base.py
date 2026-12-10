@@ -1,14 +1,22 @@
 """Definição e registro dos perfis de produto."""
+
 from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 # Condições reconhecidas (comuns a todos os produtos)
 CONDITIONS = [
-    "novo", "excelente", "bom", "regular", "defeito_leve", "defeito_grave", "pecas", "unknown",
+    "novo",
+    "excelente",
+    "bom",
+    "regular",
+    "defeito_leve",
+    "defeito_grave",
+    "pecas",
+    "unknown",
 ]
 # Condições que não entram na base de referência nem podem ser "oportunidade"
 EXCLUDED_CONDITIONS = ("pecas", "defeito_grave")
@@ -24,7 +32,7 @@ EXCLUDED_CONDITIONS = ("pecas", "defeito_grave")
 #
 # O que, no menu, é declaração de defeito. Só este lado do menu tem uso: ver
 # `estado_declarado` para o porquê de o lado bom não valer nada.
-_ESTADO_DEFEITO = {"has_given_it_all"}   # "lo ha dado todo", o unico lado-defeito do menu
+_ESTADO_DEFEITO = {"has_given_it_all"}  # "lo ha dado todo", o unico lado-defeito do menu
 
 
 # Os vereditos gravados sem IA. Moram aqui, e nao em `app/sweeps.py`, porque
@@ -43,7 +51,7 @@ def titulo_comparavel(titulo: str | None) -> str:
     return texto.encode("ascii", "ignore").decode().lower()
 
 
-def sem_palavra_do_produto(perfil: "ProductProfile", titulo: str | None) -> bool:
+def sem_palavra_do_produto(perfil: ProductProfile, titulo: str | None) -> bool:
     """O título não nomeia o produto do perfil? Então nem vale detalhe e IA."""
     if perfil.palavra_do_produto is None:
         return False
@@ -127,16 +135,16 @@ def declarou_defeito(attrs: dict | None) -> bool:
 
 @dataclass(frozen=True)
 class ProductProfile:
-    key: str                    # identificador estável, ex: "macbook"
-    display_name: str           # nome exibido, ex: "MacBook"
-    noun: str                   # substantivo p/ os prompts, ex: "MacBook"
-    prompt_rules: str           # regras de extração específicas do produto
-    extra_fields: dict          # propriedades do schema JSON além das comuns
+    key: str  # identificador estável, ex: "macbook"
+    display_name: str  # nome exibido, ex: "MacBook"
+    noun: str  # substantivo p/ os prompts, ex: "MacBook"
+    prompt_rules: str  # regras de extração específicas do produto
+    extra_fields: dict  # propriedades do schema JSON além das comuns
     # data extraída -> (variant_key, fallback_key, lista de specs assumidas)
     build_keys: Callable[[dict], tuple[str | None, str | None, list[str]]]
     label: Callable[[str | None], str]  # variant_key -> rótulo humano
     spec_props: tuple[str, ...]  # chaves de type_attributes p/ a linha de specs
-    example_url: str = ""        # exemplo de busca do Wallapop p/ o dashboard
+    example_url: str = ""  # exemplo de busca do Wallapop p/ o dashboard
     # Nome no PLURAL, para os cabeçalhos que agrupam ("Produtos em geral",
     # "Veículos (carros e motos)", "iPhones"). Existe porque o painel colava um
     # "s" no fim do `display_name` quando ele não terminava em "s", e nome
@@ -162,7 +170,7 @@ class ProductProfile:
     # O gatilho lê SÓ o título, nunca a descrição: descrição é o campo onde o
     # vendedor escreve à vontade, e deixá-la escolher qual regra entra no prompt
     # daria a um terceiro hostil uma alavanca sobre a instrução do modelo.
-    prompt_blocks: tuple[tuple["re.Pattern[str]", str], ...] = ()
+    prompt_blocks: tuple[tuple[re.Pattern[str], str], ...] = ()
     # variant_key -> True se a variante é imprecisa demais para avaliar preço
     # (ex: MacBook Intel sem ano). Fica fora da base de referência e sem alerta.
     is_ambiguous: Callable[[str | None], bool] = lambda _vk: False
@@ -223,7 +231,7 @@ class ProductProfile:
     # viraria alerta, a nenhum preço.
     #
     # None = nenhum defeito declarado é grave por si só.
-    grave_defect_rx: "re.Pattern[str] | None" = None
+    grave_defect_rx: re.Pattern[str] | None = None
     # Sinais lidos direto do TEXTO do vendedor (título + descrição completa),
     # devolvidos como nomes de flag. Complementa o `defects` do LLM em vez de
     # substituí-lo, por dois motivos:
@@ -265,7 +273,7 @@ class ProductProfile:
     # ouvir "não é o produto". Medido em 22/11/2026, nos últimos 30 dias: corta
     # 33% das análises e ~160 detalhes por dia, perdendo 12 iPhones de verdade
     # (nenhum virou alerta). None = perfil sem esta trava (genérico).
-    palavra_do_produto: "re.Pattern[str] | None" = None
+    palavra_do_produto: re.Pattern[str] | None = None
     # Perfil SEM catálogo fechado monta a chave a partir do que a IA leu, e a
     # IA reinventa a grafia a cada lote: "playstation 5 slim" hoje, "ps5 slim"
     # amanhã. Cada grafia junta 3 anúncios, nenhuma chega aos 5 mínimos, e as
@@ -342,9 +350,7 @@ def all_profiles() -> list[ProductProfile]:
 
 
 def perfis_de_codigo() -> list[ProductProfile]:
-    """Os perfis como o código os define, ignorando sobreposição.
-
-    """
+    """Os perfis como o código os define, ignorando sobreposição."""
     return list(_REGISTRY.values())
 
 

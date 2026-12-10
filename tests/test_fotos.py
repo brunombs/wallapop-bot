@@ -1,4 +1,5 @@
 """Foto do alerta enviado: baixar do CDN e limpar (app/fotos.py)."""
+
 import os
 from datetime import timedelta
 
@@ -17,9 +18,16 @@ URL = "https://cdn.wallapop.com/images/x.jpg?pictureSize=W640"
 def _sent(s, **kw):
     search = make_search(s)
     listing = make_listing(s, search)
-    dados = dict(listing_id=listing.id, search_id=search.id, reason="new",
-                 status="sent", sent_at=utcnow(), photo_url=URL,
-                 chat_id="1", text="t")
+    dados = dict(
+        listing_id=listing.id,
+        search_id=search.id,
+        reason="new",
+        status="sent",
+        sent_at=utcnow(),
+        photo_url=URL,
+        chat_id="1",
+        text="t",
+    )
     dados.update(kw)
     n = Notification(**dados)
     s.add(n)
@@ -65,8 +73,7 @@ def test_host_fora_do_cdn_nao_faz_requisicao(sf, cfg):
 def test_resposta_grande_demais_falha_sem_arquivo(sf, cfg):
     def handler(req):
         corpo = b"\xff\xd8\xff" + b"0" * fotos.MAX_BYTES
-        return httpx.Response(200, content=corpo,
-                              headers={"content-type": "image/jpeg"})
+        return httpx.Response(200, content=corpo, headers={"content-type": "image/jpeg"})
 
     with sf() as s:
         nid = _sent(s)
@@ -83,8 +90,7 @@ def test_resposta_nao_jpeg_falha(sf, cfg):
         c = _sent(s)
 
     def html(req):
-        return httpx.Response(200, content=JPEG,
-                              headers={"content-type": "text/html"})
+        return httpx.Response(200, content=JPEG, headers={"content-type": "text/html"})
 
     fotos.baixar_pendentes(sf, cfg, _cliente(html), limite=1)
     assert [_status(sf, i) for i in (a, b, c)].count("falhou") == 1
@@ -94,8 +100,13 @@ def test_resposta_nao_jpeg_falha(sf, cfg):
     # content-type certo, mas corpo sem a assinatura JPEG
     with sf() as s:
         d = _sent(s)
-    fotos.baixar_pendentes(sf, cfg, _cliente(lambda r: httpx.Response(
-        200, content=b"<html>", headers={"content-type": "image/jpeg"})))
+    fotos.baixar_pendentes(
+        sf,
+        cfg,
+        _cliente(
+            lambda r: httpx.Response(200, content=b"<html>", headers={"content-type": "image/jpeg"})
+        ),
+    )
     assert _status(sf, d) == "falhou"
 
 
@@ -132,8 +143,9 @@ def test_so_alerta_enviado_recente_e_sem_tentativa(sf, cfg):
 def test_limpeza_apaga_velha_sem_comentario_e_guarda_comentada(sf, cfg):
     with sf() as s:
         velha = _sent(s, sent_at=utcnow() - timedelta(days=61), foto_status="ok")
-        comentada = _sent(s, sent_at=utcnow() - timedelta(days=61),
-                          foto_status="ok", comentario="bom")
+        comentada = _sent(
+            s, sent_at=utcnow() - timedelta(days=61), foto_status="ok", comentario="bom"
+        )
         nova = _sent(s, sent_at=utcnow() - timedelta(days=10), foto_status="ok")
     for i in (velha, comentada, nova):
         c = fotos.caminho_da_foto(cfg, i)
@@ -172,8 +184,7 @@ def test_limpeza_repousa_24h(sf, cfg):
 
 def test_worker_baixa_foto_na_manutencao(sf, cfg, monkeypatch):
     chamadas = []
-    monkeypatch.setattr(fotos, "baixar_pendentes",
-                        lambda *a, **k: chamadas.append(1) or 0)
+    monkeypatch.setattr(fotos, "baixar_pendentes", lambda *a, **k: chamadas.append(1) or 0)
     worker, _t = _worker(sf, cfg)
     worker.loop_once(ia=False)
     assert chamadas == [1]

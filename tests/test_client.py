@@ -50,17 +50,19 @@ def test_shipping_da_fixture_real_diverge_de_item_is_shippable():
     # Na fixture real ha itens com item_is_shippable=true e
     # user_allows_shipping=false: ler o campo errado inverteria o envio deles.
     itens = load("search_page_full.json")["data"]["section"]["payload"]["items"]
-    divergentes = [i for i in itens
-                   if (i.get("shipping") or {}).get("item_is_shippable")
-                   and not (i.get("shipping") or {}).get("user_allows_shipping")]
+    divergentes = [
+        i
+        for i in itens
+        if (i.get("shipping") or {}).get("item_is_shippable")
+        and not (i.get("shipping") or {}).get("user_allows_shipping")
+    ]
     assert len(divergentes) >= 3
     assert all(normalize_search_item(i)["shipping"] is False for i in divergentes)
 
 
 def _item_bruto(**kw) -> dict:
     """Item cru minimo da busca (id, title e price sao os campos exigidos)."""
-    base = {"id": "abc123", "title": "iPhone 13 Pro",
-            "price": {"amount": 250.0, "currency": "EUR"}}
+    base = {"id": "abc123", "title": "iPhone 13 Pro", "price": {"amount": 250.0, "currency": "EUR"}}
     base.update(kw)
     return base
 
@@ -202,8 +204,9 @@ class _FakeSession:
         self.calls = []
 
     def get(self, url, params=None, headers=None, timeout=None):
-        self.calls.append({"url": url, "params": dict(params or {}),
-                           "headers": dict(headers or {})})
+        self.calls.append(
+            {"url": url, "params": dict(params or {}), "headers": dict(headers or {})}
+        )
         return self.responses.pop(0)
 
 
@@ -260,14 +263,13 @@ def test_normalize_detail_preserva_o_valor_de_maquina_do_estado():
     """
     raw = load("item_detail.json")
     attrs = normalize_detail(raw)["attrs"]
-    assert attrs["condition"] == "Como nuevo"        # exibicao, intacta
+    assert attrs["condition"] == "Como nuevo"  # exibicao, intacta
     assert attrs["condition_value"] == "as_good_as_new"
 
 
 def test_normalize_detail_sem_valor_de_maquina_nao_inventa_a_chave():
     raw = load("item_detail.json")
-    sem_value = {**raw["type_attributes"],
-                 "condition": {"title": "Estado", "text": "Como nuevo"}}
+    sem_value = {**raw["type_attributes"], "condition": {"title": "Estado", "text": "Como nuevo"}}
     attrs = normalize_detail({**raw, "type_attributes": sem_value})["attrs"]
     assert attrs["condition"] == "Como nuevo"
     assert "condition_value" not in attrs
@@ -342,16 +344,19 @@ def test_normalize_user_stats_contra_fixture_real():
 
 def test_normalize_user_stats_le_contadores_de_um_vendedor_movimentado():
     # Formato real medido em 03/09/2026 no vendedor kp6113q42g65.
-    raw = {"counters": [{"type": "publish", "value": 25},
-                        {"type": "buys", "value": 5},
-                        {"type": "sells", "value": 45},
-                        {"type": "reviews", "value": 24},
-                        {"type": "sold", "value": 42},
-                        {"type": "reports_received", "value": 1}],
-           "rating_average": 4.8}
+    raw = {
+        "counters": [
+            {"type": "publish", "value": 25},
+            {"type": "buys", "value": 5},
+            {"type": "sells", "value": 45},
+            {"type": "reviews", "value": 24},
+            {"type": "sold", "value": 42},
+            {"type": "reports_received", "value": 1},
+        ],
+        "rating_average": 4.8,
+    }
     stats = normalize_user_stats(raw)
-    assert stats == {"vendas": 45, "avaliacoes": 24, "denuncias": 1,
-                     "nota": 4.8, "raw": raw}
+    assert stats == {"vendas": 45, "avaliacoes": 24, "denuncias": 1, "nota": 4.8, "raw": raw}
 
 
 def test_normalize_user_stats_contador_ausente_e_none_nunca_zero():
@@ -402,8 +407,8 @@ def test_coordenada_sai_na_busca_e_no_detalhe_de_qualquer_anuncio():
 
     local = {"latitude": 39.49, "longitude": -6.58, "city": "Arroyo de la Luz"}
     busca = normalize_search_item(
-        {"id": "a", "title": "iPhone", "price": {"amount": 500.0},
-         "location": local})
+        {"id": "a", "title": "iPhone", "price": {"amount": 500.0}, "location": local}
+    )
     assert busca["coordenadas"] == {"lat": 39.49, "lon": -6.58}
     attrs = normalize_detail({"id": "a", "location": local})["attrs"]
     assert (attrs["lat"], attrs["lon"]) == (39.49, -6.58)

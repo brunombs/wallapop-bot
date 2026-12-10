@@ -4,6 +4,7 @@ fonte nova. Ver notas da tarefa 1.19.
 
 A saude de agora fica no topo; as secoes pesadas (Perfis, Silencio contavel,
 Banco) sao carregadas sob demanda, por `/system/secao/<nome>`."""
+
 import json
 import re
 from datetime import timedelta
@@ -12,8 +13,17 @@ from app.db import utcnow
 from app.models import Analysis, Notification
 from tests.factories import make_listing, make_search
 
-SECOES = ("envios-incertos", "filas-ia", "buscas", "perfis", "silencio",
-          "autofreio", "banco", "avisos", "configuracao")
+SECOES = (
+    "envios-incertos",
+    "filas-ia",
+    "buscas",
+    "perfis",
+    "silencio",
+    "autofreio",
+    "banco",
+    "avisos",
+    "configuracao",
+)
 
 
 class _Laco:
@@ -28,9 +38,18 @@ class _Laco:
 
 def _incerto(s, search):
     li = make_listing(s, search)
-    s.add(Notification(listing_id=li.id, search_id=search.id, chat_id="1",
-                       reason="new", text="x", status="delivery_unknown",
-                       price_at=1.0, score=80))
+    s.add(
+        Notification(
+            listing_id=li.id,
+            search_id=search.id,
+            chat_id="1",
+            reason="new",
+            text="x",
+            status="delivery_unknown",
+            price_at=1.0,
+            score=80,
+        )
+    )
 
 
 def _secao(html, id_):
@@ -177,9 +196,11 @@ def test_secoes_pesadas_nao_sao_montadas_na_pagina(web):
 
 def test_fragmentos_renderizam_o_corpo_sem_a_pagina(web):
     client, _app = web
-    for nome, marca in (("perfis", "Buscas ativas"),
-                        ("silencio", "Recusas por motivo"),
-                        ("banco", "Fazer backup agora")):
+    for nome, marca in (
+        ("perfis", "Buscas ativas"),
+        ("silencio", "Recusas por motivo"),
+        ("banco", "Fazer backup agora"),
+    ):
         resp = client.get(f"/system/secao/{nome}?fragmento=1")
         assert resp.status_code == 200
         assert marca in resp.text
@@ -204,8 +225,12 @@ def test_fragmento_desconhecido_e_404(web):
 def test_configuracao_mantem_os_formularios_e_o_aviso_de_secao_nao_salva(web):
     client, _app = web
     corpo = _secao(client.get("/system").text, "configuracao").group(0)
-    for secao in ("Gemini", "Centro regional", "Telegram: bot e grupo principal",
-                  "Telegram: chat de ops"):
+    for secao in (
+        "Gemini",
+        "Centro regional",
+        "Telegram: bot e grupo principal",
+        "Telegram: chat de ops",
+    ):
         assert f'data-secao="{secao}"' in corpo
     assert 'name="orig_gemini_api_key"' in corpo
     assert "/system/telegram/topico" in corpo and "/system/telegram/test" in corpo
@@ -214,9 +239,15 @@ def test_configuracao_mantem_os_formularios_e_o_aviso_de_secao_nao_salva(web):
 def test_filas_e_ia_tem_faixa_cotas_e_teste_de_ia(web):
     client, _app = web
     corpo = _secao(client.get("/system").text, "filas-ia").group(0)
-    for rotulo in ("Fila de IA", "Falhas definitivas", "Fila do Telegram",
-                   "Pendente mais antigo", "Aguardando vendedor",
-                   "Cota de vendedores hoje", "Reserva para alertas"):
+    for rotulo in (
+        "Fila de IA",
+        "Falhas definitivas",
+        "Fila do Telegram",
+        "Pendente mais antigo",
+        "Aguardando vendedor",
+        "Cota de vendedores hoje",
+        "Reserva para alertas",
+    ):
         assert rotulo in corpo
     assert 'action="/system/ia/test"' in corpo and "<table" in corpo
 
@@ -265,11 +296,17 @@ def test_recusa_semeada_aparece_por_motivo_e_no_total(web):
     with app.state.sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, id="recusado-1", title="algo qualquer")
-        s.add(Analysis(
-            listing_id=listing.id, trigger="new", status="skipped",
-            is_product=False,
-            extracted=json.dumps({"refused_reason": "nao e o produto do perfil"},
-                                 ensure_ascii=False)))
+        s.add(
+            Analysis(
+                listing_id=listing.id,
+                trigger="new",
+                status="skipped",
+                is_product=False,
+                extracted=json.dumps(
+                    {"refused_reason": "nao e o produto do perfil"}, ensure_ascii=False
+                ),
+            )
+        )
         s.commit()
     page = client.get("/system/secao/silencio?fragmento=1")
     assert page.status_code == 200
@@ -298,12 +335,18 @@ def test_fora_do_catalogo_mostra_geracao_nao_declarada(web):
     with app.state.sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, id="rayban-1", title="Ray-Ban Meta")
-        s.add(Analysis(
-            listing_id=listing.id, trigger="new", status="done",
-            is_product=True, profile_key="rayban", variant_key=None,
-            fallback_key=None,
-            extracted=json.dumps({"unknown": "geracao nao declarada"},
-                                 ensure_ascii=False)))
+        s.add(
+            Analysis(
+                listing_id=listing.id,
+                trigger="new",
+                status="done",
+                is_product=True,
+                profile_key="rayban",
+                variant_key=None,
+                fallback_key=None,
+                extracted=json.dumps({"unknown": "geracao nao declarada"}, ensure_ascii=False),
+            )
+        )
         s.commit()
     page = client.get("/system/secao/silencio?fragmento=1")
     assert page.status_code == 200

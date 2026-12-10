@@ -1,16 +1,17 @@
 """Agendador central. Uma thread, ciclos curtos, nenhuma excecao mata o loop."""
+
 from __future__ import annotations
 
 import faulthandler
 import logging
 import os
-import sys
 import sqlite3
+import sys
 import threading
 import time
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -71,7 +72,8 @@ def incremental_due(search: Search, now: datetime) -> bool:
         return True
     ruido = limites.ruido_do_intervalo(search.id, now)
     return now >= search.last_incremental_at + timedelta(
-        minutes=search.interval_minutes * (1 + ruido))
+        minutes=search.interval_minutes * (1 + ruido)
+    )
 
 
 # Hora (Madri) a partir da qual sai o backup do dia: de madrugada, antes da
@@ -98,8 +100,7 @@ def full_sweep_due(search: Search, madrid_now: datetime, hour: int) -> bool:
         return False
     if search.full_sweep_done_at is None:
         return True
-    last_madrid = search.full_sweep_done_at.replace(
-        tzinfo=timezone.utc).astimezone(madrid_now.tzinfo)
+    last_madrid = search.full_sweep_done_at.replace(tzinfo=UTC).astimezone(madrid_now.tzinfo)
     return last_madrid.date() < madrid_now.date()
 
 
@@ -158,11 +159,9 @@ class _ClienteContado:
         self.itens = 0
         self._paginas_do_ciclo: dict[tuple, tuple[list, str | None]] = {}
 
-    def _debita(self, paginas: int = 0, detalhes: int = 0,
-                vendedores: int = 0) -> None:
+    def _debita(self, paginas: int = 0, detalhes: int = 0, vendedores: int = 0) -> None:
         with self._sf() as s:
-            limites.registrar_consumo(s, paginas=paginas, detalhes=detalhes,
-                                      vendedores=vendedores)
+            limites.registrar_consumo(s, paginas=paginas, detalhes=detalhes, vendedores=vendedores)
             s.commit()
 
     def search_page(self, params, next_page=None):
@@ -231,9 +230,18 @@ class Worker(threading.Thread):
     testes e os scripts chamam.
     """
 
-    def __init__(self, sf, cfg: Config, client, pool, stop_event=None,
-                 clock=time.monotonic, pool_factory=None, gate=None,
-                 ia_separada: bool = False):
+    def __init__(
+        self,
+        sf,
+        cfg: Config,
+        client,
+        pool,
+        stop_event=None,
+        clock=time.monotonic,
+        pool_factory=None,
+        gate=None,
+        ia_separada: bool = False,
+    ):
         super().__init__(daemon=True, name="worker")
         self.ia_separada = ia_separada
         # A varredura avisa o laco de IA que pode haver analise nova, em vez
@@ -320,9 +328,13 @@ class Worker(threading.Thread):
         painel chega aqui na volta seguinte, sem segundo leitor de config.
         """
         with self._etapa("fila de IA"):
-            process_pending(self._sf, self.pool, self.cfg_efetiva,
-                            limit=self.cfg_efetiva.ai_budget_per_cycle,
-                            heartbeat=heartbeat)
+            process_pending(
+                self._sf,
+                self.pool,
+                self.cfg_efetiva,
+                limit=self.cfg_efetiva.ai_budget_per_cycle,
+                heartbeat=heartbeat,
+            )
         heartbeat()
         with self._etapa("repontuacao"):
             self._repontuar(heartbeat)
@@ -358,8 +370,7 @@ class Worker(threading.Thread):
             # Cadeia de modelos torta salva na mao no banco nao pode parar
             # varredura e fila junto. Carimba a assinatura para nao repetir a
             # tentativa a cada ciclo.
-            log.exception("configuracao de IA invalida no banco, "
-                          "seguindo com a anterior")
+            log.exception("configuracao de IA invalida no banco, seguindo com a anterior")
             self._assinatura = assinatura
             return
         with self._pool_lock:
@@ -383,10 +394,14 @@ class Worker(threading.Thread):
             pausa = self._espera_na_fila() - fila_antes
             trabalho = duracao - pausa
             if trabalho >= ETAPA_LENTA_S:
-                nivel = (logging.WARNING if trabalho >= ETAPA_MUITO_LENTA_S
-                         else logging.INFO)
-                log.log(nivel, "etapa lenta do ciclo: %s levou %.1f s "
-                        "(%.1f s de pausa da fila)", nome, duracao, pausa)
+                nivel = logging.WARNING if trabalho >= ETAPA_MUITO_LENTA_S else logging.INFO
+                log.log(
+                    nivel,
+                    "etapa lenta do ciclo: %s levou %.1f s (%.1f s de pausa da fila)",
+                    nome,
+                    duracao,
+                    pausa,
+                )
 
     def _espera_na_fila(self) -> float:
         return self._gate.espera_acumulada() if self._gate is not None else 0.0
@@ -404,9 +419,13 @@ class Worker(threading.Thread):
             s.commit()
         if ia:
             with self._etapa("fila de IA"):
-                process_pending(self._sf, self.pool, self.cfg_efetiva,
-                                limit=self.cfg_efetiva.ai_budget_per_cycle,
-                                heartbeat=self._heartbeat)
+                process_pending(
+                    self._sf,
+                    self.pool,
+                    self.cfg_efetiva,
+                    limit=self.cfg_efetiva.ai_budget_per_cycle,
+                    heartbeat=self._heartbeat,
+                )
             self._heartbeat()
         # Perfil e stats debitam pelo MESMO cliente contado; a consulta pode
         # precisar de duas chamadas e a segunda ainda precisa caber na cota.
@@ -416,8 +435,10 @@ class Worker(threading.Thread):
                 processar_fila_vendedores(self._sf, contado)
                 self._heartbeat()
                 agora = self._clock()
-                if (self._ultimo_backfill_vendedor is None
-                        or agora - self._ultimo_backfill_vendedor >= SELLER_BACKFILL_INTERVAL_SECONDS):
+                if (
+                    self._ultimo_backfill_vendedor is None
+                    or agora - self._ultimo_backfill_vendedor >= SELLER_BACKFILL_INTERVAL_SECONDS
+                ):
                     self._ultimo_backfill_vendedor = agora
                     backfill_um_vendedor(self._sf, contado)
             except WallapopBlocked as exc:
@@ -447,9 +468,15 @@ class Worker(threading.Thread):
 
     def _run_sweeps(self) -> None:
         with self._sf() as s:
-            searches = s.execute(select(Search).where(
-                Search.active.is_(True),
-                Search.archived.is_(False)).order_by(Search.id)).scalars().all()
+            searches = (
+                s.execute(
+                    select(Search)
+                    .where(Search.active.is_(True), Search.archived.is_(False))
+                    .order_by(Search.id)
+                )
+                .scalars()
+                .all()
+            )
             paginas_livres = limites.resta_paginas(s)
             detalhes_livres = limites.resta_detalhes(s)
         if not searches:
@@ -473,8 +500,7 @@ class Worker(threading.Thread):
             self._avaliar_bloqueio_geral(searches, bloqueadas)
             return
         self._teto_notificado = False
-        reserva = limites.reserva_para_incrementais(
-            [b.interval_minutes for b in searches], now)
+        reserva = limites.reserva_para_incrementais([b.interval_minutes for b in searches], now)
         # Um cliente contado por ciclo: e por ele que passa TODA requisicao das
         # varreduras, e e dai que saem as duas contas globais (o consumo do
         # orcamento e o silencio do feed). Contar dentro de cada varredura faria
@@ -491,33 +517,35 @@ class Worker(threading.Thread):
                     return
                 if search.id in bloqueadas:
                     continue
-                cfg_da_vez = self._cfg_da_vez(paginas_livres, detalhes_livres,
-                                              contado)
+                cfg_da_vez = self._cfg_da_vez(paginas_livres, detalhes_livres, contado)
                 if cfg_da_vez is None:
                     break
                 try:
                     if not search.baseline_done:
-                        run_baseline(self._sf, contado, search.id, cfg_da_vez,
-                                     heartbeat=self._heartbeat)
+                        run_baseline(
+                            self._sf, contado, search.id, cfg_da_vez, heartbeat=self._heartbeat
+                        )
                         self._varredura_limpa(search.id)
                     elif incremental_due(search, now):
                         # O topo e o alerta e sai sempre; a continuacao
                         # (pagina atras do topo) disputa so a sobra do teto
                         # alem da reserva das incrementais.
                         folga = paginas_livres - contado.paginas - reserva
-                        por_turno = (PAGINAS_POR_TURNO_INCREMENTAL
-                                     if folga >= PAGINAS_POR_TURNO_INCREMENTAL
-                                     else PAGINAS_POR_TURNO)
+                        por_turno = (
+                            PAGINAS_POR_TURNO_INCREMENTAL
+                            if folga >= PAGINAS_POR_TURNO_INCREMENTAL
+                            else PAGINAS_POR_TURNO
+                        )
                         cfg_incr = self._cfg_da_vez(
-                            paginas_livres, detalhes_livres, contado,
-                            por_turno=por_turno)
+                            paginas_livres, detalhes_livres, contado, por_turno=por_turno
+                        )
                         if cfg_incr is None:
                             break
                         antes = contado.itens
-                        run_incremental(self._sf, contado, search.id, cfg_incr,
-                                        heartbeat=self._heartbeat)
-                        self._registra_incremental(search.id,
-                                                   contado.itens - antes)
+                        run_incremental(
+                            self._sf, contado, search.id, cfg_incr, heartbeat=self._heartbeat
+                        )
+                        self._registra_incremental(search.id, contado.itens - antes)
                         # So quem VARREU limpo zera o nivel: uma busca que nem
                         # chegou a perguntar nao provou que o Wallapop a atende
                         # de novo, e perdoa-la aqui devolveria o nivel zero de
@@ -529,15 +557,21 @@ class Worker(threading.Thread):
                 except WallapopSchemaError as exc:
                     self._alert_once(
                         "schema_alert_date",
-                        f"Wallapop mudou o formato da API, preciso de "
-                        f"manutencao: {exc}")
+                        f"Wallapop mudou o formato da API, preciso de manutencao: {exc}",
+                    )
                 except WallapopError as exc:
-                    log.warning("wallapop indisponivel na busca %s, tentando no "
-                                "proximo ciclo: %s", search.id, exc)
+                    log.warning(
+                        "wallapop indisponivel na busca %s, tentando no proximo ciclo: %s",
+                        search.id,
+                        exc,
+                    )
                 except SearchConfigError as exc:
                     config_invalida.add(search.id)
-                    log.warning("configuracao invalida na busca %s; as demais "
-                                "seguem normalmente: %s", search.id, exc)
+                    log.warning(
+                        "configuracao invalida na busca %s; as demais seguem normalmente: %s",
+                        search.id,
+                        exc,
+                    )
                 self._heartbeat()
                 if self._vendedores_vencidos(contado, cortou):
                     cortou = parar = True
@@ -548,15 +582,18 @@ class Worker(threading.Thread):
                 if parar:
                     break
                 if search.id in bloqueadas or not full_sweep_due(
-                        search, madrid, self.cfg_efetiva.full_sweep_hour):
+                    search, madrid, self.cfg_efetiva.full_sweep_hour
+                ):
                     continue
-                cfg_da_vez = self._cfg_da_vez(paginas_livres, detalhes_livres,
-                                              contado, reserva=reserva)
+                cfg_da_vez = self._cfg_da_vez(
+                    paginas_livres, detalhes_livres, contado, reserva=reserva
+                )
                 if cfg_da_vez is None:
                     break
                 try:
-                    run_full_sweep(self._sf, contado, search.id, cfg_da_vez,
-                                   heartbeat=self._heartbeat)
+                    run_full_sweep(
+                        self._sf, contado, search.id, cfg_da_vez, heartbeat=self._heartbeat
+                    )
                     self._varredura_limpa(search.id)
                 except WallapopBlocked as exc:
                     cortou = self._bloquear(search.id, exc, cortou)
@@ -564,16 +601,22 @@ class Worker(threading.Thread):
                 except WallapopSchemaError as exc:
                     self._alert_once(
                         "schema_alert_date",
-                        f"Wallapop mudou o formato da API, preciso de "
-                        f"manutencao: {exc}")
+                        f"Wallapop mudou o formato da API, preciso de manutencao: {exc}",
+                    )
                 except WallapopError as exc:
-                    log.warning("wallapop indisponivel na varredura completa da "
-                                "busca %s: %s", search.id, exc)
+                    log.warning(
+                        "wallapop indisponivel na varredura completa da busca %s: %s",
+                        search.id,
+                        exc,
+                    )
                 except SearchConfigError as exc:
                     config_invalida.add(search.id)
-                    log.warning("configuracao invalida na varredura completa da "
-                                "busca %s; as demais seguem normalmente: %s",
-                                search.id, exc)
+                    log.warning(
+                        "configuracao invalida na varredura completa da "
+                        "busca %s; as demais seguem normalmente: %s",
+                        search.id,
+                        exc,
+                    )
                 self._heartbeat()
                 if self._vendedores_vencidos(contado, cortou):
                     cortou = True
@@ -621,16 +664,24 @@ class Worker(threading.Thread):
             return
         with self._sf() as s:
             estado = limites.estado_freio(s)
-            notify_ops(s, f"Teto de paginas esgotado nesta janela (freio em "
-                          f"{estado['fator']}%): nenhuma varredura, e portanto "
-                          f"nenhum alerta, ate a janela virar.")
+            notify_ops(
+                s,
+                f"Teto de paginas esgotado nesta janela (freio em "
+                f"{estado['fator']}%): nenhuma varredura, e portanto "
+                f"nenhum alerta, ate a janela virar.",
+            )
             s.commit()
         self._teto_notificado = True
         log.warning("teto de paginas esgotado nesta janela, nenhuma varredura")
 
-    def _cfg_da_vez(self, paginas_livres: int, detalhes_livres: int,
-                    contado, reserva: int = 0,
-                    por_turno: int = PAGINAS_POR_TURNO) -> Config | None:
+    def _cfg_da_vez(
+        self,
+        paginas_livres: int,
+        detalhes_livres: int,
+        contado,
+        reserva: int = 0,
+        por_turno: int = PAGINAS_POR_TURNO,
+    ) -> Config | None:
         """A config desta varredura, ja aparada pelo que resta do orcamento.
 
         A sobra e recalculada A CADA busca com o que o ciclo ja gastou: ler a
@@ -644,20 +695,21 @@ class Worker(threading.Thread):
         """
         paginas = paginas_livres - contado.paginas - reserva
         if paginas <= 0:
-            log.info("teto de paginas no fim, %s adiada para o proximo ciclo",
-                     "varredura completa" if reserva else "varredura")
+            log.info(
+                "teto de paginas no fim, %s adiada para o proximo ciclo",
+                "varredura completa" if reserva else "varredura",
+            )
             return None
         detalhes = max(0, detalhes_livres - contado.detalhes)
         if reserva:
             # a completa (quem passa `reserva`) tambem nao encosta na reserva
             # de detalhes: eles sao do anuncio novo das incrementais
-            detalhes = max(
-                0, detalhes - limites.DETALHES_RESERVADOS_PARA_INCREMENTAIS)
+            detalhes = max(0, detalhes - limites.DETALHES_RESERVADOS_PARA_INCREMENTAIS)
         return replace(
             self.cfg_efetiva,
             max_pages=min(self.cfg_efetiva.max_pages, paginas, por_turno),
-            detail_budget_per_cycle=min(self.cfg_efetiva.detail_budget_per_cycle,
-                                        detalhes))
+            detail_budget_per_cycle=min(self.cfg_efetiva.detail_budget_per_cycle, detalhes),
+        )
 
     def _bloquear(self, search_id: int | None, exc: Exception, ja_cortou: bool) -> bool:
         """Pausa a busca e, no maximo uma vez por ciclo, corta o autofreio.
@@ -670,17 +722,16 @@ class Worker(threading.Thread):
             if search_id is not None:
                 limites.bloquear_busca(s.get(Search, search_id))
             if not ja_cortou:
-                primeiro_do_episodio = (
-                    limites.fator_do_freio(s) == limites.FATOR_CHEIO)
+                primeiro_do_episodio = limites.fator_do_freio(s) == limites.FATOR_CHEIO
                 fator = limites.registrar_bloqueio(s)
-                log.warning("bloqueado pelo wallapop (%s), autofreio em %d%%",
-                            exc, fator)
+                log.warning("bloqueado pelo wallapop (%s), autofreio em %d%%", exc, fator)
                 if primeiro_do_episodio:
                     notify_ops(
                         s,
                         f"Wallapop recusou uma requisicao ({exc}). O recuo "
                         f"automatico foi ativado e o ritmo caiu para {fator}%. "
-                        "Novos bloqueios deste episodio nao serao repetidos.")
+                        "Novos bloqueios deste episodio nao serao repetidos.",
+                    )
             s.commit()
         return True
 
@@ -699,27 +750,30 @@ class Worker(threading.Thread):
                 self._bloqueio_geral_desde = self._clock()
             if not self._bloqueio_notificado:
                 with self._sf() as s:
-                    episodio_imediato_aberto = (
-                        limites.fator_do_freio(s) < limites.FATOR_CHEIO)
+                    episodio_imediato_aberto = limites.fator_do_freio(s) < limites.FATOR_CHEIO
                 if episodio_imediato_aberto:
                     # O fator fica salvo no banco, portanto tambem impede que
                     # um restart transforme o mesmo episodio em outro alerta.
                     self._bloqueio_notificado = True
                     return
             parado = self._clock() - self._bloqueio_geral_desde
-            if (parado >= self.cfg_efetiva.block_alert_minutes * 60
-                    and not self._bloqueio_notificado):
+            if (
+                parado >= self.cfg_efetiva.block_alert_minutes * 60
+                and not self._bloqueio_notificado
+            ):
                 with self._sf() as s:
-                    notify_ops(s, "Wallapop esta bloqueando todas as buscas. "
-                                  "Varreduras pausadas com recuo progressivo, "
-                                  "aviso quando normalizar.")
+                    notify_ops(
+                        s,
+                        "Wallapop esta bloqueando todas as buscas. "
+                        "Varreduras pausadas com recuo progressivo, "
+                        "aviso quando normalizar.",
+                    )
                     s.commit()
                 self._bloqueio_notificado = True
             return
         if self._bloqueio_notificado:
             with self._sf() as s:
-                notify_ops(s, "Wallapop voltou a responder, varreduras "
-                              "normalizadas.")
+                notify_ops(s, "Wallapop voltou a responder, varreduras normalizadas.")
                 s.commit()
         self._bloqueio_geral_desde = None
         self._bloqueio_notificado = False
@@ -727,22 +781,31 @@ class Worker(threading.Thread):
     def _avisar_uso_das_coletas(self) -> None:
         """Avisa 80% e 100% uma vez por faixa, dia e tipo de requisicao."""
         especificacoes = (
-            ("Detalhes", limites.CHAVE_DETALHES_DIA,
-             limites.resta_detalhes, "alerta_uso_detalhes_dia"),
-            ("Vendedores", limites.CHAVE_VENDEDORES_DIA,
-             limites.resta_vendedores, "alerta_uso_vendedores_dia"),
+            (
+                "Detalhes",
+                limites.CHAVE_DETALHES_DIA,
+                limites.resta_detalhes,
+                "alerta_uso_detalhes_dia",
+            ),
+            (
+                "Vendedores",
+                limites.CHAVE_VENDEDORES_DIA,
+                limites.resta_vendedores,
+                "alerta_uso_vendedores_dia",
+            ),
         )
         dia = today_madrid()
         with self._sf() as s:
             for rotulo, chave_teto, resta, chave_alerta in especificacoes:
                 teto = limites.teto(s, chave_teto)
-                if chave_teto == limites.CHAVE_VENDEDORES_DIA \
-                        and limites.teto_configurado(s, chave_teto) <= 0:
+                if (
+                    chave_teto == limites.CHAVE_VENDEDORES_DIA
+                    and limites.teto_configurado(s, chave_teto) <= 0
+                ):
                     continue
                 usado = max(0, teto - resta(s))
                 percentual = (100 * usado // teto) if teto else 0
-                atingidas = [faixa for faixa in (80, 100)
-                             if percentual >= faixa]
+                atingidas = [faixa for faixa in (80, 100) if percentual >= faixa]
                 if not atingidas:
                     continue
                 marca, _, anterior = get_setting(s, chave_alerta).partition("|")
@@ -758,8 +821,8 @@ class Worker(threading.Thread):
                     else:
                         sufixo = "; ainda ha margem"
                     enfileirado = notify_ops(
-                        s, f"{rotulo} do Wallapop em {faixa}% "
-                        f"({usado}/{teto}){sufixo}.")
+                        s, f"{rotulo} do Wallapop em {faixa}% ({usado}/{teto}){sufixo}."
+                    )
                     if enfileirado:
                         set_setting(s, chave_alerta, f"{dia}|{faixa}")
                     elif (chave_alerta, dia, faixa) not in self._sem_canal_logado:
@@ -770,12 +833,15 @@ class Worker(threading.Thread):
                         log.warning(
                             "canal de operacoes nao configurado; aviso de "
                             "cota de %s em %d%% nao foi enfileirado",
-                            rotulo.lower(), faixa)
+                            rotulo.lower(),
+                            faixa,
+                        )
             s.commit()
 
     def _registra_incremental(self, search_id: int, itens: int) -> None:
         self._incrementais_vazias[search_id] = (
-            0 if itens else self._incrementais_vazias.get(search_id, 0) + 1)
+            0 if itens else self._incrementais_vazias.get(search_id, 0) + 1
+        )
 
     def _avaliar_feed_mudo(self, searches, bloqueadas: set[int]) -> None:
         """O feed emudeceu com "sucesso"? O modo de falha realista da API.
@@ -789,13 +855,17 @@ class Worker(threading.Thread):
         para sempre e nenhuma busca valida provaria o feed mudo.
         """
         vivas = [s for s in searches if s.id not in bloqueadas]
-        mudas = [s for s in vivas
-                 if self._incrementais_vazias.get(s.id, 0) >= limites.DEAD_MAN_RUNS]
+        mudas = [
+            s for s in vivas if self._incrementais_vazias.get(s.id, 0) >= limites.DEAD_MAN_RUNS
+        ]
         if vivas and len(mudas) == len(vivas):
             if not self._feed_mudo_notificado:
                 with self._sf() as s:
-                    notify_ops(s, "🪦 o feed emudeceu: 3 varreduras seguidas sem "
-                                  "nenhum item; o contrato da API pode ter mudado")
+                    notify_ops(
+                        s,
+                        "🪦 o feed emudeceu: 3 varreduras seguidas sem "
+                        "nenhum item; o contrato da API pode ter mudado",
+                    )
                     s.commit()
                 self._feed_mudo_notificado = True
         elif not mudas:
@@ -821,22 +891,22 @@ class Worker(threading.Thread):
         uma volta, nunca a varredura ou a fila do ciclo.
         """
         try:
-            repontuar_pendentes(self._sf, self.cfg_efetiva,
-                                heartbeat=heartbeat or self._heartbeat)
+            repontuar_pendentes(self._sf, self.cfg_efetiva, heartbeat=heartbeat or self._heartbeat)
         except Exception:
-            log.exception("repontuacao da espera por comparaveis falhou "
-                          "neste ciclo")
+            log.exception("repontuacao da espera por comparaveis falhou neste ciclo")
 
     def _check_backlog(self) -> None:
         with self._sf() as s:
-            backlog = s.execute(select(func.count()).select_from(Analysis).where(
-                Analysis.status == "pending")).scalar()
+            backlog = s.execute(
+                select(func.count()).select_from(Analysis).where(Analysis.status == "pending")
+            ).scalar()
         if backlog and backlog >= self.cfg_efetiva.ai_backlog_alert:
             self._alert_once(
                 "backlog_alert_date",
                 f"Fila de IA com {backlog} anuncios pendentes (cotas esgotadas?). "
                 f"Nada se perde, processo quando renovar.",
-                rotina=True)
+                rotina=True,
+            )
 
     def _maybe_backup(self) -> None:
         with self._sf() as s:
@@ -845,8 +915,9 @@ class Worker(threading.Thread):
             return
         if now_madrid().hour < BACKUP_HORA:
             return
-        run_backup(self.cfg_efetiva.db_path, self.cfg_efetiva.backup_dir,
-                   self.cfg_efetiva.backup_keep)
+        run_backup(
+            self.cfg_efetiva.db_path, self.cfg_efetiva.backup_dir, self.cfg_efetiva.backup_keep
+        )
         with self._sf() as s:
             set_setting(s, "last_backup_date", today_madrid())
             s.commit()
@@ -901,8 +972,7 @@ class LacoIA(threading.Thread):
     meio morto.
     """
 
-    def __init__(self, worker: Worker, stop_event=None,
-                 intervalo_s: float = 5.0):
+    def __init__(self, worker: Worker, stop_event=None, intervalo_s: float = 5.0):
         super().__init__(daemon=True, name="ia")
         self._worker = worker
         self._intervalo_s = intervalo_s
@@ -956,8 +1026,9 @@ class Watchdog(threading.Thread):
     Python, e o restart do Docker e o conserto honesto.
     """
 
-    def __init__(self, worker: Worker, exit_fn=None, stop_event=None,
-                 check_every_s: float = 60.0, outros=()):
+    def __init__(
+        self, worker: Worker, exit_fn=None, stop_event=None, check_every_s: float = 60.0, outros=()
+    ):
         super().__init__(daemon=True, name="watchdog")
         self._worker = worker
         self._outros = tuple(outros)
@@ -983,12 +1054,15 @@ class Watchdog(threading.Thread):
 
         batidas = [("worker", self._worker.last_loop_at)]
         batidas += [(laco.name, laco.last_beat_at) for laco in self._outros]
-        parados = [nome for nome, batida in batidas
-                   if watchdog_stale(batida or self._started_at, now)]
+        parados = [
+            nome for nome, batida in batidas if watchdog_stale(batida or self._started_at, now)
+        ]
         if parados:
-            log.critical("laco %s travado ha mais de %.0fs, encerrando o "
-                         "processo para o Docker reiniciar",
-                         ", ".join(parados), WATCHDOG_STALE_S)
+            log.critical(
+                "laco %s travado ha mais de %.0fs, encerrando o processo para o Docker reiniciar",
+                ", ".join(parados),
+                WATCHDOG_STALE_S,
+            )
             # A pilha de cada thread vai para o log do contêiner: e ela que
             # diz ONDE o worker travou, sem precisar reproduzir fora da VPS.
             try:

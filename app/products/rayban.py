@@ -51,6 +51,7 @@ chave só, escreva o vendedor o que escrever.
 O catálogo, os cortes, as regexes e os pesos abaixo vêm do brief da tarefa
 (T1.11) e estão preservados como foram escritos, porque eles são a fonte.
 """
+
 from __future__ import annotations
 
 import re
@@ -58,14 +59,12 @@ import unicodedata
 
 from app.products import senales_es
 from app.products.base import ProductProfile, register, texto_forte
-from app.products.canon import (
-    para_inteiro as _to_int,
-    texto_comparavel as _texto,
-)
+from app.products.canon import para_inteiro as _to_int
+from app.products.canon import texto_comparavel as _texto
 
 # --- Catálogo ---------------------------------------------------------------
 _GEN_MIN = 2
-_GEN_MAX_CONHECIDA = 3            # gen 4+ aceita por regra quando anunciada
+_GEN_MAX_CONHECIDA = 3  # gen 4+ aceita por regra quando anunciada
 # O que cada geração é, para quem for mexer no corte. A gen 1 está aqui de
 # propósito, mesmo fora do escopo: é ela que explica o corte (hardware de 2023
 # contra o de 2025) e é a que a leitura de geração reconhece para sair CALADA
@@ -82,9 +81,16 @@ _ANO_POR_GERACAO = {1: 2023, 2: 2025, 3: 2026}
 # automatica do Wallapop chutando a geracao, e o codigo vence pela regra da
 # mais barata. Codigo fora da tabela nao prova nada.
 _GERACAO_POR_CODIGO = {
-    "4006": 1, "4008": 1, "4009": 1, "4010": 1,   # wayfarer, wayfarer L, headliner, skyler
-    "4012": 2, "4013": 2, "4014": 2,
-    "4011": 3, "4015": 3, "4016": 3,              # 4016 e o aviator
+    "4006": 1,
+    "4008": 1,
+    "4009": 1,
+    "4010": 1,  # wayfarer, wayfarer L, headliner, skyler
+    "4012": 2,
+    "4013": 2,
+    "4014": 2,
+    "4011": 3,
+    "4015": 3,
+    "4016": 3,  # 4016 e o aviator
 }
 _ARMACOES = ("wayfarer", "skyler", "headliner")
 _LENTES = ("sol", "transitions", "graduada", "clara")
@@ -103,8 +109,7 @@ _SEM_GERACAO = "geração não declarada"
 # linha e o marcador de lista entram porque metade das descrições do Wallapop é
 # uma lista de itens sem pontuação nenhuma.
 _PAUSA_RX = re.compile(r"[.,;:!?\n\r•*]+")
-_PONTO_DE_ABREVIATURA_RX = re.compile(
-    r"(\d)\.\s*(?=(?:a|o|ra|da|do|er)\s*gen)|(gen)\.\s*(?=\d)")
+_PONTO_DE_ABREVIATURA_RX = re.compile(r"(\d)\.\s*(?=(?:a|o|ra|da|do|er)\s*gen)|(gen)\.\s*(?=\d)")
 
 
 def _texto_pausado(valor: str | None) -> str:
@@ -178,9 +183,9 @@ _RUIDO_APOS_MENCAO = re.compile(
 )
 
 
-def _sem_ruido(texto: str, m: "re.Match[str]") -> bool:
+def _sem_ruido(texto: str, m: re.Match[str]) -> bool:
     """A menção não é seguida de uma unidade que a desminta."""
-    return not _RUIDO_APOS_MENCAO.match(texto[m.end():])
+    return not _RUIDO_APOS_MENCAO.match(texto[m.end() :])
 
 
 # A NEGAÇÃO da geração, atada à FRASE e a duas palavras de distância. "OJO: no
@@ -196,20 +201,16 @@ def _sem_ruido(texto: str, m: "re.Match[str]") -> bool:
 # A barra de `_texto_pausado` é o outro limite, e é ela que separa a negação de
 # OUTRA ideia: "no dudes en preguntar, son las gen 2" tem a vírgula no meio, e
 # uma negação da frase anterior não fala da geração.
-_NEGACAO_DA_GERACAO_RX = re.compile(
-    r"\b(?:no|ni|tampoco|jam[áa]s|nunca)\b(?:\s+\w+){0,2}\s*$"
-)
+_NEGACAO_DA_GERACAO_RX = re.compile(r"\b(?:no|ni|tampoco|jam[áa]s|nunca)\b(?:\s+\w+){0,2}\s*$")
 
 
-def _negada(texto: str, m: "re.Match[str]") -> bool:
+def _negada(texto: str, m: re.Match[str]) -> bool:
     """A menção vem logo depois de uma negação, na MESMA frase."""
     antes = texto[: m.start()].rsplit("|", 1)[-1]
     return bool(_NEGACAO_DA_GERACAO_RX.search(antes))
 
 
-def _mencoes_de_geracao(
-    texto: str, guarda_negacao: bool = True
-) -> list[tuple[int, "re.Match[str]"]]:
+def _mencoes_de_geracao(texto: str, guarda_negacao: bool = True) -> list[tuple[int, re.Match[str]]]:
     """(geração, casamento) de cada geração NOMEADA no texto, na ordem do texto.
 
     Fonte única das duas leituras que o perfil faz do texto: quais gerações o
@@ -227,9 +228,9 @@ def _mencoes_de_geracao(
     ponto todo dela: lá a frase É uma negação ("no existen las gen 2"), e
     aplicar a guarda apagaria justamente a menção que se quer encontrar.
     """
-    achadas: list[tuple[int, "re.Match[str]"]] = []
+    achadas: list[tuple[int, re.Match[str]]] = []
 
-    def vale(m: "re.Match[str]") -> bool:
+    def vale(m: re.Match[str]) -> bool:
         return _sem_ruido(texto, m) and not (guarda_negacao and _negada(texto, m))
 
     for m in _GEN_RX.finditer(texto):
@@ -385,9 +386,7 @@ _EXTRA_FIELDS = {
 
 # O eco de cada armação: o token, escrito. Não há forma curta nem sinônimo
 # comercial (ninguém escreve "wf" para wayfarer), então a lista é o catálogo.
-_ECO_ARMACAO: dict[str, "re.Pattern[str]"] = {
-    nome: re.compile(rf"\b{nome}\b") for nome in _ARMACOES
-}
+_ECO_ARMACAO: dict[str, re.Pattern[str]] = {nome: re.compile(rf"\b{nome}\b") for nome in _ARMACOES}
 
 # O eco de cada lente. Vale para a flag informativa e para limpar a alegação da
 # IA; nenhum deles entra na chave, então o custo de errar aqui é uma linha a
@@ -395,7 +394,7 @@ _ECO_ARMACAO: dict[str, "re.Pattern[str]"] = {
 #
 # "clara" exige o substantivo ao lado ("lentes claras"), porque solta ela é
 # adjetivo comum do espanhol; as outras três são específicas o bastante.
-_ECO_LENTE: dict[str, "re.Pattern[str]"] = {
+_ECO_LENTE: dict[str, re.Pattern[str]] = {
     "sol": re.compile(r"\bde\s*sol\b|\bsolares\b|\bpolarizad"),
     "transitions": re.compile(r"\btransitions?\b|\bfotocrom[áa]tic"),
     "graduada": re.compile(r"\bgraduad[ao]s?\b|\bcon\s*graduaci[óo]n\b"),
@@ -443,7 +442,7 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
         elif rx.search(fraco):
             ev["armacao"] = "props"
         else:
-            eff["armacao"] = None   # _build_keys deixa a chave na grossa
+            eff["armacao"] = None  # _build_keys deixa a chave na grossa
             ev["armacao"] = "none"
     lente = _texto(data.get("lente"))
     if lente in _LENTES and not _ECO_LENTE[lente].search(tudo):
@@ -467,9 +466,7 @@ _TITULO_FORA_RX = re.compile(r"\bstories\b|\bdisplay\b|\boakley\b")
 # Palavra do produto no titulo (sem acento, minusculo). "Gafas" sozinha nao
 # entra: casaria com todo oculos de sol e a trava nao cortaria nada. Ver
 # `palavra_do_produto` em base.py.
-_PALAVRA_RX = re.compile(
-    r"ray\s*-?\s*ban|\bmeta\b|wayfarer|skyler|headliner|smart\s*glasses"
-)
+_PALAVRA_RX = re.compile(r"ray\s*-?\s*ban|\bmeta\b|wayfarer|skyler|headliner|smart\s*glasses")
 
 
 def _out_of_scope(titulo: str | None) -> bool:
@@ -575,7 +572,7 @@ _RISCO = r"ray(?:a|ad)|ara[ñn]az|ara[ñn]ad"
 # O dia em que um segundo perfil precisar de um destes, ele MUDA para
 # `senales_es` em vez de ser copiado, e há teste que avisa se o nome passar a
 # existir nos dois lugares.
-_SINAIS_RAYBAN: tuple[tuple[str, "re.Pattern[str]", bool], ...] = tuple(
+_SINAIS_RAYBAN: tuple[tuple[str, re.Pattern[str], bool], ...] = tuple(
     (nome, re.compile(padrao), guarda)
     for nome, padrao, guarda in (
         # A lente rayada nas DUAS ordens em que o anúncio espanhol a escreve, e
@@ -595,10 +592,8 @@ _SINAIS_RAYBAN: tuple[tuple[str, "re.Pattern[str]", bool], ...] = tuple(
         #
         # A flag entra uma vez só (ver `_text_flags`), então o anúncio que
         # escreve das duas formas não desconta em dobro.
-        ("lente_rayada",
-         rf"(lente|cristal)e?s?\s*{_ENCHIMENTO}({_RISCO})", True),
-        ("lente_rayada",
-         rf"({_RISCO})[oa]?s?\s+{_ENCHIMENTO}(lente|cristal)", True),
+        ("lente_rayada", rf"(lente|cristal)e?s?\s*{_ENCHIMENTO}({_RISCO})", True),
+        ("lente_rayada", rf"({_RISCO})[oa]?s?\s+{_ENCHIMENTO}(lente|cristal)", True),
         ("bisagra_floja", r"bisagra\s*(floj|rot|suelt)", True),
         # O estojo É o carregador destas gafas: faltar não é acessório a menos,
         # é o aparelho sem como carregar. Desde 12/2026 é também trava do
@@ -607,37 +602,52 @@ _SINAIS_RAYBAN: tuple[tuple[str, "re.Pattern[str]", bool], ...] = tuple(
         # estojo de carga ("funda cargadora"); "cargador" sozinho NÃO vale, é o
         # carregador de tomada que a Ray-Ban nunca incluiu ("no incluye
         # cargador, pero se cargan con cualquier cargador").
-        ("sin_estuche",
-         r"\bsin\s+(?:el\s+|la\s+|su\s+)?(?:estuche|funda)"
-         r"|\bno\s+(?:incluye|tiene|trae|lleva|viene\s+con)\s+(?:el\s+|la\s+|su\s+)?"
-         r"(?:estuche|funda)"
-         r"|\bperd[ií]\s+(?:el\s+|la\s+)?(?:estuche|funda)", False),
+        (
+            "sin_estuche",
+            r"\bsin\s+(?:el\s+|la\s+|su\s+)?(?:estuche|funda)"
+            r"|\bno\s+(?:incluye|tiene|trae|lleva|viene\s+con)\s+(?:el\s+|la\s+|su\s+)?"
+            r"(?:estuche|funda)"
+            r"|\bperd[ií]\s+(?:el\s+|la\s+)?(?:estuche|funda)",
+            False,
+        ),
         # Lente partida, ou o par vendido sem lente nenhuma ("sin cristales ya
         # que usaba los mios graduados").
-        ("lente_rota",
-         rf"(lente|cristal)e?s?\s*{_ENCHIMENTO}(rot[oa]s?\b|partid|rajad|agrietad|quebrad)",
-         True),
-        ("lente_rota",
-         r"\b(?:sin|no\s+lleva(?:n)?)\s+(?:los\s+)?(?:cristales|lentes)\b"
-         r"(?!\s+(?:rayad|ara[ñn]|graduad|de\s+repuesto|extra))", False),
+        (
+            "lente_rota",
+            rf"(lente|cristal)e?s?\s*{_ENCHIMENTO}(rot[oa]s?\b|partid|rajad|agrietad|quebrad)",
+            True,
+        ),
+        (
+            "lente_rota",
+            r"\b(?:sin|no\s+lleva(?:n)?)\s+(?:los\s+)?(?:cristales|lentes)\b"
+            r"(?!\s+(?:rayad|ara[ñn]|graduad|de\s+repuesto|extra))",
+            False,
+        ),
         # A haste (patilla, varilla) partida. A dobradiça frouxa continua só
         # desconto (`bisagra_floja`); partida vira trava.
-        ("patilla_rota",
-         rf"(patilla|varilla|bisagra)s?\s*{_ENCHIMENTO}(rot[oa]s?\b|partid|rajad|despegad)",
-         True),
+        (
+            "patilla_rota",
+            rf"(patilla|varilla|bisagra)s?\s*{_ENCHIMENTO}(rot[oa]s?\b|partid|rajad|despegad)",
+            True,
+        ),
         # A parte inteligente com defeito: câmera, áudio, microfone, conexão.
         # É o que diferencia estes óculos de um Ray-Ban comum de 100 EUR.
-        ("falla_funcion",
-         r"(c[áa]mara|altavo\w*|audio|sonido|micr[óo]\w*|bluetooth|bot[óo]n|t[áa]ctil"
-         r"|bater[íi]a|funciones\s+inteligentes)s?\s+(?:\w+\s+){0,2}"
-         r"(?:no\s+(?:funcion|va\b|se\s+oye|conecta|graba|responde)|falla|estropead"
-         r"|da\s+problemas)", True),
+        (
+            "falla_funcion",
+            r"(c[áa]mara|altavo\w*|audio|sonido|micr[óo]\w*|bluetooth|bot[óo]n|t[áa]ctil"
+            r"|bater[íi]a|funciones\s+inteligentes)s?\s+(?:\w+\s+){0,2}"
+            r"(?:no\s+(?:funcion|va\b|se\s+oye|conecta|graba|responde)|falla|estropead"
+            r"|da\s+problemas)",
+            True,
+        ),
         # O par inteiro parado: "no funcionan", "no cargan!!!", "no encienden".
         # "algo que no funciona" e "si no funciona" são o vendedor falando em
         # tese ("asegurarme de que no vendo algo que no funciona"), não defeito.
-        ("no_funciona",
-         r"(?<!que )(?<!si )\bno\s+(?:se\s+)?(?:funcionan?|cargan?|encienden?|conectan?)\b",
-         False),
+        (
+            "no_funciona",
+            r"(?<!que )(?<!si )\bno\s+(?:se\s+)?(?:funcionan?|cargan?|encienden?|conectan?)\b",
+            False,
+        ),
     )
 )
 
@@ -650,21 +660,22 @@ _GRADUADA_NAO_E_LENTE_RX = re.compile(
     r"(?:apt[oa]s?|admite|compatibles?|preparad[oa]s?|optimizad[oa]s?|permite|pueden?"
     r"|poder\s+ser|para\s+(?:poder\s+)?(?:ponerl[oa]s|ser)|cambiar\s+los\s+cristales"
     r"|necesito|uso|llevo|mis|m[íi]os|tipos|compr)"
-    r"[^.\n|]{0,40}$")
-_GRADUADA_NEGADA_RX = re.compile(
-    r"(?:\bno\b|\bsin\b|\bni\b)[\W_]*(?:\w+[\W_]+){0,2}$")
+    r"[^.\n|]{0,40}$"
+)
+_GRADUADA_NEGADA_RX = re.compile(r"(?:\bno\b|\bsin\b|\bni\b)[\W_]*(?:\w+[\W_]+){0,2}$")
 # A lente original junto: "conservo los originales", "cristales de sol a
 # estrenar", "tengo los originales de sol", "de regalo".
 _ORIGINAL_JUNTO_RX = re.compile(
     r"original(?:es)?\b|conserv|a\s+estrenar|sin\s+estrenar|de\s+regalo|incluy|repuesto"
-    r"|se\s+puede\s+cambiar|tambi[ée]n\s+(?:los|las)\s+(?:cristales|lentes)")
+    r"|se\s+puede\s+cambiar|tambi[ée]n\s+(?:los|las)\s+(?:cristales|lentes)"
+)
 
 
 def _graduada_sem_original(texto: str) -> bool:
     """Lente graduada instalada e nenhuma lente original junto."""
     instalada = False
     for m in _GRADUADA_RX.finditer(texto):
-        antes = texto[max(0, m.start() - 60):m.start()]
+        antes = texto[max(0, m.start() - 60) : m.start()]
         antes = re.split(r"[.\n!?;]", antes)[-1]
         if _GRADUADA_NAO_E_LENTE_RX.search(antes) or _GRADUADA_NEGADA_RX.search(antes):
             continue
@@ -675,7 +686,7 @@ def _graduada_sem_original(texto: str) -> bool:
     # "originales" que fala da caixa ou do estojo nao e lente: so vale perto de
     # cristal/lente.
     for m in _ORIGINAL_JUNTO_RX.finditer(texto):
-        perto = texto[max(0, m.start() - 50):m.end() + 50]
+        perto = texto[max(0, m.start() - 50) : m.end() + 50]
         if re.search(r"cristal|lente", perto):
             return False
     return True
@@ -690,11 +701,11 @@ _NEGACAO_LOCAL_RX = re.compile(r"\b(?:no|nunca|sin|jam[áa]s|cero|ni|ning[uú]n[
 _JANELA_LOCAL = 30
 
 
-def _afirmado(rx: "re.Pattern[str]", texto: str, guarda: bool) -> bool:
+def _afirmado(rx: re.Pattern[str], texto: str, guarda: bool) -> bool:
     for m in rx.finditer(texto):
         if not guarda:
             return True
-        antes = re.split(r"[.,;:!?\n]", texto[max(0, m.start() - _JANELA_LOCAL):m.start()])[-1]
+        antes = re.split(r"[.,;:!?\n]", texto[max(0, m.start() - _JANELA_LOCAL) : m.start()])[-1]
         if not _NEGACAO_LOCAL_RX.search(antes):
             return True
     return False
@@ -744,8 +755,7 @@ VETOS: dict[str, str] = {
 }
 
 
-def veto_de_oculos(titulo: str | None, descricao: str | None,
-                   *defeitos: str) -> str | None:
+def veto_de_oculos(titulo: str | None, descricao: str | None, *defeitos: str) -> str | None:
     """Por que este Ray-Ban Meta não interessa, ou None.
 
     Lê título, descrição INTEIRA e os `defects` que a IA copiou do anúncio. Os
@@ -793,7 +803,7 @@ PROFILE = ProductProfile(
     extra_fields=_EXTRA_FIELDS,
     build_keys=_build_keys,
     unknown_spec=_unknown_spec,  # o contador de "geração não declarada"
-    denied_spec=_denied_spec,    # sem isto a recusa em bloco mata o lote (ADR 0019)
+    denied_spec=_denied_spec,  # sem isto a recusa em bloco mata o lote (ADR 0019)
     grave_defect_rx=_GRAVE_RX,
     text_flags=_text_flags,
     score_penalty=_score_penalty,
@@ -807,9 +817,7 @@ PROFILE = ProductProfile(
     # sai abaixo disso). O piso existe contra preço SIMBÓLICO, o "escríbeme",
     # não contra produto barato.
     ref_price_floor_eur=80,
-    example_url=(
-        "https://es.wallapop.com/search?keywords=ray-ban%20meta&min_sale_price=100"
-    ),
+    example_url=("https://es.wallapop.com/search?keywords=ray-ban%20meta&min_sale_price=100"),
 )
 
 register(PROFILE)

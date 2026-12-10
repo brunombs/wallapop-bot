@@ -11,6 +11,7 @@ Anuncio que nao fala de um fato nao o tem: silencio nunca desconta ponto.
 
 Modulo PURO (nao importa nada de `app`): o portao de alerta depende dele.
 """
+
 from __future__ import annotations
 
 import re
@@ -34,8 +35,12 @@ ITV_PENDENTE = "itv_pendente"
 
 # Pedaco de frase: nao atravessa pontuacao nem marcador de lista.
 _G = r"[^.,;\n*•|!?()]"
-_TROCADO_M = r"(?:nuevos?|cambiados?|sustituidos?|recien(?:\s+(?:cambiados?|puestos?|hechos?))?|hechos?)"
-_TROCADO_F = r"(?:nuevas?|cambiadas?|sustituidas?|recien(?:\s+(?:cambiadas?|puestas?|hechas?))?|hechas?)"
+_TROCADO_M = (
+    r"(?:nuevos?|cambiados?|sustituidos?|recien(?:\s+(?:cambiados?|puestos?|hechos?))?|hechos?)"
+)
+_TROCADO_F = (
+    r"(?:nuevas?|cambiadas?|sustituidas?|recien(?:\s+(?:cambiadas?|puestas?|hechas?))?|hechas?)"
+)
 
 _PADROES: dict[str, tuple[str, ...]] = {
     IMPORTADO: (
@@ -89,8 +94,9 @@ _PADROES: dict[str, tuple[str, ...]] = {
     CORRENTE: (
         rf"\b(?:cadenas?(?:\s+(?:de\s+)?(?:la\s+)?distribucion)?|distribucion)\b"
         rf"{_G}{{0,30}}?\b{_TROCADO_F}\b",
-        r"\bkit\s+(?:de\s+)?(?:la\s+)?(?:distribucion|cadena)" + _G +
-        r"{0,30}?\b(?:nuevo|cambiado|sustituido|recien|hecho)\b",
+        r"\bkit\s+(?:de\s+)?(?:la\s+)?(?:distribucion|cadena)"
+        + _G
+        + r"{0,30}?\b(?:nuevo|cambiado|sustituido|recien|hecho)\b",
         r"\b(?:nueva|cambio de|cambiada|cambie|cambiado|sustitucion de)\s+"
         r"(?:la\s+|el\s+)?(?:kit\s+(?:de\s+)?)?(?:cadena|distribucion)",
     ),
@@ -135,31 +141,30 @@ _GUARDAS: dict[str, re.Pattern[str]] = {
     PNEUS: re.compile(_NEGACAO + r"|\b(?:necesita|hay que|falta)\b"),
 }
 # Dentro do proprio trecho casado: "casi nuevos", "para cambiar".
-_RESSALVA = re.compile(
-    r"\b(?:casi|practicamente|semi|como|para cambiar|por cambiar|pendiente)\b")
+_RESSALVA = re.compile(r"\b(?:casi|practicamente|semi|como|para cambiar|por cambiar|pendiente)\b")
 _COM_RESSALVA = (EMBREAGEM, CORRENTE, PNEUS)
 # "se cambio el motor": a avaria citada e historia
 _MOTOR_TROCADO = re.compile(
-    r"motor\s+(?:nuevo|cambiado|sustituido)|(?:cambio|cambie)\s+(?:de\s+|el\s+)?motor")
+    r"motor\s+(?:nuevo|cambiado|sustituido)|(?:cambio|cambie)\s+(?:de\s+|el\s+)?motor"
+)
 
 # campo da IA -> (fato, assunto que o trecho copiado precisa ter)
 CAMPOS_DA_IA: dict[str, tuple[str, str]] = {
     "trecho_importado": (IMPORTADO, r"importad|de alemania|de belgica|extranjer"),
     "trecho_volante_direita": (
-        VOLANTE_DIREITA, r"volante.*(?:derech|ingles)|derecha.*volante|\brhd\b|"
-                         r"(?:coche|vehiculo|matricula|version)\s+ingles"),
+        VOLANTE_DIREITA,
+        r"volante.*(?:derech|ingles)|derecha.*volante|\brhd\b|"
+        r"(?:coche|vehiculo|matricula|version)\s+ingles",
+    ),
     "trecho_sem_matricula": (SEM_MATRICULA, r"matricul|homolog|papeles|documentacion"),
-    "trecho_motor_quebrado": (
-        MOTOR_QUEBRADO, r"motor|arranca|gripad|culata|biela"),
-    "trecho_para_conserto": (
-        PARA_CONSERTO, r"mecanic|arreglar|reparar|reparacion"),
+    "trecho_motor_quebrado": (MOTOR_QUEBRADO, r"motor|arranca|gripad|culata|biela"),
+    "trecho_para_conserto": (PARA_CONSERTO, r"mecanic|arreglar|reparar|reparacion"),
     "trecho_embreagem_trocada": (EMBREAGEM, r"embrague|bimasa"),
     "trecho_corrente_trocada": (CORRENTE, r"cadena|distribucion"),
     "trecho_factura": (FACTURA, r"factura"),
     "trecho_pneus_novos": (PNEUS, r"neumatic|ruedas|gomas|cubiertas"),
 }
-_ITV_DA_IA = {"recente": ITV_RECENTE, "em_vigor": ITV_EM_VIGOR,
-              "pendente": ITV_PENDENTE}
+_ITV_DA_IA = {"recente": ITV_RECENTE, "em_vigor": ITV_EM_VIGOR, "pendente": ITV_PENDENTE}
 
 _PORTAS_3 = re.compile(r"\b(?:3|tres)\s?(?:p\b|puertas|pts\b)")
 _PORTAS_5 = re.compile(r"\b(?:5|cinco)\s?(?:p\b|puertas|pts\b)")
@@ -172,10 +177,10 @@ def normalizar(texto: str | None) -> str:
 
 
 def _frase_antes(texto: str, inicio: int) -> str:
-    return re.split(r"[.,;\n*•|!?]", texto[max(0, inicio - 30):inicio])[-1]
+    return re.split(r"[.,;\n*•|!?]", texto[max(0, inicio - 30) : inicio])[-1]
 
 
-def _afirmado(fato: str, texto: str, achado: "re.Match[str]") -> bool:
+def _afirmado(fato: str, texto: str, achado: re.Match[str]) -> bool:
     guarda = _GUARDAS.get(fato)
     if guarda is not None and guarda.search(_frase_antes(texto, achado.start())):
         return False
@@ -184,13 +189,13 @@ def _afirmado(fato: str, texto: str, achado: "re.Match[str]") -> bool:
 
 def _fatos_do_texto(texto: str) -> set[str]:
     return {
-        fato for fato, padroes in _RX.items()
-        if any(_afirmado(fato, texto, m)
-               for rx in padroes for m in rx.finditer(texto))
+        fato
+        for fato, padroes in _RX.items()
+        if any(_afirmado(fato, texto, m) for rx in padroes for m in rx.finditer(texto))
     }
 
 
-def _posicao_do_trecho(trecho: object, texto: str) -> "re.Match[str] | None":
+def _posicao_do_trecho(trecho: object, texto: str) -> re.Match[str] | None:
     """Onde o trecho copiado pela IA esta no texto, ou None se ela inventou."""
     if not isinstance(trecho, str):
         return None
@@ -224,8 +229,9 @@ def _fatos_da_ia(dados: dict, texto: str) -> set[str]:
     return saida
 
 
-def fatos(titulo: str | None, descricao: str | None,
-          dados: dict | None = None, portas: int | None = None) -> set[str]:
+def fatos(
+    titulo: str | None, descricao: str | None, dados: dict | None = None, portas: int | None = None
+) -> set[str]:
     """Tudo que se sabe do anuncio. `dados` e o payload da IA; `portas`, o campo
     do Wallapop."""
     texto = normalizar(f"{titulo or ''}.\n{descricao or ''}")

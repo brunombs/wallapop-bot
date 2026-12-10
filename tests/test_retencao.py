@@ -5,6 +5,7 @@ isso a maior parte destes testes nao verifica o que sumiu, e sim o que TINHA
 que sobrar (o anuncio dentro da janela da mediana, o texto que alimenta o
 rescore, a linha ativa que carrega o dedup).
 """
+
 import sqlite3
 from dataclasses import replace
 from datetime import timedelta
@@ -13,8 +14,7 @@ from sqlalchemy import select, text
 
 from app import espaco, retencao
 from app.db import utcnow
-from app.models import (Analysis, Listing, ListingSearch, Notification,
-                        PricePoint, Silencio)
+from app.models import Analysis, Listing, ListingSearch, Notification, PricePoint, Silencio
 from app.settings_store import get_setting, set_setting
 from tests.factories import make_listing, make_search
 
@@ -28,9 +28,16 @@ def _com_orbita(session, search, **kw):
     listing = make_listing(session, search, **kw)
     session.add(PricePoint(listing_id=listing.id, price=listing.price))
     session.add(Analysis(listing_id=listing.id, trigger="new", status="done"))
-    session.add(Notification(listing_id=listing.id, search_id=search.id,
-                             chat_id="-1", reason="new", text="oi",
-                             status="sent"))
+    session.add(
+        Notification(
+            listing_id=listing.id,
+            search_id=search.id,
+            chat_id="-1",
+            reason="new",
+            text="oi",
+            status="sent",
+        )
+    )
     session.flush()
     return listing
 
@@ -42,9 +49,15 @@ def test_poda_zera_payload_velho_e_preserva_o_texto_do_rescore(sf, cfg):
     with sf() as s:
         busca = make_search(s)
         velho = make_listing(
-            s, busca, first_seen_at=_velho(30), raw='{"a": 1}',
-            detail_raw='{"b": 2}', detail_fetched_at=_velho(30),
-            description="iPhone 13 Pro 128GB azul", attrs='{"marca": "apple"}')
+            s,
+            busca,
+            first_seen_at=_velho(30),
+            raw='{"a": 1}',
+            detail_raw='{"b": 2}',
+            detail_fetched_at=_velho(30),
+            description="iPhone 13 Pro 128GB azul",
+            attrs='{"marca": "apple"}',
+        )
         s.commit()
         alvo = velho.id
 
@@ -64,9 +77,14 @@ def test_poda_zera_payload_velho_e_preserva_o_texto_do_rescore(sf, cfg):
 def test_poda_nao_toca_payload_recente(sf, cfg):
     with sf() as s:
         busca = make_search(s)
-        novo = make_listing(s, busca, first_seen_at=_velho(2), raw='{"a": 1}',
-                            detail_raw='{"b": 2}',
-                            detail_fetched_at=_velho(2))
+        novo = make_listing(
+            s,
+            busca,
+            first_seen_at=_velho(2),
+            raw='{"a": 1}',
+            detail_raw='{"b": 2}',
+            detail_fetched_at=_velho(2),
+        )
         s.commit()
         alvo = novo.id
 
@@ -89,8 +107,13 @@ def test_cada_coluna_envelhece_pelo_proprio_carimbo(sf, cfg):
     with sf() as s:
         busca = make_search(s)
         antigo_redetalhado = make_listing(
-            s, busca, first_seen_at=_velho(300), raw='{"a": 1}',
-            detail_raw='{"b": 2}', detail_fetched_at=_velho(1))
+            s,
+            busca,
+            first_seen_at=_velho(300),
+            raw='{"a": 1}',
+            detail_raw='{"b": 2}',
+            detail_fetched_at=_velho(1),
+        )
         s.commit()
         alvo = antigo_redetalhado.id
 
@@ -118,8 +141,7 @@ def test_poda_grava_null_de_verdade_e_nao_reencontra_o_mesmo_lote(sf, cfg):
 
         retencao.podar_payloads(s, cfg)
 
-        nulos = s.execute(text(
-            "select count(*) from listings where raw is null")).scalar()
+        nulos = s.execute(text("select count(*) from listings where raw is null")).scalar()
         assert nulos == 3
         # segunda passagem nao acha nada: prova de que o predicado fechou
         assert retencao.podar_payloads(s, cfg) == 0
@@ -135,8 +157,7 @@ def test_poda_respeita_o_orcamento_da_rodada(sf, cfg, monkeypatch):
 
         # dois agora, e o resto fica para a rodada seguinte
         assert retencao.podar_payloads(s, cfg, maximo=2) == 2
-        restantes = s.execute(text(
-            "select count(*) from listings where raw is not null")).scalar()
+        restantes = s.execute(text("select count(*) from listings where raw is not null")).scalar()
         assert restantes == 3
 
 
@@ -157,30 +178,30 @@ def test_poda_carimba_a_hora_em_que_rodou(sf, cfg):
 def test_retencao_apaga_o_inativo_velho_com_toda_a_orbita(sf, cfg):
     with sf() as s:
         busca = make_search(s)
-        morto = _com_orbita(s, busca, status="gone", first_seen_at=_velho(200),
-                            last_seen_at=_velho(200))
+        morto = _com_orbita(
+            s, busca, status="gone", first_seen_at=_velho(200), last_seen_at=_velho(200)
+        )
         s.commit()
         alvo = morto.id
 
         assert retencao.aplicar_retencao(s, cfg) == 1
 
         assert s.get(Listing, alvo) is None
-        assert s.execute(select(PricePoint).where(
-            PricePoint.listing_id == alvo)).first() is None
-        assert s.execute(select(Analysis).where(
-            Analysis.listing_id == alvo)).first() is None
-        assert s.execute(select(Notification).where(
-            Notification.listing_id == alvo)).first() is None
-        assert s.execute(select(ListingSearch).where(
-            ListingSearch.listing_id == alvo)).first() is None
+        assert s.execute(select(PricePoint).where(PricePoint.listing_id == alvo)).first() is None
+        assert s.execute(select(Analysis).where(Analysis.listing_id == alvo)).first() is None
+        assert (
+            s.execute(select(Notification).where(Notification.listing_id == alvo)).first() is None
+        )
+        assert (
+            s.execute(select(ListingSearch).where(ListingSearch.listing_id == alvo)).first() is None
+        )
 
 
 def test_retencao_nao_deixa_orfao_no_banco(sf, cfg):
     """A prova e do proprio SQLite, nao do ORM: `pragma foreign_key_check`."""
     with sf() as s:
         busca = make_search(s)
-        _com_orbita(s, busca, status="gone", first_seen_at=_velho(200),
-                    last_seen_at=_velho(200))
+        _com_orbita(s, busca, status="gone", first_seen_at=_velho(200), last_seen_at=_velho(200))
         s.commit()
         retencao.aplicar_retencao(s, cfg)
         s.commit()
@@ -200,12 +221,18 @@ def test_toda_tabela_que_aponta_para_listings_esta_na_purga(sf, cfg):
     `listings` e exige que a lista da purga seja exatamente esse conjunto.
     """
     con = sqlite3.connect(cfg.db_path)
-    tabelas = [r[0] for r in con.execute(
-        "select name from sqlite_master where type='table' "
-        "and name not like 'sqlite_%' and name != 'alembic_version'")]
-    apontam = {t for t in tabelas
-               if any(fk[2] == "listings"
-                      for fk in con.execute(f'pragma foreign_key_list("{t}")'))}
+    tabelas = [
+        r[0]
+        for r in con.execute(
+            "select name from sqlite_master where type='table' "
+            "and name not like 'sqlite_%' and name != 'alembic_version'"
+        )
+    ]
+    apontam = {
+        t
+        for t in tabelas
+        if any(fk[2] == "listings" for fk in con.execute(f'pragma foreign_key_list("{t}")'))
+    }
     con.close()
 
     assert apontam == {m.__tablename__ for m in retencao.SATELITES}
@@ -215,11 +242,13 @@ def test_retencao_preserva_o_ativo_e_o_recente(sf, cfg):
     with sf() as s:
         busca = make_search(s)
         # velho de sobra, mas ainda a venda: nao e acervo, e mercado
-        ativo = make_listing(s, busca, status="active",
-                             first_seen_at=_velho(400), last_seen_at=_velho(400))
+        ativo = make_listing(
+            s, busca, status="active", first_seen_at=_velho(400), last_seen_at=_velho(400)
+        )
         # morto, mas visto ontem
-        recente = make_listing(s, busca, status="gone",
-                               first_seen_at=_velho(400), last_seen_at=_velho(1))
+        recente = make_listing(
+            s, busca, status="gone", first_seen_at=_velho(400), last_seen_at=_velho(1)
+        )
         s.commit()
         ids = (ativo.id, recente.id)
 
@@ -232,9 +261,14 @@ def test_retencao_preserva_o_ativo_e_o_recente(sf, cfg):
 def test_retencao_apaga_o_descartado_velho(sf, cfg):
     with sf() as s:
         busca = make_search(s)
-        descartado = make_listing(s, busca, discarded=True, status="active",
-                                  first_seen_at=_velho(200),
-                                  last_seen_at=_velho(200))
+        descartado = make_listing(
+            s,
+            busca,
+            discarded=True,
+            status="active",
+            first_seen_at=_velho(200),
+            last_seen_at=_velho(200),
+        )
         s.commit()
         alvo = descartado.id
 
@@ -253,8 +287,9 @@ def test_retencao_nunca_alcanca_a_janela_da_mediana(sf, cfg):
     with sf() as s:
         busca = make_search(s)
         # visto pela ultima vez ha 89 dias: dentro da janela dos 90
-        dentro = make_listing(s, busca, status="gone",
-                              first_seen_at=_velho(89), last_seen_at=_velho(89))
+        dentro = make_listing(
+            s, busca, status="gone", first_seen_at=_velho(89), last_seen_at=_velho(89)
+        )
         s.commit()
         alvo = dentro.id
 
@@ -275,8 +310,9 @@ def test_piso_segura_mesmo_com_a_invariante_dos_carimbos_quebrada(sf, cfg):
     quebrar, a retencao tem que continuar parando no piso."""
     with sf() as s:
         busca = make_search(s)
-        torto = make_listing(s, busca, status="gone", first_seen_at=_velho(10),
-                             last_seen_at=_velho(200))
+        torto = make_listing(
+            s, busca, status="gone", first_seen_at=_velho(10), last_seen_at=_velho(200)
+        )
         s.commit()
         alvo = torto.id
 
@@ -298,8 +334,9 @@ def test_retencao_respeita_o_orcamento_da_rodada(sf, cfg, monkeypatch):
     with sf() as s:
         busca = make_search(s)
         for dias in (200, 201, 202, 203, 204):
-            make_listing(s, busca, status="gone", first_seen_at=_velho(dias),
-                         last_seen_at=_velho(dias))
+            make_listing(
+                s, busca, status="gone", first_seen_at=_velho(dias), last_seen_at=_velho(dias)
+            )
         s.commit()
 
         assert retencao.aplicar_retencao(s, cfg, maximo=2) == 2
@@ -310,11 +347,12 @@ def test_retencao_apaga_do_mais_velho_para_o_mais_novo(sf, cfg, monkeypatch):
     monkeypatch.setattr(retencao, "LOTE_RETENCAO", 1)
     with sf() as s:
         busca = make_search(s)
-        antigo = make_listing(s, busca, status="gone", first_seen_at=_velho(300),
-                              last_seen_at=_velho(300))
-        menos_antigo = make_listing(s, busca, status="gone",
-                                    first_seen_at=_velho(200),
-                                    last_seen_at=_velho(200))
+        antigo = make_listing(
+            s, busca, status="gone", first_seen_at=_velho(300), last_seen_at=_velho(300)
+        )
+        menos_antigo = make_listing(
+            s, busca, status="gone", first_seen_at=_velho(200), last_seen_at=_velho(200)
+        )
         s.commit()
         ids = (antigo.id, menos_antigo.id)
 
@@ -339,9 +377,11 @@ def test_tamanho_do_banco_soma_wal_e_shm(sf, cfg):
         medido = espaco.tamanho_do_banco(cfg.db_path)
 
     principal = Path(cfg.db_path)
-    soma = sum(p.stat().st_size for p in (
-        principal, Path(f"{cfg.db_path}-wal"), Path(f"{cfg.db_path}-shm"))
-        if p.exists())
+    soma = sum(
+        p.stat().st_size
+        for p in (principal, Path(f"{cfg.db_path}-wal"), Path(f"{cfg.db_path}-shm"))
+        if p.exists()
+    )
     assert medido == soma
     # o WAL existe e pesa: medir so o arquivo principal mentiria
     assert Path(f"{cfg.db_path}-wal").exists()
@@ -361,10 +401,19 @@ def test_faixa_por_limiar(cfg):
 def test_retrato_mostra_o_numero_medido_e_nunca_previsao(sf, cfg):
     with sf() as s:
         r = espaco.retrato(s, cfg)
-    assert set(r) == {"medido_em", "banco_bytes", "teto_bytes", "alerta_bytes",
-                      "falta_bytes", "faixa", "tabelas", "politica",
-                      "ultima_poda", "ultima_retencao",
-                      "ultima_passagem_do_teto"}
+    assert set(r) == {
+        "medido_em",
+        "banco_bytes",
+        "teto_bytes",
+        "alerta_bytes",
+        "falta_bytes",
+        "faixa",
+        "tabelas",
+        "politica",
+        "ultima_poda",
+        "ultima_retencao",
+        "ultima_passagem_do_teto",
+    }
     assert r["falta_bytes"] == r["teto_bytes"] - r["banco_bytes"]
     assert r["politica"]["piso_dias"] == 90
     assert any(t["tabela"] == "listings" for t in r["tabelas"])
@@ -381,8 +430,7 @@ def test_guardiao_abaixo_do_teto_nao_apaga_nada(sf, cfg, monkeypatch):
     _tamanho_fixo(monkeypatch, 10 * espaco.MB)
     with sf() as s:
         busca = make_search(s)
-        make_listing(s, busca, status="gone", first_seen_at=_velho(300),
-                     last_seen_at=_velho(300))
+        make_listing(s, busca, status="gone", first_seen_at=_velho(300), last_seen_at=_velho(300))
         s.commit()
 
         r = retencao.guardiao_de_teto(s, cfg)
@@ -400,8 +448,9 @@ def test_guardiao_acima_do_teto_apaga_e_carimba(sf, cfg, monkeypatch):
     with sf() as s:
         busca = make_search(s)
         for dias in (300, 301, 302, 303):
-            make_listing(s, busca, status="gone", first_seen_at=_velho(dias),
-                         last_seen_at=_velho(dias))
+            make_listing(
+                s, busca, status="gone", first_seen_at=_velho(dias), last_seen_at=_velho(dias)
+            )
         s.commit()
 
         r = retencao.guardiao_de_teto(s, pequeno)
@@ -422,8 +471,9 @@ def test_guardiao_repousa_24h_com_carimbo_no_banco(sf, cfg, monkeypatch):
     with sf() as s:
         busca = make_search(s)
         for dias in (300, 301, 302, 303):
-            make_listing(s, busca, status="gone", first_seen_at=_velho(dias),
-                         last_seen_at=_velho(dias))
+            make_listing(
+                s, busca, status="gone", first_seen_at=_velho(dias), last_seen_at=_velho(dias)
+            )
         s.commit()
         retencao.guardiao_de_teto(s, pequeno)
         s.commit()
@@ -442,14 +492,14 @@ def test_guardiao_nao_desce_do_piso_nem_toca_no_ativo(sf, cfg, monkeypatch):
     with sf() as s:
         busca = make_search(s)
         # dentro do piso de 90 dias, e morto: intocavel mesmo assim
-        novo_morto = make_listing(s, busca, status="gone",
-                                  first_seen_at=_velho(10),
-                                  last_seen_at=_velho(10))
+        novo_morto = make_listing(
+            s, busca, status="gone", first_seen_at=_velho(10), last_seen_at=_velho(10)
+        )
         # velho de sobra, mas ainda a venda: apaga-lo derrubaria o dedup e a
         # varredura seguinte o reavisaria como novidade
-        velho_ativo = make_listing(s, busca, status="active",
-                                   first_seen_at=_velho(500),
-                                   last_seen_at=_velho(1))
+        velho_ativo = make_listing(
+            s, busca, status="active", first_seen_at=_velho(500), last_seen_at=_velho(1)
+        )
         s.commit()
         ids = (novo_morto.id, velho_ativo.id)
 
@@ -470,8 +520,9 @@ def test_guardiao_nunca_apaga_mais_que_o_teto_por_passagem(sf, cfg, monkeypatch)
     with sf() as s:
         busca = make_search(s)
         for dias in (300, 301, 302, 303, 304):
-            make_listing(s, busca, status="gone", first_seen_at=_velho(dias),
-                         last_seen_at=_velho(dias))
+            make_listing(
+                s, busca, status="gone", first_seen_at=_velho(dias), last_seen_at=_velho(dias)
+            )
         s.commit()
 
         r = retencao.guardiao_de_teto(s, pequeno)
@@ -494,20 +545,24 @@ def test_guardiao_com_banco_vazio_nao_divide_por_zero(sf, cfg, monkeypatch):
 
 
 def _alerta_do(session, listing):
-    return session.execute(select(Notification).where(
-        Notification.listing_id == listing.id)).scalars().one()
+    return (
+        session.execute(select(Notification).where(Notification.listing_id == listing.id))
+        .scalars()
+        .one()
+    )
 
 
 def test_retencao_preserva_anuncio_com_alerta_comentado(sf, cfg):
     with sf() as s:
         busca = make_search(s)
-        comentado = _com_orbita(s, busca, status="gone",
-                                first_seen_at=_velho(200),
-                                last_seen_at=_velho(200))
+        comentado = _com_orbita(
+            s, busca, status="gone", first_seen_at=_velho(200), last_seen_at=_velho(200)
+        )
         _alerta_do(s, comentado).comentario = "otimo"
         _alerta_do(s, comentado).sent_at = _velho(100)
-        sem = _com_orbita(s, busca, status="gone", first_seen_at=_velho(200),
-                          last_seen_at=_velho(200))
+        sem = _com_orbita(
+            s, busca, status="gone", first_seen_at=_velho(200), last_seen_at=_velho(200)
+        )
         _alerta_do(s, sem).sent_at = _velho(100)
         s.commit()
         a, b = comentado.id, sem.id
@@ -521,9 +576,9 @@ def test_retencao_preserva_anuncio_com_alerta_comentado(sf, cfg):
 def test_retencao_preserva_alerta_recente(sf, cfg):
     with sf() as s:
         busca = make_search(s)
-        recente = _com_orbita(s, busca, status="gone",
-                              first_seen_at=_velho(200),
-                              last_seen_at=_velho(200))
+        recente = _com_orbita(
+            s, busca, status="gone", first_seen_at=_velho(200), last_seen_at=_velho(200)
+        )
         _alerta_do(s, recente).sent_at = _velho(10)
         s.commit()
         alvo = recente.id
@@ -535,16 +590,18 @@ def test_retencao_preserva_alerta_recente(sf, cfg):
 def test_retencao_preserva_calado_marcado(sf, cfg):
     with sf() as s:
         busca = make_search(s)
-        marcado = make_listing(s, busca, status="gone",
-                               first_seen_at=_velho(200),
-                               last_seen_at=_velho(200))
-        solto = make_listing(s, busca, status="gone",
-                             first_seen_at=_velho(200),
-                             last_seen_at=_velho(200))
-        s.add_all([
-            Silencio(listing_id=marcado.id, search_id=busca.id, motivo="x",
-                     devia_avisar=True),
-            Silencio(listing_id=solto.id, search_id=busca.id, motivo="x")])
+        marcado = make_listing(
+            s, busca, status="gone", first_seen_at=_velho(200), last_seen_at=_velho(200)
+        )
+        solto = make_listing(
+            s, busca, status="gone", first_seen_at=_velho(200), last_seen_at=_velho(200)
+        )
+        s.add_all(
+            [
+                Silencio(listing_id=marcado.id, search_id=busca.id, motivo="x", devia_avisar=True),
+                Silencio(listing_id=solto.id, search_id=busca.id, motivo="x"),
+            ]
+        )
         s.commit()
         a, b = marcado.id, solto.id
 
@@ -562,28 +619,41 @@ def test_guardiao_respeita_a_revisao(sf, cfg, monkeypatch):
     with sf() as s:
         busca = make_search(s)
         for dias in (300, 301, 302, 303):
-            l = make_listing(s, busca, status="gone", first_seen_at=_velho(dias),
-                             last_seen_at=_velho(dias))
+            listing = make_listing(
+                s, busca, status="gone", first_seen_at=_velho(dias), last_seen_at=_velho(dias)
+            )
             if dias == 303:  # o mais velho: o primeiro da fila de apagar
-                s.add(Notification(listing_id=l.id, search_id=busca.id,
-                                   chat_id="-1", reason="new", text="x",
-                                   status="sent", sent_at=_velho(200),
-                                   comentario="bom"))
+                s.add(
+                    Notification(
+                        listing_id=listing.id,
+                        search_id=busca.id,
+                        chat_id="-1",
+                        reason="new",
+                        text="x",
+                        status="sent",
+                        sent_at=_velho(200),
+                        comentario="bom",
+                    )
+                )
         s.commit()
 
         retencao.guardiao_de_teto(s, pequeno)
 
         restantes = s.execute(select(Listing)).scalars().all()
         assert len(restantes) >= 1
-        assert any(l.first_seen_at < _velho(302) for l in restantes)
+        assert any(x.first_seen_at < _velho(302) for x in restantes)
 
 
 # --- faxina completa do worker ----------------------------------------------
 
 
 def _ops(session) -> list[str]:
-    return [n.text for n in session.execute(select(Notification).where(
-        Notification.reason == "ops")).scalars().all()]
+    return [
+        n.text
+        for n in session.execute(select(Notification).where(Notification.reason == "ops"))
+        .scalars()
+        .all()
+    ]
 
 
 def test_virada_de_faixa_avisa_uma_vez_so(sf, cfg, monkeypatch):
@@ -621,24 +691,20 @@ def test_faxina_respeita_o_repouso_de_24h_gravado_no_banco(sf, cfg, monkeypatch)
     with sf() as s:
         busca = make_search(s)
         make_listing(s, busca, first_seen_at=_velho(30), raw='{"a": 1}')
-        make_listing(s, busca, status="gone", first_seen_at=_velho(300),
-                     last_seen_at=_velho(300))
+        make_listing(s, busca, status="gone", first_seen_at=_velho(300), last_seen_at=_velho(300))
         s.commit()
 
         retencao.faxina_de_espaco(s, cfg)
-        assert s.execute(text(
-            "select count(*) from listings where raw is not null")).scalar() == 0
+        assert s.execute(text("select count(*) from listings where raw is not null")).scalar() == 0
         assert len(s.execute(select(Listing)).scalars().all()) == 1
 
         # segunda rodada no mesmo dia: nao repete nem a poda nem a retencao
         make_listing(s, busca, first_seen_at=_velho(30), raw='{"a": 1}')
-        make_listing(s, busca, status="gone", first_seen_at=_velho(300),
-                     last_seen_at=_velho(300))
+        make_listing(s, busca, status="gone", first_seen_at=_velho(300), last_seen_at=_velho(300))
         s.commit()
 
         retencao.faxina_de_espaco(s, cfg)
-        assert s.execute(text(
-            "select count(*) from listings where raw is not null")).scalar() == 1
+        assert s.execute(text("select count(*) from listings where raw is not null")).scalar() == 1
         assert len(s.execute(select(Listing)).scalars().all()) == 3
 
 
@@ -651,13 +717,11 @@ def test_faxina_volta_a_agir_depois_de_24h(sf, cfg, monkeypatch):
         retencao.faxina_de_espaco(s, cfg)
 
         make_listing(s, busca, first_seen_at=_velho(30), raw='{"a": 1}')
-        set_setting(s, espaco.CHAVE_ULTIMA_PODA,
-                    (utcnow() - timedelta(hours=25)).isoformat())
+        set_setting(s, espaco.CHAVE_ULTIMA_PODA, (utcnow() - timedelta(hours=25)).isoformat())
         s.commit()
 
         retencao.faxina_de_espaco(s, cfg)
-        assert s.execute(text(
-            "select count(*) from listings where raw is not null")).scalar() == 0
+        assert s.execute(text("select count(*) from listings where raw is not null")).scalar() == 0
 
 
 def test_faxina_avisa_quando_o_piso_impede_a_limpeza(sf, cfg, monkeypatch):
@@ -667,8 +731,7 @@ def test_faxina_avisa_quando_o_piso_impede_a_limpeza(sf, cfg, monkeypatch):
         set_setting(s, "error_chat_id", "-100")
         set_setting(s, espaco.CHAVE_FAIXA_VIGENTE, "alerta")
         busca = make_search(s)
-        make_listing(s, busca, status="gone", first_seen_at=_velho(10),
-                     last_seen_at=_velho(10))
+        make_listing(s, busca, status="gone", first_seen_at=_velho(10), last_seen_at=_velho(10))
         s.commit()
 
         retencao.faxina_de_espaco(s, pequeno)
@@ -689,15 +752,17 @@ def test_faxina_avisa_como_rotina(sf, cfg, monkeypatch):
     roda antes, dentro da faxina) nao os apagar primeiro e esvaziar o
     cenario."""
     avisos = []
-    monkeypatch.setattr(retencao, "notify_ops",
-                        lambda s, t, rotina=False: avisos.append((t, rotina)))
+    monkeypatch.setattr(
+        retencao, "notify_ops", lambda s, t, rotina=False: avisos.append((t, rotina))
+    )
     pequeno = replace(cfg, teto_banco_mb=1)
     _tamanho_fixo(monkeypatch, 2 * espaco.MB)
     with sf() as s:
         busca = make_search(s)
         for dias in (100, 101, 102, 103):
-            make_listing(s, busca, status="gone", first_seen_at=_velho(dias),
-                         last_seen_at=_velho(dias))
+            make_listing(
+                s, busca, status="gone", first_seen_at=_velho(dias), last_seen_at=_velho(dias)
+            )
         s.commit()
 
         retencao.faxina_de_espaco(s, pequeno)
@@ -716,8 +781,8 @@ def test_faxina_nao_quebra_sem_chat_de_ops(sf, cfg, monkeypatch):
 
 
 def test_worker_roda_a_faxina_no_ciclo(sf, cfg, monkeypatch):
-    from tests.fakes import FakePool, FakeWallapopClient
     from app.worker import Worker
+    from tests.fakes import FakePool, FakeWallapopClient
 
     _tamanho_fixo(monkeypatch, 10 * espaco.MB)
     with sf() as s:
@@ -729,8 +794,7 @@ def test_worker_roda_a_faxina_no_ciclo(sf, cfg, monkeypatch):
     worker.loop_once()
 
     with sf() as s:
-        assert s.execute(text(
-            "select count(*) from listings where raw is not null")).scalar() == 0
+        assert s.execute(text("select count(*) from listings where raw is not null")).scalar() == 0
         assert get_setting(s, espaco.CHAVE_ULTIMA_PODA)
 
 
@@ -788,9 +852,15 @@ def test_purga_devolve_paginas_ao_sistema(sf, cfg, monkeypatch):
     with sf() as s:
         busca = make_search(s)
         for _ in range(300):
-            make_listing(s, busca, status="gone", first_seen_at=_velho(300),
-                         last_seen_at=_velho(300), raw="x" * 4000,
-                         detail_raw="y" * 4000)
+            make_listing(
+                s,
+                busca,
+                status="gone",
+                first_seen_at=_velho(300),
+                last_seen_at=_velho(300),
+                raw="x" * 4000,
+                detail_raw="y" * 4000,
+            )
         s.commit()
         paginas_antes = s.execute(text("pragma page_count")).scalar()
 
@@ -810,13 +880,23 @@ def test_faxina_apaga_silencio_velho_sem_marca(sf, cfg, monkeypatch):
     with sf() as s:
         busca = make_search(s)
         ls = [make_listing(s, busca) for _ in range(3)]
-        s.add_all([
-            Silencio(listing_id=ls[0].id, search_id=busca.id, motivo="x",
-                     atualizado_em=_velho(70)),
-            Silencio(listing_id=ls[1].id, search_id=busca.id, motivo="x",
-                     atualizado_em=_velho(70), comentario="bom calado"),
-            Silencio(listing_id=ls[2].id, search_id=busca.id, motivo="x",
-                     atualizado_em=_velho(5))])
+        s.add_all(
+            [
+                Silencio(
+                    listing_id=ls[0].id, search_id=busca.id, motivo="x", atualizado_em=_velho(70)
+                ),
+                Silencio(
+                    listing_id=ls[1].id,
+                    search_id=busca.id,
+                    motivo="x",
+                    atualizado_em=_velho(70),
+                    comentario="bom calado",
+                ),
+                Silencio(
+                    listing_id=ls[2].id, search_id=busca.id, motivo="x", atualizado_em=_velho(5)
+                ),
+            ]
+        )
         s.commit()
 
         retencao.faxina_de_espaco(s, cfg)
