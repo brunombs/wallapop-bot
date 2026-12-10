@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta
 
+import pytest
+
 from app.ai.analyze import motivo_do_silencio
 from app.ai.score import reference_prices
 from app.config import Config
@@ -99,37 +101,24 @@ def test_trava_desligada_deixa_passar_o_suspeito(sf):
         assert motivo_do_silencio(s, listing, search, _analise(listing)) is None
 
 
-def test_trava_ligada_cala_o_suspeito(sf):
-    """Account age is measured at the listing date (`posted_at`), never today."""
+@pytest.mark.parametrize(
+    "datas, dias, vendas",
+    [
+        ({"posted_at": AGORA}, 3, 0),
+        # `posted_at` may be missing, so the first sighting stands in
+        ({"posted_at": None, "first_seen_at": AGORA}, 3, 0),
+        ({"posted_at": AGORA}, 5, 4),
+    ],
+    ids=["conta-nova-sem-vendas", "sem-data-de-publicacao", "menos-de-7-dias-com-vendas"],
+)
+def test_trava_ligada_cala_vendedor_suspeito(sf, datas, dias, vendas):
+    """Account age is measured at the listing date, never today."""
     with sf() as s:
         search = make_search(s)
         search.bloquear_vendedor_suspeito = True
-        listing = make_listing(s, search, price=300.0, posted_at=AGORA)
+        listing = make_listing(s, search, price=300.0, **datas)
         listing.seller_id = "v1"
-        _vendedor(s, "v1", dias=3, vendas=0)
-        s.commit()
-        assert motivo_do_silencio(s, listing, search, _analise(listing)) is not None
-
-
-def test_sem_data_de_publicacao_vale_o_primeiro_avistamento(sf):
-    # `posted_at` may be missing, so the first sighting stands in.
-    with sf() as s:
-        search = make_search(s)
-        search.bloquear_vendedor_suspeito = True
-        listing = make_listing(s, search, price=300.0, posted_at=None, first_seen_at=AGORA)
-        listing.seller_id = "v1"
-        _vendedor(s, "v1", dias=3, vendas=0)
-        s.commit()
-        assert motivo_do_silencio(s, listing, search, _analise(listing)) is not None
-
-
-def test_conta_de_menos_de_7_dias_e_calada_mesmo_com_vendas(sf):
-    with sf() as s:
-        search = make_search(s)
-        search.bloquear_vendedor_suspeito = True
-        listing = make_listing(s, search, price=300.0, posted_at=AGORA)
-        listing.seller_id = "v1"
-        _vendedor(s, "v1", dias=5, vendas=4)
+        _vendedor(s, "v1", dias=dias, vendas=vendas)
         s.commit()
         assert motivo_do_silencio(s, listing, search, _analise(listing)) is not None
 
@@ -145,24 +134,19 @@ def test_busca_nova_nasce_com_a_trava_ligada(sf):
         assert search.bloquear_vendedor_suspeito is True
 
 
-def test_trava_ligada_nao_cala_vendedor_desconhecido(sf):
-    # A failed seller lookup must not silence the alert.
-    with sf() as s:
-        search = make_search(s)
-        search.bloquear_vendedor_suspeito = True
-        listing = make_listing(s, search, price=300.0)
-        listing.seller_id = "v1"  # no row in `sellers`
-        s.commit()
-        assert motivo_do_silencio(s, listing, search, _analise(listing)) is None
-
-
-def test_trava_ligada_nao_cala_vendedor_estabelecido(sf):
+@pytest.mark.parametrize(
+    "vendedor",
+    [None, {"dias": 2969, "vendas": 45}],
+    ids=["consulta-falhou", "estabelecido"],
+)
+def test_trava_ligada_nao_cala_vendedor_desconhecido_ou_estabelecido(sf, vendedor):
     with sf() as s:
         search = make_search(s)
         search.bloquear_vendedor_suspeito = True
         listing = make_listing(s, search, price=300.0)
         listing.seller_id = "v1"
-        _vendedor(s, "v1", dias=2969, vendas=45)
+        if vendedor:
+            _vendedor(s, "v1", **vendedor)
         s.commit()
         assert motivo_do_silencio(s, listing, search, _analise(listing)) is None
 

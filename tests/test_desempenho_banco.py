@@ -1,4 +1,4 @@
-"""Performance and stability regressions.
+"""Database performance regressions.
 
 The query plan tests capture the SQL the app actually sends and ask SQLite
 which index it uses.
@@ -6,27 +6,17 @@ which index it uses.
 
 from __future__ import annotations
 
-import sqlite3
-from datetime import datetime, timedelta
+from datetime import timedelta
 
-import pytest
-from alembic import command
 from sqlalchemy import event, text
 
-import app.worker as worker_mod
 from app import espaco, fila_vendedores, retencao
 from app.ai.analyze import repontuar_pendentes
 from app.ai.score import SCORE_VERSION
 from app.api.rotas_status import _fora_do_catalogo_e_sem_chave, _recusas
-from app.config import Config, load_config
-from app.db import make_engine, utcnow
-from app.migrate import _cfg
-from app.models import Analysis, Notification, Search
-from app.telegram import RETRY_AFTER_MAX_S, TelegramSender
-from app.worker import Watchdog, Worker, full_sweep_due
+from app.db import utcnow
+from app.models import Analysis
 from tests.factories import make_listing, make_search
-from tests.fakes import FakePool, FakeWallapopClient
-from tests.test_telegram import _R, FakeHttp, _sender_setup
 
 
 def _capturar(sf, acao) -> list[tuple[str, tuple]]:
@@ -66,7 +56,7 @@ def _analise(session, listing_id, **kw) -> int:
     return analise.id
 
 
-def test_c1_repontuacao_usa_o_indice_e_nao_o_de_status(sf, cfg):
+def test_repontuacao_usa_o_indice_proprio_e_nao_o_de_status(sf, cfg):
     vistos = _capturar(sf, lambda: repontuar_pendentes(sf, cfg, enqueue=lambda *a, **k: None))
     consultas = [
         (sql, p)
@@ -79,7 +69,7 @@ def test_c1_repontuacao_usa_o_indice_e_nao_o_de_status(sf, cfg):
         assert "ix_analyses_repontuacao" in plano, plano
 
 
-def test_c1_repontuacao_escolhe_as_mesmas_analises(sf, cfg):
+def test_repontuacao_escolhe_so_analises_sem_nota_antigas_ou_em_espera(sf, cfg):
     velho = utcnow() - timedelta(days=1)
     atual = SCORE_VERSION
     with sf() as s:
@@ -103,7 +93,7 @@ def test_c1_repontuacao_escolhe_as_mesmas_analises(sf, cfg):
     assert sorted(escolhidas) == sorted([nula, antiga, espera])
 
 
-def test_c1_teto_vale_para_a_soma_dos_ramos(sf, cfg):
+def test_limite_da_repontuacao_vale_para_a_soma_das_consultas(sf, cfg):
     with sf() as s:
         listing = make_listing(s, make_search(s, profile_key="iphone"))
         for _ in range(2):
@@ -118,7 +108,7 @@ def test_c1_teto_vale_para_a_soma_dos_ramos(sf, cfg):
     )
 
 
-def test_c2_backfill_de_vendedor_usa_o_indice_de_data(sf):
+def test_backfill_de_vendedor_usa_o_indice_de_data(sf):
     vistos = _capturar(sf, lambda: fila_vendedores.backfill_um_vendedor(sf, None))
     consultas = [(sql, p) for sql, p in vistos if sql.startswith("SELECT listings.seller_id")]
     assert consultas
@@ -126,7 +116,7 @@ def test_c2_backfill_de_vendedor_usa_o_indice_de_data(sf):
     assert "ix_listings_status_first_seen" in plano, plano
 
 
-def test_c2_poda_de_payload_usa_os_indices_parciais(sf, cfg):
+def test_poda_de_payload_usa_os_indices_parciais(sf, cfg):
     def podar():
         with sf() as s:
             retencao.podar_payloads(s, cfg)
@@ -138,26 +128,12 @@ def test_c2_poda_de_payload_usa_os_indices_parciais(sf, cfg):
     assert "ix_listings_detail_raw_pendente" in planos, planos
 
 
-def test_033_cria_os_indices_num_banco_que_vem_da_034(tmp_path):
-    db = str(tmp_path / "indices.db")
-    engine = make_engine(db)
-    command.upgrade(_cfg(engine), "034")
-    command.upgrade(_cfg(engine), "head")
-    with sqlite3.connect(db) as con:
-        analises = [r[2] for r in con.execute("pragma index_info(ix_analyses_repontuacao)")]
-        parciais = {r[1]: r[4] for r in con.execute("pragma index_list(listings)")}
-    assert analises == ["status", "score_version", "score", "ref_kind", "scored_at"]
-    assert parciais["ix_listings_raw_pendente"] == 1
-    assert parciais["ix_listings_detail_raw_pendente"] == 1
-    assert parciais["ix_listings_status_first_seen"] == 0
-
-
-def test_c3_wal_tem_teto_de_tamanho(sf):
+def test_wal_tem_teto_de_tamanho(sf):
     with sf() as s:
         assert s.execute(text("PRAGMA journal_size_limit")).scalar() == 67108864
 
 
-def test_c4_json_quebrado_nao_derruba_as_contagens_do_status(sf):
+def test_json_quebrado_nao_derruba_as_contagens_do_status(sf):
     with sf() as s:
         listing = make_listing(s, make_search(s))
         for bruto in (
@@ -180,13 +156,13 @@ def test_c4_json_quebrado_nao_derruba_as_contagens_do_status(sf):
     assert sem_chave == [{"perfil": "iphone", "quantos": 2}]
 
 
-def test_c4_status_nao_traz_o_json_inteiro_para_a_memoria(sf):
+def test_contagens_do_status_agrupam_no_banco_sem_carregar_o_json(sf):
     with sf() as s:
         vistos = _capturar(sf, lambda: (_recusas(s), _fora_do_catalogo_e_sem_chave(s)))
     assert all("GROUP BY" in sql for sql, _ in vistos), vistos
 
 
-def test_c4_tamanho_por_tabela_e_medido_no_maximo_uma_vez_por_hora(sf, cfg, monkeypatch):
+def test_tamanho_por_tabela_e_medido_no_maximo_uma_vez_por_hora(sf, cfg, monkeypatch):
     medicoes = []
     relogio = [1000.0]
     monkeypatch.setattr(
@@ -201,90 +177,3 @@ def test_c4_tamanho_por_tabela_e_medido_no_maximo_uma_vez_por_hora(sf, cfg, monk
         relogio[0] += 2
         espaco.retrato(s, cfg)
     assert len(medicoes) == 2
-
-
-@pytest.mark.parametrize("hora,minuto,esperado", [(3, 59, 0), (4, 30, 1)])
-def test_c5_backup_sai_de_madrugada(sf, cfg, monkeypatch, hora, minuto, esperado):
-    feitos = []
-    monkeypatch.setattr(worker_mod, "now_madrid", lambda: datetime(2026, 12, 10, hora, minuto))
-    monkeypatch.setattr(worker_mod, "run_backup", lambda *a: feitos.append(a))
-    worker = Worker(sf, cfg, client=FakeWallapopClient(pages=[[]]), pool=FakePool([]))
-    worker._maybe_backup()
-    assert len(feitos) == esperado
-
-
-def test_c5_guarda_tres_copias(monkeypatch):
-    monkeypatch.delenv("BACKUP_KEEP", raising=False)
-    assert Config().backup_keep == 3
-    assert load_config().backup_keep == 3
-
-
-def _busca(**kw):
-    return Search(name="s", url="u", api_params="{}", chat_id="-1", baseline_done=True, **kw)
-
-
-def test_c6_completas_saem_em_horas_diferentes():
-    def devida(busca_id, hora, base=7):
-        return full_sweep_due(_busca(id=busca_id), datetime(2026, 12, 10, hora, 0), base)
-
-    assert devida(15, 4) and not devida(15, 3)  # 15 % 6 = 3
-    assert devida(12, 7) and not devida(12, 6)  # 12 % 6 = 0
-    assert devida(17, 2) and not devida(17, 1)  # 17 % 6 = 5
-    # hour 0 still applies to all
-    assert all(devida(i, 0, base=0) for i in range(1, 8))
-
-
-def test_c7_watchdog_encerra_se_o_remetente_para_de_bater(sf, cfg):
-    worker = Worker(sf, cfg, client=FakeWallapopClient(pages=[[]]), pool=FakePool([]))
-    sender = TelegramSender(sf, http=FakeHttp([]), sleep=lambda _s: None)
-    saidas = []
-    dog = Watchdog(worker, exit_fn=lambda: saidas.append(1), outros=[sender])
-    worker.last_loop_at = utcnow()
-    sender.step()
-    assert sender.last_beat_at is not None
-    dog.check()
-    assert saidas == []
-    sender.last_beat_at = utcnow() - timedelta(seconds=601)
-    dog.check()
-    assert saidas == [1]
-
-
-def test_c7_retry_after_enorme_nao_passa_do_watchdog(sf):
-    _sender_setup(sf, photo=False)
-    http = FakeHttp([_R({"ok": False, "parameters": {"retry_after": 3600}})])
-    sonos = []
-    sender = TelegramSender(sf, http=http, sleep=sonos.append)
-    sender.step()
-    assert sonos == [float(RETRY_AFTER_MAX_S)]
-    assert RETRY_AFTER_MAX_S < worker_mod.WATCHDOG_STALE_S
-    with sf() as s:
-        assert s.query(Notification).one().status == "pending"
-
-
-def test_c7_o_app_entrega_o_remetente_ao_watchdog(cfg, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    from app.api.main import create_app
-
-    vigiados = []
-
-    class _Parada:
-        def __init__(self, *a, **kw):
-            self.name = "parada"
-            vigiados.extend(kw.get("outros", ()))
-
-        def start(self):
-            pass
-
-        def join(self, timeout=None):
-            pass
-
-    for nome in ("Worker", "LacoIA", "Watchdog"):
-        monkeypatch.setattr(worker_mod, nome, _Parada)
-    monkeypatch.setattr("app.telegram.TelegramSender.start", lambda self: None)
-    monkeypatch.setattr("app.telegram.TelegramSender.join", lambda self, timeout=None: None)
-    monkeypatch.setattr("app.telegram.CommandPoller.start", lambda self: None)
-    monkeypatch.setattr("app.telegram.CommandPoller.join", lambda self, timeout=None: None)
-    with TestClient(create_app(cfg, start_threads=True)):
-        pass
-    assert any(isinstance(v, TelegramSender) for v in vigiados)

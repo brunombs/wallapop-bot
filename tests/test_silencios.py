@@ -69,7 +69,7 @@ def _linhas(sf):
         return s.execute(select(Silencio)).scalars().all()
 
 
-def test_registra_abaixo_do_teto(sf):
+def test_silencio_abaixo_do_teto_e_registrado(sf):
     with sf() as s:
         search, listing, analysis = _cenario(s, 450.0)
         assert registrar_silencio(s, listing, search, analysis, MOTIVO_TELA)
@@ -78,7 +78,7 @@ def test_registra_abaixo_do_teto(sf):
     assert (linha.motivo, linha.price_at) == (MOTIVO_TELA, 450.0)
 
 
-def test_registra_na_banda_e_nao_acima(sf):
+def test_silencio_na_banda_e_registrado_e_acima_dela_nao(sf):
     with sf() as s:
         search, listing, analysis = _cenario(s, 540.0)
         assert registrar_silencio(s, listing, search, analysis, MOTIVO_TELA)

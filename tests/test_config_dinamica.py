@@ -17,7 +17,7 @@ from app.models import Setting
 from app.settings_store import set_settings
 
 
-def test_banco_vence_env(sf, cfg):
+def test_valor_do_banco_vence_o_do_env(sf, cfg):
     base = replace(cfg, gemini_api_key="do-env", retencao_dias=120, center_lat="40.4168")
     with sf() as s:
         set_settings(

@@ -142,12 +142,12 @@ SEM_PROBLEMA = [
 
 
 @pytest.mark.parametrize("texto", COM_PROBLEMA)
-def test_tela_com_problema_ou_trocada(texto):
+def test_tela_com_problema_ou_trocada_e_detectada(texto):
     assert problema_de_tela(texto) is not None
 
 
 @pytest.mark.parametrize("texto", SEM_PROBLEMA)
-def test_o_resto_passa(texto):
+def test_frase_sem_problema_de_tela_passa(texto):
     assert problema_de_tela(texto) is None
 
 
@@ -175,7 +175,7 @@ def test_troca_feita_na_apple_passa(texto):
 
 
 @pytest.mark.parametrize("texto", TROCA_QUE_CALA)
-def test_troca_que_continua_calando(texto):
+def test_troca_na_apple_com_outro_problema_continua_calando(texto):
     assert problema_de_tela(texto) is not None
 
 

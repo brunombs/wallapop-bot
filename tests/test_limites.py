@@ -108,7 +108,7 @@ def test_teto_apagado_volta_ao_padrao_do_codigo(sf):
         assert limites.teto(s, limites.CHAVE_PAGINAS_DIA) == 5000
 
 
-def test_estado_freio_para_o_painel(sf):
+def test_estado_do_freio_informa_ao_painel_o_nivel_e_a_volta(sf):
     with sf() as s:
         estado = limites.estado_freio(s)
         assert estado["fator"] == 100
@@ -183,7 +183,7 @@ def test_o_freio_encolhe_a_sobra(sf):
 # --------------------------------------------------- per-search block
 
 
-def test_escala_de_bloqueio_por_busca():
+def test_espera_do_bloqueio_cresce_por_nivel_ate_uma_hora():
     assert limites.espera_do_bloqueio(0) == 300
     assert limites.espera_do_bloqueio(1) == 900
     assert limites.espera_do_bloqueio(2) == 3600

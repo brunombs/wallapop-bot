@@ -143,5 +143,5 @@ def test_replica_fora_do_titulo_ou_negada_passa(titulo, descricao):
         ("iPhone 13 mini en buen estado. Busco ps5 para jugar", True),
     ],
 )
-def test_busco_de_quem_aceita_troca(descricao, lixo):
+def test_busco_so_e_lixo_quando_o_anuncio_nao_aceita_troca(descricao, lixo):
     assert bool(motivo_de_lixo("iPhone 13 mini", descricao)) is lixo

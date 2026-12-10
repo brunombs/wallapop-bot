@@ -4,7 +4,7 @@ from unittest import mock
 from app.config import Config, load_config
 
 
-def test_defaults():
+def test_config_sem_variaveis_de_ambiente_usa_os_padroes():
     with mock.patch.dict(os.environ, {}, clear=True):
         cfg = load_config()
     assert cfg.max_pages == 100
@@ -20,7 +20,7 @@ def test_defaults():
     assert cfg.ref_min_samples == 5
 
 
-def test_env_overrides():
+def test_variaveis_de_ambiente_sobrescrevem_os_padroes():
     env = {"MAX_PAGES": "3", "REQUEST_DELAY_MIN": "0.5", "GEMINI_API_KEY": "abc"}
     with mock.patch.dict(os.environ, env, clear=True):
         cfg = load_config()
@@ -29,7 +29,7 @@ def test_env_overrides():
     assert cfg.gemini_api_key == "abc"
 
 
-def test_config_is_frozen():
+def test_config_e_imutavel():
     cfg = Config()
     try:
         cfg.max_pages = 1
@@ -60,3 +60,9 @@ def test_cadeias_padrao_nao_citam_modelo_que_nao_existe():
     cadeias = f"{Config.gemini_analyze_models},"
     for nome in mortos:
         assert nome not in cadeias, f"{nome} nao existe na API do Gemini"
+
+
+def test_config_guarda_tres_copias_de_backup_por_padrao(monkeypatch):
+    monkeypatch.delenv("BACKUP_KEEP", raising=False)
+    assert Config().backup_keep == 3
+    assert load_config().backup_keep == 3

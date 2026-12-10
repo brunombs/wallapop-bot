@@ -646,3 +646,32 @@ def test_032_cria_silencios_e_colunas_de_revisao(tmp_path):
     assert antiga == (None, None, None, None)
     assert "silencios" in tabelas
     assert indices["ix_silencios_par"] == 1
+
+
+def test_upgrade_da_034_cria_os_indices_de_desempenho(tmp_path):
+    db = str(tmp_path / "indices.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "034")
+    command.upgrade(_cfg(engine), "head")
+    with sqlite3.connect(db) as con:
+        analises = [r[2] for r in con.execute("pragma index_info(ix_analyses_repontuacao)")]
+        parciais = {r[1]: r[4] for r in con.execute("pragma index_list(listings)")}
+    assert analises == ["status", "score_version", "score", "ref_kind", "scored_at"]
+    assert parciais["ix_listings_raw_pendente"] == 1
+    assert parciais["ix_listings_detail_raw_pendente"] == 1
+    assert parciais["ix_listings_status_first_seen"] == 0
+
+
+def test_034_acrescenta_as_colunas_sem_perder_linhas(tmp_path):
+    db = str(tmp_path / "bot.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "032")
+    with sqlite3.connect(db) as con:
+        con.execute(
+            "insert into ai_uso (dia, modelo, cadeia, resultado, n, "
+            "tokens_entrada, tokens_saida, tokens_pensamento, segundos, "
+            "segundos_max) values ('2026-12-01','m','analyze','ok',1,1,1,0,1,1)"
+        )
+    command.upgrade(_cfg(engine), "034")
+    with sqlite3.connect(db) as con:
+        assert con.execute("select n, tokens_cache, anuncios from ai_uso").fetchall() == [(1, 0, 0)]

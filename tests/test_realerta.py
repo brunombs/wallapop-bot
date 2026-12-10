@@ -7,6 +7,8 @@ never duplicating it.
 
 from datetime import timedelta
 
+import pytest
+
 from app.ai.analyze import _price_drop_action, finish_price_drops, prepare_price_drop
 from app.ai.score import SCORE_VERSION
 from app.db import make_session_factory, utcnow
@@ -28,25 +30,27 @@ def _queda_de_preco(session, cfg, listing, prev_price, pontuar):
     return finish_price_drops(sf, cfg, [work], pontuar=pontuar)
 
 
-def test_status_none_enqueue():
-    assert _price_drop_action(None, 50.0, 10.0, False) == "enqueue"
-
-
-def test_status_failed_reopen():
-    assert _price_drop_action("failed", 1.0, 10.0, False) == "reopen"
-
-
-def test_status_sent_acima_do_limiar_realert():
-    assert _price_drop_action("sent", 10.0, 10.0, False) == "realert"
-    assert _price_drop_action("sent", 15.0, 10.0, False) == "realert"
-
-
-def test_status_sent_abaixo_do_limiar_skip():
-    assert _price_drop_action("sent", 9.9, 10.0, False) == "skip"
-
-
-def test_status_pending_skip():
-    assert _price_drop_action("pending", 50.0, 10.0, False) == "skip"
+@pytest.mark.parametrize(
+    "status, queda_pct, acao",
+    [
+        (None, 50.0, "enqueue"),
+        ("failed", 1.0, "reopen"),
+        ("sent", 10.0, "realert"),
+        ("sent", 15.0, "realert"),
+        ("sent", 9.9, "skip"),
+        ("pending", 50.0, "skip"),
+    ],
+    ids=[
+        "nunca-avisado",
+        "envio-falhou",
+        "enviado-no-limiar",
+        "enviado-acima-do-limiar",
+        "enviado-abaixo-do-limiar",
+        "ainda-na-fila",
+    ],
+)
+def test_acao_da_queda_de_preco_depende_do_status_do_aviso(status, queda_pct, acao):
+    assert _price_drop_action(status, queda_pct, 10.0, False) == acao
 
 
 def test_descartado_manual_nunca_reabre_qualquer_que_seja_o_status():
@@ -78,7 +82,7 @@ def test_sem_analise_pronta_devolve_none_e_nao_mexe_em_nada(sf, cfg):
         assert s.query(Notification).count() == 0
 
 
-def test_queda_repontua_de_graca(sf, cfg):
+def test_queda_de_preco_repontua_sem_chamar_a_ia(sf, cfg):
     """The new score comes from the injected `pontuar`."""
     with sf() as s:
         search = make_search(s, price_drop_pct=10)
@@ -347,7 +351,7 @@ def test_preco_que_subiu_desde_o_envio_nao_realerta(sf, cfg):
         assert s.query(Notification).one().text == "texto antigo"
 
 
-def test_sensor_nunca_realerta(sf, cfg):
+def test_busca_sensor_repontua_mas_nunca_realerta(sf, cfg):
     with sf() as s:
         search = make_search(s, price_drop_pct=10, min_score=70, notify_enabled=False)
         listing = make_listing(s, search, price=80.0)

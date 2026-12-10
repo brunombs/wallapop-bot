@@ -9,7 +9,7 @@ URL = (
 )
 
 
-def test_converte_url_do_site():
+def test_url_do_site_vira_parametros_da_api():
     p = search_url_to_params(URL)
     assert p["keywords"] == "iphone 13 pro"
     assert p["min_sale_price"] == "150"
@@ -46,17 +46,26 @@ def test_centro_em_branco_cai_para_madri():
     assert p["longitude"] == "-3.7038"
 
 
-def test_rejeita_url_que_nao_e_busca():
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://es.wallapop.com/item/iphone-123",
+        "https://google.com/search?keywords=x",
+        "https://es.wallapop.com/search?order_by=newest",
+        "https://notwallapop.com/search?keywords=x",
+        "https://es.wallapop.com/anything/search?keywords=x",
+    ],
+    ids=[
+        "pagina-de-anuncio",
+        "outro-site",
+        "sem-termo-nem-categoria",
+        "dominio-parecido",
+        "outro-caminho",
+    ],
+)
+def test_url_que_nao_e_busca_do_wallapop_e_rejeitada(url):
     with pytest.raises(ValueError):
-        search_url_to_params("https://es.wallapop.com/item/iphone-123")
-    with pytest.raises(ValueError):
-        search_url_to_params("https://google.com/search?keywords=x")
-    with pytest.raises(ValueError):
-        search_url_to_params("https://es.wallapop.com/search?order_by=newest")
-    with pytest.raises(ValueError):
-        search_url_to_params("https://notwallapop.com/search?keywords=x")
-    with pytest.raises(ValueError):
-        search_url_to_params("https://es.wallapop.com/anything/search?keywords=x")
+        search_url_to_params(url)
 
 
 def test_descarta_filters_source_e_aceita_so_categoria():
@@ -86,7 +95,7 @@ def test_aceita_url_so_com_category_id_singular():
     assert p["category_id"] == "100"
 
 
-def test_params_for_sweep():
+def test_varredura_ordena_por_novos_e_so_a_incremental_filtra_hoje():
     p = search_url_to_params(URL)
     inc = params_for_sweep(p, incremental=True)
     assert inc["order_by"] == "newest"

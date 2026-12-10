@@ -5,13 +5,13 @@ from app.models import Listing, ListingSearch, Search, Setting
 from app.settings_store import get_setting, set_setting
 
 
-def test_wal_mode(sf):
+def test_banco_abre_em_modo_wal(sf):
     with sf() as s:
         mode = s.execute(text("PRAGMA journal_mode")).scalar()
     assert mode == "wal"
 
 
-def test_roundtrip_search_listing(sf):
+def test_busca_anuncio_e_vinculo_gravados_voltam_com_os_padroes(sf):
     with sf() as s:
         search = Search(
             name="iphone 13 pro",
@@ -43,7 +43,7 @@ def test_roundtrip_search_listing(sf):
         assert lst.first_seen_at is not None
 
 
-def test_settings_upsert(sf):
+def test_gravar_a_mesma_setting_duas_vezes_atualiza_a_linha(sf):
     with sf() as s:
         assert get_setting(s, "telegram_token") == ""
         set_setting(s, "telegram_token", "111:aaa")
@@ -54,6 +54,6 @@ def test_settings_upsert(sf):
         assert s.query(Setting).count() == 1
 
 
-def test_time_helpers():
+def test_utcnow_nao_tem_fuso_e_today_madrid_devolve_data_iso():
     assert utcnow().tzinfo is None
     assert len(today_madrid()) == 10

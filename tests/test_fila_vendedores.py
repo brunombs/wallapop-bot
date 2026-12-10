@@ -255,7 +255,7 @@ def test_bloqueio_preserva_espera_agenda_retry_e_interrompe_lote(sf):
     assert client.seller_calls == ["seller-1"]
 
 
-def test_rede_sem_nenhuma_sessao_aberta(sf):
+def test_consulta_ao_vendedor_acontece_sem_sessao_de_banco_aberta(sf):
     from contextlib import contextmanager
 
     from app.fila_vendedores import processar_fila_vendedores

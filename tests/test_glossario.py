@@ -49,7 +49,7 @@ def test_toda_pagina_tem_dicas_e_renderiza(web, pagina):
     assert 'class="dica"' in resp.text
 
 
-def test_ha_em_texto_curto():
+def test_ha_descreve_o_tempo_passado_em_texto_curto():
     agora = utcnow()
     assert ha(None) == "nunca"
     assert ha(agora) == "agora"

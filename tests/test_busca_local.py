@@ -9,7 +9,7 @@ from app.settings_store import set_setting
 from tests.factories import make_search
 from tests.fakes import FakeWallapopClient, item
 
-CENTRO = ("39.4765", "-6.3722")
+CENTRO = ("40.4200", "-3.7050")
 
 
 def _nacional(app, **kw) -> int:
@@ -50,7 +50,7 @@ def _nacional(app, **kw) -> int:
 
 def _criar_local(client, origem_id, **extra):
     dados = {
-        "name": "iPhone 15 Pro Max · Cáceres",
+        "name": "iPhone 15 Pro Max · Madrid",
         "raio_km": "25",
         "teto_eur": "500",
         "interval_minutes": "30",

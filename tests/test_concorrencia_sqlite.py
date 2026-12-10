@@ -80,7 +80,7 @@ def hold_write_lock_until_persist_fails(sf, http, persist_locked, release_lock, 
     return threading.Thread(target=hold_lock, name="sqlite-lock-holder")
 
 
-def test_writers_concorrentes_nao_duplicam_telegram(tmp_path):
+def test_escritor_concorrente_nao_duplica_o_envio_ao_telegram(tmp_path):
     """Concurrent writers do not duplicate the Telegram POST."""
     sf, engine = sqlite_session_factory(tmp_path / "stress.db", timeout=0.05)
     notification_id = seed_pending_notification(sf)

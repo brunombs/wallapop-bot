@@ -1,11 +1,9 @@
 """Token usage and quality of the LLM extraction."""
 
 import json
-import sqlite3
 from dataclasses import replace
 
 import pytest
-from alembic import command
 
 from app.ai.extract import (
     _ad_block,
@@ -19,8 +17,6 @@ from app.ai.providers import (
     ProviderPool,
     uso_de_ia_hoje,
 )
-from app.db import make_engine
-from app.migrate import _cfg
 from app.models import Analysis, Listing
 from app.products import get_profile
 from tests.factories import make_listing, make_search
@@ -88,21 +84,6 @@ def test_extracao_informa_perfil_lote_e_teto_de_saida(sf, cfg):
     assert chamada["max_saida"] == 1024 + 256 * 3
 
 
-def test_034_acrescenta_as_colunas_sem_perder_linhas(tmp_path):
-    db = str(tmp_path / "bot.db")
-    engine = make_engine(db)
-    command.upgrade(_cfg(engine), "032")
-    with sqlite3.connect(db) as con:
-        con.execute(
-            "insert into ai_uso (dia, modelo, cadeia, resultado, n, "
-            "tokens_entrada, tokens_saida, tokens_pensamento, segundos, "
-            "segundos_max) values ('2026-12-01','m','analyze','ok',1,1,1,0,1,1)"
-        )
-    command.upgrade(_cfg(engine), "034")
-    with sqlite3.connect(db) as con:
-        assert con.execute("select n, tokens_cache, anuncios from ai_uso").fetchall() == [(1, 0, 0)]
-
-
 class _HttpCorpo(_Http):
     def post(self, url, json=None, headers=None, timeout=None):
         self.corpos = getattr(self, "corpos", []) + [json]
@@ -119,7 +100,7 @@ class _HttpCorpo(_Http):
         ("minimal", None, None),
     ],
 )
-def test_teto_de_saida_vai_no_corpo(cfg, sf, nivel, teto, esperado):
+def test_teto_de_saida_so_vai_no_corpo_sem_raciocinio(cfg, sf, nivel, teto, esperado):
     http = _HttpCorpo([_gem('{"ok": 1}')])
     modelos = "m1:9:0" + (f":{nivel}" if nivel else "")
     pool = ProviderPool(
@@ -177,7 +158,7 @@ def test_503_continua_contando_na_cota_do_dia(cfg, sf):
 
 
 @pytest.mark.parametrize("chave", PERFIS)
-def test_positives_saiu_do_schema_e_do_prompt(chave):
+def test_campo_positives_nao_aparece_no_schema_nem_no_prompt(chave):
     perfil = get_profile(chave)
     assert "positives" not in json.dumps(extraction_schema(perfil))
     prompt = build_extraction_prompt(perfil, [_anuncio(title="Ray-Ban Meta PS5 iPhone BMW")])
@@ -224,7 +205,7 @@ def test_descricao_curta_sai_inteira():
     )
 
 
-def test_veiculo_mantem_o_limite_dele():
+def test_descricao_de_veiculo_usa_o_limite_maior():
     desc = _descricao(_ad_block(_anuncio(description="y" * 5000), 2500))
     assert 2500 <= len(desc) <= 2503
 

@@ -67,22 +67,22 @@ def _item_bruto(**kw) -> dict:
     return base
 
 
-def test_shipping_usa_user_allows_shipping():
-    raw = _item_bruto(shipping={"item_is_shippable": True, "user_allows_shipping": False})
-    assert normalize_search_item(raw)["shipping"] is False
+@pytest.mark.parametrize(
+    "shipping, esperado",
+    [
+        ({"item_is_shippable": True, "user_allows_shipping": False}, False),
+        ({"item_is_shippable": True}, True),
+        # unknown is never False
+        (None, None),
+    ],
+    ids=["vendedor-recusa-envio", "sem-escolha-vale-item_is_shippable", "ausente-e-desconhecido"],
+)
+def test_shipping_do_item_de_busca_segue_a_escolha_do_vendedor(shipping, esperado):
+    raw = _item_bruto(shipping=shipping)
+    assert normalize_search_item(raw)["shipping"] is esperado
 
 
-def test_shipping_cai_para_item_is_shippable_quando_user_ausente():
-    raw = _item_bruto(shipping={"item_is_shippable": True})
-    assert normalize_search_item(raw)["shipping"] is True
-
-
-def test_shipping_ausente_e_desconhecido_nunca_falso():
-    raw = _item_bruto(shipping=None)
-    assert normalize_search_item(raw)["shipping"] is None
-
-
-def test_normalize_search_item_rejeita_sem_campos():
+def test_normalize_search_item_sem_id_e_preco_levanta_erro_de_formato():
     with pytest.raises(WallapopSchemaError):
         normalize_search_item({"title": "sem id nem preco"})
 
@@ -233,7 +233,7 @@ def test_bloqueio_403_levanta_wallapop_blocked(cfg):
         client.search_page({"keywords": "x"})
 
 
-def test_retry_em_500_depois_sucesso(cfg):
+def test_500_seguido_de_sucesso_e_retentado(cfg):
     payload = load("search_page_full.json")
     client = make_client(cfg, [_Resp(500, {}), _Resp(200, payload)])
     items, _ = client.search_page({"keywords": "x"})
@@ -341,7 +341,7 @@ def test_normalize_user_stats_contra_fixture_real():
 
 
 def test_normalize_user_stats_le_contadores_de_um_vendedor_movimentado():
-    # Real shape, from seller kp6113q42g65.
+    # shape of a real response from a busy seller
     raw = {
         "counters": [
             {"type": "publish", "value": 25},
@@ -401,10 +401,10 @@ def test_wallapop_not_found_e_um_wallapop_error(cfg):
 def test_coordenada_sai_na_busca_e_no_detalhe_de_qualquer_anuncio():
     from app.wallapop.client import normalize_detail, normalize_search_item
 
-    local = {"latitude": 39.49, "longitude": -6.58, "city": "Arroyo de la Luz"}
+    local = {"latitude": 40.42, "longitude": -3.7, "city": "Madrid"}
     busca = normalize_search_item(
         {"id": "a", "title": "iPhone", "price": {"amount": 500.0}, "location": local}
     )
-    assert busca["coordenadas"] == {"lat": 39.49, "lon": -6.58}
+    assert busca["coordenadas"] == {"lat": 40.42, "lon": -3.7}
     attrs = normalize_detail({"id": "a", "location": local})["attrs"]
-    assert (attrs["lat"], attrs["lon"]) == (39.49, -6.58)
+    assert (attrs["lat"], attrs["lon"]) == (40.42, -3.7)

@@ -94,22 +94,22 @@ LIVRE = [
 
 
 @pytest.mark.parametrize("texto", VIDRO_TRINCADO)
-def test_vidro_trincado(texto):
+def test_frase_de_vidro_trincado_e_detectada(texto):
     assert vidro_trincado(texto) is not None
 
 
 @pytest.mark.parametrize("texto", VIDRO_OK)
-def test_vidro_ok(texto):
+def test_frase_sem_vidro_trincado_passa(texto):
     assert vidro_trincado(texto) is None
 
 
 @pytest.mark.parametrize("texto", BLOQUEADO)
-def test_bloqueado(texto):
+def test_frase_de_aparelho_bloqueado_e_detectada(texto):
     assert bloqueio(texto) is not None
 
 
 @pytest.mark.parametrize("texto", LIVRE)
-def test_livre(texto):
+def test_frase_de_aparelho_livre_passa(texto):
     assert bloqueio(texto) is None
 
 
@@ -125,7 +125,7 @@ def test_livre(texto):
         ("iPhone 15 Pro Max", None, False),
     ],
 )
-def test_titulo_contradiz_modelo(titulo, chave, esperado):
+def test_titulo_so_contradiz_o_modelo_quando_cita_outro_iphone(titulo, chave, esperado):
     assert titulo_contradiz_modelo(titulo, chave) is esperado
 
 
@@ -231,7 +231,7 @@ def test_traseira_trincada_fora_do_iphone_segue_a_regra_antiga():
     assert explica_alvo(*cenario)[0] is True
 
 
-def test_portao_cala_bloqueio():
+def test_portao_cala_aparelho_bloqueado():
     assert explica_alvo(*_cenario(descricao="icloud bloqueado")) == (False, MOTIVO_BLOQUEIO)
 
 
@@ -245,7 +245,7 @@ def test_sem_lista_de_variantes_o_titulo_nao_importa():
     assert explica_alvo(*cenario)[0] is True
 
 
-def test_anuncio_limpo_passa():
+def test_portao_deixa_passar_anuncio_sem_defeito():
     assert explica_alvo(*_cenario(descricao="Bateria 88%, libre de icloud"))[0]
 
 
@@ -291,7 +291,7 @@ def test_traseira_trincada_explica_o_preco_baixo():
         ("Falla el altavoz", False),
     ],
 )
-def test_verbo_antes_da_peca_na_camera(texto, calar):
+def test_verbo_antes_da_peca_so_cala_quando_a_camera_falha(texto, calar):
     assert bool(camera_ou_face_id(texto)) is calar
 
 
@@ -303,5 +303,5 @@ def test_verbo_antes_da_peca_na_camera(texto, calar):
         ("no tiene ningún tipo de bloqueo de icloud", False),
     ],
 )
-def test_ningun_tipo_de_bloqueo_nao_e_bloqueado(texto, calar):
+def test_bloqueio_negado_com_ningun_tipo_nao_conta(texto, calar):
     assert bool(bloqueio(texto)) is calar

@@ -83,7 +83,7 @@ def test_resposta_grande_demais_falha_sem_arquivo(sf, cfg):
     assert not pasta.exists() or list(pasta.iterdir()) == []
 
 
-def test_resposta_nao_jpeg_falha(sf, cfg):
+def test_resposta_que_nao_e_jpeg_marca_a_foto_como_falhou(sf, cfg):
     with sf() as s:
         a = _sent(s)
         b = _sent(s)
@@ -110,7 +110,7 @@ def test_resposta_nao_jpeg_falha(sf, cfg):
     assert _status(sf, d) == "falhou"
 
 
-def test_erro_de_rede_falha(sf, cfg):
+def test_erro_de_rede_marca_a_foto_como_falhou(sf, cfg):
     def handler(req):
         raise httpx.ConnectError("sem rede")
 
@@ -120,7 +120,7 @@ def test_erro_de_rede_falha(sf, cfg):
     assert _status(sf, nid) == "falhou"
 
 
-def test_so_alerta_enviado_recente_e_sem_tentativa(sf, cfg):
+def test_so_baixa_foto_de_alerta_enviado_recente_e_sem_tentativa(sf, cfg):
     chamadas = []
 
     def handler(req):
@@ -173,7 +173,7 @@ def test_limpeza_apaga_orfao_e_tmp_velho(sf, cfg):
     assert sorted(p.name for p in pasta.iterdir()) == ["6.tmp"]
 
 
-def test_limpeza_repousa_24h(sf, cfg):
+def test_limpeza_de_fotos_nao_repete_antes_de_24h(sf, cfg):
     pasta = fotos.pasta_de_fotos(cfg)
     pasta.mkdir(parents=True)
     fotos.limpar_fotos(sf, cfg)

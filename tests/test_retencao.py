@@ -358,7 +358,7 @@ def test_tamanho_do_banco_ignora_arquivo_que_nao_existe(tmp_path):
     assert espaco.tamanho_do_banco(str(tmp_path / "nao-existe.db")) == 0
 
 
-def test_faixa_por_limiar(cfg):
+def test_faixa_do_disco_muda_nos_limiares_de_atencao_e_alerta(cfg):
     assert espaco.faixa(10 * espaco.MB, cfg) == "ok"
     assert espaco.faixa(4001 * espaco.MB, cfg) == "atencao"
     assert espaco.faixa(5001 * espaco.MB, cfg) == "alerta"
@@ -571,7 +571,7 @@ def test_retencao_preserva_calado_marcado(sf, cfg):
         assert s.query(Silencio).count() == 1
 
 
-def test_guardiao_respeita_a_revisao(sf, cfg, monkeypatch):
+def test_guardiao_nao_apaga_anuncio_com_alerta_comentado(sf, cfg, monkeypatch):
     pequeno = replace(cfg, teto_banco_mb=1)
     _tamanho_fixo(monkeypatch, 2 * espaco.MB)
     with sf() as s:

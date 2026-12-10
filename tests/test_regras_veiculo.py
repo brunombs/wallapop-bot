@@ -16,7 +16,7 @@ from app.ai.portao import MOTIVO_DESCARTADO, explica_alvo
 from app.db import make_engine
 from app.migrate import _cfg, run_migrations
 from app.models import Analysis, Listing, Search
-from app.preferencias import avaliar, distancia_km
+from app.preferencias import CONJUNTOS, avaliar, distancia_km
 from app.products import get_profile
 from app.sweeps import apply_detail, upsert_listing
 from app.telegram import render_alert
@@ -24,8 +24,9 @@ from app.wallapop.client import atributos_de_veiculo, normalize_detail, normaliz
 from tests.factories import make_listing, make_search
 from tests.fakes import FakePool, FakeWallapopClient, item
 
-CACERES = (39.476, -6.372)
-MALPARTIDA = (39.4466, -6.5076)
+# the point the "carro_proprio" preset measures distances from
+ORIGEM = CONJUNTOS["carro_proprio"].centro
+PERTO = (ORIGEM[0] - 0.0194, ORIGEM[1] - 0.1081)  # about 10 km away
 MADRI = (40.4168, -3.7038)
 CORUNHA = (43.3623, -8.4115)
 
@@ -195,28 +196,28 @@ def test_bonus_somam_ate_o_teto_e_o_km_desconta_por_fora():
         (None, 0),
     ],
 )
-def test_faixas_de_km(km, ajuste):
+def test_km_alto_desconta_pontos_por_faixa(km, ajuste):
     assert avaliar(*_carro(attrs={"km": km})).ajuste == ajuste
 
 
 @pytest.mark.parametrize(
     "lugar, ajuste",
     [
-        (MALPARTIDA, 15),
+        (PERTO, 15),
         (MADRI, 0),
         (CORUNHA, -12),
     ],
 )
-def test_distancia_de_caceres(lugar, ajuste):
+def test_distancia_ate_a_origem_muda_a_nota(lugar, ajuste):
     assert avaliar(*_carro(attrs=_em(lugar))).ajuste == ajuste
 
 
 def test_haversine_confere_com_distancia_conhecida():
-    assert 400 < distancia_km(CACERES, MADRI) < 425
+    assert 500 < distancia_km(MADRI, CORUNHA) < 520
 
 
 def test_sem_nota_ou_sucata_o_ajuste_nao_inventa_nota():
-    av = avaliar(*_carro(attrs=_em(MALPARTIDA)))
+    av = avaliar(*_carro(attrs=_em(PERTO)))
     assert av.nota(None) is None
     assert av.nota(0) == 0
     assert av.nota(95) == 100
@@ -253,7 +254,7 @@ def test_longe_e_abaixo_do_teto_ainda_alerta():
 
 
 def test_na_banda_a_nota_da_busca_decide():
-    search, listing, analysis = _carro(attrs=_em(MALPARTIDA))
+    search, listing, analysis = _carro(attrs=_em(PERTO))
     listing.price, analysis.discount_pct = 6500.0, -0.05
     assert explica_alvo(search, listing, analysis)[0] is True  # 60 + 15
     listing.attrs = "{}"
@@ -261,7 +262,7 @@ def test_na_banda_a_nota_da_busca_decide():
 
 
 def test_alerta_mostra_a_conta_da_nota_km_e_distancia():
-    search, listing, analysis = _carro("embrague nuevo", _em(MALPARTIDA, km=210_000))
+    search, listing, analysis = _carro("embrague nuevo", _em(PERTO, km=210_000))
     analysis.condition, analysis.risk_flags, analysis.verdict = "bom", "[]", ""
     listing.views, listing.favorites = 0, 0
     listing.web_url = "https://es.wallapop.com/item/x"
@@ -324,7 +325,7 @@ def test_perfil_de_codigo_le_descricao_longa_e_pede_os_fatos():
         title="BMW",
         price=5000.0,
         description="x" * 1500 + " embrague nuevo",
-        attrs=json.dumps({"km": 1, "lat": 39.5, "lon": -6.4}),
+        attrs=json.dumps({"km": 1, "lat": 40.4, "lon": -3.7}),
     )
     prompt = build_extraction_prompt(perfil, [longo])
     assert "embrague nuevo" in prompt
@@ -347,14 +348,14 @@ def _bruto(**tipo):
         "id": "v1",
         "title": "BMW",
         "price": {"amount": 5000},
-        "location": {"city": "Cáceres", "latitude": 39.5, "longitude": -6.4},
+        "location": {"city": "Madrid", "latitude": 40.4, "longitude": -3.7},
         "type_attributes": tipo,
     }
 
 
 def test_busca_e_detalhe_guardam_os_atributos_do_veiculo():
     busca = normalize_search_item(_bruto(year=2013, km=150000))
-    assert busca["veiculo"] == {"ano": 2013, "km": 150000, "lat": 39.5, "lon": -6.4}
+    assert busca["veiculo"] == {"ano": 2013, "km": 150000, "lat": 40.4, "lon": -3.7}
     detalhe = normalize_detail(
         {"id": "v1", "type_attributes": {"year": {"value": "2013"}, "doors": {"value": "5"}}}
     )
@@ -384,8 +385,8 @@ def test_atributos_sobrevivem_a_nova_varredura_e_ao_detalhe(sf):
             "ano": 2013,
             "km": 150000,
             "portas": 3,
-            "lat": 39.5,
-            "lon": -6.4,
+            "lat": 40.4,
+            "lon": -3.7,
         }
 
 
