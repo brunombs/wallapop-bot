@@ -1,15 +1,8 @@
-"""Os fatos de um anuncio de carro ou moto, lidos do texto em espanhol.
+"""Facts about a car or motorbike listing, read from its Spanish text.
 
-Duas trilhas, e o fato vale se qualquer uma o achar:
-
-- regex sobre titulo mais descricao COMPLETA (a IA tem limite de caracteres, e
-  o acervo antigo nao tem os campos novos);
-- o trecho que a IA disse ter copiado do anuncio, aceito so quando existe no
-  texto, fala do assunto e nao esta negado. A IA propoe; o codigo confere.
-
-Anuncio que nao fala de um fato nao o tem: silencio nunca desconta ponto.
-
-Modulo PURO (nao importa nada de `app`): o portao de alerta depende dele.
+A fact holds if either source finds it: regexes over the full title and
+description, or a quote the LLM copied, accepted only when it exists in the
+text, is on topic and is not negated. Silence never counts against a listing.
 """
 
 from __future__ import annotations
@@ -17,14 +10,14 @@ from __future__ import annotations
 import re
 import unicodedata
 
-# fatos que descartam o anuncio
+# facts that drop the listing
 IMPORTADO = "importado"
 VOLANTE_DIREITA = "volante_direita"
 SEM_MATRICULA = "sem_matricula"
 MOTOR_QUEBRADO = "motor_quebrado"
 PARA_CONSERTO = "para_conserto"
 TRES_PORTAS = "tres_portas"
-# fatos que mexem na nota
+# facts that adjust the score
 EMBREAGEM = "embreagem_trocada"
 CORRENTE = "corrente_trocada"
 FACTURA = "factura"
@@ -33,7 +26,7 @@ ITV_RECENTE = "itv_recente"
 ITV_EM_VIGOR = "itv_em_vigor"
 ITV_PENDENTE = "itv_pendente"
 
-# Pedaco de frase: nao atravessa pontuacao nem marcador de lista.
+# Stays within one clause: no punctuation or list markers.
 _G = r"[^.,;\n*•|!?()]"
 _TROCADO_M = (
     r"(?:nuevos?|cambiados?|sustituidos?|recien(?:\s+(?:cambiados?|puestos?|hechos?))?|hechos?)"
@@ -54,8 +47,7 @@ _PADROES: dict[str, tuple[str, ...]] = {
         r"conduccion\s+(?:a|por)\s+(?:la\s+)?derecha",
         r"\b(?:coche|vehiculo)\s+ingles\b",
         r"matricula\s+(?:inglesa|britanica)",
-        # "rhd" no meio de uma lista de palavras-chave ("350z,rhd") e isca de
-        # busca, nao declaracao
+        # "rhd" inside a keyword list ("350z,rhd") is search bait, not a claim
         r"(?<![,#])(?<![,#] )\brhd\b(?!\s?[,#])",
     ),
     SEM_MATRICULA: (
@@ -67,7 +59,6 @@ _PADROES: dict[str, tuple[str, ...]] = {
         r"\bno\s+(?:esta\s+)?matriculad[oa]\b",
     ),
     MOTOR_QUEBRADO: (
-        # "bloqueado" entrou em 06/12/2026 (BMW avisado com "Motor bloqueado")
         r"\bmotor\s+(?:esta\s+)?(?:averiad|rot|gripad|fundid|bloquead|"
         r"reventad|clavad|muert)[oa]?\b",
         r"\bmotor\s+(?:para\s+(?:cambiar|reparar)|no\s+(?:arranca|funciona))",
@@ -76,8 +67,7 @@ _PADROES: dict[str, tuple[str, ...]] = {
         r"averia\s+(?:de|en)\s+(?:el\s+)?motor",
         r"\bgripad[oa]\b",
     ),
-    # Vendido a quem vai consertar (06/12/2026): "especialmente para mecanico
-    # o persona que lo quiera arreglar". "Revisado por mi mecanico" nao.
+    # Sold to someone who will repair it; "revisado por mi mecanico" does not match.
     PARA_CONSERTO: (
         r"\b(?:ideal|especial(?:mente)?|solo|perfecto|apto|pensado)\s+para\s+"
         r"(?:un\s+)?mecanicos?\b",
@@ -127,12 +117,11 @@ _PADROES: dict[str, tuple[str, ...]] = {
 }
 _RX = {fato: tuple(re.compile(p) for p in ps) for fato, ps in _PADROES.items()}
 
-# Palavras que invertem o fato quando vem antes dele, na mesma frase.
+# Words that negate the fact when they precede it in the same clause.
 _NEGACAO = r"\b(?:no|nunca|sin|jamas|ni)\b"
 _GUARDAS: dict[str, re.Pattern[str]] = {
     IMPORTADO: re.compile(_NEGACAO),
-    # "con" nao entra: "se vende con el motor gripado" e afirmacao, e o "lo
-    # compre con motor roto" de quem ja trocou o motor cai em _MOTOR_TROCADO.
+    # "con" is not a negation: "se vende con el motor gripado" is a claim.
     MOTOR_QUEBRADO: re.compile(_NEGACAO + r"|\b(?:cambio|cambiado|tenia|antes)\b"),
     PARA_CONSERTO: re.compile(_NEGACAO),
     FACTURA: re.compile(_NEGACAO),
@@ -140,15 +129,15 @@ _GUARDAS: dict[str, re.Pattern[str]] = {
     CORRENTE: re.compile(_NEGACAO + r"|\b(?:falta|necesita|hay que|para|pendiente|toca)\b"),
     PNEUS: re.compile(_NEGACAO + r"|\b(?:necesita|hay que|falta)\b"),
 }
-# Dentro do proprio trecho casado: "casi nuevos", "para cambiar".
+# Qualifiers inside the match itself: "casi nuevos", "para cambiar".
 _RESSALVA = re.compile(r"\b(?:casi|practicamente|semi|como|para cambiar|por cambiar|pendiente)\b")
 _COM_RESSALVA = (EMBREAGEM, CORRENTE, PNEUS)
-# "se cambio el motor": a avaria citada e historia
+# "se cambio el motor": the breakdown mentioned is in the past
 _MOTOR_TROCADO = re.compile(
     r"motor\s+(?:nuevo|cambiado|sustituido)|(?:cambio|cambie)\s+(?:de\s+|el\s+)?motor"
 )
 
-# campo da IA -> (fato, assunto que o trecho copiado precisa ter)
+# LLM field -> (fact, topic the copied quote must mention)
 CAMPOS_DA_IA: dict[str, tuple[str, str]] = {
     "trecho_importado": (IMPORTADO, r"importad|de alemania|de belgica|extranjer"),
     "trecho_volante_direita": (
@@ -171,7 +160,7 @@ _PORTAS_5 = re.compile(r"\b(?:5|cinco)\s?(?:p\b|puertas|pts\b)")
 
 
 def normalizar(texto: str | None) -> str:
-    """Minusculas e sem acento, com as quebras de linha preservadas."""
+    """Lowercase without accents, keeping line breaks."""
     sem = unicodedata.normalize("NFKD", texto or "")
     return sem.encode("ascii", "ignore").decode().lower()
 
@@ -196,7 +185,7 @@ def _fatos_do_texto(texto: str) -> set[str]:
 
 
 def _posicao_do_trecho(trecho: object, texto: str) -> re.Match[str] | None:
-    """Onde o trecho copiado pela IA esta no texto, ou None se ela inventou."""
+    """Locate the LLM's quote in the text, or None if it was made up."""
     if not isinstance(trecho, str):
         return None
     pedacos = normalizar(trecho).split()
@@ -214,7 +203,7 @@ def _fatos_da_ia(dados: dict, texto: str) -> set[str]:
         sobre = re.search(assunto, achado.group())
         if sobre is None:
             continue
-        # a negacao pode estar antes do trecho ou dentro dele, antes do assunto
+        # the negation may precede the quote or sit inside it, before the topic
         posicao = achado.start() + sobre.start()
         guarda = _GUARDAS.get(fato)
         if guarda is not None and guarda.search(_frase_antes(texto, posicao)):
@@ -232,8 +221,7 @@ def _fatos_da_ia(dados: dict, texto: str) -> set[str]:
 def fatos(
     titulo: str | None, descricao: str | None, dados: dict | None = None, portas: int | None = None
 ) -> set[str]:
-    """Tudo que se sabe do anuncio. `dados` e o payload da IA; `portas`, o campo
-    do Wallapop."""
+    """All known facts. `dados` is the LLM payload; `portas` is Wallapop's field."""
     texto = normalizar(f"{titulo or ''}.\n{descricao or ''}")
     do_texto = _fatos_do_texto(texto)
     saida = do_texto | _fatos_da_ia(dados or {}, texto)
@@ -241,7 +229,7 @@ def fatos(
     if MOTOR_QUEBRADO in saida and _MOTOR_TROCADO.search(texto):
         saida.discard(MOTOR_QUEBRADO)
 
-    # ITV: um estado so. O texto manda sobre a IA; dentro dele, o pior primeiro.
+    # One ITV state: the text beats the LLM, and the worst state wins.
     estados = (ITV_PENDENTE, ITV_RECENTE, ITV_EM_VIGOR)
     fonte = do_texto if do_texto & set(estados) else saida
     escolhido = next((e for e in estados if e in fonte), None)
@@ -249,7 +237,7 @@ def fatos(
     if escolhido:
         saida.add(escolhido)
 
-    # Campo e texto brigam em alguns anuncios: na duvida, nao descarta.
+    # Field and text sometimes disagree; when in doubt, keep the listing.
     tem3 = bool(_PORTAS_3.search(texto))
     tem5 = bool(_PORTAS_5.search(texto))
     if not tem5 and portas != 5 and (tem3 or portas == 3):

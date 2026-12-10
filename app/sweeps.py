@@ -1,4 +1,4 @@
-"""Varreduras: baseline silenciosa, incremental (para no conhecido) e completa diaria."""
+"""Sweeps: silent baseline, incremental (stops at known items) and daily full sweep."""
 
 from __future__ import annotations
 
@@ -38,27 +38,20 @@ log = logging.getLogger(__name__)
 _STOP_AFTER_KNOWN = 5
 
 
-# Anuncio ativo cujo detalhe tem mais de uma semana volta ao orcamento da
-# varredura completa: `views`, `favorites` e o preco do detalhe sao o que o
-# painel usa para medir interesse, e depois de uma semana eles ja nao descrevem
-# o anuncio de hoje.
+# Active listings whose detail is older than this get re-fetched by the full
+# sweep, since views, favorites and price go stale.
 REDETALHE_DIAS = 7
 
-# Cursor mais velho que isto e descartado e a varredura recomeca. Token de
-# paginacao nao e feito para durar dias, e retomar de um cursor vencido
-# gastaria a requisicao para receber um erro; alem disso, uma varredura que
-# ficou dias pela metade ja nao prova cobertura de nada.
+# Older cursors are dropped: pagination tokens expire, and a sweep left half
+# done for days no longer proves coverage.
 VALIDADE_DO_CURSOR_H = 24
 
 
 def _bate(heartbeat) -> None:
-    """Avisa quem esta vivo entre uma requisicao e outra.
+    """Heartbeat between requests.
 
-    Uma varredura completa legitima passa dos 600 s do watchdog so no
-    espacamento entre requisicoes; sem esta batida, o watchdog derrubaria o
-    processo no meio de uma varredura que estava indo bem. Bate por PAGINA e
-    por DETALHE: cabem ate 20 detalhes entre duas paginas, e a batida so por
-    pagina deixava esse trecho descoberto.
+    A healthy full sweep can exceed the 600 s watchdog through request spacing
+    alone, so this runs after every page and every detail.
     """
     if heartbeat is not None:
         heartbeat()
@@ -74,11 +67,11 @@ class SweepResult:
 
 
 class SearchConfigError(ValueError):
-    """A configuracao persistida de uma busca nao forma parametros da API."""
+    """A stored search config cannot be turned into API params."""
 
 
 def _params_da_busca(search: Search, *, incremental: bool) -> dict[str, str]:
-    """Decodifica `api_params` sem deixar formato corrompido chegar ao cliente."""
+    """Decode `api_params`, rejecting malformed values before they reach the client."""
     try:
         params = json.loads(search.api_params)
     except (json.JSONDecodeError, TypeError) as exc:
@@ -100,7 +93,7 @@ def _attrs_gravados(listing: Listing) -> dict:
 
 
 def _attrs_do_item(item: dict) -> dict:
-    """O que o item da BUSCA traz e vale guardar em `listings.attrs`."""
+    """Search-result fields worth keeping in `listings.attrs`."""
     return {**(item.get("coordenadas") or {}), **(item.get("veiculo") or {})}
 
 
@@ -111,14 +104,10 @@ def _posted_at(ms: int | None) -> datetime | None:
 
 
 def _envio(atual: bool | None, novo: bool | None) -> bool | None:
-    """Envio novo so sobrescreve o gravado quando e conhecido.
+    """Only a known shipping value overwrites the stored one.
 
-    None nao e uma afirmacao de que o vendedor desligou o envio, e sim a
-    ausencia do dict "shipping" no payload: nesse caso o valor que ja se
-    conhece (da busca anterior ou do detalhe do item) vale mais que o vazio.
-    Valor conhecido sempre manda, inclusive de verdadeiro para falso, que e
-    como um envio desligado depois da publicacao se corrige. A regra vale nos
-    dois sentidos, busca e detalhe, para nenhum dos dois apagar o outro.
+    None means the payload had no "shipping" dict, not that shipping was turned
+    off, so it must not erase what the search or the detail already said.
     """
     return atual if novo is None else novo
 
@@ -136,13 +125,10 @@ def has_analysis(session: Session, listing_id: str) -> bool:
 
 
 def profile_key_do_anuncio(session: Session, listing_id: str) -> str | None:
-    """Perfil da primeira busca que viu o anuncio, nunca reclassificado.
+    """Profile of the first search that saw the listing.
 
-    Nunca reclassificado de proposito: o mesmo anuncio pode ser coberto depois
-    por uma busca de outro perfil, e trocar o perfil no meio do caminho mudaria
-    a chave de variante do anuncio, ou seja, o grupo com quem o preco dele e
-    comparado. A mediana passaria a se mover por causa de quem entrou na busca,
-    e nao por causa do mercado.
+    Never reclassified: changing the profile would change the variant key and
+    therefore the group its price is compared against.
     """
     busca = (
         session.execute(
@@ -159,14 +145,7 @@ def profile_key_do_anuncio(session: Session, listing_id: str) -> str | None:
 
 
 def alguma_busca_dispensa_envio(session: Session, listing_id: str) -> bool:
-    """Alguma busca que cobre este anuncio aceita anuncio SEM envio?
-
-    Ao contrario de `profile_key_do_anuncio`, aqui vale QUALQUER busca ligada,
-    e nao a primeira: a pergunta nao e "o que este anuncio e" (que nao pode
-    mudar no meio do caminho), e sim "alguem esta esperando por ele". Uma busca
-    de carro criada depois precisa poder resgatar anuncio que uma busca de
-    eletronico ja tinha visto e ignorado.
-    """
+    """True if any linked search (not just the first) accepts listings without shipping."""
     return (
         session.execute(
             select(Search.id)
@@ -181,12 +160,9 @@ def alguma_busca_dispensa_envio(session: Session, listing_id: str) -> bool:
 
 
 def _corte_pelo_titulo(perfil, titulo: str | None) -> str:
-    """O veredito do corte pelo titulo, ou "" quando o anuncio segue.
+    """Free title-based cut before detail and LLM; returns the verdict or "".
 
-    Dois cortes de graca, antes do detalhe e da IA: o titulo nomeia so modelo
-    fora do escopo (`out_of_scope`), ou nao nomeia o produto do perfil
-    (`palavra_do_produto`). Os dois sao vereditos (`_tem_veredito`): titulo
-    novo e que reabre a questao.
+    Both cuts count as verdicts; only a new title reopens them.
     """
     if perfil.out_of_scope(titulo):
         return VEREDITO_FORA_DO_ESCOPO
@@ -196,25 +172,15 @@ def _corte_pelo_titulo(perfil, titulo: str | None) -> str:
 
 
 def enfileirar_analise(session: Session, listing: Listing, trigger: str) -> Analysis | None:
-    """Enfileira a extracao do anuncio, uma so por vez (a fila e por anuncio).
+    """Queue the listing for extraction, at most one pending analysis per listing.
 
-    O anuncio FORA DO ESCOPO comercial do perfil ja nasce `skipped`, e a
-    economia disso nao e a cota de IA: e a requisicao do DETALHE, que e o
-    recurso escasso de verdade (o orcamento anti-ban e por ciclo e as buscas
-    largas trazem muito mais anuncio do que ele alcanca). Filtrar so na frente
-    da IA economizaria a cota que sobra e nao a que falta.
-
-    O filtro le SO o titulo, e e do perfil: os atributos estruturados da
-    plataforma sao auto-preenchidos e pular por causa deles seria perder um
-    negocio sem nunca saber que ele existiu.
+    Out-of-scope listings are created as `skipped`, which mainly saves the
+    detail request, the scarcest resource. The filter reads only the title:
+    Wallapop's structured attributes are auto-filled and unreliable.
     """
     if has_pending_analysis(session, listing.id):
         return None
-    # A trava do envio e da BUSCA (migracao 018), e nao global. Enquanto ela
-    # valia para todo mundo, busca de carro coletava para o vazio: nenhum carro
-    # tem envio no Wallapop, entao NENHUM anuncio dela chegava a ser analisado,
-    # sem erro e sem log — 171 anuncios de BMW e zero analises, medido em
-    # producao.
+    # The shipping requirement is per search: cars never ship on Wallapop.
     if listing.shipping is not True and not alguma_busca_dispensa_envio(session, listing.id):
         return None
     profile_key = profile_key_do_anuncio(session, listing.id)
@@ -232,12 +198,10 @@ def enfileirar_analise(session: Session, listing: Listing, trigger: str) -> Anal
 
 
 def vale_o_detalhe(session: Session, listing: Listing, analysis: Analysis | None) -> bool:
-    """O anuncio merece gastar uma requisicao do orcamento de detalhe?
+    """Whether the listing is worth a request from the detail budget.
 
-    Duas recusas, e as duas sao sobre nao pagar por informacao que nao muda
-    decisao nenhuma: o anuncio que nasceu fora do escopo do perfil, e o preco
-    SIMBOLICO abaixo do piso do perfil ("1 EUR", o "escribeme" que o vendedor
-    usa em vez de anunciar o preco real).
+    Skips out-of-scope listings and symbolic prices below the profile floor
+    ("1 EUR" meaning "message me").
     """
     profile_key = (
         analysis.profile_key
@@ -247,8 +211,7 @@ def vale_o_detalhe(session: Session, listing: Listing, analysis: Analysis | None
     perfil = get_profile(profile_key)
     if _corte_pelo_titulo(perfil, listing.title) or listing.price < perfil.ref_price_floor_eur:
         return False
-    # Envio desconhecido merece o detalhe justamente para decidir se o anuncio
-    # pode entrar na fila; isso nao o analisa antes de a resposta ser True.
+    # Unknown shipping: the detail is what decides whether it can be queued.
     if listing.shipping is None:
         return True
     if analysis is None or analysis.status == "skipped":
@@ -259,7 +222,7 @@ def vale_o_detalhe(session: Session, listing: Listing, analysis: Analysis | None
 def _garante_vinculo(
     session: Session, listing_id: str, search_id: int, *, baseline_origin: bool = False
 ) -> bool:
-    """Registra o par (anuncio, busca), devolvendo True quando ele acabou de nascer."""
+    """Ensure the (listing, search) link exists; True if it was just created."""
     vinculo = session.get(ListingSearch, (listing_id, search_id))
     if vinculo is None:
         session.add(
@@ -275,7 +238,7 @@ def _garante_vinculo(
 
 
 def _tem_retrato(session: Session, listing_id: str) -> bool:
-    """O anuncio ja foi extraido pelo menos uma vez?"""
+    """True if the listing was extracted at least once."""
     return (
         session.execute(
             select(Analysis.id).where(Analysis.listing_id == listing_id, Analysis.status == "done")
@@ -285,16 +248,11 @@ def _tem_retrato(session: Session, listing_id: str) -> bool:
 
 
 def _tem_veredito(session: Session, listing_id: str) -> bool:
-    """O anuncio ja tem uma decisao que a volta ao ar nao apaga?
+    """True if the listing already has a decision that coming back online does not undo.
 
-    Tres decisoes valem: o retrato (`done`), a recusa da IA ("nao e o
-    produto") e o corte do escopo pelo titulo. Enquanto so o retrato contava,
-    o anuncio recusado voltava a fila a cada ressurreicao, envio ligado ou
-    queda de preco: 16.588 chamadas (19% de todas) reanalisaram recusa, e 99,4%
-    foram recusadas de novo. Em 22/11/2026 isso esgotou as cotas do dia.
-
-    A analise fechada sem IA porque o anuncio saiu do ar NAO e veredito: ela
-    nunca chegou a ser decidida, e e justamente quem deve voltar a fila.
+    A completed extraction, an LLM rejection and a title cut all count, so
+    rejected listings are not re-analyzed on every revival. An analysis closed
+    without the LLM because the listing went offline does not count.
     """
     return (
         session.execute(
@@ -312,22 +270,11 @@ def queda_de_preco(
     drop_threshold: float,
     works: list[PriceDropWork],
 ) -> int:
-    """A queda de preco, tratada IGUAL nos tres caminhos que a observam.
+    """Handle a price drop the same way in full, incremental and detail paths.
 
-    Os tres sao a varredura completa, a incremental e o detalhe re-buscado, e
-    ate a T1.22 so o primeiro chamava o handler: a incremental roda a cada ~30
-    min e a completa uma vez ao dia, entao quase toda queda era vista primeiro
-    pela incremental, morria ali, e a completa do dia seguinte ja encontrava o
-    preco NOVO, sem nada com que comparar. O sinal mais forte de oportunidade
-    do sistema sumia em silencio.
-
-    A dupla e a mesma da T1.16: anuncio com retrato repontua de graca e
-    realerta reutilizando a linha do par; anuncio sem retrato nenhum cai no
-    caminho caro da extracao, e so acima do limiar da busca (`price_drop_pct`),
-    porque ai a queda esta pagando uma requisicao de IA.
-
-    Acumula confirmacoes para depois do commit/close. Devolve apenas as
-    quedas que ja enfileiraram extracao nesta sessao.
+    An extracted listing is rescored for free; one never extracted is queued
+    for extraction only above the search's `price_drop_pct`. Work is collected
+    in `works` for after the commit. Returns the drops queued in this session.
     """
     if not prev_price or listing.price >= prev_price:
         return 0
@@ -336,8 +283,7 @@ def queda_de_preco(
         works.append(work)
         return 0
     drop_pct = 100 * (prev_price - listing.price) / prev_price
-    # Recusado pela IA continua recusado mais barato: o preco nao muda o que
-    # o anuncio e. Sem esta trava, 4.328 quedas reanalisaram recusa.
+    # A lower price does not change a rejection.
     if (
         drop_pct >= drop_threshold
         and not _tem_veredito(session, listing.id)
@@ -357,12 +303,11 @@ def upsert_listing(
     baseline_origin: bool = False,
     reavaliar: list[str] | None = None,
 ) -> tuple[Listing, bool, float | None, bool]:
-    """Grava o anuncio (global) e o vinculo com a busca que o viu.
+    """Upsert the global listing and its link to this search.
 
-    Devolve (anuncio, anuncio_novo, preco_anterior, vinculo_novo). O anuncio e
-    procurado pelo id global: quando ele ja existe por causa de outra busca,
-    anuncio_novo e falso mas vinculo_novo e verdadeiro, e e esse quarto valor
-    que destrava o alerta na busca que acabou de cobri-lo.
+    Returns (listing, created, previous_price, new_link). A listing already
+    known from another search has created=False but new_link=True, which is
+    what triggers the alert for this search.
     """
     listing = session.get(Listing, item["id"])
     criado = listing is None
@@ -387,9 +332,7 @@ def upsert_listing(
             image_url=item["image_url"],
             attrs=json.dumps(_attrs_do_item(item)),
             posted_at=_posted_at(item["posted_at_ms"]),
-            # Write-once: a busca devolve o mesmo item a cada varredura, e
-            # regravar o payload em toda passagem so gastaria escrita. O que
-            # muda de verdade (preco, reservado, envio) tem coluna propria.
+            # Write-once; fields that change have their own columns.
             raw=json.dumps(item.get("raw"), ensure_ascii=False)
             if item.get("raw") is not None
             else None,
@@ -404,8 +347,7 @@ def upsert_listing(
             session.add(PricePoint(listing_id=listing.id, price=item["price"]))
         titulo_mudou = listing.title != item["title"]
         listing.title = item["title"]
-        # Preenche o anuncio coletado antes de estes campos serem guardados;
-        # o que so o detalhe traz (marca, portas) e preservado.
+        # Merge, keeping detail-only attributes.
         novos = _attrs_do_item(item)
         if novos:
             juntos = {**_attrs_gravados(listing), **novos}
@@ -413,9 +355,7 @@ def upsert_listing(
                 listing.attrs = json.dumps(juntos, ensure_ascii=False)
         reservado_antes = listing.reserved
         listing.reserved = item["reserved"]
-        # Envio e reavaliado a cada varredura (o vendedor pode liga-lo ou
-        # desliga-lo depois de publicar, e valores gravados por leitura antiga
-        # do campo so se corrigem aqui).
+        # Sellers can toggle shipping after publishing.
         listing.shipping = _envio(listing.shipping, item["shipping"])
         listing.last_seen_at = utcnow()
         if listing.status == "gone":
@@ -425,8 +365,8 @@ def upsert_listing(
             (reservado_antes and not item["reserved"])
             or (ressuscitou and _tem_retrato(session, listing.id))
         ):
-            # O portao calou na hora da analise por um estado que mudou
-            # (reserva, gone): quem chama reavalia depois do commit da pagina.
+            # The gate may have muted it for a state that changed (reserved,
+            # gone); the caller re-evaluates after the page commit.
             reavaliar.append(listing.id)
     vinculo_novo = _garante_vinculo(session, listing.id, search.id, baseline_origin=baseline_origin)
     if not enqueue_analysis or criado:
@@ -436,34 +376,27 @@ def upsert_listing(
         and not _tem_retrato(session, listing.id)
         and _tem_veredito(session, listing.id)
     ):
-        # A recusa (ou o corte do escopo) foi decidida sobre o titulo ANTIGO:
-        # "Movil" recusado pode virar "iPhone 13 128GB". Titulo novo e anuncio
-        # novo para a IA. Quem tem retrato fica como esta. A marca no veredito
-        # e o que a fila usa para NAO fechar esta reabertura como repeticao
-        # (`analyze._fechar_repeticoes`).
+        # The rejection was based on the old title ("Movil" may become
+        # "iPhone 13 128GB"). The verdict marker keeps the queue from closing
+        # this as a duplicate.
         reaberta = enfileirar_analise(session, listing, analysis_trigger)
         if reaberta is not None and reaberta.status == "pending":
             reaberta.verdict = VEREDITO_TITULO_NOVO
     elif (
         (envio_anterior is not True and listing.shipping is True) or ressuscitou
     ) and not _tem_veredito(session, listing.id):
-        # Envio ligado depois de publicar, ou anuncio que voltou do gone.
-        # Pausar e reativar e rotina de vendedor no Wallapop, e a analise que
-        # estava pendente na hora em que ele saiu do ar foi fechada sem IA
-        # (`_fechar_sem_ia`): sem este ramo, silencio permanente. Quem ja tem
-        # veredito (retrato ou recusa) NAO volta: a volta ao ar nao apaga a
-        # decisao, e re-decidir custaria cota de verdade.
+        # Shipping turned on, or the listing came back from gone (sellers
+        # often pause and reactivate). Its pending analysis was closed without
+        # the LLM, so requeue unless a verdict already exists.
         enfileirar_analise(session, listing, analysis_trigger)
     return listing, criado, prev_price, vinculo_novo
 
 
 def _registra_total_remoto(search: Search, token: str | None) -> None:
-    """Guarda quantos anuncios o Wallapop ainda declara ter para esta busca.
+    """Store the total Wallapop reports for this search.
 
-    So a primeira pagina de uma varredura NOVA serve: o `remaining_documents`
-    e relativo ao ponto do cursor, entao a pagina de uma retomada mediria o que
-    falta, e nao o tamanho da busca. Ausente nao apaga o valor conhecido: "nao
-    veio no cursor de hoje" nao e "a busca encolheu para nada".
+    Only valid on the first page of a fresh sweep: `remaining_documents` is
+    relative to the cursor. A missing value keeps the old one.
     """
     total = cursor_api.remaining_documents(token)
     if total is not None:
@@ -471,11 +404,9 @@ def _registra_total_remoto(search: Search, token: str | None) -> None:
 
 
 def apply_detail(listing: Listing, detail: dict) -> float | None:
-    """Aplica o detalhe ao anuncio e devolve o preco anterior, se ele mudou.
+    """Apply an item detail; return the previous price if it changed.
 
-    O preco vem de volta porque so quem tem sessao pode gravar o `PricePoint`
-    da mudanca, e este modulo prefere nao abrir uma: a funcao ja e chamada de
-    dentro da transacao da pagina.
+    The caller records the `PricePoint`, since it owns the session.
     """
     anterior: float | None = None
     preco = detail.get("price")
@@ -490,15 +421,7 @@ def apply_detail(listing: Listing, detail: dict) -> float | None:
     listing.condition = detail["attrs"].get("condition") or listing.condition
     listing.views = detail["views"]
     listing.favorites = detail["favorites"]
-    # AQUI HAVIA a heuristica de `model_key`: uma regex sobre o titulo que
-    # adivinhava "iphone 13 pro|128gb" e servia de chave dos comparaveis
-    # enquanto nao havia perfis. Ela morreu com eles: quem agrupa a mediana
-    # agora e `variant_key`/`fallback_key`, derivada do payload da IA com
-    # corroboracao textual e catalogo por tras (app/ai/extract.py). A coluna
-    # `Listing.model_key` continua no esquema para nao gastar migracao com
-    # ela, mas ninguem mais a escreve nem a le.
-    # O detalhe e a requisicao CARA e nao se repete de graca: o payload cru fica
-    # guardado para reprocessar sem gastar o orcamento anti-ban de novo.
+    # Keep the raw payload so it can be reprocessed without another request.
     if detail.get("raw") is not None:
         listing.detail_raw = json.dumps(detail["raw"], ensure_ascii=False)
     listing.detail_fetched = True
@@ -513,13 +436,9 @@ def _aplica_detalhes(
     drop_threshold: float,
     works: list[PriceDropWork],
 ) -> int:
-    """Aplica os detalhes buscados e devolve quantas quedas eles revelaram.
+    """Apply fetched details; return how many price drops they revealed.
 
-    O detalhe traz o preco de dentro do anuncio, que as vezes ja caiu enquanto
-    a pagina da busca ainda mostra o antigo. Ate a T1.22 esse caminho so
-    gravava o `PricePoint` e calava: o re-detalhe semanal (`rebuscar`) so pega
-    anuncio ativo e, por definicao, ja com retrato, ou seja, exatamente quem
-    teria realertado de graca.
+    The detail price can be newer than the one on the search page.
     """
     quedas = 0
     for listing_id, det in fetched.items():
@@ -539,7 +458,7 @@ def _aplica_detalhes(
 
 
 def _detalhe_vencido(listing: Listing, agora: datetime) -> bool:
-    """O detalhe deste anuncio ativo ja passou da validade?"""
+    """True if this active listing's detail is older than REDETALHE_DIAS."""
     return (
         listing.status == "active"
         and not listing.discarded
@@ -560,13 +479,10 @@ def _fetch_detail_safe(client, listing_id: str) -> dict | None:
 def _busca_e_aplica_detalhes(
     sf, client, cfg: Config, ids: list[str], drop_threshold: float, heartbeat
 ) -> int:
-    """Um detalhe por vez, cada um na propria transacao.
+    """Fetch details one at a time, each in its own transaction.
 
-    A IA (outro laco) ve o detalhe assim que ele chega, e um bloqueio no meio
-    nao joga fora o que ja veio: WallapopBlocked sobe depois de gravado tudo
-    que chegou antes dele. Devolve quantas quedas de preco os detalhes
-    revelaram. Batida POR DETALHE: com a API lenta, 20 detalhes sozinhos
-    passam dos 600 s do watchdog.
+    The AI loop sees each detail as soon as it lands, and a block mid-batch
+    keeps what was already stored. Returns the price drops revealed.
     """
     quedas = 0
     for listing_id in ids:
@@ -583,14 +499,11 @@ def _busca_e_aplica_detalhes(
 
 
 def run_baseline(sf, client, search_id: int, cfg: Config, heartbeat=None) -> SweepResult:
-    """Varre o acervo em silencio e SO fecha quando chega ao fim de verdade.
+    """Silently sweep the existing catalog; mark it done only at the real end.
 
-    `baseline_done` incondicional era uma armadilha depois que o orcamento
-    passou a encolher `max_pages`: a baseline "terminava" com uma pagina, e a
-    varredura completa seguinte descobria o resto do acervo como anuncio
-    CRIADO, ou seja, enxurrada de alerta de anuncio velho. Truncada, ela guarda
-    o cursor (o mesmo campo da completa, que nao esta em uso enquanto a
-    baseline nao fechou) e retoma no proximo ciclo.
+    Marking it done early would make the next full sweep treat old listings as
+    new and flood alerts. A truncated baseline saves the cursor (the full-sweep
+    field, unused until the baseline finishes) and resumes next cycle.
     """
     agora = utcnow()
     with sf() as s:
@@ -623,15 +536,13 @@ def run_baseline(sf, client, search_id: int, cfg: Config, heartbeat=None) -> Swe
                 if processa_acervo:
                     if has_analysis(s, listing.id):
                         if vinculo_novo:
-                            # Acervo ja retratado por OUTRA busca: aplica o
-                            # proprio corte ao veredito existente em vez de
-                            # deixar o vinculo novo silencioso (mesmo padrao
-                            # de `run_incremental`/`run_full_sweep`).
+                            # Already analyzed via another search: apply
+                            # this search's threshold to that verdict.
                             vinculos_para_notificar.append(listing.id)
                     else:
                         enfileirar_analise(s, listing, trigger)
-            # Fim e a falta de `next_page`, e nao a pagina vazia: com
-            # `distance_in_km` a API devolve pagina vazia no meio.
+            # The end is a missing `next_page`, not an empty page: with
+            # `distance_in_km` the API returns empty pages mid-sweep.
             if not next_page:
                 result.completed = True
                 search.baseline_done = True
@@ -647,7 +558,7 @@ def run_baseline(sf, client, search_id: int, cfg: Config, heartbeat=None) -> Swe
 
 
 def _notifica_vinculos_existentes(sf, search_id: int, listing_ids: list[str]) -> None:
-    """Enfileira alertas do vinculo; a fila persistida completa o vendedor."""
+    """Queue alerts for new links; the persisted queue fills in the seller."""
     if not listing_ids:
         return
     for listing_id in dict.fromkeys(listing_ids):
@@ -655,12 +566,11 @@ def _notifica_vinculos_existentes(sf, search_id: int, listing_ids: list[str]) ->
 
 
 def run_incremental(sf, client, search_id: int, cfg: Config, heartbeat=None) -> list[str]:
-    """Le o topo do feed em TODA volta; a continuacao entra so quando sobra.
+    """Read the top of the feed every round, then drain pending pages if budget allows.
 
-    O topo e o alerta e nunca espera. Atras dele fica uma pilha de horizontes
-    (a pagina onde uma rajada de novidade ficou por ler, mais nova primeiro):
-    cada volta com folga de teto drena uma pagina do horizonte mais novo. A
-    rajada de agora nao descarta o horizonte de uma rajada anterior, empilha.
+    Behind the top is a stack of horizons (where a burst of new items was left
+    unread, newest first). Each round with spare pages drains one page of the
+    newest horizon; a new burst pushes onto the stack instead of replacing it.
     """
     agora = utcnow()
     with sf() as s:
@@ -690,29 +600,22 @@ def run_incremental(sf, client, search_id: int, cfg: Config, heartbeat=None) -> 
                     s, search, it, reavaliar=reavaliar_ids
                 )
                 if not criado:
-                    # A queda vista aqui vale tanto quanto a que a completa ve,
-                    # e chega antes: a incremental roda a cada ~30 min, a
-                    # completa uma vez ao dia, e o combo bump+rebaja (o padrao
-                    # mais comum do Wallapop) passa primeiro por este laco.
+                    # Most drops (bump + price cut) are seen here first.
                     queda_de_preco(s, cfg, listing, prev_price, drop_threshold, works)
                 if vinculo_novo:
-                    # Novo para esta busca, mesmo que o anuncio ja fosse
-                    # conhecido por outra: o streak recomeca aqui.
+                    # New for this search, even if known from another one.
                     known_streak = 0
                     novos_na_pagina += 1
                     new_ids.append(listing.id)
                     if criado:
-                        # A fila decide ANTES do detalhe: quem nasce fora do
-                        # escopo do perfil, ou com preco simbolico, nao gasta a
-                        # requisicao que e o recurso escasso.
+                        # Queue first so out-of-scope items skip the detail.
                         analysis = enfileirar_analise(s, listing, "new")
                         if details_left > 0 and vale_o_detalhe(s, listing, analysis):
                             details_left -= 1
                             to_fetch.append(listing.id)
                     else:
-                        # Anuncio ja analisado por outra busca: esta avalia o
-                        # proprio min_score sobre o veredito que ja existe. A
-                        # mensagem aguarda o vendedor na fila persistida.
+                        # Analyzed via another search: apply this one's
+                        # min_score to the existing verdict.
                         vinculos_para_notificar.append(listing.id)
                 elif not it["bumped"]:
                     known_streak += 1
@@ -723,8 +626,7 @@ def run_incremental(sf, client, search_id: int, cfg: Config, heartbeat=None) -> 
                     horizontes[0]["token"] = next_page
                 else:
                     horizontes.pop(0)
-            # Topo aberto so por destaques (bump) com horizonte pendente
-            # nao empilha: nao ha novidade nova atras dele para ler.
+            # A top page kept open only by bumps adds no new horizon.
             elif not topo_encerrado and next_page and (not horizontes or novos_na_pagina > 0):
                 horizontes.insert(0, {"token": next_page, "desde": utcnow().isoformat()})
             if len(horizontes) > MAX_HORIZONTES_INCREMENTAIS:
@@ -738,8 +640,8 @@ def run_incremental(sf, client, search_id: int, cfg: Config, heartbeat=None) -> 
             s.commit()
         del horizontes[MAX_HORIZONTES_INCREMENTAIS:]
         finish_price_drops(sf, cfg, works)
-        # Vinculos ANTES dos detalhes: um bloqueio no meio dos detalhes sobe
-        # como excecao, e o alerta de vinculo novo ja nao pode se perder.
+        # Links before details: a block during details raises and would
+        # otherwise lose these alerts.
         _notifica_vinculos_existentes(sf, search_id, vinculos_para_notificar)
         for listing_id in dict.fromkeys(reavaliar_ids):
             reavaliar_anuncio(sf, listing_id)
@@ -751,18 +653,14 @@ def run_incremental(sf, client, search_id: int, cfg: Config, heartbeat=None) -> 
     return new_ids
 
 
-# Quantas rajadas de novidade a incremental guarda para drenar depois. Alem
-# disso o mais velho sai: o que ele ainda esconde a varredura completa do dia
-# encontra.
+# Older horizons are dropped; the daily full sweep covers them.
 MAX_HORIZONTES_INCREMENTAIS = 3
 
 
 def _horizontes_incrementais(search: Search, agora: datetime) -> list[dict]:
-    """Pilha de horizontes pendentes (mais novo primeiro), tolerando lixo.
+    """Pending horizons, newest first. Tolerates garbage and the legacy format.
 
-    Formato novo: {"horizontes": [{"token", "desde"}, ...]}. Formato antigo
-    ({"token", "proxima_origem"}) vira um horizonte so. Token de paginacao
-    vence, entao horizonte com mais de VALIDADE_DO_CURSOR_H e descartado.
+    Horizons older than VALIDADE_DO_CURSOR_H are dropped (tokens expire).
     """
     if not search.incremental_sweep_cursor:
         return []
@@ -794,18 +692,11 @@ def _grava_horizontes_incrementais(search: Search, horizontes: list[dict]) -> No
 
 
 def _coberto_por_busca_ativa(session: Session, listing_id: str) -> bool:
-    """True enquanto alguma busca ativa ainda enxerga o anuncio.
+    """True while some active search still sees the listing.
 
-    O anuncio e global, entao so vira "gone" quando nenhuma busca ativa que o
-    vincula o enxerga na varredura completa dela: para cada uma, ou ela nunca
-    varreu tudo, ou viu o anuncio depois do inicio da ultima varredura
-    completa (numa varredura ou numa incremental posterior). Buscas pausadas e
-    arquivadas nao contam, elas nao varrem nada.
-
-    Varredura truncada NAO carimba last_full_sweep_at (T1.17): ela nao leu as
-    paginas do fim, entao nao pode provar cobertura do que estava la. Enquanto
-    ela nao termina, esta busca continua respondendo "ainda nao varri tudo" e
-    segura o `gone`, que e a resposta correta.
+    A listing becomes "gone" only when every active linked search has finished
+    a full sweep after last seeing it. A truncated sweep never stamps
+    `last_full_sweep_at`, so it keeps the listing alive.
     """
     linhas = session.execute(
         select(ListingSearch.last_seen_at, Search.last_full_sweep_at)
@@ -822,19 +713,12 @@ def _coberto_por_busca_ativa(session: Session, listing_id: str) -> bool:
 def _cursor_gravado(
     session: Session, search: Search, agora: datetime
 ) -> tuple[str | None, datetime, int]:
-    """Le a varredura pela metade desta busca: (token, inicio, paginas ja lidas).
+    """Read a half-done sweep: (token, start, pages read), or (None, now, 0).
 
-    Sem cursor valido devolve (None, agora, 0), que e "comeca do topo agora".
-    O `inicio` guardado e o que preserva a prova de cobertura entre as partes:
-    a parte final carimbaria a propria hora, e tudo que a parte anterior viu
-    ficaria com `last_seen_at` mais velho que o carimbo, ou seja, anuncio vivo
-    da primeira pagina morrendo por causa da retomada.
-
-    Descartar por IDADE avisa ops, e nao so o log: uma busca cuja volta completa
-    precisa de mais orcamento do que cabe em 24 h fica relendo a cabeca do
-    catalogo para sempre, sem nunca carimbar e sem nunca marcar `gone`,
-    consumindo teto a cada hora. E uma falha que se esconde bem, porque cada
-    ciclo isolado parece saudavel; sem aviso, ela dura meses.
+    The stored start keeps coverage valid across parts: stamping the resume
+    time would mark items seen in earlier parts as gone. Dropping an expired
+    cursor notifies ops, because a search that never finishes within 24 h
+    otherwise fails silently and never marks anything gone.
     """
     if not search.full_sweep_cursor:
         return None, agora, 0
@@ -879,10 +763,8 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config, heartbeat=None) -> S
         search = s.get(Search, search_id)
         params = _params_da_busca(search, incremental=False)
         drop_threshold = search.price_drop_pct
-        # O carimbo da varredura e a hora em que ela comecou: o vinculo visto
-        # durante a varredura fica com last_seen_at posterior a ele, e e essa
-        # ordem que prova que a busca ainda enxerga o anuncio. Numa retomada,
-        # esse carimbo e o da PRIMEIRA parte, e vem do cursor.
+        # The sweep is stamped with its start time (from the cursor on a
+        # resume); links seen during it get a later `last_seen_at`.
         next_page, inicio, lidas_antes = _cursor_gravado(s, search, agora)
         s.commit()
     result = SweepResult()
@@ -914,24 +796,18 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config, heartbeat=None) -> S
                         to_fetch.append(listing.id)
                     continue
                 if _detalhe_vencido(listing, agora):
-                    # Candidato a re-busca, mas na FILA DE TRAS: o anuncio novo
-                    # e o que pode virar alerta hoje, e o orcamento e dele
-                    # primeiro. So o que sobrar atualiza contadores e preco.
+                    # New listings get the detail budget first.
                     rebuscar.append(listing.id)
                 if vinculo_novo:
                     result.new += 1
                     vinculos_para_notificar.append(listing.id)
-                # Anuncio que JA tem retrato: a queda repontua sem nova
-                # extracao e realerta reutilizando a linha existente (T1.16). Sem retrato nenhum
-                # (ex: veio de baseline silencioso), cai no caminho de extracao.
                 result.drops += queda_de_preco(s, cfg, listing, prev_price, drop_threshold, works)
-            # O que sobrou do orcamento vai para os detalhes vencidos.
             for listing_id in rebuscar[: max(0, details_left)]:
                 details_left -= 1
                 to_fetch.append(listing_id)
             s.commit()
         result.drops += finish_price_drops(sf, cfg, works)
-        # Vinculos ANTES dos detalhes (ver run_incremental).
+        # Links before details (see run_incremental).
         _notifica_vinculos_existentes(sf, search_id, vinculos_para_notificar)
         for listing_id in dict.fromkeys(reavaliar_ids):
             reavaliar_anuncio(sf, listing_id)
@@ -939,13 +815,10 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config, heartbeat=None) -> S
             sf, client, cfg, to_fetch, drop_threshold, heartbeat
         )
         with sf() as s:
-            # Pagina vazia com `next_page` NAO e o fim (ver a baseline): fechar
-            # aqui marcaria como vendido o que esta nas paginas seguintes.
+            # An empty page with `next_page` is not the end (see baseline).
             if not next_page:
                 result.completed = True
-            # O cursor e gravado A CADA PAGINA: interrompida no meio (bloqueio,
-            # watchdog, restart), a proxima execucao retoma daqui em vez de
-            # gastar de novo as paginas que ja leu.
+            # Save the cursor every page so an interrupted sweep resumes here.
             search = s.get(Search, search_id)
             if result.completed:
                 search.full_sweep_cursor = None
@@ -958,12 +831,8 @@ def run_full_sweep(sf, client, search_id: int, cfg: Config, heartbeat=None) -> S
     with sf() as s:
         search = s.get(Search, search_id)
         if result.completed:
-            # DOIS carimbos, e eles medem coisas diferentes. O de COBERTURA e o
-            # inicio: e ele que prova que esta busca varreu tudo e nao encontrou
-            # o anuncio, e ele vai antes da conta do "gone". O de AGENDA e o
-            # fim: a volta retomada que atravessa a meia-noite terminaria
-            # carimbando "ontem" e sairia de novo no mesmo dia. Truncada nao
-            # carimba nenhum dos dois, porque nao leu o fim e nao prova nada.
+            # Two stamps: coverage uses the start (for "gone"); scheduling uses
+            # the end, so a sweep crossing midnight does not rerun the same day.
             search.last_full_sweep_at = inicio
             search.full_sweep_done_at = utcnow()
             vinculados = set(

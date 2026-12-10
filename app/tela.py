@@ -1,26 +1,18 @@
-"""O anuncio declara problema ou troca na TELA da frente?
+"""Detects a listing that declares a damaged or replaced front screen.
 
-Regra do dono (28/11/2026): tela trincada, com defeito ou ja substituida nao
-interessa, nem para avisar. Vidro traseiro quebrado ou trocado pode interessar,
-e quem nao menciona a tela passa. Arranhao e marca de uso tambem passam, e
-protetor de tela nao e tela.
-
-Le so o que o vendedor escreveu. A flag `pantalla_rota` do perfil nao serve
-aqui: ela assume o pior lado quando o texto diz "roto" sem dizer onde, e
-descartaria justamente a traseira quebrada.
-
-Modulo PURO: o portao depende dele.
+A cracked, faulty or replaced front screen never alerts. A broken back glass,
+scratches, wear and screen protectors pass. Reads only the seller's text: the
+profile's `pantalla_rota` flag assumes the worst side when the text says
+"roto" without saying where, and would drop a broken back.
 """
 
 from __future__ import annotations
 
 import re
 
-# Perfis cujo produto tem tela que o dono quer original.
 PERFIS_COM_TELA = frozenset({"iphone", "ipad", "watch", "macbook"})
 
-# Fim de frase. Virgula tambem separa: "pantalla perfecta, bateria cambiada".
-# Ponto e virgula entre digitos nao: "la camara del 0,5 tiene una manchita".
+# Commas split sentences too, except between digits ("camara del 0,5").
 _FRASES = re.compile(
     r"(?:(?<!\d)[.,]|[.,](?!\d)|[!?;()\n\r•|*])+"
     r"|\s[-–—]\s|✅|⚠️|📱|📌"
@@ -31,7 +23,7 @@ _TELA = (
     r"|de\s+delante))"
 )
 
-# Outra peca (ou o protetor) entre a tela e o problema: o problema e dela.
+# Another part between the screen and the problem owns the problem.
 _OUTRA_PECA = (
     r"traser|atr[áa]s|posterior|tapa|c[áa]mara|lente|bater[íi]a"
     r"|carcasa|chasis|marco|borde|protector|templado|l[áa]mina"
@@ -39,7 +31,6 @@ _OUTRA_PECA = (
     r"|trackpad|cargador|funda|\bpero\b|\baunque\b|\bsolo\b"
 )
 _VAO = rf"(?:(?!{_OUTRA_PECA})[^\n]){{0,45}}?"
-# "pantalla, bateria y tapa" chega aqui ja cortado na virgula; o "y" nao corta.
 _LISTA = (
     r"(?:\s+y\s+(?:la\s+)?(?:bater[íi]a|c[áa]mara|(?:tapa|parte)"
     r"(?:\s+trasera)?))*(?:\s+(?:delantera|frontal)\s+y\s+(?:la\s+)?"
@@ -63,7 +54,7 @@ _TROCA = (
     r"|no\s+(?:es\s+|son\s+)?(?:la\s+)?original)"
 )
 
-# Frase que fala de camera, capa ou caixa: o pixel/mancha e dela, nao da tela.
+# A sentence about the camera, case or box owns its pixel/stain.
 _OUTRA_COISA = (
     r"c[áa]mara|objetivo|lente|funda|caja|carcasa|traser|atr[áa]s"
     r"|foto|imagen|zoom|bolso|piel"
@@ -71,43 +62,33 @@ _OUTRA_COISA = (
 
 _ARTIGO = r"(?:\s+(?:la|una|de|el|del))*\s+"
 
-# Duas familias de regra (09/12/2026): DANO (rota, mancha, pixel...) nunca e
-# desculpado; TROCA (cambiada, nueva...) e desculpada quando foi feita na Apple.
+# Damage is never excused; a replacement is excused when Apple did it.
 _REGRAS_DANO = tuple(
     re.compile(p)
     for p in (
-        # "pantalla ... rota"
         rf"{_TELA}{_LISTA}{_VAO}{_DANO}",
-        # "grieta en la esquina de la pantalla"
+        # problem before screen: "grieta en la esquina de la pantalla"
         rf"(?:rot[oa]\b|rotura|grieta|fisura|\bgolpe|manch(?:a|ita)|\braj(?:a|ita)\b"
         rf"|\blunar(?:es|cito)?\b|l[íi]nea|franja"
         rf"|punt(?:o|ito)s?\s+(?:negr|oscur|muert|blanc)\w*|p[íi]xel(?:es)?\s+"
         rf"(?:muert|oscur|quemad|negr|blanc|verde|fij)\w*|da[ñn][oó]\b|da[ñn]ad[oa]\s+en)"
-        # "la raja no esta en la pantalla" diz o contrario
-        # "golpe ... por lo demas perfecto pantalla perfecta" (10/12/2026): o
-        # golpe nao tem lugar dito, e "perfecto" ja fechou a lista de defeitos
+        # "perfecto" / "por lo demas" closes the list of defects
         rf"(?:(?!{_OUTRA_PECA}|\sy\s|\bperfect[oa]|por\s+lo\s+dem[áa]s"
         rf"|\bno\s+(?:est[áa]\s+en|es\s+(?:en|de))\b)"
         rf"[^\n]){{0,60}}?{_TELA}",
-        # "un golpe ... las rayas se han extendido hacia arriba en la pantalla"
-        # (07/12/2026): raya que se espalha e trinca, nao arranhao
+        # a spreading "raya" is a crack, not a scratch
         rf"(?:ra[yl]+as?|grietas?|l[íi]neas?)\s+(?:que\s+)?se\s+(?:han|ha|van|est[áa]n)"
         rf"\s+(?:extendid|extendiendo|expandid|abriendo)(?:(?!{_OUTRA_PECA})[^\n]){{0,40}}?"
         rf"{_TELA}",
         r"(?:sin|no\s+tiene|no\s+funciona\s+el)\s+true\s*tone",
-        # "pequeno defecto en la pantalla" (06/12/2026): defeito sem nome, mas na
-        # tela. So na ordem defeito -> tela: "pantalla perfecta, el unico defecto
-        # es la bateria" fala de outra peca.
-        # "defectos esteticos" e "defectos de aranazos" sao marca de uso: passam.
+        # unnamed "defecto en la pantalla"; cosmetic defects pass
         rf"\bdefectos?\s+(?!(?:\w+\s+)?(?:est[ée]tic|de\s+(?:ara[ñn]|ray|ral|rasg|uso)))"
         rf"(?:\w+\s+){{0,2}}?(?:en|de)\s+(?:la\s+)?{_TELA}",
-        # "tiene un pequeno pixel al lado izquierdo", "zona de pixeles negros":
-        # pixel citado como achado e defeito de tela, mesmo sem a palavra tela
+        # a pixel mentioned as a finding is a screen defect even without "pantalla"
         rf"^(?!.*(?:{_OUTRA_COISA})).*?"
         r"\b(?:un|unos|algun[oa]?s?|peque[ñn][oa]s?|zona\s+de|varios|mancha\s+de)"
         r"\s+(?:peque[ñn][oa]s?\s+)?p[íi]xel(?:es)?\b",
-        # "en la esquina salen unos puntos blancos": idem, salvo se a frase diz
-        # de que outra peca e (camara, funda...)
+        # same for spots, unless the sentence names another part
         rf"^(?!.*(?:{_OUTRA_COISA})).*?"
         rf"(?:salen|sale|aparece[n]?|tiene|hay|con)\s+(?:un|unos|una|unas)\s+"
         rf"(?:peque[ñn][oa]s?\s+)?(?:punt(?:o|ito)s?\s+(?:negr|oscur|muert|blanc)"
@@ -119,20 +100,17 @@ _REGRAS_DANO = tuple(
 _REGRAS_TROCA = tuple(
     re.compile(p)
     for p in (
-        # "pantalla ... cambiada"; "cambiada la bateria" fala de outra peca
         rf"{_TELA}{_LISTA}{_VAO}{_TROCA}(?!\w*\s+(?:la|el)\s+(?:{_OUTRA_PECA}))",
-        # "cambio de pantalla", "le cambie la pantalla", "hay que cambiarle la..."
         rf"(?:(?:re)?cambio\s+de\s+|(?:cambi(?:ad[oa]|ar(?:le)?|[óée]|e)|sustituir"
         rf"|reemplazar|reparar){_ARTIGO}){_TELA}",
-        # "pantalla nueva" e peca trocada; "pantalla como nueva" e conservacao
+        # "pantalla nueva" is a replaced part; "como nueva" is condition
         rf"{_TELA}\s+(?:es\s+|est[áa]\s+)?(?:nueva|nuov[oa]|reci[ée]n\s+(?:puesta|"
         rf"cambiada))",
     )
 )
 
-# Troca feita pela propria Apple (loja, SAT oficial, AppleCare) e peca original:
-# nao cala. Qualquer sinal de peca nao original ou de troca ainda por fazer
-# anula a desculpa ("na duvida, nao calar" nao vale quando o texto ja confessa).
+# A replacement done by Apple is an original part. Any hint of a non-original
+# part or a pending repair cancels that excuse.
 _FEITO_NA_APPLE = re.compile(
     r"\b(?:en|por)\s+(?:la\s+|el\s+|una\s+)?(?:apple(?:\s*store)?\b"
     r"|sat\s+(?:oficial|de\s+apple|autorizado)"
@@ -145,7 +123,6 @@ _TROCA_SUSPEITA = re.compile(
     r"|para\s+cambiar|cambiarle|ha\s+de\s+cambiar"
 )
 
-# Protetor de tela sai do texto antes de procurar a tela.
 _PROTETOR = re.compile(
     rf"{_TELA}\s+protectora?\b|(?:protector(?:es)?|cristal(?:es)?\s+(?:templado|protector)|l[áa]mina"
     rf"|mica)(?:\s+(?:de|para))?(?:\s+(?:la|el))?\s*(?:{_TELA})?"
@@ -155,16 +132,15 @@ _CULPA_DO_PROTETOR = re.compile(
     r"(?:protector|cristal\s+(?:templado|protector|de\s+protecci[óo]n))"
     r"|\bburbuja"
 )
-# "pantalla, bateria y tapa": a virgula de lista nao separa frases.
-# Idem "pantalla, tapa y bateria cambiada" (anuncio real de 06/12/2026).
+# A list comma ("pantalla, bateria y tapa") does not split sentences.
 _VIRGULA_DE_LISTA = re.compile(
     rf"({_TELA}),(?=\s*(?:la\s+)?(?:bater[íi]a|c[áa]mara|tapa(?:\s+trasera)?"
     rf"|parte\s+trasera)\s+y\b)"
 )
 _TELA_TRASEIRA = re.compile(rf"{_TELA}\s+(?:traser[ao]|de\s+atr[áa]s)")
 
-# A negacao vale ate a palavra do problema; "no funciona debido a un golpe"
-# nega o funcionamento, nao o golpe.
+# A negation reaches only the next problem word: "no funciona debido a un
+# golpe" negates "funciona", not "golpe".
 _NEGACAO = re.compile(
     r"\b(?:sin|ni|no|nunca|tampoco|nada|ning[úu]n[ao]?|jam[áa]s|cero|sem|nem"
     r"|n[ãa]o)\b"
@@ -177,8 +153,7 @@ _ALVO = re.compile(
 
 
 def _negado(frase: str, achado: re.Match) -> bool:
-    """Ha uma negacao pouco antes da palavra do problema?"""
-    # o ultimo e o que esta mais perto do fim do trecho
+    """True if a negation shortly precedes the last problem word in the match."""
     alvo = next(reversed(list(_ALVO.finditer(frase, achado.start(), achado.end()))), None)
     if alvo is None:
         return False
@@ -186,10 +161,8 @@ def _negado(frase: str, achado: re.Match) -> bool:
     return bool(_NEGACAO.search(antes))
 
 
-# Tela apagada ou acesa e o MODO de ver o arranhao, nao defeito (10/12/2026):
-# "solo se ve con la pantalla en negro", "con la pantalla encendida no se ve".
-# So essas formas: "con la pantalla apagada se ven manchas" e defeito, e
-# "no se ve nada" ou "la imagen" tambem.
+# "se ve con la pantalla en negro" describes how to see a scratch, not a defect.
+# "con la pantalla apagada se ven manchas" is still a defect.
 _TELA_APAGADA = re.compile(
     rf"\bse\s+ve\s+(?:s[óo]lo\s+)?con\s+(?:la\s+|el\s+)?{_TELA}"
     r"\s+(?:encendida|apagada|en\s+negro)"
@@ -199,7 +172,7 @@ _TELA_APAGADA = re.compile(
 
 
 def _frases_limpas(texto: str | None):
-    """As frases de um texto, ja sem a tela traseira e sem o protetor."""
+    """Yield the sentences with back screen and protector mentions neutralized."""
     texto = _VIRGULA_DE_LISTA.sub(r"\1 y", (texto or "").lower())
     texto = _TELA_APAGADA.sub(" con luz ", texto)
     for frase in _FRASES.split(texto):
@@ -214,9 +187,9 @@ def _achou(regras, frase: str) -> bool:
 
 
 def problema_de_tela(*textos: str | None) -> str | None:
-    """O trecho que declara o problema, ou None."""
-    # Pre-passo: o titulo pode dizer "cambiada" e a descricao "en Apple"; uma
-    # troca limpa (na Apple, sem sinal de peca nao original) desculpa as demais.
+    """Return the sentence declaring the problem, or None."""
+    # The title may say "cambiada" and the description "en Apple": one clean
+    # Apple replacement excuses the others.
     apple_trocou = any(
         _achou(_REGRAS_TROCA, frase)
         and _FEITO_NA_APPLE.search(frase)

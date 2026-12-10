@@ -1,4 +1,4 @@
-"""Telegram: renderizacao dos alertas, fila persistida no banco, remetente e /status."""
+"""Telegram: alert rendering, the persisted send queue, the sender thread and /status."""
 
 from __future__ import annotations
 
@@ -36,27 +36,22 @@ log = logging.getLogger(__name__)
 
 API_BASE = "https://api.telegram.org/bot{token}/{method}"
 SEND_SPACING_S = 3.0
-# teto da espera pedida pelo Telegram, abaixo do limite do watchdog
+# cap on Telegram's retry_after, below the watchdog limit
 RETRY_AFTER_MAX_S = 300
 
-# Erros que são do TÓPICO, e não do chat. A distinção existe porque o RAIO da
-# consequência é outro: um fórum concentra num chat só o que antes eram N
-# grupos, então tratar tópico fechado como chat morto calaria TODAS as buscas
-# do grupo. Estes três são permanentes — o tópico não reabre sozinho.
+# Permanent topic errors. Kept apart from chat errors: in a forum, treating a
+# closed topic as a dead chat would mute every search in the group.
 FALHAS_DE_TOPICO = (
     "message thread not found",
     "topic_closed",
     "topic_deleted",
 )
 
-# Pedido que o Telegram recusa (400/403) e repetido igual, recusa igual: depois
-# desse numero de tentativas a linha desiste em vez de girar para sempre.
+# A rejected request (400/403) fails the same way on retry; give up after this.
 MAX_TENTATIVAS_RECUSADAS = 3
 _CODIGOS_DE_RECUSA = (400, 403)
 
-# Destino de chat removido ou inacessivel nao se recupera com espera. As frases
-# sao as respostas especificas do Bot API, mantidas separadas das falhas de
-# topico porque um topico fechado ainda merece o alarme proprio abaixo.
+# Bot API errors for a chat that will not come back.
 FALHAS_PERMANENTES_DE_CHAT = (
     "chat not found",
     "bot was blocked by the user",
@@ -72,7 +67,7 @@ FALHAS_PERMANENTES_DE_CHAT = (
 def _log_notification_transition(
     notification_id: int, status: str, seller_result: str | None, telegram_message_id: int | None
 ) -> None:
-    """Registra somente os identificadores operacionais de uma transicao."""
+    """Log a state transition with identifiers only (no message text)."""
     log.info(
         "notification transition notification_id=%s status=%s "
         "seller_result=%s telegram_message_id=%s",
@@ -109,20 +104,13 @@ def _api(http, token: str, method: str, payload: dict, *, strict=False) -> dict:
 
 
 def _topico_de_setting(session, chave: str) -> int | None:
-    """O tópico gravado nesta chave do painel, ou None se não houver/for lixo.
-
-    Guardado como texto (`settings.value` é texto e quem escreve é o painel) e
-    convertido aqui, uma vez só. Valor impossível vira None em vez de exceção:
-    o efeito é o alerta sair na raiz do grupo — visível e inofensivo — enquanto
-    levantar aqui derrubaria o enfileiramento da varredura inteira.
-    """
+    """Topic id stored under this settings key, or None (group root) if missing or invalid."""
     bruto = (get_setting(session, chave) or "").strip()
     try:
         valor = int(bruto)
     except ValueError:
         return None
-    # `> 0` e não `or None`: 0 é o pedido de raiz e negativo é lixo — os dois
-    # viram None, que é a raiz do grupo, visível e inofensiva.
+    # 0 means "group root" and negatives are garbage: both become None.
     return valor if valor > 0 else None
 
 
@@ -131,27 +119,17 @@ def _topico_global(session) -> int | None:
 
 
 def resolve_route(session, search: Search) -> tuple[str | None, int | None]:
-    """Destino desta busca: (chat_id, topic_id).
+    """Return (chat_id, topic_id) for this search.
 
-    O tópico é o único dos dois que NÃO herda o global de forma independente, e
-    a exceção é o ponto mais fácil de errar deste arquivo: um
-    `message_thread_id` só existe dentro do chat em que nasceu. Busca com chat
-    PRÓPRIO que herdasse o tópico global mandaria o id de um grupo para dentro
-    de outro, e o Telegram responde "message thread not found" — falha de
-    destino PERMANENTE, que cala aquela busca para sempre.
-
-    Por isso o tópico só cai para o global quando o CHAT também cai: os dois
-    andam juntos ou nenhum anda.
+    The topic falls back to the global one only when the chat does too: a
+    `message_thread_id` exists only inside its own chat, and sending it to
+    another chat fails permanently with "message thread not found".
     """
     if search.chat_id:
         return search.chat_id, search.telegram_topic_id or None
     chat = get_setting(session, "telegram_chat_id") or None
-    # `is None`, e não `or`: a coluna com 0 é o pedido EXPLÍCITO de falar na
-    # raiz, e `or` o trataria como ausente, herdando o tópico global — o
-    # oposto do que o dono pediu. `0` significa raiz em todo o resto do
-    # código (`_topico_de_setting`, `_com_topico`), e tem de significar aqui
-    # também. O `or None` no fim normaliza o 0 para o None que os
-    # chamadores esperam.
+    # `is None`, not `or`: 0 explicitly means the group root and must not
+    # inherit the global topic.
     topico = search.telegram_topic_id
     if topico is None:
         topico = _topico_global(session)
@@ -159,21 +137,10 @@ def resolve_route(session, search: Search) -> tuple[str | None, int | None]:
 
 
 def _com_topico(payload: dict, topico) -> dict:
-    """Acrescenta `message_thread_id` ao payload — e só quando há tópico.
+    """Return a new payload with `message_thread_id`, only when there is a topic.
 
-    A chave TEM que ficar AUSENTE na raiz do grupo: `message_thread_id: null`
-    não é o mesmo que não mandar nada, e num grupo comum (sem fórum) o Telegram
-    recusa a mensagem inteira.
-
-    A conversão para inteiro mora aqui, na única borda que fala com a API. O
-    valor chega de três origens com formatos diferentes — coluna Integer do
-    banco, texto de `settings` e texto de formulário — e centralizar impede que
-    o "42 " com espaço de um campo colado no painel vire destino inválido.
-    Lixo irrecuperável vira raiz do grupo, que é visível e inofensivo, em vez de
-    exceção no meio do laço de envio.
-
-    Devolve um dicionário NOVO: `_send` monta o payload do `sendPhoto` e o do
-    `sendMessage` a partir da mesma base, e mutar contaminaria o segundo.
+    The key must be absent for the group root: a null value makes a non-forum
+    group reject the whole message. Invalid values fall back to the root.
     """
     if topico in (None, ""):
         return payload
@@ -199,7 +166,7 @@ def send_test(token: str, chat_id: str, http=None) -> tuple[bool, str]:
 
 
 def defeitos_extraidos(analysis: Analysis) -> list:
-    """A lista `defects` do payload da extracao, ou vazia."""
+    """The `defects` list from the extraction payload, or []."""
     from app.ai.extract import payload
 
     defeitos = payload(analysis).get("defects") or []
@@ -215,19 +182,12 @@ def _emoji(score: int | None) -> str:
     return "ℹ️"
 
 
-# Desconto sobre a mediana a partir do qual o aviso pede cuidado. Nao cala:
-# so avisa. Caso real (01/12/2026): iPhone 15 Pro Max "como nuevo" a 50% da
-# mediana, que horas depois virou "para piezas" no titulo.
+# Discount below the median that adds a warning line (it never mutes).
 DESCONTO_SUSPEITO = 0.40
 
 
 def linha_da_traseira(search: Search, listing: Listing, analysis: Analysis) -> str | None:
-    """iPhone com a traseira trincada: o teto que vale para ele.
-
-    Substitui o "Pedir X EUR para chegar ao teto" (06/12/2026): o dono achou
-    a conta dispensavel. O que muda a decisao e saber que, com o defeito, ele
-    paga menos.
-    """
+    """For an iPhone with cracked back glass, the lower price cap that applies."""
     if search.teto_eur is None or not traseira_trincada(search, listing, analysis):
         return None
     teto, _margem = teto_e_margem(search, listing, analysis)
@@ -235,7 +195,7 @@ def linha_da_traseira(search: Search, listing: Listing, analysis: Analysis) -> s
 
 
 def _linha_da_ficha(analysis: Analysis) -> str | None:
-    """Armazenamento e bateria, quando o vendedor disse (aparelhos)."""
+    """Storage and battery health, when the seller stated them."""
     from app.ai.extract import payload
 
     dados = payload(analysis)
@@ -252,10 +212,10 @@ def _linha_da_ficha(analysis: Analysis) -> str | None:
 def linha_do_vendedor(
     seller: Seller | None, agora: datetime | None = None, quando: datetime | None = None
 ) -> str:
-    """A linha do vendedor; nunca omite que a consulta ficou inconclusiva.
+    """Seller line; always says when the lookup was inconclusive.
 
-    `quando` e o dia do anuncio, em que o veredito e medido (o mesmo da porta
-    do funil); `agora` so serve para escrever "ha N dias" para quem le.
+    The verdict is measured at `quando` (the listing date); `agora` is only
+    used for the "N days ago" text.
     """
     agora = agora or utcnow()
     veredito, _motivo = avalia_vendedor(seller, quando or agora)
@@ -276,7 +236,6 @@ def linha_do_vendedor(
         dias = max(0, int(idade))
         ha_quanto = "hoje" if dias == 0 else f"ha {dias} dia{'s' if dias > 1 else ''}"
         partes.append(f"conta criada {ha_quanto} ({seller.registrado_em:%d/%m/%Y})")
-        # abaixo de 7 dias a conta e suspeita mesmo com vendas
         if seller.vendas == 0:
             partes.append("nenhuma venda")
         elif seller.vendas is not None:
@@ -292,7 +251,7 @@ def linha_do_vendedor(
 
 
 def _linhas_das_regras(score: int | None, regras: Avaliacao) -> list[str]:
-    """Como a nota da busca foi montada, mais km rodados e distancia."""
+    """How the search's score was built, plus mileage and distance."""
     partes = ", ".join(f"{rotulo} {pontos:+d}" for rotulo, pontos in regras.itens)
     ajuste = f"suas regras {regras.ajuste:+d}"
     conta = ajuste if score is None else f"preço {score} · {ajuste}"
@@ -307,8 +266,7 @@ def _linhas_das_regras(score: int | None, regras: Avaliacao) -> list[str]:
     return linhas
 
 
-# Estado lido pela IA, em portugues. `unknown` e vazio nao aparecem: nao dizem
-# nada a quem le. `pecas` e `defeito_grave` nem chegam a avisar.
+# Condition labels; unknown is omitted, and parts/severe defects never alert.
 ESTADOS = {
     "novo": "novo",
     "excelente": "como novo",
@@ -317,14 +275,12 @@ ESTADOS = {
     "defeito_leve": "defeito leve",
 }
 
-# Ate quanto o anuncio e "da regiao": da para ver pessoalmente (07/12/2026,
-# o dono mora longe da capital; fora disso todo aviso tem envio, e a distancia nao
-# muda a decisao).
+# Close enough to see in person; beyond this, distance is not shown.
 RAIO_PESSOAL_KM = 50
 
 
 def _linha_do_modelo(listing: Listing, analysis: Analysis) -> str | None:
-    """Modelo lido, estado, armazenamento e bateria numa linha so."""
+    """Model, condition, storage and battery on one line."""
     from app.products import get_profile
 
     partes = []
@@ -333,7 +289,7 @@ def _linha_do_modelo(listing: Listing, analysis: Analysis) -> str | None:
     ) or analysis.variant_key
     if chave:
         rotulo = get_profile(analysis.profile_key).label(chave)
-        # O titulo ja dizendo o modelo inteiro, repetir e ruido.
+        # Skip the model when the title already says it.
         if rotulo and rotulo.lower() not in (listing.title or "").lower():
             partes.append(html.escape(rotulo))
     estado = ESTADOS.get(analysis.condition or "")
@@ -346,7 +302,7 @@ def _linha_do_modelo(listing: Listing, analysis: Analysis) -> str | None:
 
 
 def _linha_de_mercado(listing: Listing, analysis: Analysis) -> str:
-    """Preco e a regua que o decidiu (a mesma mediana da nota)."""
+    """Price and the median it was scored against."""
     linha = f"<b>{listing.price:.0f}€</b>"
     if analysis.ref_price is None or analysis.discount_pct is None:
         return linha
@@ -366,19 +322,15 @@ def render_alert(
     seller_error_kind: str | None = None,
     origem: tuple[float, float] | None = None,
 ) -> str:
-    """O aviso enxuto (07/12/2026): so o que muda a decisao de comprar.
+    """Render the alert with only what affects the buying decision.
 
-    Saiu o que todo aviso repetia ou nao dizia nada: envio, cidade, views,
-    favs, "cabe no teto", estado desconhecido e o vendedor quando esta ok.
-    Distancia so aparece quando da para ir ver pessoalmente; o vendedor, so
-    quando e suspeito.
+    Distance appears only within RAIO_PESSOAL_KM, the seller only when suspicious.
     """
     title = html.escape(listing.title)
     regras = avaliar(search, listing, analysis)
     nota = analysis.score if regras is None else regras.nota(analysis.score)
     lines = []
     if realert:
-        # So quem JA recebeu o anuncio ve este cabecalho (T1.16).
         lines.append("🔻 PRECO CAIU")
     placar = "sem nota" if nota is None else f"{nota}/100"
     lines.append(
@@ -413,7 +365,7 @@ def render_alert(
 
 
 def origem_do_dono(session) -> tuple[float, float] | None:
-    """O centro regional salvo no painel, ou None: sem ele nao ha distancia."""
+    """The home location saved in the panel, or None."""
     try:
         return (
             float(get_setting(session, "center_lat")),
@@ -434,19 +386,17 @@ def _distancia_do_anuncio(listing: Listing, origem: tuple[float, float] | None) 
     return round(distancia_km(origem, ponto))
 
 
-# Estados em que a linha da irma ja avisou, ou ainda vai avisar. `failed` e
-# `filtered` nao chegaram ao dono e por isso nao seguram ninguem.
+# States where a sibling's alert was or will be delivered.
 _AVISO_VIVO = ("waiting_seller", "pending", "sending", "sent", "delivery_unknown")
 
 
 def _irma_ja_avisou(
     session, listing: Listing, search: Search, propria: Notification | None
 ) -> bool:
-    """Outra busca da mesma familia (origem e locais) e dona deste anuncio?
+    """True if another search in the same family owns this listing's alerts.
 
-    Dona e quem avisou por ULTIMO: ela segue realertando a queda de preco e as
-    irmas calam. Dona pausada ou arquivada nao realerta mais, entao a irma
-    assume quando a queda desde aquele aviso chega a `price_drop_pct`.
+    The owner is the search that alerted last. If it is paused or archived, a
+    sibling takes over once the drop since that alert reaches `price_drop_pct`.
     """
     familia = search.origem_id or search.id
     linhas = session.execute(
@@ -498,16 +448,13 @@ def enqueue_alert(
     search: Search,
     realert: bool = False,
 ) -> None:
-    """Enfileira o alerta, reutilizando a linha do par (anuncio, busca) se ela
-    ja existir (T1.16): o indice unico da migracao 007 exige que toda escrita
-    aqui seja um upsert, nunca um insert cego, ou a segunda notificacao do
-    mesmo par (reabertura, realerta) quebraria a trava de unicidade.
+    """Queue an alert, upserting the single row per (listing, search) pair.
+
+    This is the one entry point for every alert.
     """
     chat_id, topic_id = resolve_route(session, search)
     if not chat_id:
-        # Linha sem destino não tem como ser entregue: ela só entupiria a fila
-        # e queimaria as tentativas por anúncio. Quando o chat for
-        # configurado no painel, o próximo gatilho deste par enfileira normal.
+        # Undeliverable; the next trigger queues it once a chat is configured.
         log.info("Sem chat de destino p/ busca %s — alerta nao enfileirado", search.id)
         return
     prev = _previous_price(session, listing.id) if reason == "price_drop" else None
@@ -527,8 +474,7 @@ def enqueue_alert(
         if fresco and vendedor.situacao == "sumiu"
         else None
     )
-    # Os `return` antecipados (irma ja avisou) vem ANTES da reserva abaixo:
-    # depois dela, sair cedo deixaria a linha provisoria do par gravada.
+    # Early returns must happen before the row reservation below.
     existing = (
         session.execute(
             select(Notification).where(
@@ -538,18 +484,13 @@ def enqueue_alert(
         .scalars()
         .first()
     )
-    # Aqui, e nao nos quatro chamadores: e o ponto unico por onde todo alerta
-    # passa.
     if _irma_ja_avisou(session, listing, search, existing):
         return
     if existing is not None and existing.status == "sent" and not realert:
-        # Ja avisado: so a queda de preco real (`realert=True`, com o cabecalho
-        # de queda) volta a falar. Repontuacao, novo retrato ou reserva que
-        # caiu nao reenviam como "novo" (09/12/2026).
+        # Already sent: only a real price drop (`realert`) speaks again.
         return
     if erro_vendedor == "not_found" and existing is None:
-        # Conta apagada (07/12/2026): o anuncio morreu junto ou e golpe que o
-        # Wallapop ja derrubou. Nao avisa.
+        # Deleted account: the listing is dead or a removed scam.
         log.info("Vendedor sumiu; alerta de %s nao enfileirado", listing.id)
         registrar_silencio(session, listing, search, analysis, MOTIVO_CONTA_APAGADA)
         return
@@ -564,14 +505,10 @@ def enqueue_alert(
         seller_error_kind=erro_vendedor,
         origem=origem_do_dono(session),
     )
-    # Reserva a linha do par ANTES de decidir (onda 9). Com a IA e a varredura
-    # em threads separadas, as duas podem enfileirar o mesmo par juntas: ler
-    # primeiro deixava as duas verem "nao existe", e o INSERT da segunda
-    # estourava o indice unico e levava no rollback o resto do lote dela. O
-    # `INSERT ... ON CONFLICT DO NOTHING` espera a trava de escrita do SQLite;
-    # quando ela chega, a linha da outra ja esta gravada e a releitura abaixo
-    # a encontra. O status provisorio nunca e visto: daqui ate o fim da funcao
-    # nao ha `return` com a linha reservada, e ela sai preenchida.
+    # Reserve the row first: the AI loop and the sweep run in separate threads
+    # and may queue the same pair at once. ON CONFLICT DO NOTHING waits for
+    # SQLite's write lock, and the re-read below then finds the other row. The
+    # provisional status is never visible: no return happens before it is filled.
     session.flush()
     reservada = (
         session.execute(
@@ -598,13 +535,12 @@ def enqueue_alert(
         .first()
     )
     if not reservada and existing.status in ("waiting_seller", "sending", "delivery_unknown"):
-        # Repontuar o mesmo anuncio nao pode reiniciar seu prazo de espera.
-        # Uma entrega reservada ou ambigua tambem nunca volta para a fila aqui.
+        # A rescore must not reset the seller wait or requeue an in-flight or
+        # ambiguous delivery.
         return
     existing.chat_id = chat_id
     existing.topic_id = topic_id
     existing.reason = reason
-    # Motivo do portao agora; o comentario e a foto do alerta anterior ficam.
     existing.motivo = explica_alvo(search, listing, analysis)[1]
     existing.text = text
     existing.photo_url = listing.image_url
@@ -624,15 +560,11 @@ def enqueue_alert(
 
 
 def notify_ops(session, text: str, rotina: bool = False) -> bool:
-    """Enfileira notificacao para o grupo de ops. O texto armazenado eh
-    html-escapado aqui, e a pagina Sistema depende disso (renderiza com | safe).
+    """Queue a message for the ops chat. The text is HTML-escaped here; the
+    System page relies on that (it renders with `| safe`).
 
-    `rotina=True` manda para o tópico de ROTINA, e não para o de alarmes.
-    O critério: alarme é o que está quebrado AGORA — e a mensagem que declara
-    o fim disso, porque o par que abre e o que fecha tem de ficar junto, ou o
-    leitor vê o problema e nunca a solução. Rotina é o bot trabalhando com
-    nada quebrado. Rotina diária num canal de alarme é exatamente como o
-    alarme deixa de ser lido.
+    Alarms (something broken now, and the message saying it recovered) go to
+    the alarm topic; `rotina=True` sends routine messages to their own topic.
     """
     chat = get_setting(session, "error_chat_id")
     if not chat:
@@ -661,8 +593,6 @@ def build_status_text(session, quotas: list[dict]) -> str:
     lines.append(f"Fila de IA: {backlog} pendentes")
     for quota in quotas:
         lines.append(f"- {quota['model']}: {quota['used']}/{quota['rpd']} hoje")
-    # Resumo curto do silencio contavel (T1.19, ADR 0024/0029): as mesmas
-    # fontes da aba /status, so que em duas linhas em vez de tabelas.
     freio = limites.estado_freio(session)
     freio_txt = f"Autofreio: {freio['fator']}%"
     if freio["critico"]:
@@ -713,7 +643,7 @@ class TelegramSender(threading.Thread):
         self._sleep = sleep
         self._confirmed_http: dict[int, int | None] = {}
         self.stop_event = stop_event or threading.Event()
-        self.last_beat_at = None  # lido pelo Watchdog
+        self.last_beat_at = None  # read by the Watchdog
 
     def _bater(self) -> None:
         self.last_beat_at = utcnow()
@@ -736,7 +666,7 @@ class TelegramSender(threading.Thread):
 
     def step(self) -> int:
         self._bater()
-        # Uma resposta positiva nunca volta ao HTTP: repete somente o commit.
+        # A confirmed send is never resent; only its commit is retried.
         for notification_id, message_id in list(self._confirmed_http.items()):
             self._persist_sent(notification_id, message_id)
         with self._sf() as s:
@@ -747,8 +677,7 @@ class TelegramSender(threading.Thread):
                 s.execute(
                     select(Notification.id)
                     .where(Notification.status == "pending")
-                    # Quem ja falhou vai para o fim: linha envenenada nao segura o
-                    # alerta novo.
+                    # Failed rows go last so a poisoned row cannot block new alerts.
                     .order_by(
                         Notification.attempts,
                         Notification.score.desc().nullslast(),
@@ -768,7 +697,7 @@ class TelegramSender(threading.Thread):
             try:
                 data = self._send(token, notification)
             except (httpx.ConnectError, httpx.PoolTimeout) as exc:
-                # A conexao nao chegou a enviar uma requisicao.
+                # The request was never sent.
                 self._persist_transport_failure(notification_id, "pending", exc)
             except (httpx.TransportError, ValueError) as exc:
                 self._persist_transport_failure(notification_id, "delivery_unknown", exc)
@@ -797,12 +726,9 @@ class TelegramSender(threading.Thread):
                                 data.get("error_code") in _CODIGOS_DE_RECUSA
                                 and row.attempts >= MAX_TENTATIVAS_RECUSADAS
                             ):
-                                # Pedido que o Telegram recusa (400/403): esperar
-                                # nao conserta. Sem teto a linha voltava a cada
-                                # volta e, com score alto, segurava o alerta novo.
                                 row.status = "failed"
                                 if row.reason != "ops":
-                                    # Linha de ops sem aviso, para nao fazer laco.
+                                    # No ops alert for an ops row, to avoid a loop.
                                     notify_ops(
                                         s,
                                         f"Telegram recusou "
@@ -820,9 +746,7 @@ class TelegramSender(threading.Thread):
                         s.commit()
                         _log_notification_transition(*transition)
                     if retry_after:
-                        # Com teto: um pedido de espera maior que o limite
-                        # do watchdog derrubaria o processo, que voltaria,
-                        # levaria outro 429 e cairia de novo.
+                        # Capped so a long retry_after cannot trip the watchdog.
                         self._sleep(min(float(retry_after), RETRY_AFTER_MAX_S))
                         self._bater()
                         return sent
@@ -907,21 +831,14 @@ class TelegramSender(threading.Thread):
         )
 
     def _alarme_de_topico(self, session, notification: Notification) -> None:
-        """Avisa ops que um tópico ficou mudo — uma vez por dia, por destino.
+        """Tell ops a topic stopped accepting messages, once a day per (chat, topic).
 
-        A chave inclui o TÓPICO, e não só o chat: com fórum, dois tópicos do
-        mesmo chat são destinos diferentes, e uma chave por chat calaria o
-        aviso do segundo. Mesmo padrão do `_alert_once` do worker.
-
-        O chat NÃO é adiado nem marcado: as outras buscas do mesmo fórum
-        seguem enviando. É a diferença entre um tópico fechado e um bot
-        expulso do grupo.
+        The chat itself is not marked: other searches in the same forum keep sending.
         """
         chat_ops = get_setting(session, "error_chat_id")
         topico_ops = _topico_de_setting(session, "error_topic_id")
         if str(notification.chat_id) == str(chat_ops) and notification.topic_id == topico_ops:
-            # O alarme não cabe dentro do que quebrou: enfileirá-lo aqui só
-            # produziria outra linha falhada. Log é o que sobra.
+            # The alarm topic itself is broken; logging is all that is left.
             log.error(
                 "O proprio topico de alarmes (%s/%s) nao aceita mensagem", chat_ops, topico_ops
             )
@@ -979,10 +896,7 @@ class CommandPoller(threading.Thread):
                 message = update.get("message") or {}
                 text = (message.get("text") or "").strip()
                 chat_id = str((message.get("chat") or {}).get("id") or "")
-                # Responde DENTRO do tópico em que o comando foi digitado: no
-                # fórum, mandar a resposta para a raiz do grupo é entregá-la
-                # noutro lugar do que o de quem perguntou. Comando no tópico
-                # General chega sem `message_thread_id`, e aí a raiz é o certo.
+                # Reply in the topic where the command was typed (none for General).
                 topic_id = message.get("message_thread_id")
                 if text.startswith("/status") and chat_id:
                     s.add(

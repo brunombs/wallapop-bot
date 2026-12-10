@@ -1,4 +1,4 @@
-"""Agendador central. Uma thread, ciclos curtos, nenhuma excecao mata o loop."""
+"""Main scheduler: the Wallapop loop, the AI loop and the watchdog. No exception kills a loop."""
 
 from __future__ import annotations
 
@@ -42,29 +42,24 @@ from app.wallapop.client import WallapopBlocked, WallapopError, WallapopSchemaEr
 
 log = logging.getLogger(__name__)
 
-# Uma busca recebe uma pagina por vez. O cursor persistido guarda o restante
-# para o proximo ciclo, permitindo que todas as buscas tenham a sua vez antes
-# de uma consulta larga continuar descendo no catalogo.
+# One page per search per turn; the stored cursor keeps the rest, so every
+# search gets a turn before a broad one goes deeper.
 PAGINAS_POR_TURNO = 1
-# Incremental: o topo (o alerta) mais uma pagina de continuacao, se sobrar teto
-# alem da reserva. A continuacao so disputa a sobra; o topo sai sempre.
+# Incremental: the top page always, plus one continuation page if budget allows.
 PAGINAS_POR_TURNO_INCREMENTAL = 2
 
-# Etapa do ciclo que passa disto vai para o log (INFO). A partir da metade do
-# limite do watchdog vira WARNING: e o aviso antes de ele matar o processo.
-# Conta so o TRABALHO: a pausa anti-ban da fila (2-4 s por requisicao) e o
-# ritmo combinado, nao lentidao, e sozinha levava as varreduras a 30-50 s.
+# Slow-step logging thresholds (INFO, then WARNING at half the watchdog limit).
+# Only work time counts; the anti-ban queue pauses are subtracted.
 ETAPA_LENTA_S = 30.0
 ETAPA_MUITO_LENTA_S = 300.0
 
 
 def incremental_due(search: Search, now: datetime) -> bool:
-    """A busca esta vencida? Com ruido de +-20% por busca e por ciclo.
+    """True if the search is due, with +-20% jitter.
 
-    Sem o ruido, buscas com o mesmo intervalo vencem no mesmo segundo para
-    sempre e o bot bate em rajada, que e o padrao mais facil de reconhecer do
-    lado de la. O ruido e DETERMINISTICO (semente por busca, dia e hora), entao
-    ele desalinha sem tornar o agendamento imprevisivel para quem depura.
+    Without jitter, searches with the same interval would fire together in
+    bursts, an easy pattern to detect. The jitter is deterministic (seeded by
+    search, day and hour) so scheduling stays debuggable.
     """
     if not search.baseline_done:
         return False
@@ -76,24 +71,18 @@ def incremental_due(search: Search, now: datetime) -> bool:
     )
 
 
-# Hora (Madri) a partir da qual sai o backup do dia: de madrugada, antes da
-# faxina e fora do pico das varreduras completas.
+# Madrid hour after which the daily backup runs.
 BACKUP_HORA = 4
-# As completas se espalham por esta janela, em horas, ate `full_sweep_hour`.
+# Full sweeps are spread over this many hours ending at `full_sweep_hour`.
 HORAS_DE_ESCALONAMENTO = 6
 
 
 def full_sweep_due(search: Search, madrid_now: datetime, hour: int) -> bool:
-    """Uma volta completa por dia, contada pelo FIM da anterior.
+    """One full sweep per day, counted from when the previous one finished.
 
-    Pelo fim, e nao pelo inicio (`last_full_sweep_at`, que e prova de cobertura
-    e nao agenda): com a retomada parcial, uma varredura comeca as 23h40 e
-    termina as 00h20, e agendar pelo inicio daria a volta por vencida no mesmo
-    dia em que ela acabou de terminar.
-
-    `hour` e a ULTIMA hora de inicio: cada busca sai entre `hour - 5` e `hour`,
-    conforme o id, para as completas nao vencerem todas juntas. Para tras (e
-    nao para a frente) porque assim `hour=0` segue valendo para todas.
+    Using the start would make a sweep that crosses midnight due again the
+    same day. `hour` is the latest start hour: each search starts between
+    `hour - 5` and `hour` depending on its id, so `hour=0` still works.
     """
     hora = max(0, hour - (search.id or 0) % HORAS_DE_ESCALONAMENTO)
     if not search.baseline_done or madrid_now.hour < hora:
@@ -121,8 +110,7 @@ def run_backup(db_path: str, backup_dir: str, keep: int = 7) -> Path:
         if result != ("ok",):
             raise RuntimeError(f"Backup SQLite invalido: {temporary}")
 
-        # O temporario fica no mesmo diretorio para a troca ser atomica no
-        # mesmo filesystem. Ate este ponto, o backup anterior segue intacto.
+        # Same directory, so the replace is atomic.
         os.replace(temporary, dest)
 
         backups = sorted(directory.glob("wallapop-*.db"))
@@ -135,19 +123,12 @@ def run_backup(db_path: str, backup_dir: str, keep: int = 7) -> Path:
 
 
 class _ClienteContado:
-    """O cliente do ciclo, com o medidor do orcamento em volta.
+    """Wraps the Wallapop client to meter the cycle's budget.
 
-    Duas contas saem daqui, e as duas sao GLOBAIS (do ciclo, nao da busca): o
-    que ja se gastou do teto anti-ban e quantos itens a API devolveu. Medir no
-    limite do cliente e o que faz a segunda conta significar "o feed", e nao "o
-    que era novo": um feed que emudece devolve zero itens, inclusive conhecidos,
-    enquanto uma varredura sem novidade devolve os de sempre.
-
-    O debito e por REQUISICAO, gravado antes de a requisicao sair. Fechar a
-    conta so no fim do ciclo perdia tudo quando o watchdog derrubava o processo
-    (`os._exit(1)`), e um processo em ciclo de morte voltaria a cada restart
-    lendo gasto zerado e regastando o teto inteiro: o freio ficaria MENOS
-    conservador exatamente na hora em que ele precisa apertar.
+    Counts are per cycle, not per search: requests spent and items returned
+    (zero items, even known ones, means the feed went silent). Each request is
+    debited in the database before it is sent, so a watchdog kill cannot reset
+    the spend and let a crash-looping process exceed the cap.
     """
 
     def __init__(self, alvo, sf):
@@ -168,12 +149,10 @@ class _ClienteContado:
         chave = (tuple(sorted(params.items())), next_page)
         if chave in self._paginas_do_ciclo:
             items, token = self._paginas_do_ciclo[chave]
-            # `itens` mede o que cada busca enxergou, inclusive quando a leitura
-            # veio da coleta compartilhada. `paginas` mede chamadas externas.
+            # `itens` counts cached reads too; `paginas` counts real requests.
             self.itens += len(items)
             return items, token
-        # Conta ANTES de chamar: a requisicao que levantou excecao bateu no
-        # Wallapop do mesmo jeito e gasta o teto igual.
+        # Debit first: a request that raises still hit Wallapop.
         self.paginas += 1
         self._debita(paginas=1)
         items, token = self._alvo.search_page(params, next_page)
@@ -186,10 +165,9 @@ class _ClienteContado:
         self._debita(detalhes=1)
         return self._alvo.item_detail(item_id)
 
-    # As duas consultas de vendedor debitam o BALDE PROPRIO (`vendedores`), e
-    # nao o do detalhe: ver a razao escrita em `limites.resta_vendedores`.
+    # Seller lookups use their own bucket (see `limites.resta_vendedores`).
     def _debita_vendedor_se_couber(self) -> bool:
-        """Reserva uma chamada sem deixar perfil + stats ultrapassar o teto."""
+        """Reserve one seller call if the quota allows it."""
         with self._sf() as s:
             if limites.resta_vendedores(s) <= 0:
                 return False
@@ -210,24 +188,20 @@ class _ClienteContado:
 
 
 def _pool_padrao(cfg: Config, sf):
-    """Fabrica do pool de IA (import tardio para nao circular com providers)."""
+    """Build the AI provider pool (late import avoids a circular import)."""
     from app.ai.providers import ProviderPool
 
     return ProviderPool(cfg, sf)
 
 
 class Worker(threading.Thread):
-    """O laco do Wallapop: varreduras, vendedores, avisos e manutencao.
+    """The Wallapop loop: sweeps, sellers, ops alerts and maintenance.
 
-    Com `ia_separada=True` (producao, onda 9) a fila de IA e a repontuacao
-    saem daqui e vao para `LacoIA`, numa thread propria: uma chamada de IA
-    presa (Gemini com 503, ate 90 s por modelo) deixava TODAS as varreduras
-    paradas, e uma varredura longa deixava a fila de IA parada. Todo o trafego
-    com o Wallapop continua nesta thread, entao o teto anti-ban, o freio e o
-    `RequestGate` seguem com um dono so.
-
-    `loop_once()` continua sendo a volta inteira, IA incluida: e o que os
-    testes e os scripts chamam.
+    With `ia_separada=True` the AI queue runs in `LacoIA` instead, so a stuck
+    LLM call cannot stall sweeps and vice versa. All Wallapop traffic stays in
+    this thread, so the anti-ban cap, the brake and the `RequestGate` have a
+    single owner. `loop_once()` is still the full round, AI included (used by
+    tests and scripts).
     """
 
     def __init__(
@@ -244,43 +218,33 @@ class Worker(threading.Thread):
     ):
         super().__init__(daemon=True, name="worker")
         self.ia_separada = ia_separada
-        # A varredura avisa o laco de IA que pode haver analise nova, em vez
-        # de ele descobrir so na proxima espera de 5 s.
+        # Set by the sweep to wake the AI loop early.
         self.acordar_ia = threading.Event()
-        # Marcado depois da primeira leitura da config do banco. O laco de IA
-        # espera por ele: sem isto, a primeira volta dele usaria a config do
-        # `.env`, e em producao quem vale e o banco (lote, teto, cortes).
+        # Set after the first DB config read; the AI loop waits for it because
+        # in production the DB config overrides the environment.
         self.config_pronta = threading.Event()
         self._sf = sf
         self._cfg = cfg
-        # o que vale no ciclo: o `.env` com o que o painel gravou por cima.
-        # Comeca igual ao `cfg` e e recalculado no inicio de cada loop.
+        # Environment config overlaid with DB settings, refreshed every loop.
         self.cfg_efetiva = cfg
         self._client = client
         self._pool = pool
-        # trocado pela thread do worker e lido pelas rotas e pelo poller do
-        # Telegram, entao a troca passa por lock (uma atribuicao so, sem
-        # janela em que alguem leia um pool pela metade)
+        # Swapped by this thread, read by the web routes and the Telegram poller.
         self._pool_lock = threading.Lock()
         self._pool_factory = pool_factory or _pool_padrao
-        # assinatura do `Config` com que o pool que chegou foi montado: evita
-        # reconstruir a toa e ainda pega, ja no primeiro ciclo, uma chave que
-        # so existe no banco
+        # Signature of the config the pool was built with; rebuild only on change.
         self._assinatura = assinatura_de_config(getattr(pool, "cfg", cfg))
         self._clock = clock
         self._http_fotos = None
-        # A fila unica do processo, so para descontar as pausas dela do log de
-        # etapa lenta. Sem ela (testes, scripts) nada e descontado.
+        # Only used to subtract queue pauses from slow-step timings.
         self._gate = gate
         self.stop_event = stop_event or threading.Event()
-        # Desde quando TODAS as buscas ativas estao bloqueadas (relogio
-        # monotonico). O bloqueio de uma busca so e rotina; o de todas e o sinal
-        # de que quem esta barrado e o IP, e so esse acorda o dono.
+        # Monotonic time since all active searches became blocked. One blocked
+        # search is routine; all of them means the IP is blocked.
         self._bloqueio_geral_desde: float | None = None
         self._bloqueio_notificado = False
-        # Varreduras incrementais seguidas SEM NENHUM ITEM, por busca. Em
-        # memoria de proposito: um restart rearma o detector, e um detector
-        # rearmado erra para o lado de nao gritar.
+        # Consecutive empty incrementals per search. In memory only, so a
+        # restart re-arms the detector on the quiet side.
         self._incrementais_vazias: dict[int, int] = {}
         self._feed_mudo_notificado = False
         self._teto_notificado = False
@@ -291,13 +255,7 @@ class Worker(threading.Thread):
 
     @property
     def pool(self):
-        """O pool de IA que vale agora.
-
-        Quem guardou o pool do startup numa variavel ficou com a cadeia velha
-        depois da primeira troca de chave pelo painel (a tabela de cotas do
-        /system e o status do Telegram mostravam modelos que ninguem mais usa).
-        Rota e poller leem por aqui, sempre.
-        """
+        """The current AI pool. Always read it here: it is rebuilt when keys change."""
         with self._pool_lock:
             return self._pool
 
@@ -317,15 +275,13 @@ class Worker(threading.Thread):
                 log.exception("erro inesperado no loop do worker")
 
     def volta(self) -> None:
-        """Uma volta do laco desta thread: sem a IA quando ela tem laco proprio."""
+        """One round of this thread, skipping AI when it has its own loop."""
         self.loop_once(ia=not self.ia_separada)
 
     def volta_de_ia(self, heartbeat) -> None:
-        """Uma volta do laco de IA: fila, repontuacao e aviso de backlog.
+        """One AI round: queue, rescoring and backlog alert.
 
-        `self.cfg_efetiva` e `self.pool` sao relidos a cada passo, e quem os
-        atualiza e o laco do Wallapop (`_sync_config`): uma troca de chave no
-        painel chega aqui na volta seguinte, sem segundo leitor de config.
+        Config and pool are refreshed by the Wallapop loop (`_sync_config`).
         """
         with self._etapa("fila de IA"):
             process_pending(
@@ -345,21 +301,17 @@ class Worker(threading.Thread):
         self.last_loop_at = utcnow()
 
     def _sync_config(self) -> None:
-        """Le a config do banco e reconstroi o pool de IA se as chaves mudaram.
+        """Reload config from the DB and rebuild the AI pool only if it changed.
 
-        Reconstruir o pool a cada ciclo apagaria o intervalo entre chamadas e o
-        recuo de quinze minutos que ele guarda em memoria, e o bot voltaria a
-        bater num provedor que acabou de recusar. Por isso a reconstrucao so
-        acontece quando a assinatura muda.
+        Rebuilding every cycle would drop the pool's in-memory spacing and
+        backoff state and hit a provider that just refused.
         """
         try:
             with self._sf() as s:
                 self.cfg_efetiva = config_efetiva(s, self._cfg)
-            # a assinatura sai da config ja resolvida, sem uma segunda consulta
             assinatura = assinatura_de_config(self.cfg_efetiva)
         except Exception:
-            # Sem leitura do banco o ciclo segue com o que ja tinha: config
-            # velha trabalhando e melhor que ciclo perdido.
+            # Keep the previous config rather than lose the cycle.
             log.exception("nao consegui ler a configuracao do banco")
             return
         if assinatura == self._assinatura:
@@ -367,9 +319,8 @@ class Worker(threading.Thread):
         try:
             novo = self._pool_factory(self.cfg_efetiva, self._sf)
         except Exception:
-            # Cadeia de modelos torta salva na mao no banco nao pode parar
-            # varredura e fila junto. Carimba a assinatura para nao repetir a
-            # tentativa a cada ciclo.
+            # A broken model chain must not stop sweeps; record the signature
+            # so the rebuild is not retried every cycle.
             log.exception("configuracao de IA invalida no banco, seguindo com a anterior")
             self._assinatura = assinatura
             return
@@ -380,11 +331,7 @@ class Worker(threading.Thread):
 
     @contextmanager
     def _etapa(self, nome: str):
-        """Mede a etapa do ciclo e registra no log so quando ela demora.
-
-        Sem isto, o travamento de 11/2026 deixava o log mudo por 10 minutos
-        antes de cada morte, sem dizer qual etapa segurava o ciclo.
-        """
+        """Time a cycle step and log it only when slow."""
         inicio = self._clock()
         fila_antes = self._espera_na_fila()
         try:
@@ -407,12 +354,10 @@ class Worker(threading.Thread):
         return self._gate.espera_acumulada() if self._gate is not None else 0.0
 
     def loop_once(self, ia: bool = True) -> None:
-        """A volta inteira. `ia=False` e a volta do laco do Wallapop quando a
-        IA tem laco proprio (`LacoIA`)."""
+        """One full round. `ia=False` when the AI runs in `LacoIA`."""
         self._heartbeat()
         self._sync_config()
-        # mesmo com a leitura falhando: a IA segue com a config anterior,
-        # como o proprio worker
+        # Even if the read failed: the AI loop keeps the previous config.
         self.config_pronta.set()
         with self._sf() as s:
             limites.relaxar_freio(s)
@@ -427,8 +372,6 @@ class Worker(threading.Thread):
                     heartbeat=self._heartbeat,
                 )
             self._heartbeat()
-        # Perfil e stats debitam pelo MESMO cliente contado; a consulta pode
-        # precisar de duas chamadas e a segunda ainda precisa caber na cota.
         contado = _ClienteContado(self._client, self._sf)
         with self._etapa("vendedores"):
             try:
@@ -447,8 +390,6 @@ class Worker(threading.Thread):
                 return
         with self._etapa("varreduras"):
             self._run_sweeps()
-        # O que a varredura enfileirou vai para a IA ja, sem esperar a pausa
-        # de 5 s do laco dela.
         self.acordar_ia.set()
         self._avisar_uso_das_coletas()
         self._heartbeat()
@@ -459,8 +400,7 @@ class Worker(threading.Thread):
             self._check_backlog()
         with self._etapa("manutencao"):
             self._maybe_backup()
-            # a copia do banco e o passo mais longo da manutencao: bate antes
-            # de comecar a faxina para as duas nao somarem no watchdog
+            # The backup is slow; beat so it and the cleanup do not add up.
             self._heartbeat()
             self._faxina_de_espaco()
             self._fotos()
@@ -486,29 +426,21 @@ class Worker(threading.Thread):
         self._sweep_offset = (desloc + 1) % len(searches)
         now = utcnow()
         madrid = now_madrid()
-        # O conjunto de bloqueadas sai daqui, antes de qualquer saida
-        # antecipada: sem ele, o caminho do teto esgotado avaliaria o bloqueio
-        # geral com o conjunto vazio e engoliria (ou inverteria) o episodio.
+        # Computed before any early return, so the global block check sees it.
         bloqueadas = {s.id for s in searches if limites.busca_bloqueada(s, now)}
         if paginas_livres <= 0:
-            # Teto no fim para o bot INTEIRO, incrementais junto, e nenhum dos
-            # tres detectores enxerga isso: o heartbeat continua batendo, o
-            # watchdog fica satisfeito e o detector de feed mudo so conta
-            # incremental que rodou. Sem este aviso o dono ve uma tela saudavel
-            # enquanto nenhum alerta sai.
+            # No other detector notices an exhausted cap (heartbeats continue),
+            # so alert explicitly.
             self._avisar_teto_esgotado()
             self._avaliar_bloqueio_geral(searches, bloqueadas)
             return
         self._teto_notificado = False
         reserva = limites.reserva_para_incrementais([b.interval_minutes for b in searches], now)
-        # Um cliente contado por ciclo: e por ele que passa TODA requisicao das
-        # varreduras, e e dai que saem as duas contas globais (o consumo do
-        # orcamento e o silencio do feed). Contar dentro de cada varredura faria
-        # o teto valer N vezes o numero de buscas.
+        # One metered client per cycle, so the cap is not multiplied by the
+        # number of searches.
         contado = _ClienteContado(self._client, self._sf)
         cortou = False
-        # bloqueio vindo da consulta de vendedor no meio da volta: o Wallapop
-        # reclamou, entao as varreduras restantes ficam para a proxima volta
+        # Set when a seller lookup was blocked mid-round: skip remaining sweeps.
         parar = False
         config_invalida: set[int] = set()
         try:
@@ -527,9 +459,7 @@ class Worker(threading.Thread):
                         )
                         self._varredura_limpa(search.id)
                     elif incremental_due(search, now):
-                        # O topo e o alerta e sai sempre; a continuacao
-                        # (pagina atras do topo) disputa so a sobra do teto
-                        # alem da reserva das incrementais.
+                        # The top page always runs; continuation uses spare budget.
                         folga = paginas_livres - contado.paginas - reserva
                         por_turno = (
                             PAGINAS_POR_TURNO_INCREMENTAL
@@ -546,10 +476,7 @@ class Worker(threading.Thread):
                             self._sf, contado, search.id, cfg_incr, heartbeat=self._heartbeat
                         )
                         self._registra_incremental(search.id, contado.itens - antes)
-                        # So quem VARREU limpo zera o nivel: uma busca que nem
-                        # chegou a perguntar nao provou que o Wallapop a atende
-                        # de novo, e perdoa-la aqui devolveria o nivel zero de
-                        # graca a cada ciclo em que ela nao estivesse vencida.
+                        # Only a search that actually swept resets its block level.
                         self._varredura_limpa(search.id)
                 except WallapopBlocked as exc:
                     cortou = self._bloquear(search.id, exc, cortou)
@@ -627,16 +554,11 @@ class Worker(threading.Thread):
         self._avaliar_feed_mudo(searches, bloqueadas | config_invalida)
 
     def _vendedores_vencidos(self, contado, ja_cortou: bool) -> bool:
-        """Consulta o vendedor de alerta que venceu durante a varredura.
+        """Run due seller lookups between searches.
 
-        Entre uma busca e outra, e nao so no inicio da volta: o alerta em
-        `waiting_seller` tem prazo de 120 s, com tentativas aos 0, 20, 60 e
-        90 s, e uma volta inteira de varreduras (a completa da manha) passa
-        disso. Pelo mesmo cliente contado da varredura, entao o teto e o
-        freio continuam com um dono so.
-
-        Devolve True quando o Wallapop bloqueou a consulta (o bloqueio ja foi
-        registrado): quem chama encerra as varreduras desta volta.
+        Alerts in `waiting_seller` have a 120 s deadline, shorter than a full
+        round of sweeps. Returns True if Wallapop blocked the lookup; the
+        caller then stops this round.
         """
         try:
             if segundos_ate_proximo_vendedor(self._sf) != 0:
@@ -646,20 +568,14 @@ class Worker(threading.Thread):
             self._bloquear(None, exc, ja_cortou)
             return True
         except Exception:
-            # Falha aqui custa a consulta, nunca as varreduras que faltam: o
-            # inicio da proxima volta tenta de novo.
+            # Costs the lookup only; the next round retries.
             log.exception("fila de vendedores falhou entre as buscas")
         finally:
             self._heartbeat()
         return False
 
     def _avisar_teto_esgotado(self) -> None:
-        """Um aviso por episodio, no padrao do bloqueio: fala uma vez e cala.
-
-        Reaberto (`_teto_notificado = False`) assim que sobra teto de novo, que
-        e o que faz o proximo esgotamento voltar a falar em vez de o bot ficar
-        mudo para sempre depois do primeiro.
-        """
+        """Alert once per episode; re-armed when budget is available again."""
         if self._teto_notificado:
             return
         with self._sf() as s:
@@ -682,16 +598,11 @@ class Worker(threading.Thread):
         reserva: int = 0,
         por_turno: int = PAGINAS_POR_TURNO,
     ) -> Config | None:
-        """A config desta varredura, ja aparada pelo que resta do orcamento.
+        """Config for this sweep, trimmed to the remaining budget, or None.
 
-        A sobra e recalculada A CADA busca com o que o ciclo ja gastou: ler a
-        sobra uma vez e usa-la dentro do laco faria o teto valer uma vez por
-        busca, que e o vazamento classico deste tipo de contabilidade.
-
-        `reserva` e o piso de paginas que a varredura completa nao encosta,
-        para ela nao levar o balde inteiro e deixar as incrementais (que sao o
-        alerta) sem nada pelo resto da hora. Com ele vale tambem a reserva de
-        detalhes do dia (`limites.DETALHES_RESERVADOS_PARA_INCREMENTAIS`).
+        The remainder is recomputed per search from what the cycle has spent.
+        `reserva` is the page floor a full sweep must leave for incrementals;
+        it also applies the daily detail reserve.
         """
         paginas = paginas_livres - contado.paginas - reserva
         if paginas <= 0:
@@ -702,8 +613,6 @@ class Worker(threading.Thread):
             return None
         detalhes = max(0, detalhes_livres - contado.detalhes)
         if reserva:
-            # a completa (quem passa `reserva`) tambem nao encosta na reserva
-            # de detalhes: eles sao do anuncio novo das incrementais
             detalhes = max(0, detalhes - limites.DETALHES_RESERVADOS_PARA_INCREMENTAIS)
         return replace(
             self.cfg_efetiva,
@@ -712,11 +621,10 @@ class Worker(threading.Thread):
         )
 
     def _bloquear(self, search_id: int | None, exc: Exception, ja_cortou: bool) -> bool:
-        """Pausa a busca e, no maximo uma vez por ciclo, corta o autofreio.
+        """Pause the search and lower the auto-brake at most once per cycle.
 
-        Um corte por ciclo, e nao um por busca: o corte mede o Wallapop
-        reclamando, e ele reclamou uma vez. Tres buscas topando no mesmo
-        bloqueio derrubariam o fator ao piso de uma vez so.
+        Several searches hitting the same block would otherwise drop the
+        factor to the floor at once.
         """
         with self._sf() as s:
             if search_id is not None:
@@ -736,7 +644,7 @@ class Worker(threading.Thread):
         return True
 
     def _varredura_limpa(self, search_id: int) -> None:
-        """Varredura sem bloqueio: esta busca volta ao nivel zero."""
+        """Reset the search's block level after a clean sweep."""
         with self._sf() as s:
             search = s.get(Search, search_id)
             if search.block_level or search.blocked_until:
@@ -744,7 +652,7 @@ class Worker(threading.Thread):
                 s.commit()
 
     def _avaliar_bloqueio_geral(self, searches, bloqueadas: set[int]) -> None:
-        """Todas as buscas paradas por tempo demais e o sinal de IP barrado."""
+        """All searches blocked for too long means the IP is blocked."""
         if bloqueadas and len(bloqueadas) == len(searches):
             if self._bloqueio_geral_desde is None:
                 self._bloqueio_geral_desde = self._clock()
@@ -752,8 +660,8 @@ class Worker(threading.Thread):
                 with self._sf() as s:
                     episodio_imediato_aberto = limites.fator_do_freio(s) < limites.FATOR_CHEIO
                 if episodio_imediato_aberto:
-                    # O fator fica salvo no banco, portanto tambem impede que
-                    # um restart transforme o mesmo episodio em outro alerta.
+                    # The brake factor is stored in the DB, so a restart
+                    # does not alert again for the same episode.
                     self._bloqueio_notificado = True
                     return
             parado = self._clock() - self._bloqueio_geral_desde
@@ -779,7 +687,7 @@ class Worker(threading.Thread):
         self._bloqueio_notificado = False
 
     def _avisar_uso_das_coletas(self) -> None:
-        """Avisa 80% e 100% uma vez por faixa, dia e tipo de requisicao."""
+        """Alert at 80% and 100% once per threshold, day and request type."""
         especificacoes = (
             (
                 "Detalhes",
@@ -826,9 +734,7 @@ class Worker(threading.Thread):
                     if enfileirado:
                         set_setting(s, chave_alerta, f"{dia}|{faixa}")
                     elif (chave_alerta, dia, faixa) not in self._sem_canal_logado:
-                        # A faixa segue elegivel (o aviso sai quando o canal
-                        # existir), mas o log fala uma vez: a cada ciclo de 5 s
-                        # eram 49 linhas em 2 h.
+                        # Still eligible later; log only once.
                         self._sem_canal_logado.add((chave_alerta, dia, faixa))
                         log.warning(
                             "canal de operacoes nao configurado; aviso de "
@@ -844,15 +750,12 @@ class Worker(threading.Thread):
         )
 
     def _avaliar_feed_mudo(self, searches, bloqueadas: set[int]) -> None:
-        """O feed emudeceu com "sucesso"? O modo de falha realista da API.
+        """Detect a feed that silently returns nothing.
 
-        Uma busca vazia e rotina (consulta estreita, madrugada). TODAS as buscas
-        ativas devolvendo zero itens tres vezes seguidas, sem erro nenhum, e
-        outra coisa: o contrato da API mudou e o normalizador esta lendo um
-        campo que nao existe mais. Busca bloqueada ou com config invalida nao
-        conta (`bloqueadas` carrega as duas): nenhuma das duas chegou a
-        perguntar, e sem exclui-las `_incrementais_vazias` travaria em zero
-        para sempre e nenhuma busca valida provaria o feed mudo.
+        One empty search is routine. Every live search returning zero items
+        several times in a row, without errors, suggests the API contract
+        changed. Blocked and misconfigured searches are excluded since they
+        never queried.
         """
         vivas = [s for s in searches if s.id not in bloqueadas]
         mudas = [
@@ -880,15 +783,10 @@ class Worker(threading.Thread):
             s.commit()
 
     def _repontuar(self, heartbeat=None) -> None:
-        """Acorda a espera por comparaveis (T1.22, achado F7).
+        """Rescore analyses waiting for comparables.
 
-        Depois da fila de IA de proposito: o lote deste ciclo acabou de
-        alimentar a base, e a analise que estava esperando pode ja ter os
-        comparaveis que faltavam.
-
-        Guardado como a faxina, e nao cru como `process_pending`: este passo
-        nao e urgente e vive de dados velhos, entao uma falha aqui pode custar
-        uma volta, nunca a varredura ou a fila do ciclo.
+        Runs after the AI queue, which may have just added them. A failure only
+        costs this round.
         """
         try:
             repontuar_pendentes(self._sf, self.cfg_efetiva, heartbeat=heartbeat or self._heartbeat)
@@ -923,21 +821,11 @@ class Worker(threading.Thread):
             s.commit()
 
     def _faxina_de_espaco(self) -> None:
-        """Poda, retencao e teto (app/retencao.py), num try so.
+        """Pruning, retention and disk cap (app/retencao.py).
 
-        Depois do backup de proposito: a copia do dia sai antes de qualquer
-        exclusao, entao um defeito na purga tem de onde voltar mesmo com o
-        acervo ja apagado.
-
-        `cfg_efetiva` e nao `_cfg`: `retencao_dias`, `poda_payload_dias` e o
-        teto sao editaveis pelo painel, e o `cfg` do boot faria o numero que o
-        dono salva na tela ser exibido de volta e ignorado pela purga de
-        verdade, sem erro e sem log. E a falha mais cara possivel aqui, porque
-        parece que funcionou.
-
-        Nenhuma destas rotinas e urgente e todas apagam: uma falha (banco
-        travado, medicao indisponivel) custa uma rodada de faxina, nunca o
-        ciclo de varredura.
+        Runs after the backup, so a purge bug can be recovered. Uses
+        `cfg_efetiva` because these limits are editable in the panel. A failure
+        only costs this round.
         """
         try:
             with self._sf() as s:
@@ -946,8 +834,7 @@ class Worker(threading.Thread):
             log.exception("faxina de espaco falhou neste ciclo")
 
     def _fotos(self) -> None:
-        """Foto do alerta enviado: CDN de imagens, fora do RequestGate (nao e a
-        API do Wallapop). Falha aqui custa a foto, nunca o ciclo."""
+        """Download photos of sent alerts from the image CDN (not the API, so no RequestGate)."""
         try:
             if self._http_fotos is None:
                 self._http_fotos = fotos.cliente_padrao()
@@ -959,17 +846,11 @@ class Worker(threading.Thread):
 
 
 class LacoIA(threading.Thread):
-    """O laco de IA (onda 9): fila de extracao, repontuacao e backlog.
+    """The AI loop: extraction queue, rescoring and backlog alert.
 
-    Thread propria para que a chamada de IA lenta nao pare as varreduras e a
-    varredura longa nao pare a IA. Nao fala com o Wallapop: o estado que
-    divide com o laco do Wallapop e so o banco e o `ProviderPool`, que tem
-    trava por modelo (`app/ai/providers.py`). A config e o pool sao lidos do
-    `Worker` a cada volta.
-
-    Batida propria (`last_beat_at`), conferida pelo `Watchdog` como a do
-    worker: um laco parado com o outro batendo era um processo "vivo" e
-    meio morto.
+    Never talks to Wallapop; it shares only the database and the
+    `ProviderPool` (locked per model) with the Wallapop loop. Has its own
+    heartbeat, checked by the `Watchdog`.
     """
 
     def __init__(self, worker: Worker, stop_event=None, intervalo_s: float = 5.0):
@@ -994,9 +875,7 @@ class LacoIA(threading.Thread):
             except Exception:
                 log.exception("erro inesperado no laco de IA")
             self.bater()
-            # Acorda antes quando a varredura enfileirou algo; o `clear` vem
-            # depois da espera, entao um aviso dado durante a volta nao se
-            # perde (a proxima espera retorna na hora).
+            # Clear after waiting, so a wake-up sent during the round is not lost.
             self._worker.acordar_ia.wait(self._intervalo_s)
             self._worker.acordar_ia.clear()
 
@@ -1005,25 +884,19 @@ WATCHDOG_STALE_S = 600.0
 
 
 def watchdog_stale(last_loop_at, now, threshold_s: float = WATCHDOG_STALE_S) -> bool:
-    """True quando o loop do worker esta travado alem do limite."""
+    """True when the loop's last heartbeat is older than the threshold."""
     if last_loop_at is None:
         return False
     return (now - last_loop_at).total_seconds() >= threshold_s
 
 
 class Watchdog(threading.Thread):
-    """Encerra o processo se o worker travar; o restart do Docker ressuscita.
+    """Exit the process if any loop stalls; Docker's restart policy brings it back.
 
-    O healthcheck do Docker so marca unhealthy (compose nao reinicia por
-    healthcheck); quem garante a volta e este watchdog encerrando o processo.
-
-    Um worker que nunca completou o primeiro loop tambem e coberto (referencia
-    = inicio do watchdog).
-
-    `outros` sao os demais lacos com batida propria (`name` e
-    `last_beat_at`: o `LacoIA` e o remetente do Telegram). Qualquer laco parado alem do limite
-    encerra o processo: uma thread presa nao tem como ser morta sozinha em
-    Python, e o restart do Docker e o conserto honesto.
+    The Docker healthcheck only marks the container unhealthy, and a stuck
+    Python thread cannot be killed on its own. `outros` are the other loops
+    with `name` and `last_beat_at`. A loop that never beat is measured from
+    the watchdog's start.
     """
 
     def __init__(
@@ -1063,8 +936,7 @@ class Watchdog(threading.Thread):
                 ", ".join(parados),
                 WATCHDOG_STALE_S,
             )
-            # A pilha de cada thread vai para o log do contêiner: e ela que
-            # diz ONDE o worker travou, sem precisar reproduzir fora da VPS.
+            # Dump every thread's stack to show where it got stuck.
             try:
                 faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
             except Exception:

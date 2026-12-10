@@ -1,13 +1,8 @@
-"""Administracao de topicos do forum: criar, arquivar, apagar.
+"""Forum topic management (create, close, delete, reopen), used by the web panel.
 
-Separado de `app.telegram` de proposito: enviar mensagem e administrar o grupo
-sao responsabilidades diferentes, com consumidores diferentes — quem chama isto
-e o PAINEL (cadastro e arquivamento de busca), nunca o remetente.
-
-Toda funcao daqui devolve valor em vez de levantar. Elas rodam no caminho do
-cadastro de uma busca, e o cadastro nao pode cair porque o bot perdeu o direito
-de gerenciar topicos ou porque a rede oscilou: a busca nasce sem topico e fala
-na raiz do grupo, que e visivel e conserta-se com um clique.
+Every function returns a value instead of raising: these run while a search is
+being saved, and that must not fail because the bot lacks rights or the network
+blipped. The search then simply posts to the group root.
 """
 
 from __future__ import annotations
@@ -21,12 +16,10 @@ from app.telegram import _api
 
 log = logging.getLogger(__name__)
 
-# Limite do `name` de createForumTopic na Bot API.
+# Max length of `name` in createForumTopic.
 LIMITE_DO_NOME = 128
 
-# Emoji, simbolos e os modificadores que os acompanham (seletor de variacao,
-# ZWJ das sequencias compostas). NAO ponha emoji no NOME do topico: o Telegram
-# desenha um icone PROPRIO ao lado dele, e o emoji no texto fica duplicado.
+# Telegram draws its own topic icon, so an emoji in the name shows up twice.
 _EMOJI = re.compile(
     "[\U0001f000-\U0001faff\U00002600-\U000027bf\U00002b00-\U00002bff"
     "\U00002190-\U000021ff\U00002300-\U000023ff\ufe0f\u200d]"
@@ -34,14 +27,7 @@ _EMOJI = re.compile(
 
 
 def _chamar(token: str, metodo: str, payload: dict, http) -> dict:
-    """Uma chamada ao Telegram que NUNCA levanta.
-
-    `_api` protege so a decodificacao do JSON: um `http.post` que estoura por
-    rede fora, DNS ou timeout sobe a excecao inteira. Aqui a promessa e do
-    MODULO, e nao dos chamadores \u2014 estas funcoes rodam no caminho do cadastro
-    de uma busca, e um cadastro nao pode cair porque a rede oscilou. Deixar a
-    protecao com quem chama e apostar que os tres call sites vao lembrar.
-    """
+    """Call the Bot API without ever raising (`_api` only guards JSON decoding)."""
     try:
         return _api(http, token, metodo, payload)
     except Exception:
@@ -50,23 +36,13 @@ def _chamar(token: str, metodo: str, payload: dict, http) -> dict:
 
 
 def limpar_nome(nome: str) -> str:
-    """O nome da busca virando nome de topico: sem emoji e dentro do limite.
-
-    Cortar em 128 e melhor do que ver o cadastro falhar por causa de um apelido
-    comprido — o topico com nome truncado ainda serve, o cadastro perdido nao.
-    """
+    """Turn a search name into a topic name: no emoji, truncated to the limit."""
     limpo = _EMOJI.sub("", nome or "")
     return re.sub(r"\s{2,}", " ", limpo).strip()[:LIMITE_DO_NOME]
 
 
 def chat_e_forum(token: str, chat_id: str, http=None) -> bool:
-    """Este chat esta em modo forum?
-
-    E o que decide se vale a pena criar topico ao cadastrar uma busca.
-    Perguntar antes evita tentar `createForumTopic` em grupo comum — que nao
-    quebra nada, mas poe um erro no log a cada cadastro, e log com erro
-    rotineiro e log que ninguem le.
-    """
+    """True if the chat is a forum. Checked first to avoid a routine error log."""
     if not (token and chat_id):
         return False
     http = http or httpx.Client(timeout=30)
@@ -81,14 +57,9 @@ def chat_e_forum(token: str, chat_id: str, http=None) -> bool:
 
 
 def criar_topico(token: str, chat_id: str, nome: str, http=None) -> int | None:
-    """Cria um topico no forum e devolve o `message_thread_id` dele.
+    """Create a forum topic and return its `message_thread_id`, or None.
 
-    Exige que o bot seja administrador com o direito de gerenciar topicos; sem
-    isso o Telegram responde 400 "not enough rights" e o retorno e None.
-
-    Sem `icon_custom_emoji_id` (decisao de 15/08/2026): o Telegram sorteia uma
-    das 6 cores por topico, e as cores ja distinguem bem. O caminho do icone,
-    se um dia for desejado, e pegar um id em `getForumTopicIconStickers`.
+    The bot must be an admin allowed to manage topics.
     """
     limpo = limpar_nome(nome)
     if not (token and chat_id and limpo):
@@ -110,12 +81,9 @@ def criar_topico(token: str, chat_id: str, nome: str, http=None) -> int | None:
 
 
 def fechar_topico(token: str, chat_id: str, topic_id: int, apagar: bool = False, http=None) -> bool:
-    """Arquiva o topico — ou o APAGA, quando quem chamou pediu isso.
+    """Close the topic, or delete it when `apagar` is set.
 
-    O padrao e fechar, e o padrao e a decisao: `deleteForumTopic` destroi o
-    historico junto, e o historico de alertas e a prova de "o bot me avisou
-    deste anuncio, nesta hora, por este preco". Fechado, o topico some da lista
-    ativa, para de aceitar mensagens e reabre com um clique; apagado, nao volta.
+    Closing is the default because deleting also destroys the alert history.
     """
     if not (token and chat_id and topic_id):
         return False
@@ -134,23 +102,18 @@ def fechar_topico(token: str, chat_id: str, topic_id: int, apagar: bool = False,
     return True
 
 
-# Resultados de `reabrir_topico`. Tres, e nao um booleano: "o topico nao existe
-# mais" (o dono o apagou) pede uma acao diferente de "o Telegram nao respondeu".
+# A deleted topic needs a different action than a failed call, hence three results.
 REABERTO = "reaberto"
 INEXISTENTE = "inexistente"
 FALHOU = "falhou"
 
-# Trechos (minusculos) que o Telegram usa quando o topico nao existe mais.
 _SUMIU = ("thread not found", "topic_id_invalid", "topic_deleted", "topic not found")
 
 
 def reabrir_topico(token: str, chat_id: str, topic_id: int, http=None) -> str:
-    """Reabre um topico fechado: REABERTO, INEXISTENTE ou FALHOU.
+    """Reopen a closed topic: REABERTO, INEXISTENTE or FALHOU.
 
-    Par de `fechar_topico` (modo padrao, que so fecha). Quem restaura uma busca
-    arquivada chama isto; o topico apagado nao volta, e o chamador decide o que
-    fazer com o INEXISTENTE. Topico que ja estava aberto (TOPIC_NOT_MODIFIED)
-    conta como reaberto: o estado que se queria ja e o estado real.
+    An already open topic (TOPIC_NOT_MODIFIED) counts as reopened.
     """
     if not (token and chat_id and topic_id):
         return FALHOU
