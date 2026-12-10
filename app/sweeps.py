@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
@@ -293,6 +293,100 @@ def queda_de_preco(
     return 0
 
 
+def _novo_anuncio(item: dict) -> Listing:
+    return Listing(
+        id=item["id"],
+        title=item["title"],
+        description=item["description"],
+        price=item["price"],
+        currency=item["currency"],
+        shipping=item["shipping"],
+        refurbished=item["refurbished"],
+        reserved=item["reserved"],
+        city=item["city"],
+        seller_id=item["user_id"],
+        web_url=(f"https://es.wallapop.com/item/{item['web_slug']}" if item["web_slug"] else ""),
+        image_url=item["image_url"],
+        attrs=json.dumps(_attrs_do_item(item)),
+        posted_at=_posted_at(item["posted_at_ms"]),
+        # Write-once; fields that change have their own columns.
+        raw=json.dumps(item.get("raw"), ensure_ascii=False)
+        if item.get("raw") is not None
+        else None,
+    )
+
+
+@dataclass
+class _Mudancas:
+    """What a search result changed in a listing already stored."""
+
+    preco_anterior: float | None = None
+    titulo_mudou: bool = False
+    ressuscitou: bool = False
+    envio_anterior: bool | None = None
+
+
+def _junta_attrs(listing: Listing, item: dict) -> None:
+    """Merge, keeping detail-only attributes."""
+    novos = _attrs_do_item(item)
+    if not novos:
+        return
+    juntos = {**_attrs_gravados(listing), **novos}
+    if juntos != _attrs_gravados(listing):
+        listing.attrs = json.dumps(juntos, ensure_ascii=False)
+
+
+def _atualiza_anuncio(
+    session: Session, listing: Listing, item: dict, reavaliar: list[str] | None
+) -> _Mudancas:
+    mudancas = _Mudancas(envio_anterior=listing.shipping)
+    if round(listing.price, 2) != round(item["price"], 2):
+        mudancas.preco_anterior = listing.price
+        listing.price = item["price"]
+        session.add(PricePoint(listing_id=listing.id, price=item["price"]))
+    mudancas.titulo_mudou = listing.title != item["title"]
+    listing.title = item["title"]
+    _junta_attrs(listing, item)
+    reservado_antes = listing.reserved
+    listing.reserved = item["reserved"]
+    # Sellers can toggle shipping after publishing.
+    listing.shipping = _envio(listing.shipping, item["shipping"])
+    listing.last_seen_at = utcnow()
+    if listing.status == "gone":
+        listing.status = "active"
+        mudancas.ressuscitou = True
+    if reavaliar is not None and (
+        (reservado_antes and not item["reserved"])
+        or (mudancas.ressuscitou and _tem_retrato(session, listing.id))
+    ):
+        # The gate may have muted it for a state that changed (reserved,
+        # gone); the caller re-evaluates after the page commit.
+        reavaliar.append(listing.id)
+    return mudancas
+
+
+def _reabre_analise(session: Session, listing: Listing, mudancas: _Mudancas, trigger: str) -> None:
+    """Queue a known listing again if what changed can alter the outcome."""
+    if (
+        mudancas.titulo_mudou
+        and not _tem_retrato(session, listing.id)
+        and _tem_veredito(session, listing.id)
+    ):
+        # The rejection was based on the old title ("Movil" may become
+        # "iPhone 13 128GB"). The verdict marker keeps the queue from closing
+        # this as a duplicate.
+        reaberta = enfileirar_analise(session, listing, trigger)
+        if reaberta is not None and reaberta.status == "pending":
+            reaberta.verdict = VEREDITO_TITULO_NOVO
+        return
+    ligou_envio = mudancas.envio_anterior is not True and listing.shipping is True
+    if (ligou_envio or mudancas.ressuscitou) and not _tem_veredito(session, listing.id):
+        # Shipping turned on, or the listing came back from gone (sellers
+        # often pause and reactivate). Its pending analysis was closed without
+        # the LLM, so requeue unless a verdict already exists.
+        enfileirar_analise(session, listing, trigger)
+
+
 def upsert_listing(
     session: Session,
     search: Search,
@@ -311,85 +405,17 @@ def upsert_listing(
     """
     listing = session.get(Listing, item["id"])
     criado = listing is None
-    prev_price: float | None = None
-    ressuscitou = False
-    titulo_mudou = False
+    mudancas = _Mudancas()
     if criado:
-        listing = Listing(
-            id=item["id"],
-            title=item["title"],
-            description=item["description"],
-            price=item["price"],
-            currency=item["currency"],
-            shipping=item["shipping"],
-            refurbished=item["refurbished"],
-            reserved=item["reserved"],
-            city=item["city"],
-            seller_id=item["user_id"],
-            web_url=(
-                f"https://es.wallapop.com/item/{item['web_slug']}" if item["web_slug"] else ""
-            ),
-            image_url=item["image_url"],
-            attrs=json.dumps(_attrs_do_item(item)),
-            posted_at=_posted_at(item["posted_at_ms"]),
-            # Write-once; fields that change have their own columns.
-            raw=json.dumps(item.get("raw"), ensure_ascii=False)
-            if item.get("raw") is not None
-            else None,
-        )
+        listing = _novo_anuncio(item)
         session.add(listing)
         session.add(PricePoint(listing_id=listing.id, price=item["price"]))
     else:
-        envio_anterior = listing.shipping
-        if round(listing.price, 2) != round(item["price"], 2):
-            prev_price = listing.price
-            listing.price = item["price"]
-            session.add(PricePoint(listing_id=listing.id, price=item["price"]))
-        titulo_mudou = listing.title != item["title"]
-        listing.title = item["title"]
-        # Merge, keeping detail-only attributes.
-        novos = _attrs_do_item(item)
-        if novos:
-            juntos = {**_attrs_gravados(listing), **novos}
-            if juntos != _attrs_gravados(listing):
-                listing.attrs = json.dumps(juntos, ensure_ascii=False)
-        reservado_antes = listing.reserved
-        listing.reserved = item["reserved"]
-        # Sellers can toggle shipping after publishing.
-        listing.shipping = _envio(listing.shipping, item["shipping"])
-        listing.last_seen_at = utcnow()
-        if listing.status == "gone":
-            listing.status = "active"
-            ressuscitou = True
-        if reavaliar is not None and (
-            (reservado_antes and not item["reserved"])
-            or (ressuscitou and _tem_retrato(session, listing.id))
-        ):
-            # The gate may have muted it for a state that changed (reserved,
-            # gone); the caller re-evaluates after the page commit.
-            reavaliar.append(listing.id)
+        mudancas = _atualiza_anuncio(session, listing, item, reavaliar)
     vinculo_novo = _garante_vinculo(session, listing.id, search.id, baseline_origin=baseline_origin)
-    if not enqueue_analysis or criado:
-        return listing, criado, prev_price, vinculo_novo
-    if (
-        titulo_mudou
-        and not _tem_retrato(session, listing.id)
-        and _tem_veredito(session, listing.id)
-    ):
-        # The rejection was based on the old title ("Movil" may become
-        # "iPhone 13 128GB"). The verdict marker keeps the queue from closing
-        # this as a duplicate.
-        reaberta = enfileirar_analise(session, listing, analysis_trigger)
-        if reaberta is not None and reaberta.status == "pending":
-            reaberta.verdict = VEREDITO_TITULO_NOVO
-    elif (
-        (envio_anterior is not True and listing.shipping is True) or ressuscitou
-    ) and not _tem_veredito(session, listing.id):
-        # Shipping turned on, or the listing came back from gone (sellers
-        # often pause and reactivate). Its pending analysis was closed without
-        # the LLM, so requeue unless a verdict already exists.
-        enfileirar_analise(session, listing, analysis_trigger)
-    return listing, criado, prev_price, vinculo_novo
+    if enqueue_analysis and not criado:
+        _reabre_analise(session, listing, mudancas, analysis_trigger)
+    return listing, criado, mudancas.preco_anterior, vinculo_novo
 
 
 def _registra_total_remoto(search: Search, token: str | None) -> None:
@@ -565,6 +591,112 @@ def _notifica_vinculos_existentes(sf, search_id: int, listing_ids: list[str]) ->
         notificar_vinculo_novo(sf, listing_id, search_id)
 
 
+@dataclass
+class _Pendencias:
+    """Work from one page that must run only after its commit."""
+
+    works: list[PriceDropWork] = field(default_factory=list)
+    vinculos: list[str] = field(default_factory=list)
+    reavaliar: list[str] = field(default_factory=list)
+    detalhes: list[str] = field(default_factory=list)
+
+
+def _conclui_pagina(
+    sf,
+    client,
+    search_id: int,
+    cfg: Config,
+    pendencias: _Pendencias,
+    drop_threshold: float,
+    heartbeat,
+) -> int:
+    """Run a committed page's pending work; return the price drops it queued."""
+    quedas = finish_price_drops(sf, cfg, pendencias.works)
+    # Links before details: a block during details raises and would otherwise
+    # lose these alerts.
+    _notifica_vinculos_existentes(sf, search_id, pendencias.vinculos)
+    for listing_id in dict.fromkeys(pendencias.reavaliar):
+        reavaliar_anuncio(sf, listing_id)
+    quedas += _busca_e_aplica_detalhes(
+        sf, client, cfg, pendencias.detalhes, drop_threshold, heartbeat
+    )
+    return quedas
+
+
+def _enfileira_novo(session: Session, listing: Listing, detalhes: list[str], limite: int) -> None:
+    """Queue a new listing and pick it for a detail request while under `limite`."""
+    # Queue first so out-of-scope items skip the detail.
+    analysis = enfileirar_analise(session, listing, "new")
+    if len(detalhes) < limite and vale_o_detalhe(session, listing, analysis):
+        detalhes.append(listing.id)
+
+
+@dataclass
+class _LeituraIncremental:
+    """State carried across the pages of one incremental."""
+
+    detalhes_restantes: int
+    conhecidos_seguidos: int = 0
+    novos: list[str] = field(default_factory=list)
+
+
+def _processa_pagina_incremental(
+    session: Session,
+    cfg: Config,
+    search: Search,
+    items: list[dict],
+    drop_threshold: float,
+    leitura: _LeituraIncremental,
+    pendencias: _Pendencias,
+) -> tuple[bool, int]:
+    """Upsert one page; return (reached known items, new links in this page)."""
+    alcancou_conhecidos = False
+    novos_na_pagina = 0
+    for it in items:
+        listing, criado, prev_price, vinculo_novo = upsert_listing(
+            session, search, it, reavaliar=pendencias.reavaliar
+        )
+        if not criado:
+            # Most drops (bump + price cut) are seen here first.
+            queda_de_preco(session, cfg, listing, prev_price, drop_threshold, pendencias.works)
+        if vinculo_novo:
+            # New for this search, even if known from another one.
+            leitura.conhecidos_seguidos = 0
+            novos_na_pagina += 1
+            leitura.novos.append(listing.id)
+            if criado:
+                _enfileira_novo(session, listing, pendencias.detalhes, leitura.detalhes_restantes)
+            else:
+                # Analyzed via another search: apply this one's min_score to
+                # the existing verdict.
+                pendencias.vinculos.append(listing.id)
+        elif not it["bumped"]:
+            leitura.conhecidos_seguidos += 1
+            if leitura.conhecidos_seguidos >= _STOP_AFTER_KNOWN:
+                alcancou_conhecidos = True
+    return alcancou_conhecidos, novos_na_pagina
+
+
+def _atualiza_horizontes(
+    horizontes: list[dict],
+    *,
+    continuando: bool,
+    next_page: str | None,
+    alcancou_conhecidos: bool,
+    novos_na_pagina: int,
+) -> None:
+    """Advance the drained horizon, or push one left behind by the top page."""
+    if continuando:
+        if next_page:
+            horizontes[0]["token"] = next_page
+        else:
+            horizontes.pop(0)
+        return
+    # A top page kept open only by bumps adds no new horizon.
+    if not alcancou_conhecidos and next_page and (not horizontes or novos_na_pagina > 0):
+        horizontes.insert(0, {"token": next_page, "desde": utcnow().isoformat()})
+
+
 def run_incremental(sf, client, search_id: int, cfg: Config, heartbeat=None) -> list[str]:
     """Read the top of the feed every round, then drain pending pages if budget allows.
 
@@ -578,57 +710,26 @@ def run_incremental(sf, client, search_id: int, cfg: Config, heartbeat=None) -> 
         params = _params_da_busca(search, incremental=True)
         drop_threshold = search.price_drop_pct
         horizontes = _horizontes_incrementais(search, agora)
-    new_ids: list[str] = []
-    known_streak = 0
-    details_left = cfg.detail_budget_per_cycle
+    leitura = _LeituraIncremental(detalhes_restantes=cfg.detail_budget_per_cycle)
     pages = 0
-    origem = "topo"
+    continuando = False
     while pages < cfg.max_pages:
-        token_lido = horizontes[0]["token"] if origem == "continuacao" else None
+        token_lido = horizontes[0]["token"] if continuando else None
         items, next_page = client.search_page(params, token_lido)
         pages += 1
-        to_fetch: list[str] = []
-        vinculos_para_notificar: list[str] = []
-        reavaliar_ids: list[str] = []
-        works: list[PriceDropWork] = []
-        topo_encerrado = False
-        novos_na_pagina = 0
+        pendencias = _Pendencias()
         with sf() as s:
             search = s.get(Search, search_id)
-            for it in items:
-                listing, criado, prev_price, vinculo_novo = upsert_listing(
-                    s, search, it, reavaliar=reavaliar_ids
-                )
-                if not criado:
-                    # Most drops (bump + price cut) are seen here first.
-                    queda_de_preco(s, cfg, listing, prev_price, drop_threshold, works)
-                if vinculo_novo:
-                    # New for this search, even if known from another one.
-                    known_streak = 0
-                    novos_na_pagina += 1
-                    new_ids.append(listing.id)
-                    if criado:
-                        # Queue first so out-of-scope items skip the detail.
-                        analysis = enfileirar_analise(s, listing, "new")
-                        if details_left > 0 and vale_o_detalhe(s, listing, analysis):
-                            details_left -= 1
-                            to_fetch.append(listing.id)
-                    else:
-                        # Analyzed via another search: apply this one's
-                        # min_score to the existing verdict.
-                        vinculos_para_notificar.append(listing.id)
-                elif not it["bumped"]:
-                    known_streak += 1
-                    if origem == "topo" and known_streak >= _STOP_AFTER_KNOWN:
-                        topo_encerrado = True
-            if origem == "continuacao":
-                if next_page:
-                    horizontes[0]["token"] = next_page
-                else:
-                    horizontes.pop(0)
-            # A top page kept open only by bumps adds no new horizon.
-            elif not topo_encerrado and next_page and (not horizontes or novos_na_pagina > 0):
-                horizontes.insert(0, {"token": next_page, "desde": utcnow().isoformat()})
+            alcancou_conhecidos, novos_na_pagina = _processa_pagina_incremental(
+                s, cfg, search, items, drop_threshold, leitura, pendencias
+            )
+            _atualiza_horizontes(
+                horizontes,
+                continuando=continuando,
+                next_page=next_page,
+                alcancou_conhecidos=alcancou_conhecidos,
+                novos_na_pagina=novos_na_pagina,
+            )
             if len(horizontes) > MAX_HORIZONTES_INCREMENTAIS:
                 log.info(
                     "busca %s: %d horizontes pendentes, o mais velho sai (a completa do dia cobre)",
@@ -639,18 +740,13 @@ def run_incremental(sf, client, search_id: int, cfg: Config, heartbeat=None) -> 
             search.last_incremental_at = utcnow()
             s.commit()
         del horizontes[MAX_HORIZONTES_INCREMENTAIS:]
-        finish_price_drops(sf, cfg, works)
-        # Links before details: a block during details raises and would
-        # otherwise lose these alerts.
-        _notifica_vinculos_existentes(sf, search_id, vinculos_para_notificar)
-        for listing_id in dict.fromkeys(reavaliar_ids):
-            reavaliar_anuncio(sf, listing_id)
-        _busca_e_aplica_detalhes(sf, client, cfg, to_fetch, drop_threshold, heartbeat)
+        leitura.detalhes_restantes -= len(pendencias.detalhes)
+        _conclui_pagina(sf, client, search_id, cfg, pendencias, drop_threshold, heartbeat)
         _bate(heartbeat)
         if not horizontes:
             break
-        origem = "continuacao"
-    return new_ids
+        continuando = True
+    return leitura.novos
 
 
 # Older horizons are dropped; the daily full sweep covers them.
@@ -757,95 +853,129 @@ def _grava_cursor(search: Search, token: str | None, inicio: datetime, paginas: 
     )
 
 
+@dataclass
+class _LeituraCompleta:
+    """State carried across the pages of one full sweep."""
+
+    agora: datetime
+    drop_threshold: float
+    detalhes_restantes: int
+    vistos: set[str] = field(default_factory=set)
+
+
+def _processa_pagina_completa(
+    session: Session,
+    cfg: Config,
+    search: Search,
+    items: list[dict],
+    leitura: _LeituraCompleta,
+    pendencias: _Pendencias,
+    result: SweepResult,
+) -> None:
+    rebuscar: list[str] = []
+    for it in items:
+        listing, criado, prev_price, vinculo_novo = upsert_listing(
+            session, search, it, reavaliar=pendencias.reavaliar
+        )
+        leitura.vistos.add(listing.id)
+        if criado:
+            result.new += 1
+            _enfileira_novo(session, listing, pendencias.detalhes, leitura.detalhes_restantes)
+            continue
+        if _detalhe_vencido(listing, leitura.agora):
+            # New listings get the detail budget first.
+            rebuscar.append(listing.id)
+        if vinculo_novo:
+            result.new += 1
+            pendencias.vinculos.append(listing.id)
+        result.drops += queda_de_preco(
+            session, cfg, listing, prev_price, leitura.drop_threshold, pendencias.works
+        )
+    sobra = max(0, leitura.detalhes_restantes - len(pendencias.detalhes))
+    pendencias.detalhes.extend(rebuscar[:sobra])
+
+
+def _salva_progresso(
+    sf, search_id: int, completed: bool, next_page: str | None, inicio: datetime, paginas: int
+) -> None:
+    """Save the cursor every page so an interrupted sweep resumes here."""
+    with sf() as s:
+        search = s.get(Search, search_id)
+        if completed:
+            search.full_sweep_cursor = None
+        else:
+            _grava_cursor(search, next_page, inicio, paginas)
+        s.commit()
+
+
+def _marca_sumidos(session: Session, search_id: int, vistos: set[str]) -> int:
+    """Mark as gone the active listings no search covers anymore; return how many."""
+    vinculados = set(
+        session.execute(
+            select(ListingSearch.listing_id)
+            .join(Listing, Listing.id == ListingSearch.listing_id)
+            .where(ListingSearch.search_id == search_id, Listing.status == "active")
+        ).scalars()
+    )
+    sumidos = 0
+    for listing_id in vinculados - vistos:
+        if _coberto_por_busca_ativa(session, listing_id):
+            continue
+        session.get(Listing, listing_id).status = "gone"
+        sumidos += 1
+    return sumidos
+
+
+def _fecha_varredura_completa(sf, search_id: int, inicio: datetime, vistos: set[str]) -> int:
+    with sf() as s:
+        search = s.get(Search, search_id)
+        # Two stamps: coverage uses the start (for "gone"); scheduling uses
+        # the end, so a sweep crossing midnight does not rerun the same day.
+        search.last_full_sweep_at = inicio
+        search.full_sweep_done_at = utcnow()
+        sumidos = _marca_sumidos(s, search_id, vistos)
+        s.commit()
+    return sumidos
+
+
 def run_full_sweep(sf, client, search_id: int, cfg: Config, heartbeat=None) -> SweepResult:
     agora = utcnow()
     with sf() as s:
         search = s.get(Search, search_id)
         params = _params_da_busca(search, incremental=False)
-        drop_threshold = search.price_drop_pct
+        leitura = _LeituraCompleta(
+            agora=agora,
+            drop_threshold=search.price_drop_pct,
+            detalhes_restantes=cfg.detail_budget_per_cycle,
+        )
         # The sweep is stamped with its start time (from the cursor on a
         # resume); links seen during it get a later `last_seen_at`.
         next_page, inicio, lidas_antes = _cursor_gravado(s, search, agora)
         s.commit()
     result = SweepResult()
-    seen: set[str] = set()
-    details_left = cfg.detail_budget_per_cycle
     retomada = next_page is not None
     while result.pages < cfg.max_pages:
         items, next_page = client.search_page(params, next_page)
         result.pages += 1
-        to_fetch: list[str] = []
-        vinculos_para_notificar: list[str] = []
-        rebuscar: list[str] = []
-        reavaliar_ids: list[str] = []
-        works: list[PriceDropWork] = []
+        pendencias = _Pendencias()
         with sf() as s:
             search = s.get(Search, search_id)
             if result.pages == 1 and not retomada:
                 _registra_total_remoto(search, next_page)
-            for it in items:
-                listing, criado, prev_price, vinculo_novo = upsert_listing(
-                    s, search, it, reavaliar=reavaliar_ids
-                )
-                seen.add(listing.id)
-                if criado:
-                    result.new += 1
-                    analysis = enfileirar_analise(s, listing, "new")
-                    if details_left > 0 and vale_o_detalhe(s, listing, analysis):
-                        details_left -= 1
-                        to_fetch.append(listing.id)
-                    continue
-                if _detalhe_vencido(listing, agora):
-                    # New listings get the detail budget first.
-                    rebuscar.append(listing.id)
-                if vinculo_novo:
-                    result.new += 1
-                    vinculos_para_notificar.append(listing.id)
-                result.drops += queda_de_preco(s, cfg, listing, prev_price, drop_threshold, works)
-            for listing_id in rebuscar[: max(0, details_left)]:
-                details_left -= 1
-                to_fetch.append(listing_id)
+            _processa_pagina_completa(s, cfg, search, items, leitura, pendencias, result)
             s.commit()
-        result.drops += finish_price_drops(sf, cfg, works)
-        # Links before details (see run_incremental).
-        _notifica_vinculos_existentes(sf, search_id, vinculos_para_notificar)
-        for listing_id in dict.fromkeys(reavaliar_ids):
-            reavaliar_anuncio(sf, listing_id)
-        result.drops += _busca_e_aplica_detalhes(
-            sf, client, cfg, to_fetch, drop_threshold, heartbeat
+        leitura.detalhes_restantes -= len(pendencias.detalhes)
+        result.drops += _conclui_pagina(
+            sf, client, search_id, cfg, pendencias, leitura.drop_threshold, heartbeat
         )
-        with sf() as s:
-            # An empty page with `next_page` is not the end (see baseline).
-            if not next_page:
-                result.completed = True
-            # Save the cursor every page so an interrupted sweep resumes here.
-            search = s.get(Search, search_id)
-            if result.completed:
-                search.full_sweep_cursor = None
-            else:
-                _grava_cursor(search, next_page, inicio, lidas_antes + result.pages)
-            s.commit()
+        # An empty page with `next_page` is not the end (see baseline).
+        result.completed = not next_page
+        _salva_progresso(
+            sf, search_id, result.completed, next_page, inicio, lidas_antes + result.pages
+        )
         _bate(heartbeat)
         if result.completed:
             break
-    with sf() as s:
-        search = s.get(Search, search_id)
-        if result.completed:
-            # Two stamps: coverage uses the start (for "gone"); scheduling uses
-            # the end, so a sweep crossing midnight does not rerun the same day.
-            search.last_full_sweep_at = inicio
-            search.full_sweep_done_at = utcnow()
-            vinculados = set(
-                s.execute(
-                    select(ListingSearch.listing_id)
-                    .join(Listing, Listing.id == ListingSearch.listing_id)
-                    .where(ListingSearch.search_id == search_id, Listing.status == "active")
-                ).scalars()
-            )
-            for listing_id in vinculados - seen:
-                if _coberto_por_busca_ativa(s, listing_id):
-                    continue
-                s.get(Listing, listing_id).status = "gone"
-                result.gone += 1
-        s.commit()
+    if result.completed:
+        result.gone = _fecha_varredura_completa(sf, search_id, inicio, leitura.vistos)
     return result

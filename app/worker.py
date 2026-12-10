@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -192,6 +192,23 @@ def _pool_padrao(cfg: Config, sf):
     from app.ai.providers import ProviderPool
 
     return ProviderPool(cfg, sf)
+
+
+@dataclass
+class _Rodada:
+    """State shared by the searches of one sweep round."""
+
+    contado: _ClienteContado
+    paginas_livres: int
+    detalhes_livres: int
+    reserva: int
+    agora: datetime
+    bloqueadas: set[int]
+    config_invalida: set[int] = field(default_factory=set)
+    # The brake was already lowered in this round.
+    cortou: bool = False
+    # A seller lookup was blocked mid-round: skip the remaining sweeps.
+    parar: bool = False
 
 
 class Worker(threading.Thread):
@@ -406,7 +423,8 @@ class Worker(threading.Thread):
             self._fotos()
         self._heartbeat()
 
-    def _run_sweeps(self) -> None:
+    def _ler_buscas_e_saldo(self) -> tuple[list[Search], int, int]:
+        """Return (active searches, pages left, details left)."""
         with self._sf() as s:
             searches = (
                 s.execute(
@@ -417,13 +435,19 @@ class Worker(threading.Thread):
                 .scalars()
                 .all()
             )
-            paginas_livres = limites.resta_paginas(s)
-            detalhes_livres = limites.resta_detalhes(s)
+            return searches, limites.resta_paginas(s), limites.resta_detalhes(s)
+
+    def _rodiziar(self, searches: list[Search]) -> list[Search]:
+        """Start each round from the next search."""
+        desloc = self._sweep_offset % len(searches)
+        self._sweep_offset = (desloc + 1) % len(searches)
+        return searches[desloc:] + searches[:desloc]
+
+    def _run_sweeps(self) -> None:
+        searches, paginas_livres, detalhes_livres = self._ler_buscas_e_saldo()
         if not searches:
             return
-        desloc = self._sweep_offset % len(searches)
-        searches = searches[desloc:] + searches[:desloc]
-        self._sweep_offset = (desloc + 1) % len(searches)
+        searches = self._rodiziar(searches)
         now = utcnow()
         madrid = now_madrid()
         # Computed before any early return, so the global block check sees it.
@@ -435,123 +459,132 @@ class Worker(threading.Thread):
             self._avaliar_bloqueio_geral(searches, bloqueadas)
             return
         self._teto_notificado = False
-        reserva = limites.reserva_para_incrementais([b.interval_minutes for b in searches], now)
-        # One metered client per cycle, so the cap is not multiplied by the
-        # number of searches.
-        contado = _ClienteContado(self._client, self._sf)
-        cortou = False
-        # Set when a seller lookup was blocked mid-round: skip remaining sweeps.
-        parar = False
-        config_invalida: set[int] = set()
+        rodada = _Rodada(
+            reserva=limites.reserva_para_incrementais([b.interval_minutes for b in searches], now),
+            # One metered client per cycle, so the cap is not multiplied by the
+            # number of searches.
+            contado=_ClienteContado(self._client, self._sf),
+            paginas_livres=paginas_livres,
+            detalhes_livres=detalhes_livres,
+            agora=now,
+            bloqueadas=bloqueadas,
+        )
         try:
-            for search in searches:
-                if self.stop_event.is_set():
-                    return
-                if search.id in bloqueadas:
-                    continue
-                cfg_da_vez = self._cfg_da_vez(paginas_livres, detalhes_livres, contado)
-                if cfg_da_vez is None:
-                    break
-                try:
-                    if not search.baseline_done:
-                        run_baseline(
-                            self._sf, contado, search.id, cfg_da_vez, heartbeat=self._heartbeat
-                        )
-                        self._varredura_limpa(search.id)
-                    elif incremental_due(search, now):
-                        # The top page always runs; continuation uses spare budget.
-                        folga = paginas_livres - contado.paginas - reserva
-                        por_turno = (
-                            PAGINAS_POR_TURNO_INCREMENTAL
-                            if folga >= PAGINAS_POR_TURNO_INCREMENTAL
-                            else PAGINAS_POR_TURNO
-                        )
-                        cfg_incr = self._cfg_da_vez(
-                            paginas_livres, detalhes_livres, contado, por_turno=por_turno
-                        )
-                        if cfg_incr is None:
-                            break
-                        antes = contado.itens
-                        run_incremental(
-                            self._sf, contado, search.id, cfg_incr, heartbeat=self._heartbeat
-                        )
-                        self._registra_incremental(search.id, contado.itens - antes)
-                        # Only a search that actually swept resets its block level.
-                        self._varredura_limpa(search.id)
-                except WallapopBlocked as exc:
-                    cortou = self._bloquear(search.id, exc, cortou)
-                    bloqueadas.add(search.id)
-                except WallapopSchemaError as exc:
-                    self._alert_once(
-                        "schema_alert_date",
-                        f"Wallapop mudou o formato da API, preciso de manutencao: {exc}",
-                    )
-                except WallapopError as exc:
-                    log.warning(
-                        "wallapop indisponivel na busca %s, tentando no proximo ciclo: %s",
-                        search.id,
-                        exc,
-                    )
-                except SearchConfigError as exc:
-                    config_invalida.add(search.id)
-                    log.warning(
-                        "configuracao invalida na busca %s; as demais seguem normalmente: %s",
-                        search.id,
-                        exc,
-                    )
-                self._heartbeat()
-                if self._vendedores_vencidos(contado, cortou):
-                    cortou = parar = True
-                    break
-            for search in searches:
-                if self.stop_event.is_set():
-                    return
-                if parar:
-                    break
-                if search.id in bloqueadas or not full_sweep_due(
-                    search, madrid, self.cfg_efetiva.full_sweep_hour
-                ):
-                    continue
-                cfg_da_vez = self._cfg_da_vez(
-                    paginas_livres, detalhes_livres, contado, reserva=reserva
-                )
-                if cfg_da_vez is None:
-                    break
-                try:
-                    run_full_sweep(
-                        self._sf, contado, search.id, cfg_da_vez, heartbeat=self._heartbeat
-                    )
-                    self._varredura_limpa(search.id)
-                except WallapopBlocked as exc:
-                    cortou = self._bloquear(search.id, exc, cortou)
-                    bloqueadas.add(search.id)
-                except WallapopSchemaError as exc:
-                    self._alert_once(
-                        "schema_alert_date",
-                        f"Wallapop mudou o formato da API, preciso de manutencao: {exc}",
-                    )
-                except WallapopError as exc:
-                    log.warning(
-                        "wallapop indisponivel na varredura completa da busca %s: %s",
-                        search.id,
-                        exc,
-                    )
-                except SearchConfigError as exc:
-                    config_invalida.add(search.id)
-                    log.warning(
-                        "configuracao invalida na varredura completa da "
-                        "busca %s; as demais seguem normalmente: %s",
-                        search.id,
-                        exc,
-                    )
-                self._heartbeat()
-                if self._vendedores_vencidos(contado, cortou):
-                    cortou = True
-                    break
+            if not self._varrer_rapidas(searches, rodada):
+                return
+            if not self._varrer_completas(searches, madrid, rodada):
+                return
         finally:
             self._heartbeat()
         self._avaliar_bloqueio_geral(searches, bloqueadas)
-        self._avaliar_feed_mudo(searches, bloqueadas | config_invalida)
+        self._avaliar_feed_mudo(searches, bloqueadas | rodada.config_invalida)
+
+    def _varrer_rapidas(self, searches: list[Search], rodada: _Rodada) -> bool:
+        """Baselines and incrementals. False if the app is stopping."""
+        for search in searches:
+            if self.stop_event.is_set():
+                return False
+            if search.id in rodada.bloqueadas:
+                continue
+            cfg_da_vez = self._cfg_da_vez(
+                rodada.paginas_livres, rodada.detalhes_livres, rodada.contado
+            )
+            if cfg_da_vez is None:
+                break
+            with self._falhas_da_busca(
+                search.id,
+                rodada,
+                "wallapop indisponivel na busca %s, tentando no proximo ciclo: %s",
+                "configuracao invalida na busca %s; as demais seguem normalmente: %s",
+            ):
+                self._varrer_rapida(search, cfg_da_vez, rodada)
+            self._heartbeat()
+            if self._vendedores_vencidos(rodada.contado, rodada.cortou):
+                rodada.cortou = rodada.parar = True
+                break
+        return True
+
+    def _varrer_rapida(self, search: Search, cfg_da_vez: Config, rodada: _Rodada) -> None:
+        if not search.baseline_done:
+            run_baseline(self._sf, rodada.contado, search.id, cfg_da_vez, heartbeat=self._heartbeat)
+            self._varredura_limpa(search.id)
+        elif incremental_due(search, rodada.agora):
+            self._varrer_incremental(search.id, rodada)
+
+    def _varrer_incremental(self, search_id: int, rodada: _Rodada) -> None:
+        # The top page always runs; continuation uses spare budget.
+        folga = rodada.paginas_livres - rodada.contado.paginas - rodada.reserva
+        por_turno = (
+            PAGINAS_POR_TURNO_INCREMENTAL
+            if folga >= PAGINAS_POR_TURNO_INCREMENTAL
+            else PAGINAS_POR_TURNO
+        )
+        # Never None here: the caller already found pages left without a reserve.
+        cfg_incr = self._cfg_da_vez(
+            rodada.paginas_livres, rodada.detalhes_livres, rodada.contado, por_turno=por_turno
+        )
+        antes = rodada.contado.itens
+        run_incremental(self._sf, rodada.contado, search_id, cfg_incr, heartbeat=self._heartbeat)
+        self._registra_incremental(search_id, rodada.contado.itens - antes)
+        # Only a search that actually swept resets its block level.
+        self._varredura_limpa(search_id)
+
+    def _varrer_completas(self, searches: list[Search], madrid: datetime, rodada: _Rodada) -> bool:
+        """Daily full sweeps that are due. False if the app is stopping."""
+        for search in searches:
+            if self.stop_event.is_set():
+                return False
+            if rodada.parar:
+                break
+            if search.id in rodada.bloqueadas or not full_sweep_due(
+                search, madrid, self.cfg_efetiva.full_sweep_hour
+            ):
+                continue
+            cfg_da_vez = self._cfg_da_vez(
+                rodada.paginas_livres,
+                rodada.detalhes_livres,
+                rodada.contado,
+                reserva=rodada.reserva,
+            )
+            if cfg_da_vez is None:
+                break
+            with self._falhas_da_busca(
+                search.id,
+                rodada,
+                "wallapop indisponivel na varredura completa da busca %s: %s",
+                "configuracao invalida na varredura completa da "
+                "busca %s; as demais seguem normalmente: %s",
+            ):
+                run_full_sweep(
+                    self._sf, rodada.contado, search.id, cfg_da_vez, heartbeat=self._heartbeat
+                )
+                self._varredura_limpa(search.id)
+            self._heartbeat()
+            if self._vendedores_vencidos(rodada.contado, rodada.cortou):
+                rodada.cortou = True
+                break
+        return True
+
+    @contextmanager
+    def _falhas_da_busca(
+        self, search_id: int, rodada: _Rodada, aviso_indisponivel: str, aviso_config: str
+    ):
+        """Contain one search's known failures so the round goes on."""
+        try:
+            yield
+        except WallapopBlocked as exc:
+            rodada.cortou = self._bloquear(search_id, exc, rodada.cortou)
+            rodada.bloqueadas.add(search_id)
+        except WallapopSchemaError as exc:
+            self._alert_once(
+                "schema_alert_date",
+                f"Wallapop mudou o formato da API, preciso de manutencao: {exc}",
+            )
+        except WallapopError as exc:
+            log.warning(aviso_indisponivel, search_id, exc)
+        except SearchConfigError as exc:
+            rodada.config_invalida.add(search_id)
+            log.warning(aviso_config, search_id, exc)
 
     def _vendedores_vencidos(self, contado, ja_cortou: bool) -> bool:
         """Run due seller lookups between searches.
