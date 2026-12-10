@@ -22,10 +22,14 @@ from app.telegram import (
     resolve_route,
 )
 from app.telegram_topicos import (
+    FALHOU,
+    INEXISTENTE,
+    REABERTO,
     chat_e_forum,
     criar_topico,
     fechar_topico,
     limpar_nome,
+    reabrir_topico,
 )
 from tests.factories import make_listing, make_search
 from tests.test_telegram import FakeHttp, _R
@@ -594,6 +598,43 @@ class TestEncerrarTopico:
         assert fechar_topico("T", "-100999", 12, http=http) is False
 
 
+class TestReabrirTopico:
+    """Par de `fechar_topico`: tres desfechos, e nunca levanta."""
+
+    def test_reabre_e_manda_o_topico_como_inteiro(self):
+        http = FakeHttp([_R({"ok": True, "result": True})])
+        assert reabrir_topico("T", "-100999", 12, http=http) == REABERTO
+        assert http.calls[0]["url"].endswith("/reopenForumTopic")
+        assert http.calls[0]["json"] == {"chat_id": "-100999",
+                                         "message_thread_id": 12}
+
+    def test_topico_ja_aberto_conta_como_reaberto(self):
+        http = FakeHttp([_R({"ok": False,
+                             "description": "Bad Request: TOPIC_NOT_MODIFIED"})])
+        assert reabrir_topico("T", "-100999", 12, http=http) == REABERTO
+
+    @pytest.mark.parametrize("descricao", [
+        "Bad Request: message thread not found",
+        "Bad Request: TOPIC_ID_INVALID",
+        "Bad Request: TOPIC_DELETED"])
+    def test_topico_que_nao_existe_mais(self, descricao):
+        http = FakeHttp([_R({"ok": False, "description": descricao})])
+        assert reabrir_topico("T", "-100999", 12, http=http) == INEXISTENTE
+
+    def test_outra_recusa_e_falha(self):
+        http = FakeHttp([_R({"ok": False,
+                             "description": "Bad Request: not enough rights"})])
+        assert reabrir_topico("T", "-100999", 12, http=http) == FALHOU
+
+    def test_rede_fora_nao_levanta(self):
+        assert reabrir_topico("T", "-100999", 12,
+                              http=FakeHttpQueCai()) == FALHOU
+
+    def test_sem_token_ou_topico_invalido(self):
+        assert reabrir_topico("", "-1", 12, http=FakeHttp([])) == FALHOU
+        assert reabrir_topico("T", "-1", "abc", http=FakeHttp([])) == FALHOU
+
+
 class FakeHttpQueCai:
     """Um `http` cujo POST estoura, como rede fora de verdade.
 
@@ -1154,24 +1195,26 @@ class TestOZeroSobreviveNoJinja:
     """
 
     def _linha(self, client, nome):
-        """A `<tr>` inteira daquela busca.
+        """O `<li>` inteiro daquela busca (linha + editor).
 
-        Fatiar a partir do nome (como os testes vizinhos fazem) não serve
-        aqui: o nome aparece DUAS vezes na linha — no link e no `value` do
-        campo de edição — e o pedaço entre as duas ocorrências não alcança o
-        campo de tópico, que vem depois da segunda.
+        Fatiar a partir do nome nao serve: ele aparece varias vezes no bloco
+        (botao, rotulos, `value` do campo de edicao) e o pedaco entre duas
+        ocorrencias nao alcanca o campo de topico, que vem depois.
         """
         pagina = client.get("/searches").text
-        return next(linha for linha in pagina.split("<tr>") if nome in linha)
+        return next(linha for linha in pagina.split('<li class="b"')
+                    if f'data-nome="{nome.lower()}"' in linha)
 
-    def test_a_coluna_mostra_raiz_do_grupo_e_nao_herda_o_global(self, web):
+    def test_busca_na_raiz_nao_herda_o_global_nem_ganha_o_botao_criar(self, web):
         client, app = web
         with app.state.sf() as s:
             make_search(s, name="Busca Na Raiz Z", telegram_topic_id=0)
             s.commit()
         linha = self._linha(client, "Busca Na Raiz Z")
-        assert "raiz do grupo" in linha
-        assert "herda o global" not in linha
+        # `is none`, e nao `not ...`: o 0 (raiz) nao pode virar "nao escolhi",
+        # que ofereceria o botao de criar topico e desfaria a escolha do dono
+        assert "Criar tópico" not in linha
+        assert 'name="telegram_topic_id" value="0"' in linha
 
     def test_o_campo_de_edicao_traz_o_zero_e_nao_vazio(self, web):
         """O round-trip: o que a tela mostra é o que o próximo POST grava."""
@@ -1320,8 +1363,8 @@ class TestBotaoCriarSomeParaSensor:
             make_search(s, name="Busca Sensor X", notify_enabled=False)
             s.commit()
         pagina = client.get("/searches").text
-        linha = pagina.split('data-busca="Busca Sensor X"')[1].split("<!-- fim da busca -->")[0]
-        assert "criar" not in linha
+        linha = pagina.split('data-nome="busca sensor x"')[1].split("</li>")[0]
+        assert "Criar tópico" not in linha
 
     def test_lista_mostra_criar_para_busca_normal_sem_topico(self, web):
         client, app = web
@@ -1329,8 +1372,8 @@ class TestBotaoCriarSomeParaSensor:
             make_search(s, name="Busca Normal Y")
             s.commit()
         pagina = client.get("/searches").text
-        linha = pagina.split('data-busca="Busca Normal Y"')[1].split("<!-- fim da busca -->")[0]
-        assert "criar" in linha
+        linha = pagina.split('data-nome="busca normal y"')[1].split("</li>")[0]
+        assert "Criar tópico" in linha
 
 
 class TestRotaTopicoRecusaSensorComMensagemHonesta:

@@ -1,5 +1,6 @@
 """Botao "Criar versao local": a irma de uma busca, restrita a um raio."""
 import json
+import re
 from urllib.parse import parse_qs, urlparse
 
 from app.models import Search
@@ -123,7 +124,8 @@ def test_botao_so_aparece_em_quem_ainda_nao_tem_local(web):
     pagina = client.get("/searches").text
     assert acao not in pagina
     assert f'action="/searches/{local.id}/local"' not in pagina
-    assert 'name="raio_km" type="number" min="1" max="2000" value="25"' in pagina
+    # o raio da local aparece no editor dela, com o valor gravado
+    assert re.search(r'name="raio_km"[^>]*value="25"', pagina)
 
 
 def _editar(client, busca, **extra):

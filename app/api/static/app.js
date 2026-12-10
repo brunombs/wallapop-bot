@@ -4,7 +4,6 @@
 //    proprios campos. O botao Salvar de UMA secao nunca grava outra; se houver
 //    outra secao alterada, o painel pergunta antes de enviar.
 // 3. Botao "copiar" ao lado dos segredos.
-// 4. Filtro instantaneo de tabela/lista (data-filtro="#alvo").
 (function () {
   "use strict";
 
@@ -78,24 +77,11 @@
       }
     });
   });
-
-  // ------------------------------------------------------ filtro rapido
-  document.querySelectorAll("input[data-filtro]").forEach(function (entrada) {
-    var alvo = document.querySelector(entrada.dataset.filtro);
-    if (!alvo) return;
-    entrada.addEventListener("input", function () {
-      var termo = entrada.value.trim().toLowerCase();
-      alvo.querySelectorAll("[data-busca]").forEach(function (linha) {
-        var texto = linha.dataset.busca.toLowerCase();
-        linha.style.display = !termo || texto.indexOf(termo) !== -1 ? "" : "none";
-      });
-    });
-  });
 })();
 
-// 5. Dica "?": um balao so, posicionado junto ao icone e preso na tela.
+// 4. Dica "?": um balao so, posicionado junto ao icone e preso na tela.
 //    Mouse: passar por cima. Teclado: Tab ate o icone. Toque: tocar.
-// 6. [data-alterna="id"]: mostra/esconde um bloco (detalhes de uma busca).
+//    Esc fecha.
 (function () {
   "use strict";
   var balao = document.createElement("div");
@@ -141,64 +127,272 @@
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape" && atual) esconder();
   });
-
-  document.querySelectorAll("[data-alterna]").forEach(function (botao) {
-    var alvo = document.getElementById(botao.dataset.alterna);
-    if (!alvo) return;
-    botao.setAttribute("aria-expanded", String(!alvo.hidden));
-    botao.addEventListener("click", function () {
-      alvo.hidden = !alvo.hidden;
-      botao.setAttribute("aria-expanded", String(!alvo.hidden));
-      var a = botao.dataset.textoAberto, f = botao.dataset.textoFechado;
-      if (a && f) botao.textContent = alvo.hidden ? f : a;
-    });
-  });
 })();
 
-// 7. Formulario de busca nova: sugere o tipo de produto pelas palavras da URL
-//    (so sugere; quem escolhe e o dono) e avisa de teto sem variantes.
+// 5. Tela de Buscas (so roda onde existe #lista-buscas). Melhoria progressiva:
+//    sem JS tudo e POST + redirect; com JS a linha abre sem recarregar, o editor
+//    salva sozinho (fetch com Accept: application/json), Pausar/Retomar nao
+//    recarrega, o filtro e instantaneo e a Nova busca ganha sugestoes.
 (function () {
   "use strict";
-  var url = document.getElementById("nb-url");
-  var perfil = document.getElementById("nb-perfil");
-  var sugestao = document.getElementById("nb-sugestao");
-  var teto = document.getElementById("nb-teto");
-  var variantes = document.getElementById("nb-var");
-  var aviso = document.getElementById("nb-aviso-teto");
-  if (!url || !perfil) return;
+  var lista = document.getElementById("lista-buscas");
+  if (!lista) return;
 
-  function textoDaUrl() {
-    try {
-      var q = new URL(url.value.trim()).searchParams;
-      var categoria = q.get("category_id") || q.get("category_ids") || "";
-      return ((q.get("keywords") || "") + " categoria=" + categoria.split(",")[0] + ";")
-        .toLowerCase();
-    } catch (erro) {
-      return "";
+  function linhas() { return Array.prototype.slice.call(lista.querySelectorAll("li.b")); }
+  function criaDica(texto) {
+    var s = document.createElement("span");
+    s.className = "dica";
+    s.tabIndex = 0;
+    s.setAttribute("role", "note");
+    s.setAttribute("aria-label", texto);
+    s.setAttribute("data-dica", texto);
+    return s;
+  }
+
+  // ---------------------------------------------------------- abrir / fechar
+  function alterna(li, abrir) {
+    var det = li.querySelector(".b-detalhe"), abrirBtn = li.querySelector(".b-abrir"),
+        nomeBtn = li.querySelector(".b-nome");
+    det.hidden = !abrir;
+    li.classList.toggle("aberta", abrir);
+    nomeBtn.setAttribute("aria-expanded", String(abrir));
+    abrirBtn.setAttribute("aria-expanded", String(abrir));
+    abrirBtn.setAttribute("aria-label", (abrir ? "fechar " : "abrir ") + nomeBtn.textContent);
+    abrirBtn.firstChild.nodeValue = (abrir ? "fechar" : "abrir") + " ";
+  }
+  lista.addEventListener("click", function (ev) {
+    var li = ev.target.closest("li.b");
+    if (!li || !ev.target.closest(".b-nome, .b-abrir")) return;
+    alterna(li, li.querySelector(".b-detalhe").hidden);
+  });
+
+  // -------------------------------------------- atualizar a linha com a resposta
+  function aplicar(li, b) {
+    if (!b) return;
+    li.dataset.nome = b.nome.toLowerCase();
+    li.querySelector(".b-nome").textContent = b.nome;
+    li.querySelector(".ponto").className = "ponto " + b.ponto;
+    li.querySelector(".b-sr").textContent = b.sr;
+    var est = li.querySelector(".b-estado");
+    est.className = "b-estado" + (b.cls ? " " + b.cls : "");
+    est.textContent = b.texto;
+    if (b.texto && b.dica) {
+      est.appendChild(document.createTextNode(" "));
+      est.appendChild(criaDica(b.dica));
+    }
+    li.querySelector(".b-resumo").textContent = b.resumo;
+    var al = li.querySelector(".b-alertas");
+    al.textContent = b.alertas_texto;
+    al.classList.toggle("zero", b.alertas === 0);
+    var quando = li.querySelector(".b-quando");
+    quando.textContent = b.quando;
+    quando.title = b.quando_titulo;
+    li.querySelector(".b-anuncios").setAttribute("aria-label", "anúncios de " + b.nome);
+    var pausar = li.querySelector(".b-pausar");
+    pausar.textContent = b.pausada ? "Retomar" : "Pausar";
+    pausar.setAttribute("aria-label", (b.pausada ? "Retomar " : "Pausar ") + b.nome);
+    var abrirBtn = li.querySelector(".b-abrir");
+    abrirBtn.setAttribute("aria-label",
+      (abrirBtn.getAttribute("aria-expanded") === "true" ? "fechar " : "abrir ") + b.nome);
+    // o servidor pode ter limpado ou criado o topico (troca de chat, sensor virando alerta)
+    var top = li.querySelector('input[name="telegram_topic_id"]');
+    if (top && top !== document.activeElement) top.value = b.topico;
+    var opcoes = li.querySelector(".opcoes-topico");
+    if (opcoes) opcoes.hidden = !b.fecha_topico;
+  }
+
+  var timers = new WeakMap();
+  function status(li, texto, tipo, some) {
+    var el = li.querySelector(".b-status");
+    clearTimeout(timers.get(li));
+    el.textContent = texto;
+    el.className = "b-status" + (tipo ? " " + tipo : "");
+    if (some) {
+      timers.set(li, setTimeout(function () {
+        el.textContent = "";
+        el.className = "b-status";
+      }, some));
     }
   }
 
+  function enviar(form, corpo) {
+    var opcoes = {
+      method: "POST", credentials: "same-origin",
+      headers: { "Accept": "application/json" }
+    };
+    if (corpo) {
+      opcoes.headers["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8";
+      opcoes.body = corpo;
+    }
+    return fetch(form.getAttribute("action"), opcoes).then(function (r) {
+      return r.json().then(function (j) { return { http: r.status, json: j }; },
+                           function () { return { http: r.status, json: null }; });
+    });
+  }
+  function motivo(res) {
+    if (res.json && res.json.msg) return res.json.msg;
+    if (res.http === 422) return "algum valor está inválido";
+    return "o servidor respondeu " + res.http;
+  }
+
+  // ------------------------------------------------ salvamento automatico
+  function validar(form) {
+    function v(nome) { var c = form.elements[nome]; return c ? c.value.trim() : null; }
+    var teto = v("teto_eur"), nota = v("min_score"), margem = v("margem_pct"),
+        inter = v("interval_minutes"), queda = v("price_drop_pct"), nome = v("name");
+    if (nome !== null && nome === "") return "o nome não pode ficar vazio";
+    if (teto && Number(teto) < 0) return "o teto não pode ser negativo";
+    if (nota !== null && (nota === "" || Number(nota) < 0 || Number(nota) > 100)) return "a nota vai de 0 a 100";
+    if (margem !== null && (margem === "" || Number(margem) < 0 || Number(margem) > 100)) return "a margem vai de 0 a 100";
+    if (inter !== null && (inter === "" || Number(inter) < 1)) return "o intervalo mínimo é 1 minuto";
+    if (queda !== null && (queda === "" || Number(queda) < 1)) return "a queda mínima é 1%";
+    return "";
+  }
+
+  var filas = new WeakMap();   // form -> { enviando, pendente }
+  function salvar(form) {
+    var li = form.closest("li.b");
+    var fila = filas.get(form) || { enviando: false, pendente: false };
+    filas.set(form, fila);
+    if (fila.enviando) { fila.pendente = true; return; }   // manda a ultima depois
+    var erro = validar(form);
+    if (erro) { status(li, "não salvou: " + erro, "erro"); return; }   // o campo mantem o valor
+    fila.enviando = true;
+    status(li, "salvando…", "");
+    enviar(form, new URLSearchParams(new FormData(form)).toString()).then(function (res) {
+      if (res.json && res.json.ok) {
+        aplicar(li, res.json.busca);
+        status(li, "salvo", "ok", 3000);
+      } else {
+        status(li, "não salvou: " + motivo(res), "erro");
+      }
+    }, function () {
+      status(li, "não salvou: sem conexão com o servidor", "erro");
+    }).then(function () {
+      fila.enviando = false;
+      if (fila.pendente) { fila.pendente = false; salvar(form); }
+    });
+  }
+  lista.addEventListener("change", function (ev) {
+    var form = ev.target.closest("form.editar");
+    if (form) salvar(form);
+  });
+
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target;
+    if (!lista.contains(form)) return;
+    if (form.classList.contains("editar")) {
+      // Refazer baseline / Criar topico (formaction) seguem como POST normal;
+      // Enter num campo so salva.
+      if (ev.submitter && ev.submitter.hasAttribute("formaction")) return;
+      ev.preventDefault();
+      salvar(form);
+    } else if (form.classList.contains("b-pausar-form")) {
+      ev.preventDefault();
+      var li = form.closest("li.b"), botao = form.querySelector("button");
+      status(li, "salvando…", "");
+      enviar(form, null).then(function (res) {
+        if (res.json && res.json.ok) {
+          aplicar(li, res.json.busca);
+          status(li, res.json.msg.replace(/\.$/, "").toLowerCase(), "ok", 3000);
+        } else {
+          status(li, "não salvou: " + motivo(res), "erro");
+        }
+        botao.focus();
+      }, function () {
+        status(li, "não salvou: sem conexão com o servidor", "erro");
+        botao.focus();
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------- filtro
+  var filtro = document.getElementById("filtro");
+  var sem = document.getElementById("sem-resultado");
+  var total = document.getElementById("total");
+  function filtrar() {
+    var q = filtro.value.trim().toLowerCase(), vis = 0, todas = linhas();
+    todas.forEach(function (li) {
+      var ok = li.dataset.nome.indexOf(q) !== -1;
+      li.hidden = !ok;
+      if (ok) vis++;
+    });
+    sem.hidden = vis > 0 || todas.length === 0;
+    total.textContent = q ? vis + " de " + todas.length + " buscas"
+      : todas.length + (todas.length === 1 ? " busca" : " buscas");
+  }
+  filtro.addEventListener("input", filtrar);
+  filtrar();   // o navegador pode devolver o campo preenchido ao voltar na pagina
+
+  // ----------------------------------------------------------- nova busca
+  var painel = document.getElementById("nova"), btnNova = document.getElementById("btn-nova");
+  function abreNova(abrir) {
+    painel.hidden = !abrir;
+    btnNova.setAttribute("aria-expanded", String(abrir));
+    btnNova.textContent = abrir ? "× Fechar" : "+ Nova busca";
+    if (abrir) document.getElementById("nb-url").focus();
+  }
+  btnNova.addEventListener("click", function () { abreNova(painel.hidden); });
+  painel.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") { abreNova(false); btnNova.focus(); }
+  });
+
+  // Estado inicial (so com JS): painel fechado, a menos que nao haja busca
+  // nenhuma ou a URL traga ?nova=1. Sem JS ele fica aberto, como o HTML manda.
+  painel.hidden = true;
+  Array.prototype.forEach.call(lista.querySelectorAll(".b-detalhe"), function (d) { d.hidden = true; });
+  if (linhas().length === 0 || /[?&]nova=1/.test(window.location.search)) {
+    painel.hidden = false;
+    btnNova.setAttribute("aria-expanded", "true");
+    btnNova.textContent = "× Fechar";
+  }
+
+  var url = document.getElementById("nb-url"), nome = document.getElementById("nb-nome"),
+      perfil = document.getElementById("nb-perfil"), sug = document.getElementById("nb-sugestao"),
+      teto = document.getElementById("nb-teto"), vari = document.getElementById("nb-var"),
+      avTeto = document.getElementById("nb-aviso-teto"), local = document.getElementById("nb-local"),
+      raioCampo = document.getElementById("nb-raio-campo");
+
+  function params() {
+    try { return new URL(url.value.trim()).searchParams; } catch (e) { return null; }
+  }
+  function textoDaUrl() {
+    var q = params();
+    if (!q) return "";
+    var cat = q.get("category_id") || q.get("category_ids") || "";
+    return ((q.get("keywords") || "") + " categoria=" + cat.split(",")[0] + ";").toLowerCase();
+  }
   function sugerir() {
+    var q = params(), kw = q && (q.get("keywords") || "").trim();
+    // o Nome so e sugerido enquanto o dono nao digitou nele
+    if (kw && nome.dataset.tocado !== "1") {
+      nome.value = kw.replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+    }
     var texto = textoDaUrl();
-    var achada = Array.prototype.find.call(perfil.options, function (opcao) {
-      return opcao.dataset.sugere && opcao.dataset.sugere.split(",").some(function (termo) {
-        return texto.indexOf(termo) !== -1;
+    var achada = Array.prototype.find.call(perfil.options, function (o) {
+      return o.dataset.sugere && o.dataset.sugere.split(",").some(function (t) {
+        return texto.indexOf(t) !== -1;
       });
     });
-    sugestao.hidden = !achada || achada.value === perfil.value;
-    sugestao.textContent = sugestao.hidden ? "" :
-      "Pela URL, parece ser " + achada.text + ". Confira e escolha em Tipo de produto.";
+    sug.hidden = !achada || achada.value === perfil.value;
+    sug.textContent = sug.hidden ? "" :
+      "Pela URL, parece ser " + achada.text + ". Confira o Nome e o Tipo de produto.";
   }
-
-  function avisar() {
-    aviso.hidden = !(teto.value.trim() && !variantes.value.trim());
-  }
-
+  nome.addEventListener("input", function () { nome.dataset.tocado = nome.value ? "1" : ""; });
   url.addEventListener("input", sugerir);
   perfil.addEventListener("change", sugerir);
-  teto.addEventListener("input", avisar);
-  variantes.addEventListener("input", avisar);
+  function avisarTeto() { avTeto.hidden = !(teto.value.trim() && !vari.value.trim()); }
+  teto.addEventListener("input", avisarTeto);
+  vari.addEventListener("input", avisarTeto);
+  function mostraRaio() { raioCampo.hidden = !local.checked; }
+  local.addEventListener("change", mostraRaio);
+
+  var formNova = painel.querySelector("form"), sujo = document.getElementById("nb-sujo");
+  formNova.addEventListener("input", function () { sujo.textContent = "● alterações não salvas"; });
+  formNova.addEventListener("submit", function () { sujo.textContent = ""; });
+
   // o navegador pode devolver os campos preenchidos ao voltar na pagina
   sugerir();
-  avisar();
+  avisarTeto();
+  mostraRaio();
 })();

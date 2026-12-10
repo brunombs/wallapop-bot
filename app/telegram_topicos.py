@@ -136,3 +136,46 @@ def fechar_topico(token: str, chat_id: str, topic_id: int,
     log.info("Topico %s %s no chat %s", topic_id,
              "apagado" if apagar else "fechado", chat_id)
     return True
+
+
+# Resultados de `reabrir_topico`. Tres, e nao um booleano: "o topico nao existe
+# mais" (o dono o apagou) pede uma acao diferente de "o Telegram nao respondeu".
+REABERTO = "reaberto"
+INEXISTENTE = "inexistente"
+FALHOU = "falhou"
+
+# Trechos (minusculos) que o Telegram usa quando o topico nao existe mais.
+_SUMIU = ("thread not found", "topic_id_invalid", "topic_deleted",
+          "topic not found")
+
+
+def reabrir_topico(token: str, chat_id: str, topic_id: int,
+                   http=None) -> str:
+    """Reabre um topico fechado: REABERTO, INEXISTENTE ou FALHOU.
+
+    Par de `fechar_topico` (modo padrao, que so fecha). Quem restaura uma busca
+    arquivada chama isto; o topico apagado nao volta, e o chamador decide o que
+    fazer com o INEXISTENTE. Topico que ja estava aberto (TOPIC_NOT_MODIFIED)
+    conta como reaberto: o estado que se queria ja e o estado real.
+    """
+    if not (token and chat_id and topic_id):
+        return FALHOU
+    try:
+        thread = int(topic_id)
+    except (TypeError, ValueError):
+        log.warning("Topico invalido para reabrir: %r", topic_id)
+        return FALHOU
+    http = http or httpx.Client(timeout=30)
+    data = _chamar(token, "reopenForumTopic",
+                   {"chat_id": chat_id, "message_thread_id": thread}, http)
+    if data.get("ok"):
+        log.info("Topico %s reaberto no chat %s", topic_id, chat_id)
+        return REABERTO
+    motivo = str(data.get("description") or "").lower()
+    log.warning("reopenForumTopic recusado em %s/%s: %s", chat_id, topic_id,
+                motivo)
+    if "not_modified" in motivo:
+        return REABERTO
+    if any(trecho in motivo for trecho in _SUMIU):
+        return INEXISTENTE
+    return FALHOU

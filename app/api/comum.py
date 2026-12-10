@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from app.api.glossario import dica, ha
@@ -52,6 +52,26 @@ def _sf(request: Request):
 
 def _redirect(url: str, msg: str) -> RedirectResponse:
     return RedirectResponse(f"{url}?msg={quote(msg)}", status_code=303)
+
+
+def quer_json(request: Request) -> bool:
+    """O cliente (o JS do painel) pediu JSON em vez de redirect?"""
+    return "application/json" in request.headers.get("accept", "")
+
+
+def _responder(request: Request, url: str, msg: str, *, ok: bool = True,
+               busca: dict | None = None, status: int | None = None):
+    """Uma resposta para os dois clientes da mesma rota.
+
+    Sem `Accept: application/json` e o redirect de sempre (formulario sem JS).
+    Com ele, `{"ok", "msg", "busca"}`: 200 quando deu certo, 400 por padrao
+    quando nao deu (a rota pode pedir outro status, ex.: 404). `busca` e o
+    resumo da linha, para o JS atualizar a tela sem recarregar.
+    """
+    if not quer_json(request):
+        return _redirect(url, msg)
+    return JSONResponse({"ok": ok, "msg": msg, "busca": busca},
+                        status_code=status or (200 if ok else 400))
 
 
 def _pool_atual(request: Request, cfg=None):
