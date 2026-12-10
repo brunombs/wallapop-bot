@@ -29,7 +29,9 @@ def test_texto_da_dica_e_escapado():
 
 
 @pytest.mark.parametrize("pagina", ["/searches", "/listings", "/enviados",
-                                    "/calados", "/revisao", "/system", "/status"])
+                                    "/calados", "/revisao", "/system",
+                                    "/system/secao/perfis", "/system/secao/silencio",
+                                    "/system/secao/banco"])
 def test_toda_pagina_tem_dicas_e_renderiza(web, pagina):
     client, _app = web
     resp = client.get(pagina)

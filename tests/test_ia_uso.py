@@ -216,7 +216,7 @@ def test_status_mostra_o_que_cada_modelo_rendeu_hoje(web):
                     resultado=resultado, segundos=19.0,
                     uso={"entrada": 2500, "saida": 300, "pensamento": 1200},
                     detalhe=detalhe)
-    page = client.get("/status")
+    page = client.get("/system")
     assert page.status_code == 200
     assert "1 ok" in page.text
     assert "2 tempo esgotado" in page.text

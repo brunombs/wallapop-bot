@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{# A secao pesada do Sistema numa pagina propria: e o que o link "ver" abre
+   quando o JS nao carrega a secao. #}
+{% block content %}
+<p class="voltar"><a href="/system">← Sistema</a></p>
+<h1>{{ titulo }}</h1>
+<div class="sistema secao-solta">
+{% include "_sis_" ~ nome ~ ".html" %}
+</div>
+{% endblock %}

@@ -1,20 +1,17 @@
-"""Tela de Status e o /health."""
+"""O /health, o redirect do antigo /status e as leituras que a tela de Sistema usa."""
 from __future__ import annotations
 
 import json
 from collections import Counter
-from datetime import datetime
 
 from fastapi import APIRouter, Request
+from fastapi.responses import RedirectResponse
 from sqlalchemy import case, func, select
 
-from app import espaco, limites
 from app.ai.extract import SEM_MOTIVO_DECLARADO
-from app.api.comum import _cotas_das_cadeias, _sf, templates
-from app.api.dados_saude import _batida_mais_velha, _fila_status, _por_busca
-from app.config_dinamica import config_efetiva
+from app.api.dados_saude import _batida_mais_velha
 from app.db import utcnow
-from app.models import Analysis, Notification, Search
+from app.models import Analysis, Search
 from app.products import all_profiles
 from app.products.saude import saude as saude_dos_perfis
 from app.worker import watchdog_stale
@@ -42,6 +39,8 @@ def health(request: Request):
 #
 # Agrega o que ja existe (T1.19): nenhuma fonte nova, so leitura e exibicao do
 # que as tarefas anteriores ja produzem. Ver notas da tarefa 1.19.
+# Desde a onda 4 (12/2026) a tela mora em /system (rotas_sistema.py); aqui ficam
+# as leituras, para o /system e o resumo do Telegram dividirem a mesma fonte.
 
 
 def _extraido(bruto: str | None) -> dict:
@@ -111,32 +110,9 @@ def _fora_do_catalogo_e_sem_chave(session, limite: int = 10) -> tuple[dict, list
 
 
 @router.get("/status")
-def status_page(request: Request, msg: str = ""):
-    agora = utcnow()
-    with _sf(request)() as s:
-        cfg = config_efetiva(s, request.app.state.cfg)
-        buscas = _por_busca(s, agora, _incrementais_vazias(request))
-        fila = _fila_status(s)
-        freio = limites.estado_freio(s)
-        banco = espaco.retrato(s, cfg)
-        recusas = _recusas(s)
-        fora_catalogo, sem_chave = _fora_do_catalogo_e_sem_chave(s)
-        quotas, erro_cadeia = _cotas_das_cadeias(s, cfg)
-        perfis = _perfis_com_saude(s)
-    worker = request.app.state.worker
-    heartbeat_idade_s = None
-    _laco, batida = _batida_mais_velha(request.app)
-    if batida is not None:
-        heartbeat_idade_s = int((agora - batida).total_seconds())
-    return templates.TemplateResponse(
-        request=request, name="status.html",
-        context={"msg": msg, "buscas": buscas, "fila": fila, "freio": freio,
-                 "banco": banco, "recusas": recusas,
-                 "fora_catalogo": fora_catalogo, "sem_chave": sem_chave,
-                 "quotas": quotas,
-                 "erro_cadeia": erro_cadeia, "perfis": perfis,
-                 "heartbeat_idade_s": heartbeat_idade_s,
-                 "worker_vivo": bool(worker is not None and worker.is_alive())})
+def status_page(request: Request):
+    """O Status foi para dentro do Sistema (onda 4, 12/2026): uma tela so."""
+    return RedirectResponse("/system", status_code=303)
 
 
 # ------------------------------------------------------- saude dos perfis

@@ -1,11 +1,11 @@
 {# Tabela de uso de IA hoje. Espera `quotas` (lista de dicts de _cotas_das_cadeias)
-   e, opcionalmente, `erro_cadeia`. Compartilhada por /system e /status. #}
+   e, opcionalmente, `erro_cadeia`. Usada pela secao Filas e IA do /system. #}
 {% set rotulo_falha = {
   "timeout": "tempo esgotado", "rede": "rede", "cota_dia": "cota do dia",
   "http_429_minuto": "limite por minuto", "malformada": "resposta inválida",
   "cortada": "resposta cortada", "sem_texto": "sem texto"} %}
 {% if erro_cadeia %}<p class="erro-txt">Cadeia invalida no banco: {{ erro_cadeia }}</p>{% endif %}
-<div class="table-wrap">
+<div class="table-wrap fixa">
 <table>
 <thead><tr><th>Modelo</th><th>Cadeia {{ dica("cadeia") }}</th><th class="num">Uso hoje</th><th style="width:18%">Barra</th><th>Rendeu {{ dica("uso_resultado") }}</th><th class="num">Tokens {{ dica("uso_tokens") }}</th><th>Dia vigente (fuso do provedor)</th></tr></thead>
 <tbody>

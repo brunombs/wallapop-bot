@@ -5,10 +5,10 @@ import re
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import func, select
 
-from app import limites
+from app import espaco, limites
 from app.api.comum import (
     ROTULOS_ORIGEM,
     _cotas_das_cadeias,
@@ -17,6 +17,14 @@ from app.api.comum import (
     _redirect,
     _sf,
     templates,
+)
+from app.api.dados_saude import _batida_mais_velha, _fila_status, _por_busca
+from app.api.menu import saude_agora
+from app.api.rotas_status import (
+    _fora_do_catalogo_e_sem_chave,
+    _incrementais_vazias,
+    _perfis_com_saude,
+    _recusas,
 )
 from app.config_dinamica import ENV_DE_CAMPO, config_efetiva, origens
 from app.db import utcnow
@@ -62,15 +70,79 @@ CAMPOS_ESPACO = {
 }
 
 
+# ------------------------------------------------------------------ /system
+#
+# Uma tela so (onda 4, 12/2026): a saude de agora no topo e o resto em secoes
+# recolhidas. O custo de cada bloco foi medido num banco sintetico de 100 mil
+# anuncios e 150 mil analises: as tres secoes abaixo passam de ~150 ms (ou
+# perto, e a primeira leitura do dbstat do Banco) e por isso so sao montadas
+# quando o dono abre a secao, por `GET /system/secao/<nome>`. Sem JS, o link
+# "ver" da secao abre o mesmo conteudo numa pagina propria.
+
+TITULOS_PESADAS = {
+    "perfis": "Perfis",
+    "silencio": "Silêncio contável",
+    "banco": "Banco, disco e backups",
+}
+
+
+def _ctx_perfis(request: Request, s, cfg) -> dict:
+    return {"perfis": _perfis_com_saude(s)}
+
+
+def _ctx_silencio(request: Request, s, cfg) -> dict:
+    fora_catalogo, sem_chave = _fora_do_catalogo_e_sem_chave(s)
+    return {"recusas": _recusas(s), "fora_catalogo": fora_catalogo,
+            "sem_chave": sem_chave}
+
+
+def _ctx_banco(request: Request, s, cfg) -> dict:
+    origem_bruta = origens(s, request.app.state.cfg)
+    origem_ia = {campo: ROTULOS_ORIGEM[valor]
+                 for campo, valor in origem_bruta.items()}
+    espaco_cfg = [{"rotulo": rotulo, "valor": getattr(cfg, campo),
+                   "origem": origem_ia[campo], "bruto": origem_bruta[campo],
+                   "env": ENV_DE_CAMPO[campo]}
+                  for campo, rotulo in CAMPOS_ESPACO.items()]
+    backups = sorted(Path(cfg.backup_dir).glob("wallapop-*.db"), reverse=True)
+    return {"banco": espaco.retrato(s, cfg), "espaco_cfg": espaco_cfg,
+            "backups": backups}
+
+
+_CONTEXTOS_PESADAS = {"perfis": _ctx_perfis, "silencio": _ctx_silencio,
+                      "banco": _ctx_banco}
+
+
+@router.get("/system/secao/{nome}")
+def secao_sob_demanda(request: Request, nome: str, fragmento: int = 0):
+    """O conteudo de uma secao pesada. `fragmento=1` (o JS) devolve so o HTML
+    do corpo; sem ele, uma pagina inteira (o link "ver", sem JS)."""
+    montar = _CONTEXTOS_PESADAS.get(nome)
+    if montar is None:
+        raise HTTPException(status_code=404, detail="secao desconhecida")
+    with _sf(request)() as s:
+        cfg = config_efetiva(s, request.app.state.cfg)
+        contexto = montar(request, s, cfg)
+    if fragmento:
+        return templates.TemplateResponse(
+            request=request, name=f"_sis_{nome}.html", context=contexto)
+    return templates.TemplateResponse(
+        request=request, name="sistema_secao.html",
+        context={**contexto, "nome": nome, "titulo": TITULOS_PESADAS[nome]})
+
+
 @router.get("/system")
 def system_page(request: Request, msg: str = ""):
+    agora = utcnow()
+    saude = saude_agora(request)
     with _sf(request)() as s:
         cfg = config_efetiva(s, request.app.state.cfg)
         origem_bruta = origens(s, request.app.state.cfg)
         origem_ia = {campo: ROTULOS_ORIGEM[valor]
                     for campo, valor in origem_bruta.items()}
-        backlog = s.execute(select(func.count()).select_from(Analysis)
-                            .where(Analysis.status == "pending")).scalar()
+        buscas = _por_busca(s, agora, _incrementais_vazias(request))
+        fila = _fila_status(s)
+        freio = limites.estado_freio(s)
         failed = s.execute(select(func.count()).select_from(Analysis)
                            .where(Analysis.status == "failed")).scalar()
         ops = s.execute(select(Notification)
@@ -86,13 +158,9 @@ def system_page(request: Request, msg: str = ""):
             select(func.count()).select_from(Notification)
             .where(Notification.status == "waiting_seller")
         ).scalar()
-        pending_oldest = s.execute(
-            select(func.min(Notification.created_at))
-            .where(Notification.status == "pending")
-        ).scalar()
         pending_oldest_seconds = (
-            max(0, int((utcnow() - pending_oldest).total_seconds()))
-            if pending_oldest is not None else None)
+            max(0, int((agora - fila["tg_mais_velha"]).total_seconds()))
+            if fila["tg_mais_velha"] is not None else None)
         seller_limit = limites.teto_configurado(
             s, limites.CHAVE_VENDEDORES_DIA)
         seller_usage = 0
@@ -107,16 +175,21 @@ def system_page(request: Request, msg: str = ""):
             telegram[campo] = {
                 "valor": valor,
                 "origem": ROTULOS_ORIGEM["painel" if valor.strip() else None]}
-        espaco_cfg = [{"rotulo": rotulo, "valor": getattr(cfg, campo),
-                       "origem": origem_ia[campo],
-                       "bruto": origem_bruta[campo],
-                       "env": ENV_DE_CAMPO[campo]}
-                      for campo, rotulo in CAMPOS_ESPACO.items()]
         quotas, erro_cadeia = _cotas_das_cadeias(s, cfg)
-    backups = sorted(Path(cfg.backup_dir).glob("wallapop-*.db"), reverse=True)
+    worker = request.app.state.worker
+    heartbeat_idade_s = None
+    _laco, batida = _batida_mais_velha(request.app)
+    if batida is not None:
+        heartbeat_idade_s = int((agora - batida).total_seconds())
     return templates.TemplateResponse(
         request=request, name="system.html",
-        context={"msg": msg, "backlog": backlog, "failed": failed, "ops": ops,
+        context={"msg": msg, "saude": saude,
+                 "com_problema": {d["secao"] for d in saude["detalhes"]},
+                 "worker_vivo": bool(worker is not None and worker.is_alive()),
+                 "worker_ausente": worker is None,
+                 "heartbeat_idade_s": heartbeat_idade_s,
+                 "buscas": buscas, "fila": fila, "freio": freio,
+                 "failed": failed, "ops": ops,
                  "uncertain_notifications": uncertain_notifications,
                  "unknown_count": len(uncertain_notifications),
                  "waiting_seller_count": waiting_seller_count,
@@ -124,9 +197,8 @@ def system_page(request: Request, msg: str = ""):
                  "seller_usage": seller_usage, "seller_limit": seller_limit,
                  "seller_reserved": limites.VENDEDORES_RESERVA_ALERTAS,
                  "quotas": quotas, "erro_cadeia": erro_cadeia,
-                 "telegram": telegram, "backups": backups,
-                 "cfg": cfg, "origem_ia": origem_ia,
-                 "origem_bruta": origem_bruta, "espaco_cfg": espaco_cfg})
+                 "telegram": telegram, "cfg": cfg, "origem_ia": origem_ia,
+                 "origem_bruta": origem_bruta, "pesadas": TITULOS_PESADAS})
 
 
 def _intocado(form: dict[str, str], campo: str, valor: str,

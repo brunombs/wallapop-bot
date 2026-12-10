@@ -108,24 +108,9 @@ main { padding: 22px 24px 60px; max-width: 1200px; margin: 0 auto; }
 
 /* ---------- blocos ---------- */
 .card { background: var(--sup); border: 1px solid var(--linha); border-radius: var(--raio); padding: 16px 18px; margin-bottom: 16px; min-width: 0; }
-.card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
-.card-head h2 { margin: 0; }
 .hint, .card .hint { color: var(--suave); font-size: 13px; margin: -4px 0 12px; }
 .card .hint.atencao { color: var(--ambar); }
 .hint[hidden] { display: none; }
-.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.grid > .card, .grid > div > .card:last-child { margin-bottom: 0; }
-.grid > div > .card + .card { margin-top: 16px; }
-
-/* faixa de numeros: uma linha, divisorias finas, sem caixinhas */
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); border: 1px solid var(--linha); border-radius: var(--raio); background: var(--sup); margin-bottom: 16px; }
-.kpi { padding: 10px 14px; border-right: 1px solid var(--linha); min-width: 0; }
-.kpi:last-child { border-right: 0; }
-.kpi .rot { color: var(--suave); font-size: 12px; display: flex; align-items: center; gap: 5px; }
-.kpi .val { font-family: var(--mono); font-size: 20px; font-weight: 500; margin-top: 2px; }
-.kpi .val small { font-size: 12px; color: var(--suave); font-weight: 400; }
-.kpi.warn .val { color: var(--ambar); }
-.kpi.bad .val { color: var(--verm); }
 
 /* ---------- tabelas ---------- */
 .table-wrap { overflow-x: auto; }
@@ -373,11 +358,9 @@ ul.limpa li:last-child { border-bottom: 0; }
 @media (max-width: 900px) {
   .det { flex-direction: column; }
   .det-foto { max-width: 100%; width: 100%; max-height: 320px; aspect-ratio: auto; height: 260px; }
-  .grid { grid-template-columns: minmax(0, 1fr); }
   main { padding: 16px 14px 40px; }
   .topbar { padding: 0 14px; gap: 16px; }
   .flash-wrap { padding: 12px 14px 0; }
-  .kpi { border-bottom: 1px solid var(--linha); }
 }
 /* janela estreita e celular (<= 1180 px: as colunas nao cabem): duas linhas por busca */
 @media (max-width: 1180px) {
@@ -476,4 +459,70 @@ ul.limpa li:last-child { border-bottom: 0; }
   .r-atalhos button { padding: 6px 6px; font-size: 12px; }
   .r-filtros .campo { max-width: none; }
   .r-form .acoes .primario { flex: 1; }
+}
+
+/* ---------- onda 4: sistema ---------- */
+.fraco { color: var(--fraco); }
+.nowrap { white-space: nowrap; }
+
+/* saude no topo: uma linha, a lista curta dos problemas embaixo */
+.saude { margin-bottom: 18px; }
+.saude-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px 0 0; font-size: 16px; }
+.saude-rot { color: var(--suave); font-size: 13px; }
+.saude-linha .ponto { width: 10px; height: 10px; flex-basis: 10px; }
+.saude-linha .fraco { font-size: 12px; }
+.saude-lista { list-style: none; margin: 8px 0 0; padding: 0; }
+.saude-lista li { padding: 3px 0; }
+.saude-lista a { display: inline-block; padding: 3px 0; }
+.saude > .fraco { margin: 6px 0 0; font-size: 13px; }
+
+/* secoes recolhidas do Sistema */
+.sistema details.secao > summary { display: flex; align-items: center; gap: 8px; }
+.sistema details.secao > summary::before { flex: 0 0 auto; }
+.sistema details.secao[open] > summary { border-bottom: 1px solid var(--linha); }
+.sistema details.secao > .corpo { padding: 12px 14px 16px; }
+.sistema details.secao > .corpo > .hint:first-child { margin-top: 0; }
+.sistema [aria-busy=true] { opacity: .6; }
+.sistema h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; font-weight: 600; color: var(--suave); margin: 18px 0 8px; }
+.sistema h2:first-child, .sistema .sub-bloco:first-child > h2 { margin-top: 4px; }
+.sistema h3 { font-size: 14px; font-weight: 600; color: var(--texto); margin: 0 0 10px; display: flex; align-items: center; gap: 6px; }
+.sistema h3::after { display: none; }
+.sistema .corpo > h2 { margin-top: 20px; }
+.sistema .corpo > h2:first-of-type { margin-top: 4px; }
+.sistema .card { background: var(--bg); }
+.sistema .card .campo:last-of-type { margin-bottom: 8px; }
+.sistema .table-wrap { margin-top: 4px; }
+.sistema .sub-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sistema .sub-cab h2 { margin: 0; }
+.sistema .sub-bloco + .sub-bloco { margin-top: 18px; }
+.sistema .teste-telegram { margin-top: 12px; }
+.sistema .campo > label { flex-wrap: wrap; row-gap: 2px; }
+.sistema .check { align-items: flex-start; }
+.sistema .ajuda, .sistema .hint, .sistema .saude-lista { overflow-wrap: anywhere; }
+.sistema .barra { margin: 8px 0 12px; }
+.sistema .meta { margin-bottom: 12px; }
+.sistema .secao-solta { margin-top: 12px; }
+
+/* faixa curta de numeros (Filas e IA): divisorias finas, sem caixinhas */
+.faixa { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 0 0 4px; border: 1px solid var(--linha); border-radius: var(--raio); }
+.faixa > div { padding: 8px 12px; border-right: 1px solid var(--linha); border-bottom: 1px solid var(--linha); margin: 0 -1px -1px 0; min-width: 0; }
+.faixa dt { display: flex; align-items: center; gap: 5px; color: var(--suave); font-size: 12px; }
+.faixa dd { margin: 2px 0 0; font: 500 18px var(--mono); }
+.faixa dd small { font-size: 12px; color: var(--suave); font-weight: 400; }
+.faixa dd.aviso { color: var(--ambar); }
+.faixa dd.ruim { color: var(--verm); }
+
+/* tabelas largas: rolam na horizontal dentro da secao, primeira coluna fixa */
+.table-wrap.fixa { position: relative; max-width: 100%; }
+.table-wrap.fixa th:first-child, .table-wrap.fixa td:first-child { position: sticky; left: 0; z-index: 1; background: var(--sup); }
+.table-wrap.fixa th:first-child, .table-wrap.fixa td:first-child { min-width: 120px; }
+.table-wrap.fixa tbody tr:hover td:first-child { background: var(--sup-2); }
+.sistema .table-wrap.fixa th:first-child, .sistema .table-wrap.fixa td:first-child { box-shadow: none; border-right: 1px solid var(--linha); }
+@media (max-width: 700px) {
+  .saude-linha { font-size: 15px; }
+  .faixa { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sistema details.secao > .corpo { padding: 10px 10px 14px; }
+  .sistema .com-botao { flex-wrap: wrap; }
+  .sistema .com-botao input { min-width: 0; flex: 1 1 160px; }
+  .sistema .rodape-form .o-que { flex: 1 1 100%; }
 }

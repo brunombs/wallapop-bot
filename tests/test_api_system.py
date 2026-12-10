@@ -26,7 +26,7 @@ def test_pagina_sistema_renderiza(web):
     page = client.get("/system")
     assert page.status_code == 200
     assert "Telegram" in page.text
-    assert "Fila pendente" in page.text
+    assert "Fila de IA" in page.text
 
 
 def test_pagina_sistema_mostra_cota_de_vendedores_e_filas(web):
@@ -51,7 +51,7 @@ def test_pagina_sistema_mostra_cota_de_vendedores_e_filas(web):
     assert "Reserva para alertas 400" in _texto(page.text)
     assert "Aguardando vendedor 1" in _texto(page.text)
     assert "Pendente mais antigo 1 min" in _texto(page.text)
-    assert "Envios incertos 1" in _texto(page.text)
+    assert "Envios incertos (1)" in _texto(page.text)
 
 
 def test_pagina_sistema_mostra_cota_de_vendedores_desligada(web):
@@ -98,7 +98,8 @@ def test_backup_manual(web):
     assert resp.status_code == 303
     backups = list(Path(app.state.cfg.backup_dir).glob("wallapop-*.db"))
     assert len(backups) == 1
-    page = client.get("/system")
+    # a lista de backups mora na secao Banco, carregada sob demanda
+    page = client.get("/system/secao/banco?fragmento=1")
     assert backups[0].name in page.text
 
 
@@ -450,7 +451,7 @@ def test_tabela_de_uso_so_lista_modelos_das_cadeias_em_uso(web):
     assert "analise-a" in texto and "120/500" in texto
 
 
-def test_status_usa_a_mesma_tabela_das_cadeias(web):
+def test_sistema_usa_a_mesma_tabela_das_cadeias(web):
     from app.ai.providers import dia_da_cota
     from app.models import ProviderState
 
@@ -461,7 +462,7 @@ def test_status_usa_a_mesma_tabela_das_cadeias(web):
         s.add(ProviderState(model="modelo-aposentado",
                             day=dia_da_cota("gemini"), used=33))
         s.commit()
-    page = client.get("/status").text
+    page = client.get("/system").text
     assert "analise-a" in page
     assert "modelo-aposentado" not in page
 

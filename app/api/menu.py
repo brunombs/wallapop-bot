@@ -53,19 +53,23 @@ def _calcular(request: Request) -> dict:
     app = request.app
     agora = utcnow()
     problemas: list[str] = []
+    detalhes: list[dict] = []
     pior = {"nivel": "ok"}
 
-    def marcar(nivel: str, frase: str) -> None:
+    def marcar(nivel: str, frase: str, secao: str) -> None:
+        # `secao` e o id da secao do /system que explica o problema (ancora)
         problemas.append(frase)
+        detalhes.append({"frase": frase, "secao": secao, "nivel": nivel})
         if _ORDEM[nivel] > _ORDEM[pior["nivel"]]:
             pior["nivel"] = nivel
 
     worker = app.state.worker
     _nome, batida = _batida_mais_velha(app)
     if batida is not None and watchdog_stale(batida, agora, BATIDA_PROBLEMA_S):
-        marcar("problema", "um laço do bot parou de bater (mais de 2 min)")
+        marcar("problema", "um laço do bot parou de bater (mais de 2 min)",
+               "filas-ia")
     if worker is not None and not worker.is_alive():
-        marcar("problema", "o worker não está vivo")
+        marcar("problema", "o worker não está vivo", "filas-ia")
 
     with app.state.sf() as s:
         fila = _fila_status(s)
@@ -77,23 +81,39 @@ def _calcular(request: Request) -> dict:
             .where(Notification.status == "delivery_unknown")).scalar() or 0)
 
     if freio["critico"]:
-        marcar("problema", "freio automático em nível crítico")
+        marcar("problema", "freio automático em nível crítico", "autofreio")
     elif freio["ativo"]:
-        marcar("atencao", "freio automático ativo")
+        marcar("atencao", "freio automático ativo", "autofreio")
     if fila["ia_pendentes"] > FILA_IA_ALERTA:
-        marcar("atencao", f"fila de IA com {fila['ia_pendentes']} itens")
+        marcar("atencao", f"fila de IA com {fila['ia_pendentes']} itens",
+               "filas-ia")
     if fila["tg_pendentes"] > FILA_TELEGRAM_ALERTA:
-        marcar("atencao", f"fila do Telegram com {fila['tg_pendentes']} itens")
+        marcar("atencao", f"fila do Telegram com {fila['tg_pendentes']} itens",
+               "filas-ia")
     if incertos > 0:
-        marcar("atencao", f"{incertos} envio(s) com entrega incerta")
+        marcar("atencao", f"{incertos} envio(s) com entrega incerta",
+               "envios-incertos")
     bloqueadas = [b for b in buscas if b["ativa"] and b["bloqueada"]]
     if bloqueadas:
-        marcar("atencao", f"{len(bloqueadas)} busca(s) bloqueada(s) pelo Wallapop")
+        marcar("atencao", f"{len(bloqueadas)} busca(s) bloqueada(s) pelo Wallapop",
+               "buscas")
 
     nivel = pior["nivel"]
     if nivel == "ok" and worker is None:
         nivel = "desconhecido"
-    return {"nivel": nivel, "problemas": problemas, "sem_revisao": sem_revisao}
+    return {"nivel": nivel, "problemas": problemas, "sem_revisao": sem_revisao,
+            "detalhes": detalhes}
+
+
+def saude_agora(request: Request) -> dict:
+    """A mesma leitura do menu, SEM o cache de 15 s: a tela de Sistema mostra o
+    estado de agora. Erro de banco vira nivel `desconhecido` (e log)."""
+    try:
+        return _calcular(request)
+    except Exception:
+        log.exception("sistema: nao consegui ler a saude")
+        return {"nivel": "desconhecido", "problemas": [], "sem_revisao": 0,
+                "detalhes": []}
 
 
 def invalidar_cache(request: Request) -> None:

@@ -77,15 +77,14 @@ def test_aba_ativa_por_rota(web, rota, href):
     assert ativos == [href]
 
 
-def test_subnav_de_revisar_e_links_cruzados_de_sistema_e_status(web):
+def test_subnav_de_revisar_e_sistema_sem_link_de_status(web):
     client, _app = web
     for rota, aba in (("/enviados", "Enviados"), ("/calados", "Calados"),
                       ("/revisao", "Resumo")):
         t = client.get(rota).text
         sub = t[t.index('<nav class="subnav"'):]
         assert re.search(rf'aria-current="page">{aba}</a>', sub)
-    assert "Status detalhado" in client.get("/system").text
-    assert "← Sistema" in client.get("/status").text
+    assert "Status detalhado" not in client.get("/system").text
 
 
 def test_revisar_mostra_contagem_com_aria_label(web):
@@ -287,3 +286,28 @@ def test_sem_revisao_conta_so_enviados_sem_comentario_dos_ultimos_7_dias(web):
         s.commit()
         assert menu._sem_revisao(s, utcnow()) == 2
     assert _resumo(app)["sem_revisao"] == 2
+
+
+def test_detalhes_dizem_a_secao_do_sistema_de_cada_problema(web):
+    _client, app = web
+    app.state.worker = _Laco(utcnow() - timedelta(seconds=500))
+    with app.state.sf() as s:
+        b = make_search(s)
+        _notif(s, b, make_listing(s, b), status="delivery_unknown")
+        s.commit()
+    r = _resumo(app)
+    assert [d["secao"] for d in r["detalhes"]] == ["filas-ia", "envios-incertos"]
+    assert [d["frase"] for d in r["detalhes"]] == r["problemas"]
+
+
+def test_saude_agora_ignora_o_cache_do_menu(web):
+    _client, app = web
+    app.state.worker = _Laco(utcnow())
+    req = SimpleNamespace(app=app)
+    assert menu.resumo_do_menu(req)["nivel"] == "ok"
+    with app.state.sf() as s:
+        b = make_search(s)
+        _notif(s, b, make_listing(s, b), status="delivery_unknown")
+        s.commit()
+    assert menu.resumo_do_menu(req)["nivel"] == "ok"  # ainda o cache
+    assert menu.saude_agora(req)["nivel"] == "atencao"

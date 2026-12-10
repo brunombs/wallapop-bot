@@ -1,10 +1,6 @@
 {% extends "base.html" %}
 {% block titulo %}Sistema{% endblock %}
-
-{# Etiqueta de procedencia: de onde vem o valor que vale agora. #}
-{% macro origem(rotulo, bruto) -%}
-<span class="badge origem o-{{ bruto or 'nada' }}" title="procedencia do valor que vale agora">{{ rotulo }}</span>
-{%- endmacro %}
+{% from "_sis_macros.html" import origem %}
 
 {# Campo de texto com o valor que vale, a procedencia e o `orig_` escondido
    (o servidor so grava o que mudou desde que a pagina abriu). #}
@@ -41,40 +37,149 @@
 </div>
 {%- endmacro %}
 
+{# Uma secao recolhida. `fragmento`: rota que devolve o corpo sob demanda (o JS
+   busca quando a secao abre pela primeira vez; sem JS, o link "ver" abre a
+   mesma coisa numa pagina propria). Uma secao com problema ganha o quadradinho. #}
+{% macro secao(id, titulo, aberta=false, fragmento="") -%}
+<details class="secao" id="{{ id }}"{% if aberta %} open{% endif %}{% if fragmento %} data-fragmento="{{ fragmento }}?fragmento=1"{% endif %}>
+  <summary>{{ titulo }}{% if id in com_problema %} <span class="ponto atencao" aria-hidden="true"></span><span class="vis-oculto">(tem aviso)</span>{% endif %}</summary>
+  <div class="corpo">
+    {% if fragmento %}<p class="vazio-msg" data-carregando>Carrega quando a seção abre. <a href="{{ fragmento }}">ver em página própria</a></p>
+    {% else %}{{ caller() }}{% endif %}
+  </div>
+</details>
+{%- endmacro %}
+
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>Sistema</h1>
-    <p class="voltar"><a href="/status">Status detalhado →</a></p>
-    <p class="sub">Cada seção tem o próprio botão Salvar, que grava só aquela seção. Os valores mostrados são os que valem agora, com a origem ao lado {{ dica("origem") }}</p>
+{% set qtd = saude.problemas|length %}
+<div class="sistema">
+<section class="saude" aria-labelledby="saude-titulo">
+  <h1 id="saude-titulo">Sistema</h1>
+  <p class="saude-linha">
+    <span class="saude-rot">Saúde</span>
+    <span class="ponto {{ saude.nivel }}" aria-hidden="true"></span>
+    <strong>{% if saude.nivel == "desconhecido" %}sem dado: o worker não está rodando neste processo{% elif qtd == 0 %}tudo funcionando{% else %}{{ qtd }} {{ "problema" if qtd == 1 else "problemas" }}{% endif %}</strong>
+    <span class="fraco">verificado agora</span>
+  </p>
+  {% if saude.detalhes %}
+  <ul class="saude-lista">
+    {% for d in saude.detalhes %}<li><a href="#{{ d.secao }}">{{ d.frase }}</a></li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if worker_ausente and saude.nivel != "desconhecido" %}<p class="fraco">Sem dado do worker: ele não está rodando neste processo.</p>{% endif %}
+</section>
+
+{% call secao("envios-incertos", "Envios incertos (" ~ unknown_count ~ ")", aberta=unknown_count > 0) %}
+  <p class="hint">Alertas que podem ou não ter chegado ao Telegram. {{ dica("envios_incertos") }}</p>
+  <div class="table-wrap">
+  <table><tbody>
+  {% for n in uncertain_notifications %}<tr>
+    <td class="mono">{{ n.created_at.strftime("%d/%m %H:%M") }}</td>
+    <td class="mono">{{ n.chat_id }}</td>
+    <td>{{ n.text }}</td>
+    <td><div class="acoes">
+      <form method="post" action="/system/notifications/{{ n.id }}/resolve">
+        <button class="pequeno" name="action" value="mark_sent">Marcar como enviado</button>
+      </form>
+      <form method="post" action="/system/notifications/{{ n.id }}/resolve">
+        <button class="pequeno" name="action" value="retry">Tentar enviar novamente</button>
+      </form>
+    </div></td>
+  </tr>
+  {% else %}<tr><td class="vazio">nenhum envio incerto</td></tr>{% endfor %}
+  </tbody></table>
   </div>
-</div>
+{% endcall %}
 
-<div class="kpis">
-  <div class="kpi {{ 'warn' if backlog > 50 }}"><div class="rot">Fila pendente {{ dica("fila_ia") }}</div><div class="val">{{ backlog }}</div></div>
-  <div class="kpi {{ 'bad' if failed }}"><div class="rot">Falhas definitivas {{ dica("falhas_ia") }}</div><div class="val">{{ failed }}</div></div>
-  <div class="kpi"><div class="rot">Cota de vendedores hoje {{ dica("cota_vendedores") }}</div><div class="val">{{ seller_usage }}/{{ seller_limit }}</div></div>
-  <div class="kpi"><div class="rot">Reserva para alertas {{ dica("reserva_alertas") }}</div><div class="val">{{ seller_reserved }}</div></div>
-  <div class="kpi"><div class="rot">Aguardando vendedor {{ dica("aguardando_vendedor") }}</div><div class="val">{{ waiting_seller_count }}</div></div>
-  <div class="kpi"><div class="rot">Pendente mais antigo {{ dica("pendente_antigo") }}</div><div class="val">{% if pending_oldest_seconds is none %}nenhum{% else %}{{ pending_oldest_seconds // 60 }} min{% endif %}</div></div>
-  <div class="kpi {{ 'warn' if unknown_count }}"><div class="rot">Envios incertos {{ dica("envios_incertos") }}</div><div class="val">{{ unknown_count }}</div></div>
-</div>
-
-<div class="card">
-  <div class="card-head">
-    <h2>Uso de IA hoje {{ dica("uso_ia") }}</h2>
-    <form method="post" action="/system/ia/test" class="inline">
-      <button title="gasta 1 chamada da cadeia de analise">Testar IA de verdade</button>
-    </form>
+{% call secao("filas-ia", "Filas e IA") %}
+  <p class="hint">O que está esperando para ser analisado ou enviado, e quanto da cota de IA já foi hoje. {{ dica("uso_ia") }}</p>
+  <dl class="faixa">
+    <div><dt>Worker {{ dica("worker") }}</dt><dd class="{{ 'ruim' if not worker_vivo and not worker_ausente }}">{% if worker_ausente %}ausente{% elif worker_vivo %}vivo{% else %}parado{% endif %}</dd></div>
+    <div><dt>Batida {{ dica("heartbeat") }}</dt><dd class="{{ 'ruim' if heartbeat_idade_s is not none and heartbeat_idade_s > 120 }}">{% if heartbeat_idade_s is not none %}há {{ heartbeat_idade_s }} s{% else %}nunca{% endif %}</dd></div>
+    <div><dt>Fila de IA {{ dica("fila_ia") }}</dt><dd class="{{ 'aviso' if fila.ia_pendentes > 50 }}">{{ fila.ia_pendentes }}{% if fila.ia_mais_velha %} <small>desde {{ fila.ia_mais_velha.strftime("%d/%m %H:%M") }}</small>{% endif %}</dd></div>
+    <div><dt>Falhas definitivas {{ dica("falhas_ia") }}</dt><dd class="{{ 'ruim' if failed }}">{{ failed }}</dd></div>
+    <div><dt>Fila do Telegram {{ dica("fila_telegram") }}</dt><dd class="{{ 'aviso' if fila.tg_pendentes > 10 }}">{{ fila.tg_pendentes }}</dd></div>
+    <div><dt>Pendente mais antigo {{ dica("pendente_antigo") }}</dt><dd>{% if pending_oldest_seconds is none %}nenhum{% else %}{{ pending_oldest_seconds // 60 }} min{% endif %}</dd></div>
+    <div><dt>Aguardando vendedor {{ dica("aguardando_vendedor") }}</dt><dd>{{ waiting_seller_count }}</dd></div>
+    <div><dt>Cota de vendedores hoje {{ dica("cota_vendedores") }}</dt><dd>{{ seller_usage }}/{{ seller_limit }}</dd></div>
+    <div><dt>Reserva para alertas {{ dica("reserva_alertas") }}</dt><dd>{{ seller_reserved }}</dd></div>
+  </dl>
+  <div class="sub-bloco">
+    <div class="sub-cab">
+      <h2>Uso de IA hoje {{ dica("uso_ia") }}</h2>
+      <form method="post" action="/system/ia/test" class="inline">
+        <button title="gasta 1 chamada da cadeia de analise">Testar IA de verdade</button>
+      </form>
+    </div>
+    <p class="hint">Só os modelos da cadeia em uso.</p>
+    {% include "_cotas.html" %}
   </div>
-  <p class="hint">Só os modelos da cadeia em uso.</p>
-  {% include "_cotas.html" %}
-</div>
+{% endcall %}
 
-<h3>Inteligência artificial</h3>
-<div class="grid">
+{% call secao("buscas", "Buscas: varredura e bloqueio") %}
+  <p class="hint">Quando cada busca foi lida pela última vez e se o Wallapop a bloqueou.</p>
+  <div class="table-wrap fixa">
+  <table>
+  <thead><tr><th>Nome</th><th>Última incremental {{ dica("ultima_incremental") }}</th><th>Última completa {{ dica("ultima_completa") }}</th>
+      <th>Bloqueio {{ dica("bloqueio") }}</th><th class="num">Total remoto {{ dica("total_remoto") }}</th><th>Retomada {{ dica("retomada") }}</th><th class="num">Vazias seguidas {{ dica("vazias_seguidas") }}</th></tr></thead>
+  <tbody>
+  {% for b in buscas %}
+  <tr>
+    <td>{{ b.nome }}{% if not b.ativa %} <span class="badge warn">pausada</span>{% endif %}</td>
+    <td class="mono">{{ b.ultima_incremental.strftime("%d/%m %H:%M") if b.ultima_incremental else "nunca" }}</td>
+    <td class="mono">{{ b.ultima_completa.strftime("%d/%m %H:%M") if b.ultima_completa else "nunca" }}</td>
+    <td>{% if b.bloqueada %}<span class="badge bad">bloqueada, nível {{ b.block_level }}, até {{ b.blocked_until.strftime("%d/%m %H:%M") }}</span>
+        {% elif b.block_level %}<span class="badge warn">nível {{ b.block_level }} (liberada)</span>{% else %}<span class="badge ok">livre</span>{% endif %}</td>
+    <td class="num">{{ b.total_remoto if b.total_remoto is not none else "?" }}</td>
+    <td>{{ "parcial em retomada" if b.retomada_parcial else "-" }}</td>
+    <td class="num {{ 'alerta-txt' if b.vazias_seguidas >= 3 }}">{{ b.vazias_seguidas }}</td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="vazio">nenhuma busca cadastrada</td></tr>{% endfor %}
+  </tbody>
+  </table>
+  </div>
+{% endcall %}
+
+{{ secao("perfis", "Perfis", fragmento="/system/secao/perfis") }}
+
+{{ secao("silencio", "Silêncio contável", fragmento="/system/secao/silencio") }}
+
+{% call secao("autofreio", "Autofreio") %}
+  <p class="hint">Fator atual <span class="mono">{{ freio.fator }}%</span> · desde {{ freio.desde or "-" }}. {{ dica("autofreio") }}</p>
+  <div class="table-wrap">
+  <table>
+  <thead><tr><th>Teto</th><th class="num">Configurado</th><th class="num">Efetivo</th></tr></thead>
+  <tbody>
+  <tr><td>Páginas/dia</td><td class="num">{{ freio.teto_paginas_dia_configurado }}</td><td class="num">{{ freio.teto_paginas_dia_efetivo }}</td></tr>
+  <tr><td>Páginas/hora</td><td class="num">{{ freio.teto_paginas_hora_configurado }}</td><td class="num">{{ freio.teto_paginas_hora_efetivo }}</td></tr>
+  <tr><td>Detalhes/dia</td><td class="num">{{ freio.teto_detalhes_dia_configurado }}</td><td class="num">{{ freio.teto_detalhes_dia_efetivo }}</td></tr>
+  </tbody>
+  </table>
+  </div>
+{% endcall %}
+
+{{ secao("banco", "Banco, disco e backups", fragmento="/system/secao/banco") }}
+
+{% call secao("avisos", "Avisos operacionais recentes") %}
+  <p class="hint">Os últimos avisos que o bot mandou ao chat de ops. {{ dica("avisos_ops") }}</p>
+  <div class="table-wrap">
+  <table><tbody>
+  {% for n in ops %}<tr>
+    <td class="mono nowrap">{{ n.created_at.strftime("%d/%m %H:%M") }}</td>
+    <td>{# n.text ja chega escapado pelos escritores em app/telegram.py (contrato de pre-escape), por isso o safe #}
+    {{ n.text | safe }}</td>
+    <td><span class="badge {{ 'ok' if n.status == 'sent' else ('bad' if n.status in ('failed', 'delivery_unknown') else '') }}">{{ n.status }}</span></td>
+  </tr>
+  {% else %}<tr><td class="vazio">nenhum aviso</td></tr>{% endfor %}
+  </tbody></table>
+  </div>
+{% endcall %}
+
+{% call secao("configuracao", "Configuração") %}
+  <p class="hint">Cada bloco tem o próprio Salvar, que grava só aquele bloco. Os valores mostrados são os que valem agora, com a origem ao lado. {{ dica("origem") }}</p>
+
+  <h2>Gemini</h2>
   <form class="card" method="post" action="/system/ia" data-secao="Gemini">
-    <h2>Gemini</h2>
     {{ campo("gemini_api_key", "Chave da API do Gemini", cfg.gemini_api_key, origem_ia.gemini_api_key, origem_bruta.gemini_api_key, segredo=true) }}
     {% if origem_bruta.gemini_api_key == "painel" %}
     <label class="check"><input type="checkbox" name="limpar_gemini_api_key"> apagar a chave gravada no painel (volta a valer a do .env, se houver)</label>
@@ -84,111 +189,48 @@
     {{ rodape("Salvar Gemini", "chave do Gemini e a cadeia") }}
   </form>
 
-  <div>
-
-    <form class="card" method="post" action="/system/ia" data-secao="Centro regional">
-      <h2>Centro regional {{ dica("centro") }}</h2>
-      <div class="campos">
-        {{ campo("center_lat", "Latitude", cfg.center_lat, origem_ia.center_lat, origem_bruta.center_lat) }}
-        {{ campo("center_lon", "Longitude", cfg.center_lon, origem_ia.center_lon, origem_bruta.center_lon) }}
-      </div>
-      {{ rodape("Salvar centro", "latitude e longitude") }}
-    </form>
-  </div>
-</div>
-
-<h3>Telegram</h3>
-<div class="grid">
+  <h2>Telegram</h2>
+  {% set t = telegram %}
   <form class="card" method="post" action="/system/telegram" data-secao="Telegram: bot e grupo principal">
-    <h2>Bot e grupo principal</h2>
-    {% set t = telegram %}
+    <h3>Bot e grupo principal</h3>
     {{ campo("telegram_token", "Token do bot", t.telegram_token.valor, t.telegram_token.origem, "painel" if t.telegram_token.valor else none, ajuda="Em branco nao apaga o token salvo.", segredo=true, chave_dica="token_bot") }}
     {{ campo("telegram_chat_id", "Chat do forum principal", t.telegram_chat_id.valor, t.telegram_chat_id.origem, "painel" if t.telegram_chat_id.valor else none, chave_dica="chat_principal") }}
     {{ campo("telegram_topic_id", "Topico global", t.telegram_topic_id.valor, t.telegram_topic_id.origem, "painel" if t.telegram_topic_id.valor else none, chave_dica="topico_global") }}
     {{ rodape("Salvar bot e grupo", "token, chat principal e tópico global") }}
   </form>
 
-  <div>
-    <form class="card" method="post" action="/system/telegram" data-secao="Telegram: chat de ops">
-      <h2>Chat de ops {{ dica("chat_ops") }}</h2>
-      {{ campo("error_chat_id", "Chat de ops (erros)", t.error_chat_id.valor, t.error_chat_id.origem, "painel" if t.error_chat_id.valor else none) }}
-      <div class="campos">
-        {{ campo("error_topic_id", "Topico de alarmes", t.error_topic_id.valor, t.error_topic_id.origem, "painel" if t.error_topic_id.valor else none, chave_dica="topico_alarmes") }}
-        {{ campo("rotina_topic_id", "Topico de rotina", t.rotina_topic_id.valor, t.rotina_topic_id.origem, "painel" if t.rotina_topic_id.valor else none, chave_dica="topico_rotina") }}
-      </div>
-      {{ rodape("Salvar chat de ops", "chat de ops e os dois tópicos") }}
+  <form class="card" method="post" action="/system/telegram" data-secao="Telegram: chat de ops">
+    <h3>Chat de ops {{ dica("chat_ops") }}</h3>
+    {{ campo("error_chat_id", "Chat de ops (erros)", t.error_chat_id.valor, t.error_chat_id.origem, "painel" if t.error_chat_id.valor else none) }}
+    <div class="campos">
+      {{ campo("error_topic_id", "Topico de alarmes", t.error_topic_id.valor, t.error_topic_id.origem, "painel" if t.error_topic_id.valor else none, chave_dica="topico_alarmes") }}
+      {{ campo("rotina_topic_id", "Topico de rotina", t.rotina_topic_id.valor, t.rotina_topic_id.origem, "painel" if t.rotina_topic_id.valor else none, chave_dica="topico_rotina") }}
+    </div>
+    {{ rodape("Salvar chat de ops", "chat de ops e os dois tópicos") }}
+  </form>
+
+  <div class="card">
+    <h3>Ações do Telegram</h3>
+    <form method="post" action="/system/telegram/topico" class="acoes">
+      <button name="qual" value="error_topic_id">Criar topico de alarmes</button>
+      <button name="qual" value="rotina_topic_id">Criar topico de rotina</button>
     </form>
+    <p class="ajuda">Precisa do token e do chat de ops já salvos, e do chat em modo fórum.</p>
+    <form method="post" action="/system/telegram/test" class="com-botao teste-telegram">
+      <input name="chat_id" placeholder="chat id (vazio = grupo de erros)" aria-label="chat id para a mensagem de teste">
+      <button>Enviar mensagem de teste</button>
+    </form>
+  </div>
 
-    <div class="card">
-      <h2>Ações do Telegram</h2>
-      <form method="post" action="/system/telegram/topico" class="acoes">
-        <button name="qual" value="error_topic_id">Criar topico de alarmes</button>
-        <button name="qual" value="rotina_topic_id">Criar topico de rotina</button>
-      </form>
-      <p class="ajuda">Precisa do token e do chat de ops já salvos, e do chat em modo fórum.</p>
-      <form method="post" action="/system/telegram/test" class="com-botao" style="margin-top:12px">
-        <input name="chat_id" placeholder="chat id (vazio = grupo de erros)">
-        <button>Enviar mensagem de teste</button>
-      </form>
+  <h2>Centro regional</h2>
+  <form class="card" method="post" action="/system/ia" data-secao="Centro regional">
+    <p class="hint">Ponto de referência das buscas locais. {{ dica("centro") }}</p>
+    <div class="campos">
+      {{ campo("center_lat", "Latitude", cfg.center_lat, origem_ia.center_lat, origem_bruta.center_lat) }}
+      {{ campo("center_lon", "Longitude", cfg.center_lon, origem_ia.center_lon, origem_bruta.center_lon) }}
     </div>
-  </div>
-</div>
-
-<h3>Operação</h3>
-<div class="grid">
-  <div class="card">
-    <div class="card-head"><h2>Envios incertos {{ dica("envios_incertos") }}</h2><span class="badge {{ 'warn' if uncertain_notifications }}">{{ uncertain_notifications|length }}</span></div>
-    <div class="table-wrap">
-    <table><tbody>
-    {% for n in uncertain_notifications %}<tr>
-      <td class="mono">{{ n.created_at.strftime("%d/%m %H:%M") }}</td>
-      <td class="mono">{{ n.chat_id }}</td>
-      <td>{{ n.text }}</td>
-      <td><div class="acoes">
-        <form method="post" action="/system/notifications/{{ n.id }}/resolve">
-          <button class="pequeno" name="action" value="mark_sent">Marcar como enviado</button>
-        </form>
-        <form method="post" action="/system/notifications/{{ n.id }}/resolve">
-          <button class="pequeno" name="action" value="retry">Tentar enviar novamente</button>
-        </form>
-      </div></td>
-    </tr>
-    {% else %}<tr><td class="vazio">nenhum envio incerto</td></tr>{% endfor %}
-    </tbody></table>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>Ultimos avisos operacionais {{ dica("avisos_ops") }}</h2>
-    <div class="table-wrap">
-    <table><tbody>
-    {% for n in ops %}<tr>
-      <td class="mono" style="white-space:nowrap">{{ n.created_at.strftime("%d/%m %H:%M") }}</td>
-      <td>{# n.text ja chega escapado pelos escritores em app/telegram.py (contrato de pre-escape), por isso o safe #}
-      {{ n.text | safe }}</td>
-      <td><span class="badge {{ 'ok' if n.status == 'sent' else ('bad' if n.status in ('failed', 'delivery_unknown') else '') }}">{{ n.status }}</span></td>
-    </tr>
-    {% else %}<tr><td class="vazio">nenhum aviso</td></tr>{% endfor %}
-    </tbody></table>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>Espaço em disco {{ dica("espaco") }}</h2>
-    <p class="hint">Só leitura aqui: muda pelo banco ou pelo ambiente do contêiner.</p>
-    <table class="kv"><tbody>
-    {% for e in espaco_cfg %}
-    <tr><th>{{ e.rotulo }}</th><td class="num">{{ e.valor }}</td><td>{{ origem(e.origem, e.bruto) }} <span class="meta mono">{{ e.env }}</span></td></tr>
-    {% endfor %}
-    </tbody></table>
-  </div>
-
-  <div class="card">
-    <div class="card-head">
-      <h2>Backups {{ dica("backups") }}</h2>
-      <form method="post" action="/system/backup" class="inline"><button>Fazer backup agora</button></form>
-    </div>
-    <ul class="limpa">{% for b in backups %}<li>{{ b.name }}</li>{% else %}<li class="vazio-msg">nenhum backup ainda</li>{% endfor %}</ul>
-  </div>
+    {{ rodape("Salvar centro", "latitude e longitude") }}
+  </form>
+{% endcall %}
 </div>
 {% endblock %}

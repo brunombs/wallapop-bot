@@ -510,3 +510,60 @@
     }
   });
 })();
+
+// ---------- onda 4: sistema ----------
+// Tela de Sistema (so roda onde existe .sistema). Melhoria progressiva:
+//  - link de ancora (#filas-ia) abre a secao <details> que ele aponta;
+//  - secao pesada (data-fragmento) busca o corpo so na primeira vez que abre.
+//    Sem JS, o link "ver em pagina propria" da secao abre a mesma coisa.
+(function () {
+  "use strict";
+  var raiz = document.querySelector(".sistema");
+  if (!raiz) return;
+
+  function abrirDoHash() {
+    var id = decodeURIComponent(window.location.hash.slice(1));
+    var alvo = id && document.getElementById(id);
+    if (alvo && alvo.tagName === "DETAILS") alvo.open = true;
+  }
+  abrirDoHash();
+  window.addEventListener("hashchange", abrirDoHash);
+  raiz.addEventListener("click", function (ev) {
+    var link = ev.target.closest && ev.target.closest('a[href^="#"]');
+    if (!link) return;
+    var alvo = document.getElementById(link.getAttribute("href").slice(1));
+    if (alvo && alvo.tagName === "DETAILS") alvo.open = true;
+  });
+
+  raiz.querySelectorAll("details[data-fragmento]").forEach(function (secao) {
+    var corpo = secao.querySelector(".corpo");
+    var carregando = false, carregada = false;
+    function carregar() {
+      if (!secao.open || carregando || carregada) return;
+      carregando = true;
+      var aviso = corpo.querySelector("[data-carregando]");
+      if (aviso && aviso.firstChild) aviso.firstChild.textContent = "Carregando… ";
+      corpo.setAttribute("aria-busy", "true");
+      fetch(secao.dataset.fragmento, { credentials: "same-origin" })
+        .then(function (r) {
+          if (!r.ok) throw new Error(r.status);
+          return r.text();
+        })
+        .then(function (html) {
+          corpo.innerHTML = html;
+          carregada = true;
+        })
+        .catch(function () {
+          if (aviso && aviso.firstChild) {
+            aviso.firstChild.textContent = "Não carregou. Feche e abra de novo, ou use o link: ";
+          }
+        })
+        .then(function () {
+          carregando = false;
+          corpo.removeAttribute("aria-busy");
+        });
+    }
+    secao.addEventListener("toggle", carregar);
+    carregar();
+  });
+})();

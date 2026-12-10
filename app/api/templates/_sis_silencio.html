@@ -1,0 +1,25 @@
+{# Corpo da secao Silencio contavel (carregado sob demanda).
+   Espera `recusas`, `fora_catalogo` e `sem_chave`. #}
+{% macro contagem(titulo, dados, vazio, rotulo="Motivo", chave_dica="") -%}
+<div class="sub-bloco">
+  <h2>{{ titulo }} {% if chave_dica %}{{ dica(chave_dica) }}{% endif %} <span class="conta-sec">total {{ dados.total }}</span></h2>
+  <div class="table-wrap">
+  <table><thead><tr><th>{{ rotulo }}</th><th class="num">Quantos</th></tr></thead><tbody>
+  {% for motivo, quantos in dados.top %}<tr><td>{{ motivo }}</td><td class="num">{{ quantos }}</td></tr>
+  {% else %}<tr><td colspan="2" class="vazio">{{ vazio }}</td></tr>{% endfor %}
+  </tbody></table>
+  </div>
+</div>
+{%- endmacro %}
+<p class="hint">Anúncios que o bot viu e decidiu não alertar, contados por motivo. {{ dica("silencio") }}</p>
+{{ contagem("Recusas por motivo", recusas, "nenhuma recusa registrada", chave_dica="recusas") }}
+{{ contagem("Fora de catálogo (unknown por valor)", fora_catalogo, "nenhum", "Valor", "fora_catalogo") }}
+<div class="sub-bloco">
+  <h2>Anúncios sem chave, por perfil {{ dica("sem_chave") }}</h2>
+  <div class="table-wrap">
+  <table><thead><tr><th>Perfil</th><th class="num">Quantos</th></tr></thead><tbody>
+  {% for linha in sem_chave %}<tr><td>{{ linha.perfil }}</td><td class="num">{{ linha.quantos }}</td></tr>
+  {% else %}<tr><td colspan="2" class="vazio">nenhum</td></tr>{% endfor %}
+  </tbody></table>
+  </div>
+</div>

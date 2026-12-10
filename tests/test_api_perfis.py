@@ -26,7 +26,7 @@ def test_rotas_da_aba_perfis_sairam(web, metodo, caminho):
 
 def test_menu_nao_tem_mais_perfis(web):
     client, _app = web
-    page = client.get("/status")
+    page = client.get("/system")
     assert 'href="/profiles"' not in page.text
 
 
@@ -37,7 +37,7 @@ def test_nova_busca_avisa_que_perfil_novo_e_feito_no_codigo(web):
     assert "mude o código" in page.text
 
 
-def test_status_mostra_saude_de_cada_perfil(web):
+def test_sistema_mostra_saude_de_cada_perfil(web):
     client, app = web
     with app.state.sf() as s:
         ativa = make_search(s, profile_key="iphone", active=True)
@@ -46,10 +46,11 @@ def test_status_mostra_saude_de_cada_perfil(web):
         make_comparaveis(s, ativa, [300.0, 310.0, 320.0])
         s.commit()
 
-    page = client.get("/status")
+    # a secao Perfis e carregada sob demanda (onda 4): o corpo vem do fragmento
+    page = client.get("/system/secao/perfis?fragmento=1")
     assert page.status_code == 200
     texto = page.text
-    assert "<h2>Perfis" in texto
+    assert "<table>" in texto
     assert "mude o código" in texto
     # uma linha por perfil de codigo, mesmo zerado
     for nome in ("iPhone", "MacBook", "iPad", "Ray-Ban"):

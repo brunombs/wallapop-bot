@@ -1,0 +1,21 @@
+{# Corpo da secao Perfis (carregado sob demanda). Espera `perfis`. #}
+<p class="hint">A saúde de cada perfil de produto. Para criar ou remover um perfil, mude o código (vira código, com testes). {{ dica("saude_perfil") }}</p>
+<div class="table-wrap fixa">
+<table>
+<thead><tr><th>Perfil</th><th class="num">Buscas ativas</th><th class="num">Coletados</th><th class="num">Analisados</th>
+    <th class="num">Com chave</th><th class="num">Com referência</th><th class="num">Cortados pelo título</th></tr></thead>
+<tbody>
+{% for p in perfis %}
+<tr>
+  <td>{{ p.nome }}{% if p.mudo %} <span class="badge bad">mudo</span>{% endif %}</td>
+  <td class="num">{{ p.buscas }}</td>
+  <td class="num">{{ p.coletados }}</td>
+  <td class="num">{{ p.analisados }}</td>
+  <td class="num">{{ p.com_chave }}</td>
+  <td class="num">{{ p.com_referencia }}</td>
+  <td class="num">{{ p.sem_palavra }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
