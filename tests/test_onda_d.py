@@ -1,9 +1,4 @@
-"""Onda D (12/2026): tokens e qualidade da extracao por IA.
-
-Numeros que motivam cada teste (`ai_uso` de producao, 24/11 a 08/12): 503 em
-12,6% das chamadas, respostas descontroladas de ate 43.940 tokens de saida e
-nenhum contador de cache nem de perfil.
-"""
+"""Token usage and quality of the LLM extraction."""
 
 import json
 import sqlite3
@@ -41,9 +36,6 @@ def _anuncio(**kw):
     return Listing(**base)
 
 
-# --- T2: cache e perfil em ai_uso -------------------------------------------
-
-
 def test_tokens_em_cache_sao_contados(cfg, sf):
     pool = _pool(
         cfg,
@@ -62,7 +54,7 @@ def test_perfil_e_tamanho_do_lote_ficam_na_linha(cfg, sf):
     linha = _linhas(sf)[("m1", "ok")]
     assert (linha.cadeia, linha.n, linha.anuncios) == ("analyze/iphone", 2, 16)
     with sf() as s:
-        # o painel soma por modelo: o rotulo nao pode sumir com a chamada
+        # the panel sums by model, so the label must not drop the call
         assert uso_de_ia_hoje(s, {"m1": "gemini"})["m1"]["ok"] == 2
 
 
@@ -111,9 +103,6 @@ def test_034_acrescenta_as_colunas_sem_perder_linhas(tmp_path):
         assert con.execute("select n, tokens_cache, anuncios from ai_uso").fetchall() == [(1, 0, 0)]
 
 
-# --- achado 6: teto de saida -------------------------------------------------
-
-
 class _HttpCorpo(_Http):
     def post(self, url, json=None, headers=None, timeout=None):
         self.corpos = getattr(self, "corpos", []) + [json]
@@ -125,7 +114,7 @@ class _HttpCorpo(_Http):
     [
         ("minimal", 1280, 1280),
         ("", 1280, 1280),
-        # quem raciocina gasta o raciocinio do mesmo teto: nao limitar
+        # reasoning shares the same output cap, so no limit then
         ("high", 1280, None),
         ("minimal", None, None),
     ],
@@ -141,9 +130,6 @@ def test_teto_de_saida_vai_no_corpo(cfg, sf, nivel, teto, esperado):
     )
     pool.complete_json(pool.chain_analyze, "s", "u", max_saida=teto)
     assert http.corpos[0]["generationConfig"].get("maxOutputTokens") == esperado
-
-
-# --- T5: recuo que cresce no 503 ---------------------------------------------
 
 
 class _Relogio:
@@ -166,7 +152,7 @@ def _um_modelo(cfg, sf, respostas):
 
 
 def _recuo(pool, relogio):
-    """Chama uma vez, e devolve por quantos segundos o modelo ficou fora."""
+    """Calls once and returns for how many seconds the model was benched."""
     with pytest.raises(AllProvidersExhausted):
         pool.complete_json(pool.chain_analyze, "s", "u")
     fim = pool._disabled_until[("analyze", "m1")]
@@ -180,18 +166,14 @@ def test_503_seguidos_dobram_o_recuo_ate_o_teto(cfg, sf):
     pool, relogio = _um_modelo(cfg, sf, [caiu] * 5 + [_gem('{"ok": 1}'), caiu])
     assert [_recuo(pool, relogio) for _ in range(5)] == [60, 120, 240, 300, 300]
     pool.complete_json(pool.chain_analyze, "s", "u")
-    assert _recuo(pool, relogio) == 60  # respondeu: a conta zera
+    assert _recuo(pool, relogio) == 60  # a success resets the backoff
 
 
 def test_503_continua_contando_na_cota_do_dia(cfg, sf):
-    """O Google cobra o 503 do limite diario: em 08/12 veio "quota exceeded"
-    com 370 respostas e 107 erros 503. Devolver a cota local estaria errado."""
+    """Google counts 503s against the daily quota, so the local count keeps them."""
     pool, relogio = _um_modelo(cfg, sf, [_erro_google(503, "overloaded")])
     _recuo(pool, relogio)
     assert pool.quotas_today()[0]["used"] == 1
-
-
-# --- T3: positives -----------------------------------------------------------
 
 
 @pytest.mark.parametrize("chave", PERFIS)
@@ -225,9 +207,6 @@ def test_payload_antigo_com_positives_ainda_deriva(sf):
         assert analise.variant_key or analise.fallback_key
 
 
-# --- T4: cabeca e rabo da descricao ------------------------------------------
-
-
 def _descricao(bloco: str) -> str:
     return bloco.split("Descripcion: ", 1)[1].strip()
 
@@ -254,9 +233,6 @@ def test_separador_de_anuncios_no_fim_da_descricao_e_neutralizado():
     texto = "x" * 1000 + "\n### id=outro"
     bloco = _ad_block(_anuncio(description=texto))
     assert bloco.count("###") == 1 and "# id=outro" in bloco
-
-
-# --- achados 13-14: regra repetida -------------------------------------------
 
 
 @pytest.mark.parametrize("chave", ("watch", "ipad", "rayban"))

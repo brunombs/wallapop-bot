@@ -1,6 +1,6 @@
-"""Tela trincada, com defeito ou trocada nao interessa; traseira, tanto faz.
+"""Cracked, faulty or replaced front screens are blocked; back glass is not.
 
-Frases tiradas de anuncios reais da producao (28/11/2026).
+Phrases come from real listings.
 """
 
 import pytest
@@ -68,7 +68,6 @@ COM_PROBLEMA = [
     "Tiene la pantalla delantera y trasera rota por una caída",
     "Pantalla algo despegada en la parte superior",
     "Face ID no funciona debido a un golpe que dañó la pantalla",
-    # 06/12/2026: vazaram para o Telegram
     "ecra partido um pouco  aceito propostas",
     "tiene un pequeño pixel al lado izquierdo",
     "en la pantalla tiene una zona de pixeles",
@@ -76,7 +75,6 @@ COM_PROBLEMA = [
     "en la esquina salen unos puntos blanco, apenas se notan",
     "la pantalla delantera esta partida",
     "tiene un pixel muerto",
-    # 06/12/2026 (tarde): vazaram para o Telegram
     "solo tiene una manchita en el lado derecho de la pantalla",
     "-raja pequeña que no se nota abajo a la izquierda de la pantalla",
     "iPhone 15 Pro Max en color gris, con un pequeño lunar en la pantalla",
@@ -86,7 +84,6 @@ COM_PROBLEMA = [
     "condizioni estetiche non perfette ma display nuovo compatibile immacolato",
     "- pantalla de 5.4 pulgadas compatible recién cambiada",
     "Tiene una raja que no afecta a la pantalla, solo cristal",
-    # anuncio real (07/12/2026), na frase que a IA copiou para `defects`
     "golpe en la zona de abajo a la izquierda que las rayas se han extendido hacia arriba en la pantalla",
 ]
 
@@ -139,7 +136,7 @@ SEM_PROBLEMA = [
     "No tiene ni un solo arañazo, golpe ni defecto estético en pantalla, bordes",
     "pantalla perfecta y el único defecto es la batería",
     "",
-    # rayas que nao se espalham sao arranhao
+    # scratches that do not spread are cosmetic
     "Tiene unas rayas en la pantalla, nada grave",
 ]
 
@@ -154,7 +151,7 @@ def test_o_resto_passa(texto):
     assert problema_de_tela(texto) is None
 
 
-# D4 (09/12/2026): tela trocada NA APPLE e original, nao cala.
+# a screen replaced by Apple is original and does not block
 TROCA_NA_APPLE = [
     "Pantalla cambiada en Apple, tengo factura",
     "Cambio de pantalla hecho en el SAT oficial de Apple",
@@ -162,7 +159,7 @@ TROCA_NA_APPLE = [
     "pantalla nueva puesta en la Apple Store",
 ]
 
-# ...mas so a troca: dano, peca nao original e outra peca continuam calando.
+# damage, non-original parts and other parts still block
 TROCA_QUE_CALA = [
     "Pantalla cambiada (genérica). Batería cambiada en Apple",
     "Pantalla rota, la llevo a Apple",
@@ -237,7 +234,6 @@ def test_sem_teto_nao_ha_piso():
     assert explica_alvo(*_cenario(preco=1, teto=None))[0] is True
 
 
-# 10/12/2026, anuncios reais do corpus
 @pytest.mark.parametrize(
     "texto",
     [

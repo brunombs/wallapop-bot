@@ -1,4 +1,4 @@
-"""O vendedor onde ele muda o resultado: mensagem, porta do funil e mediana."""
+"""The seller where it matters: alert text, funnel gate and median."""
 
 from datetime import datetime, timedelta
 
@@ -46,9 +46,6 @@ def _analise(listing, **kw):
     return Analysis(listing_id=listing.id, trigger="new", **dados)
 
 
-# ------------------------------------------------------ a linha da mensagem
-
-
 def test_linha_marca_a_conta_nova_sem_vendas():
     vendedor = Seller(id="v1", situacao="ok", vendas=0, registrado_em=AGORA - timedelta(days=26))
     linha = linha_do_vendedor(vendedor, AGORA)
@@ -66,8 +63,7 @@ def test_linha_do_vendedor_estabelecido_nao_alarma():
 
 
 def test_vendedor_desconhecido_nao_gera_linha():
-    # Ausencia de linha parece ausencia da funcionalidade. Todo alerta precisa
-    # distinguir "conta estabelecida", "conta nova" e "nao consegui medir".
+    # every alert distinguishes established, new and unmeasured accounts
     assert linha_do_vendedor(None, AGORA) == "Vendedor: não foi possível consultar"
     assert (
         linha_do_vendedor(Seller(id="v1", situacao="sumiu"), AGORA)
@@ -93,11 +89,8 @@ def test_alerta_inclui_a_linha_do_vendedor(sf, monkeypatch):
     assert "⚠️ Vendedor" in texto
 
 
-# ---------------------------------------------------------- a porta do funil
-
-
 def test_trava_desligada_deixa_passar_o_suspeito(sf):
-    # O padrao. A suspeita vira carimbo, nunca silencio, ate o dono decidir.
+    # with the block off, suspicion only labels the alert
     with sf() as s:
         search = make_search(s, bloquear_vendedor_suspeito=False)
         listing = make_listing(s, search, price=300.0)
@@ -107,14 +100,7 @@ def test_trava_desligada_deixa_passar_o_suspeito(sf):
 
 
 def test_trava_ligada_cala_o_suspeito(sf):
-    """A idade da conta e medida NO DIA DO ANUNCIO, nunca no dia de hoje.
-
-    Este teste falhou sozinho de 30/09 a 24/11/2026: ele cria a conta 3 dias
-    antes de uma data fixa (03/09), e a porta media a idade contra o relogio
-    real. Passados 30 dias, a conta "envelhecia" e o golpista do anuncio de
-    setembro virava vendedor estabelecido. O anuncio tem data; a regra usa a
-    data dele (`posted_at`).
-    """
+    """Account age is measured at the listing date (`posted_at`), never today."""
     with sf() as s:
         search = make_search(s)
         search.bloquear_vendedor_suspeito = True
@@ -126,8 +112,7 @@ def test_trava_ligada_cala_o_suspeito(sf):
 
 
 def test_sem_data_de_publicacao_vale_o_primeiro_avistamento(sf):
-    # `posted_at` vem da API e pode faltar; o primeiro avistamento e a melhor
-    # aproximacao do dia do anuncio (o bot ve anuncio novo em minutos).
+    # `posted_at` may be missing, so the first sighting stands in.
     with sf() as s:
         search = make_search(s)
         search.bloquear_vendedor_suspeito = True
@@ -150,8 +135,7 @@ def test_conta_de_menos_de_7_dias_e_calada_mesmo_com_vendas(sf):
 
 
 def test_busca_nova_nasce_com_a_trava_ligada(sf):
-    # Combinado em 22/11/2026: calar o suspeito e o padrao; a busca desliga
-    # se quiser.
+    # blocking suspicious sellers is the default
     from app.models import Search
 
     with sf() as s:
@@ -162,14 +146,12 @@ def test_busca_nova_nasce_com_a_trava_ligada(sf):
 
 
 def test_trava_ligada_nao_cala_vendedor_desconhecido(sf):
-    # ESTE morde. A coleta e melhor esforco: balde cheio, timeout ou conta
-    # sumida deixam o vendedor sem retrato. Calar o que nao se mediu
-    # transformaria uma falha de rede em alerta perdido, em silencio.
+    # A failed seller lookup must not silence the alert.
     with sf() as s:
         search = make_search(s)
         search.bloquear_vendedor_suspeito = True
         listing = make_listing(s, search, price=300.0)
-        listing.seller_id = "v1"  # sem linha em `sellers`
+        listing.seller_id = "v1"  # no row in `sellers`
         s.commit()
         assert should_notify(s, listing, search, _analise(listing)) is True
 
@@ -185,11 +167,8 @@ def test_trava_ligada_nao_cala_vendedor_estabelecido(sf):
         assert should_notify(s, listing, search, _analise(listing)) is True
 
 
-# ----------------------------------------------------------------- mediana
-
-
 def _comparavel(s, search, price, seller_id, profile_key="iphone"):
-    """Um comparavel de verdade: anuncio com vendedor + analise concluida."""
+    """A listing with a seller and a finished analysis."""
     listing = make_listing(s, search, price=price, seller_id=seller_id)
     s.add(
         Analysis(
@@ -208,8 +187,7 @@ def _comparavel(s, search, price, seller_id, profile_key="iphone"):
 
 
 def test_mediana_ignora_o_anuncio_de_vendedor_suspeito(sf):
-    # A isca (PS5 a 150 num mercado de 400) nao e comparavel barato: e preco
-    # que nao existe. Enquanto contava, puxava a mediana e calava desconto real.
+    # A bait price is not a cheap comparable and would drag the median down.
     with sf() as s:
         search = make_search(s)
         _comparavel(s, search, 400.0, "vbom")
@@ -223,12 +201,11 @@ def test_mediana_ignora_o_anuncio_de_vendedor_suspeito(sf):
 
 
 def test_mediana_mantem_o_anuncio_de_vendedor_desconhecido(sf):
-    # Cobertura parcial e o normal: so quem passou pelo detalhe tem vendedor.
-    # O filtro tem de remover suspeito CONHECIDO e nada alem disso.
+    # Only known suspicious sellers are removed.
     with sf() as s:
         search = make_search(s)
         _comparavel(s, search, 400.0, "vbom")
-        _comparavel(s, search, 380.0, "vsem")  # sem linha em sellers
+        _comparavel(s, search, 380.0, "vsem")  # no row in sellers
         _vendedor(s, "vbom", dias=2969, vendas=45, veredito="ok")
         precos = reference_prices(
             s, Config(), "ps5_slim", Analysis.variant_key, "outro", "iphone", ("bom",)

@@ -1,4 +1,4 @@
-"""Queda de preco: cada par (anuncio, busca) e reavaliado e avisado uma vez."""
+"""Price drops: each (listing, search) pair is re-evaluated and alerted once."""
 
 from datetime import timedelta
 
@@ -89,7 +89,7 @@ def test_finalizacao_deduplica_pares_e_reusa_a_linha(sf, cfg):
 
 @pytest.mark.parametrize("change", ["discard", "disable", "pending"])
 def test_finalizacao_reavalia_a_candidatura(sf, cfg, change):
-    """O que mudou entre a coleta e o aviso vale."""
+    """Changes between collection and alert are honored."""
     search_id, _ = _seed(sf)
     with sf() as s:
         listing = s.get(Listing, "alvo")

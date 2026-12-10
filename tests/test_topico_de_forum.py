@@ -1,8 +1,6 @@
-"""O alerta fala dentro de um tópico do fórum, e não só na raiz do grupo.
+"""Alerts can go to a forum topic, not only to the group root.
 
-Uma classe por armadilha, porque cada uma delas custou um defeito em
-produção no projeto irmão (scrapper-olx-ai, migração 041) e nenhuma é óbvia
-lendo só o código.
+One class per pitfall of Telegram forum routing.
 """
 
 import json
@@ -71,11 +69,7 @@ class TestColunas:
             assert s.get(Notification, n.id).topic_id == 7
 
     def test_sem_topico_as_duas_colunas_sao_nulas(self, sf):
-        """NULL é "não escolhi" — o padrão de quem nunca mexeu no campo.
-
-        Não confundir com raiz (que é o `0`): NULL herda o tópico global
-        quando o chat também é o global.
-        """
+        """NULL means not chosen and inherits the global topic; 0 means the root."""
         with sf() as s:
             busca = make_search(s)
             s.commit()
@@ -83,7 +77,7 @@ class TestColunas:
 
 
 class TestHeranca:
-    """O tópico só cai para o global quando o CHAT também cai."""
+    """The topic falls back to the global one only when the chat does too."""
 
     def _global(self, s, chat="-100999", topico="5"):
         set_setting(s, "telegram_chat_id", chat)
@@ -96,18 +90,16 @@ class TestHeranca:
             assert resolve_route(s, busca) == ("-100999", 5)
 
     def test_topico_da_busca_vence_o_global_no_mesmo_chat(self, sf):
-        """O caso de uso central: um fórum só, um tópico por busca."""
+        """One forum with one topic per search."""
         with sf() as s:
             self._global(s)
             busca = make_search(s, chat_id="", telegram_topic_id=12)
             assert resolve_route(s, busca) == ("-100999", 12)
 
     def test_chat_proprio_nao_herda_o_topico_global(self, sf):
-        """A borda que mais importa: o id de um tópico não vale noutro grupo.
+        """A topic id is not valid in another group.
 
-        Herdar mandaria o `message_thread_id` de um grupo para dentro de
-        outro. O Telegram responde "message thread not found", que é falha
-        PERMANENTE de destino — a busca ficaria muda para sempre.
+        Inheriting it would give a permanent "message thread not found" failure.
         """
         with sf() as s:
             self._global(s)
@@ -121,18 +113,14 @@ class TestHeranca:
             assert resolve_route(s, busca) == ("-100777", 3)
 
     def test_topico_global_ilegivel_vira_raiz_e_nao_excecao(self, sf):
-        """`settings` guarda texto e o campo é digitado à mão no painel.
-
-        Levantar aqui derrubaria o enfileiramento da varredura inteira; cair
-        para a raiz é visível e inofensivo.
-        """
+        """A hand-typed invalid setting falls back to the root instead of raising."""
         with sf() as s:
             self._global(s, topico="tópico do iphone")
             busca = make_search(s, chat_id="")
             assert resolve_route(s, busca) == ("-100999", None)
 
     def test_zero_conta_como_raiz(self, sf):
-        """`0` não é um tópico: é o pedido explícito de falar na raiz."""
+        """`0` explicitly asks for the root."""
         with sf() as s:
             self._global(s, topico="0")
             busca = make_search(s, chat_id="")
@@ -144,8 +132,7 @@ class TestHeranca:
             assert resolve_route(s, busca) == (None, None)
 
     def test_topico_zero_na_propria_busca_conta_como_raiz(self, sf):
-        """`0` na coluna é o pedido explícito de falar na raiz — e não pode
-        ser confundido com "não configurado", que é o que herdaria o global."""
+        """A `0` on the search must not be read as unset, which would inherit."""
         with sf() as s:
             self._global(s)
             busca = make_search(s, chat_id="", telegram_topic_id=0)
@@ -158,7 +145,7 @@ class TestHeranca:
             assert resolve_route(s, busca) == ("-100777", None)
 
     def test_topico_global_negativo_vira_raiz(self, sf):
-        """Um `message_thread_id` é sempre positivo; negativo é lixo digitado."""
+        """A `message_thread_id` is always positive."""
         with sf() as s:
             self._global(s, topico="-1")
             busca = make_search(s, chat_id="")
@@ -166,10 +153,10 @@ class TestHeranca:
 
 
 class TestPayload:
-    """`message_thread_id` entra quando há tópico, e some quando não há."""
+    """`message_thread_id` is sent only when there is a topic."""
 
     def test_sem_topico_a_chave_nem_aparece(self):
-        """Em grupo comum, mandar a chave (mesmo nula) recusa a mensagem."""
+        """Regular groups reject the message if the key is present, even null."""
         assert _com_topico({"chat_id": "-1"}, None) == {"chat_id": "-1"}
         assert "message_thread_id" not in _com_topico({"chat_id": "-1"}, None)
 
@@ -177,8 +164,7 @@ class TestPayload:
         assert _com_topico({"chat_id": "-1"}, 7) == {"chat_id": "-1", "message_thread_id": 7}
 
     def test_texto_com_espaco_ainda_vale(self):
-        """O valor vem de três origens (coluna do banco, `settings` e campo
-        colado à mão no painel), e uma delas chega com espaço."""
+        """The value may be pasted by hand with surrounding spaces."""
         assert _com_topico({}, " 42 ") == {"message_thread_id": 42}
 
     def test_lixo_cai_para_a_raiz_sem_derrubar_o_envio(self):
@@ -190,8 +176,7 @@ class TestPayload:
         assert _com_topico({}, "0") == {}
 
     def test_o_payload_original_nao_e_mutado(self):
-        """`_send` monta o payload da foto e o do texto a partir da mesma
-        base; mutar em vez de copiar contaminaria a segunda tentativa."""
+        """`_send` builds both payloads from the same base, so it must copy."""
         base = {"chat_id": "-1"}
         _com_topico(base, 7)
         assert base == {"chat_id": "-1"}
@@ -199,8 +184,7 @@ class TestPayload:
 
 class TestEnfileiramento:
     def test_o_enfileiramento_congela_o_topico_junto_com_o_chat(self, sf):
-        """Snapshot, igual ao `search_id` ao lado: mudar o cadastro depois não
-        pode reescrever o destino do que já está na fila."""
+        """Chat and topic are frozen at enqueue time."""
         with sf() as s:
             set_setting(s, "telegram_chat_id", "-100999")
             busca = make_search(s, chat_id="", telegram_topic_id=12)
@@ -215,8 +199,7 @@ class TestEnfileiramento:
             assert s.query(Notification).one().topic_id == 12
 
     def test_sem_chat_de_destino_nada_entra_na_fila(self, sf):
-        """Linha sem chat não tem como ser entregue: ela só entupiria a fila
-        e queimaria 5 tentativas por anúncio."""
+        """A row with no chat could never be delivered."""
         with sf() as s:
             busca = make_search(s, chat_id="")
             anuncio = make_listing(s, busca)
@@ -226,19 +209,10 @@ class TestEnfileiramento:
 
 
 class TestPortaoDoDestinoNoShouldNotify:
-    """O portão de `should_notify` pergunta pelo ROTEAMENTO, não pela coluna.
+    """The `should_notify` gate checks the resolved route, not the raw column.
 
-    `should_notify` é o portão ÚNICO antes de todo `enqueue_alert` de
-    produção. Enquanto `chat_id` era obrigatório, testar a coluna crua
-    (`if not search.chat_id`) só barrava busca malconfigurada; com o fórum, o
-    `chat_id` vazio virou a configuração NORMAL e recomendada — e o portão
-    passou a barrar exatamente ela, em silêncio: a busca é criada, o tópico
-    nasce no fórum, o anúncio é varrido e pontuado 90, e nenhum alerta sai.
-    Sem erro, sem log, sem alarme, só um tópico eternamente vazio.
-
-    Estes testes passam pelo PORTÃO, e não por `enqueue_alert`: o teste que
-    chamava `enqueue_alert` direto (`test_sem_chat_de_destino_nada_entra_na_fila`)
-    nunca chegou a executar a linha defeituosa.
+    With forums an empty `chat_id` is the normal setup. These tests go through the
+    gate, not through `enqueue_alert` directly.
     """
 
     def _cenario(self, s, **kw):
@@ -252,7 +226,7 @@ class TestPortaoDoDestinoNoShouldNotify:
         return busca, anuncio, analysis
 
     def test_busca_no_forum_global_notifica(self, sf):
-        """O caso que estava quebrado: `chat_id` vazio + chat global posto."""
+        """Empty `chat_id` plus a global chat must notify."""
         from app.ai.analyze import should_notify
 
         with sf() as s:
@@ -262,7 +236,7 @@ class TestPortaoDoDestinoNoShouldNotify:
             assert should_notify(s, anuncio, busca, analysis) is True
 
     def test_sem_chat_global_configurado_continua_barrando(self, sf):
-        """Sem destino nenhum, a linha só entupiria a fila."""
+        """With no destination at all, nothing is queued."""
         from app.ai.analyze import should_notify
 
         with sf() as s:
@@ -278,9 +252,7 @@ class TestPortaoDoDestinoNoShouldNotify:
 
 
 class TestDedup:
-    """A memória de "já avisei este anúncio" é por (anúncio, busca), NUNCA
-    por tópico. Pôr o tópico na chave faria qualquer reorganização do fórum
-    devolver o acervo inteiro para a fila."""
+    """Alert dedup is per (listing, search), never per topic."""
 
     def test_a_chave_unica_nao_conhece_o_topico(self, sf):
         from sqlalchemy import inspect
@@ -289,14 +261,11 @@ class TestDedup:
             indices = inspect(s.get_bind()).get_indexes("notifications")
         unico = next(i for i in indices if i["name"] == "ix_notifications_listing_search")
         assert unico["column_names"] == ["listing_id", "search_id"]
-        # `is True` falharia aqui: o dialeto SQLite do SQLAlchemy reflete
-        # `unique` como inteiro (0/1), não como bool — checagem por
-        # veracidade, não por identidade.
+        # SQLite reflects `unique` as 0/1, so test truthiness, not identity.
         assert bool(unico["unique"]) is True
 
     def test_mudar_o_topico_nao_devolve_o_anuncio_para_a_fila(self, sf):
-        """O mesmo par (anúncio, busca) reaproveita a linha existente, com o
-        tópico novo — e não cria uma segunda notificação."""
+        """The same pair reuses its row with the new topic."""
         with sf() as s:
             set_setting(s, "telegram_chat_id", "-100999")
             busca = make_search(s, chat_id="", telegram_topic_id=12)
@@ -308,7 +277,7 @@ class TestDedup:
             enqueue_alert(s, anuncio, _analise(anuncio), "price_drop", busca)
             s.commit()
 
-            n = s.query(Notification).one()  # UMA linha, não duas
+            n = s.query(Notification).one()  # one row, not two
             assert n.topic_id == 77
 
 
@@ -323,7 +292,7 @@ class TestOps:
             assert s.query(Notification).one().topic_id == 2
 
     def test_rotina_vai_para_o_topico_de_rotina(self, sf):
-        """Rotina diária num canal de alarme é como o alarme deixa de ser lido."""
+        """Routine messages go to their own topic, away from alarms."""
         with sf() as s:
             set_setting(s, "error_chat_id", "-100999")
             set_setting(s, "error_topic_id", "2")
@@ -341,11 +310,7 @@ class TestOps:
 
 
 class TestEscopoDaFalha:
-    """Tópico fechado não pode calar as outras buscas do mesmo grupo.
-
-    Um fórum concentra num chat só o que antes eram N grupos: tratar tópico
-    fechado como chat morto calaria TODAS as buscas do grupo.
-    """
+    """A closed topic must not silence the other searches in the same chat."""
 
     @pytest.mark.parametrize(
         "erro",
@@ -387,12 +352,12 @@ class TestEscopoDaFalha:
         with sf() as s:
             self._fila(s)
         recusa = _R({"ok": False, "description": "Bad Request: TOPIC_CLOSED"})
-        http = FakeHttp([recusa, recusa])  # sendPhoto e sendMessage
+        http = FakeHttp([recusa, recusa])  # sendPhoto and sendMessage
         TelegramSender(sf, http=http, sleep=lambda _s: None).step()
         with sf() as s:
             n = s.query(Notification).filter(Notification.reason == "new").one()
             assert n.status == "failed"
-            assert n.attempts == 1  # e não 5
+            assert n.attempts == 1  # not 5
 
     def test_topico_quebrado_avisa_ops_uma_vez_por_dia(self, sf):
         with sf() as s:
@@ -406,15 +371,7 @@ class TestEscopoDaFalha:
             assert get_setting(s, "alarme_topico:-100999:12") == today_madrid()
 
     def test_o_alarme_nao_se_repete_no_mesmo_dia(self, sf):
-        """ "Uma vez por dia" precisa de DOIS ciclos para ser testado.
-
-        O teste vizinho roda um `step()` só e afirma `len(alarmes) == 1`: com
-        um ciclo, o dedup nunca chega a ser exercitado, e apagar o `if
-        get_setting(...) == today_madrid(): return` deixava a suíte inteira
-        verde. Sem o dedup, cada anúncio que cai num tópico fechado vira um
-        alarme — e um tópico fechado com fila cheia entope o canal de ops
-        justamente quando ele precisa ser lido.
-        """
+        """Once a day takes two cycles to test, or the dedup is never exercised."""
         with sf() as s:
             busca = self._fila(s)
             busca_id = busca.id
@@ -423,7 +380,6 @@ class TestEscopoDaFalha:
         http = FakeHttp([recusa, recusa, recusa, ok, ok])
         enviador = TelegramSender(sf, http=http, sleep=lambda _s: None)
         enviador.step()
-        # Segundo anuncio, segunda volta: o mesmo topico quebra de novo.
         with sf() as s:
             busca = s.get(Search, busca_id)
             anuncio = make_listing(s, busca)
@@ -432,11 +388,10 @@ class TestEscopoDaFalha:
         enviador.step()
         with sf() as s:
             alarmes = s.query(Notification).filter(Notification.reason == "ops").all()
-            assert len(alarmes) == 1  # UM alarme, nao um por anuncio
+            assert len(alarmes) == 1  # one alarm, not one per listing
 
     def test_a_chave_do_alarme_inclui_o_topico(self, sf):
-        """Com fórum, dois tópicos do mesmo chat são destinos diferentes: uma
-        chave só por chat calaria o aviso do segundo."""
+        """Two topics in one chat are different destinations."""
         with sf() as s:
             set_setting(s, "alarme_topico:-100999:12", today_madrid())
             self._fila(s, topico=13)
@@ -446,7 +401,7 @@ class TestEscopoDaFalha:
             assert s.query(Notification).filter(Notification.reason == "ops").count() == 1
 
     def test_falha_permanente_do_chat_nao_reentra_na_fila(self, sf):
-        """Chat removido e terminal, sem afetar o alarme proprio de topico."""
+        """A removed chat is terminal and does not affect the topic alarm."""
         with sf() as s:
             self._fila(s)
         recusa = _R({"ok": False, "description": "Bad Request: chat not found"})
@@ -456,7 +411,7 @@ class TestEscopoDaFalha:
             assert n.status == "failed" and n.attempts == 1
 
     def test_erro_de_topico_em_linha_sem_topico_nao_e_falha_de_topico(self, sf):
-        """Sem `topic_id`, o problema é outro e o diagnóstico erraria."""
+        """Without a `topic_id` it is not a topic failure."""
         with sf() as s:
             self._fila(s, topico=None)
         recusa = _R({"ok": False, "description": "Bad Request: TOPIC_CLOSED"})
@@ -468,8 +423,7 @@ class TestEscopoDaFalha:
 
 class TestEnvio:
     def test_o_topico_entra_nos_dois_payloads(self, sf):
-        """sendPhoto e sendMessage: o fallback de texto não pode perder o
-        tópico e cair na raiz."""
+        """The text fallback must not drop the topic."""
         with sf() as s:
             set_setting(s, "telegram_token", "T")
             busca = make_search(s, chat_id="-100999", telegram_topic_id=12)
@@ -511,8 +465,7 @@ class TestComando:
             assert s.query(Notification).one().topic_id == 8
 
     def test_status_na_raiz_responde_na_raiz(self, sf):
-        """No fórum, a mensagem do tópico General chega SEM
-        `message_thread_id`."""
+        """In a forum, General topic messages arrive without `message_thread_id`."""
         with sf() as s:
             set_setting(s, "telegram_token", "T")
             s.commit()
@@ -524,8 +477,7 @@ class TestComando:
 
 class TestNomeDoTopico:
     def test_emoji_sai_do_nome(self):
-        """O Telegram desenha um ícone PRÓPRIO ao lado do nome; emoji no
-        texto fica duplicado."""
+        """Telegram draws its own topic icon, so an emoji would be duplicated."""
         assert limpar_nome("📱 iPhone 13 Pro") == "iPhone 13 Pro"
         assert limpar_nome("MacBook 💻 Air") == "MacBook Air"
 
@@ -533,7 +485,7 @@ class TestNomeDoTopico:
         assert limpar_nome("iPhone 13 Pro") == "iPhone 13 Pro"
 
     def test_corta_em_128_que_e_o_limite_da_api(self):
-        """Cortar é melhor do que ver o cadastro falhar por um apelido longo."""
+        """128 is the API limit."""
         assert len(limpar_nome("a" * 300)) == 128
 
     def test_nome_so_de_emoji_vira_vazio(self):
@@ -565,8 +517,7 @@ class TestApiDoForum:
         assert http.calls[0]["json"]["name"] == "iPhone"
 
     def test_bot_sem_direito_devolve_none_em_vez_de_levantar(self):
-        """Sem `can_manage_topics` o Telegram responde 400; o cadastro da
-        busca não pode cair por isso."""
+        """Without `can_manage_topics` Telegram answers 400; saving must not fail."""
         http = FakeHttp([_R({"ok": False, "description": "Bad Request: not enough rights"})])
         assert criar_topico("T", "-100999", "iPhone", http=http) is None
 
@@ -577,7 +528,7 @@ class TestApiDoForum:
 
 
 class TestEncerrarTopico:
-    """Encerrar o tópico tem dois modos, e o padrão preserva o histórico."""
+    """Closing is the default and keeps the history."""
 
     def test_o_padrao_arquiva(self):
         http = FakeHttp([_R({"ok": True, "result": True})])
@@ -585,8 +536,7 @@ class TestEncerrarTopico:
         assert http.calls[0]["url"].endswith("/closeForumTopic")
 
     def test_apagar_e_escolha_declarada(self):
-        """`deleteForumTopic` leva o histórico de alertas junto, que é a prova
-        de "o bot me avisou deste anúncio, nesta hora, por este preço"."""
+        """`deleteForumTopic` also removes the alert history."""
         http = FakeHttp([_R({"ok": True, "result": True})])
         assert fechar_topico("T", "-100999", 12, apagar=True, http=http) is True
         assert http.calls[0]["url"].endswith("/deleteForumTopic")
@@ -602,7 +552,7 @@ class TestEncerrarTopico:
 
 
 class TestReabrirTopico:
-    """Par de `fechar_topico`: tres desfechos, e nunca levanta."""
+    """Counterpart of `fechar_topico`: three outcomes, never raises."""
 
     def test_reabre_e_manda_o_topico_como_inteiro(self):
         http = FakeHttp([_R({"ok": True, "result": True})])
@@ -639,11 +589,7 @@ class TestReabrirTopico:
 
 
 class FakeHttpQueCai:
-    """Um `http` cujo POST estoura, como rede fora de verdade.
-
-    O `FakeHttp` dos outros testes sempre devolve resposta, entao nenhum deles
-    exercita a promessa de "nunca levanta" — a suite passava com ela quebrada.
-    """
+    """An `http` whose POST raises, like a real network failure."""
 
     def __init__(self):
         self.calls = []
@@ -654,8 +600,7 @@ class FakeHttpQueCai:
 
 
 class TestNuncaLevanta:
-    """Falha vira valor de retorno, nunca excecao: estas funcoes rodam no
-    caminho do cadastro de uma busca."""
+    """Failures become return values: these run while a search is being saved."""
 
     def test_chat_e_forum_com_rede_fora(self):
         assert chat_e_forum("T", "-100999", http=FakeHttpQueCai()) is False
@@ -705,7 +650,7 @@ class TestCriacaoDoTopico:
         assert rotas._abrir_topico_da_busca(sf, busca_id) is None
 
     def test_falha_de_rede_nao_derruba_o_cadastro(self, sf, monkeypatch):
-        """A busca nasce SEM tópico e fala na raiz do grupo — nunca some."""
+        """The search is created without a topic and posts to the root."""
         import app.api.routes as rotas
 
         def explode(*a, **k):
@@ -719,7 +664,7 @@ class TestCriacaoDoTopico:
             busca_id = busca.id
         assert rotas._abrir_topico_da_busca(sf, busca_id) is None
         with sf() as s:
-            assert s.get(Search, busca_id) is not None  # a busca ficou
+            assert s.get(Search, busca_id) is not None
             assert s.get(Search, busca_id).telegram_topic_id is None
 
     def test_busca_que_ja_tem_topico_nao_ganha_outro(self, sf, monkeypatch):
@@ -736,8 +681,7 @@ class TestCriacaoDoTopico:
             assert s.get(Search, busca_id).telegram_topic_id == 42
 
     def test_busca_sensor_nao_ganha_topico(self, sf, monkeypatch):
-        """Sensor nunca notifica: um tópico dele seria um tópico eternamente
-        vazio no fórum."""
+        """Sensor searches never notify, so they get no topic."""
         import app.api.routes as rotas
 
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
@@ -750,7 +694,7 @@ class TestCriacaoDoTopico:
         assert rotas._abrir_topico_da_busca(sf, busca_id) is None
 
     def test_ativar_sensor_cria_o_topico_que_ele_nao_tinha(self, web, monkeypatch):
-        """A transicao para alerta nao pode deixar a busca muda na raiz."""
+        """Switching to alerts creates the missing topic."""
         import app.api.routes as rotas
 
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
@@ -781,10 +725,7 @@ class TestCriacaoDoTopico:
             assert busca.telegram_topic_id == 42
 
     def test_topico_zero_nao_ganha_topico_automatico(self, sf, monkeypatch):
-        """A guarda de ENTRADA. `0` e "raiz do grupo", dito de proposito:
-        criar um topico aqui desfaria em silencio a escolha do dono. Por
-        truthiness o 0 cairia junto com o NULL, e e assim que o defeito
-        nasceu no projeto irmao."""
+        """`0` means root, so no topic is created; a truthiness check would miss it."""
         import app.api.routes as rotas
 
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
@@ -799,9 +740,7 @@ class TestCriacaoDoTopico:
             assert s.get(Search, busca_id).telegram_topic_id == 0
 
     def test_raiz_escolhida_durante_a_criacao_nao_e_sobrescrita(self, sf, monkeypatch):
-        """A guarda da GRAVACAO de volta. Entre a leitura e a escrita corre uma
-        chamada de rede, e nela cabe o dono escolhendo a raiz pelo painel —
-        truthiness sobrescreveria a escolha com o topico recem-criado."""
+        """Choosing the root during the network call must not be overwritten."""
         import app.api.routes as rotas
 
         with sf() as s:
@@ -824,13 +763,7 @@ class TestCriacaoDoTopico:
 
 
 class TestNegativoNaoEhTopico:
-    """`_topico_do_formulario` é a única barreira contra um negativo.
-
-    Trocar `return valor if valor >= 0 else None` por `return valor` passava
-    com a suíte verde. Um `message_thread_id` é o id da mensagem que abriu o
-    tópico e é sempre positivo; o `-5` que escapasse daqui chegaria ao payload
-    e viraria destino inválido — falha em todo envio daquela busca.
-    """
+    """`_topico_do_formulario` is the only barrier against a negative id."""
 
     def test_negativo_digitado_vira_nao_escolhi(self):
         import app.api.routes as rotas
@@ -860,11 +793,7 @@ class TestNegativoNaoEhTopico:
 
 
 class TestRotaDoTopicoDaBusca:
-    """A rota `POST /searches/{id}/topico` — os dois desfechos.
-
-    Só o ramo "sensor" tinha teste; o sucesso e a falha, que são o que o botão
-    "criar" da lista faz de verdade, não tinham nenhum.
-    """
+    """`POST /searches/{id}/topico`, success and failure."""
 
     def _busca(self, app, **kw):
         with app.state.sf() as s:
@@ -886,7 +815,7 @@ class TestRotaDoTopicoDaBusca:
         assert "42" in resp.text.split('class="flash">')[1].split("</div>")[0]
 
     def test_falha_deixa_a_busca_intacta_e_explica_o_que_conferir(self, web, monkeypatch):
-        """Grupo comum não é fórum: a busca segue viva, falando na raiz."""
+        """A regular group is not a forum: the search keeps posting to the root."""
         import app.api.routes as rotas
 
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: False)
@@ -900,12 +829,10 @@ class TestRotaDoTopicoDaBusca:
 
 
 class TestRotaDoTopicoDeOps:
-    """A rota `POST /system/telegram/topico` não tinha teste nenhum."""
+    """`POST /system/telegram/topico`."""
 
     def test_sucesso_grava_a_chave_de_setting_certa(self, web, monkeypatch):
-        """A chave importa: gravar o tópico de rotina em `error_topic_id`
-        mandaria a rotina diária para o canal de alarmes — que é exatamente
-        como o alarme deixa de ser lido."""
+        """Saving the routine topic as `error_topic_id` would mix routine and alarms."""
         import app.api.routes as rotas
 
         monkeypatch.setattr(rotas, "chat_e_forum", lambda *a, **k: True)
@@ -921,7 +848,7 @@ class TestRotaDoTopicoDeOps:
             assert get_setting(s, "error_topic_id") in (None, "")
 
     def test_chave_desconhecida_nao_chega_a_chamar_o_telegram(self, web, monkeypatch):
-        """`qual` vem de um `<select>`, mas chega por POST como texto solto."""
+        """`qual` comes from a select but arrives as free text."""
         import app.api.routes as rotas
 
         def nao_devia(*a, **k):
@@ -968,14 +895,7 @@ class TestRotaDoTopicoDeOps:
 
 
 class TestCadastroAbreOTopicoSozinho:
-    """A FIAÇÃO: `create_search` de fato chama `_abrir_topico_da_busca`.
-
-    A função é bem testada isolada, mas apagar a chamada dentro da rota
-    passava com a suíte verde — e é a chamada que faz a promessa central da
-    branch ("cadastre a busca e ela ganha o tópico dela no fórum") acontecer.
-    Sem ela, toda busca nova nasceria muda na raiz do grupo, e ninguém
-    notaria até olhar o fórum.
-    """
+    """`create_search` actually calls `_abrir_topico_da_busca`."""
 
     def test_a_busca_criada_pelo_painel_ja_vem_com_topico(self, web, monkeypatch):
         import app.api.routes as rotas
@@ -1006,7 +926,7 @@ class TestCadastroAbreOTopicoSozinho:
 
 
 class TestEncerrarNoArquivamento:
-    """Arquivar a busca encerra o tópico que ela abriu — e só esse."""
+    """Archiving a search closes only the topic that it owns."""
 
     def test_topico_exclusivo_e_devolvido_para_fechar(self, sf):
         import app.api.routes as rotas
@@ -1025,7 +945,7 @@ class TestEncerrarNoArquivamento:
             assert rotas._topico_a_fechar(s, busca) is None
 
     def test_o_topico_global_nunca_e_fechado(self, sf):
-        """Ele é de todo mundo: fechá-lo calaria o painel inteiro."""
+        """The global topic is shared and never closed."""
         import app.api.routes as rotas
 
         with sf() as s:
@@ -1046,8 +966,7 @@ class TestEncerrarNoArquivamento:
             assert rotas._topico_a_fechar(s, busca) is None
 
     def test_o_topico_de_rotina_nunca_e_fechado(self, sf):
-        """Gemeo do de alarmes. Os dois topicos de ops vivem no mesmo chat e
-        sao de todo mundo: fechar qualquer um deles calaria o painel."""
+        """The routine topic is shared too and never closed."""
         import app.api.routes as rotas
 
         with sf() as s:
@@ -1058,8 +977,7 @@ class TestEncerrarNoArquivamento:
             assert rotas._topico_a_fechar(s, busca) is None
 
     def test_topico_compartilhado_com_outra_busca_viva_nao_fecha(self, sf):
-        """Duas buscas no mesmo tópico é configuração legítima (ex.: "iPhone
-        13" e "iPhone 14" no tópico "iPhone")."""
+        """Two searches may share one topic."""
         import app.api.routes as rotas
 
         with sf() as s:
@@ -1078,8 +996,7 @@ class TestEncerrarNoArquivamento:
             assert rotas._topico_a_fechar(s, uma) == ("-100999", 12)
 
     def test_mesmo_numero_de_topico_noutro_chat_nao_conta(self, sf):
-        """O `message_thread_id` é sequencial POR GRUPO: o tópico 12 de um
-        fórum não tem relação nenhuma com o tópico 12 de outro."""
+        """`message_thread_id` is sequential per group."""
         import app.api.routes as rotas
 
         with sf() as s:
@@ -1089,8 +1006,7 @@ class TestEncerrarNoArquivamento:
             assert rotas._topico_a_fechar(s, uma) == ("-100999", 12)
 
     def test_arquivar_cancela_a_fila_pendente_daquela_busca(self, web):
-        """Sem isto, a fila da busca arquivada continuaria sendo enviada — e,
-        com o tópico agora fechado, cada linha viraria falha."""
+        """Otherwise queued alerts would fail against the closed topic."""
         client, app = web
         with app.state.sf() as s:
             busca = make_search(s, chat_id="-100999", telegram_topic_id=12)
@@ -1105,9 +1021,7 @@ class TestEncerrarNoArquivamento:
             assert "arquivada" in (n.error or "")
 
     def test_apagar_nao_fura_a_guarda_pela_rota(self, web, monkeypatch):
-        """`apagar` decide COMO encerrar, nunca SE encerrar. Pela rota real,
-        e nao chamando `_topico_a_fechar` direto: e na rota que a bandeira
-        existe, entao e la que ela poderia furar a guarda."""
+        """`apagar` decides how to close, never whether; tested through the route."""
         import app.api.routes as rotas
 
         chamadas = []
@@ -1121,26 +1035,20 @@ class TestEncerrarNoArquivamento:
             s.commit()
             busca_id = busca.id
         client.post(f"/searches/{busca_id}/archive", data={"topico": "apagar"})
-        assert chamadas == []  # o topico global nao foi tocado
+        assert chamadas == []  # the global topic was left alone
         with app.state.sf() as s:
-            assert s.get(Search, busca_id).archived is True  # mas arquivou
+            assert s.get(Search, busca_id).archived is True
 
 
 class TestAsTresSaidasDoArquivamento:
-    """O lado POSITIVO do arquivamento: que `fechar_topico` é de fato chamado.
+    """The positive side of archiving: each select option reaches Telegram.
 
-    Os testes vizinhos são todos negativos (`chamadas == []`, `is None`), e o
-    negativo passa também quando a chamada some. Com só eles, três mutações
-    ficavam verdes na suíte inteira: tirar o `if topico != "manter"` (que faz
-    "manter" fechar o tópico assim mesmo), fixar `apagar=False` (que faz
-    "apagar" só arquivar) e fixar `encerrado = False` (que faz o
-    arquivamento nunca encerrar nada). As três saídas do `<select>` são
-    promessa de tela, e uma delas é destrutiva e IRREVERSÍVEL.
+    Negative tests alone would pass if the call vanished, and deleting a topic is
+    irreversible.
     """
 
     def _cenario(self, app, monkeypatch):
-        """Busca com tópico próprio e EXCLUSIVO: nenhuma guarda de
-        `_topico_a_fechar` barra, então o que sobra é a fiação da rota."""
+        """Search with its own exclusive topic, so no guard blocks the route."""
         import app.api.routes as rotas
 
         chamadas = []
@@ -1170,17 +1078,14 @@ class TestAsTresSaidasDoArquivamento:
         assert chamadas == [("-100999", 12, False)]
 
     def test_apagar_apaga_de_verdade(self, web, monkeypatch):
-        """`deleteForumTopic` leva junto a prova de "o bot me avisou deste
-        anuncio, nesta hora, por este preco". Se a rota so arquivasse, a tela
-        estaria mentindo — em silencio, e do lado seguro, que e o lado em que
-        ninguem repara."""
+        """The route must really delete, not just archive."""
         client, app = web
         sid, chamadas = self._cenario(app, monkeypatch)
         client.post(f"/searches/{sid}/archive", data={"topico": "apagar"})
         assert chamadas == [("-100999", 12, True)]
 
     def test_o_recado_confirma_o_que_foi_feito_com_o_topico(self, web, monkeypatch):
-        """`encerrado` fixado em False deixaria a rota calada sobre o tópico."""
+        """The flash message reports what happened to the topic."""
         client, app = web
         sid, _chamadas = self._cenario(app, monkeypatch)
         resp = client.post(
@@ -1211,7 +1116,7 @@ class TestPainel:
             assert get_setting(s, "rotina_topic_id") == "3"
 
     def test_chat_id_da_busca_deixa_de_ser_obrigatorio(self, web):
-        """Vazio = fala no forum global. O formulario nao pode mais exigi-lo."""
+        """An empty chat_id means the global forum, so the form must not require it."""
         client, _app = web
         pagina = client.get("/searches").text
         campo = pagina.split('name="chat_id"')[1].split(">")[0]
@@ -1226,30 +1131,14 @@ class TestPainel:
 
 
 class TestOZeroSobreviveNoJinja:
-    """As duas pernas do modelo de três estados que moram no TEMPLATE.
+    """`0` and `None` are both falsy in Jinja, and the template must tell them apart.
 
-    Em Jinja, como em Python, `0` e `None` são AMBOS falsos — e o template era
-    o último lugar sem teste sobre isso. Duas mutações passavam com a suíte
-    inteira verde:
-
-    - a coluna Tópico: `is none` → `not s.telegram_topic_id`, e a busca que
-      pediu a raiz passa a aparecer como "herda o global" (e ganha de volta o
-      botão "criar", que desfaria a escolha do dono);
-    - o `value` do campo de edição: `'' if ... is none else ...` →
-      `s.telegram_topic_id or ''`, e aí a busca com tópico 0 renderiza o campo
-      VAZIO. O dono abre "editar" só para mudar o score, salva, e o `""`
-      volta ao banco como NULL: a busca passa a herdar o tópico global sem
-      ninguém ter pedido. É o defeito do projeto irmão renascido no
-      round-trip formulário → banco.
+    Otherwise a root search shows as inherited, and saving the edit form turns 0
+    into NULL.
     """
 
     def _linha(self, client, nome):
-        """O `<li>` inteiro daquela busca (linha + editor).
-
-        Fatiar a partir do nome nao serve: ele aparece varias vezes no bloco
-        (botao, rotulos, `value` do campo de edicao) e o pedaco entre duas
-        ocorrencias nao alcanca o campo de topico, que vem depois.
-        """
+        """The whole `<li>` of the search (row plus editor)."""
         pagina = client.get("/searches").text
         return next(
             linha
@@ -1263,13 +1152,12 @@ class TestOZeroSobreviveNoJinja:
             make_search(s, name="Busca Na Raiz Z", telegram_topic_id=0)
             s.commit()
         linha = self._linha(client, "Busca Na Raiz Z")
-        # `is none`, e nao `not ...`: o 0 (raiz) nao pode virar "nao escolhi",
-        # que ofereceria o botao de criar topico e desfaria a escolha do dono
+        # `is none`, not `not ...`: root (0) must not offer to create a topic.
         assert "Criar tópico" not in linha
         assert 'name="telegram_topic_id" value="0"' in linha
 
     def test_o_campo_de_edicao_traz_o_zero_e_nao_vazio(self, web):
-        """O round-trip: o que a tela mostra é o que o próximo POST grava."""
+        """What the screen shows is what the next POST saves."""
         client, app = web
         with app.state.sf() as s:
             make_search(s, name="Busca Na Raiz W", telegram_topic_id=0)
@@ -1280,12 +1168,7 @@ class TestOZeroSobreviveNoJinja:
 
 
 class TestCampoDoTopicoNaRota:
-    """Passa pelo POST e confere o que foi GRAVADO no banco.
-
-    No projeto irmao o defeito atravessou 27 testes de unidade verdes: eles
-    testavam o roteamento com valores que a rota nunca chegava a gravar. O
-    teste que morde e o que percorre a rota inteira.
-    """
+    """Goes through the POST and checks what was stored."""
 
     def _busca(self, app):
         with app.state.sf() as s:
@@ -1308,8 +1191,7 @@ class TestCampoDoTopicoNaRota:
         )
 
     def test_zero_digitado_e_gravado_como_zero(self, web):
-        """A tela promete "0 = fala na raiz do grupo". Se a rota gravar NULL,
-        a promessa vira mentira e o alerta sai no topico global."""
+        """The screen promises that 0 posts to the group root."""
         client, app = web
         sid = self._busca(app)
         self._editar(client, sid, "0")
@@ -1339,7 +1221,7 @@ class TestCampoDoTopicoNaRota:
             assert s.get(Search, sid).telegram_topic_id is None
 
     def test_zero_gravado_chega_na_raiz_e_nao_no_global(self, web):
-        """A ponta a ponta: o 0 atravessa rota, roteamento e payload."""
+        """End to end: 0 survives route, routing and payload."""
         from app.telegram import _com_topico, resolve_route
 
         client, app = web
@@ -1356,14 +1238,9 @@ class TestCampoDoTopicoNaRota:
 
 
 class TestTrocarDeChatLimpaOTopico:
-    """Tópico de um grupo não vale dentro de outro — nem gravado à mão.
+    """Changing the chat clears the topic, which belongs to the old group.
 
-    `resolve_route` se recusa a HERDAR o tópico global através de chats, mas o
-    formulário deixava GRAVAR um tópico que pertencia ao chat antigo, e ainda
-    o pré-preenchia. Busca no fórum global com tópico 12; o dono lhe dá um
-    grupo próprio; o campo já vem com 12; salva — e o destino vira
-    ("-100888", 12), que é a falha PERMANENTE de destino ("message thread not
-    found") que cala a busca para sempre.
+    Keeping it would permanently fail with "message thread not found".
     """
 
     def _editar(self, client, sid, chat, topico):
@@ -1393,8 +1270,7 @@ class TestTrocarDeChatLimpaOTopico:
             assert gravada.telegram_topic_id is None
 
     def test_o_dono_e_avisado_da_limpeza(self, web):
-        """Silêncio aqui seria pior que o defeito: o dono acharia que o
-        tópico continua valendo."""
+        """The user is told that the topic was cleared."""
         client, app = web
         with app.state.sf() as s:
             busca = make_search(s, chat_id="", telegram_topic_id=12)
@@ -1417,8 +1293,7 @@ class TestTrocarDeChatLimpaOTopico:
         assert "topico" in flash.lower() and "chat" in flash.lower()
 
     def test_sem_trocar_o_chat_o_topico_digitado_vale(self, web):
-        """A limpeza só pode morder a TROCA: quem edita o score sem mexer no
-        chat continua podendo escolher o tópico."""
+        """Without a chat change, the typed topic applies."""
         client, app = web
         with app.state.sf() as s:
             busca = make_search(s, chat_id="-100888", telegram_topic_id=12)
@@ -1430,9 +1305,7 @@ class TestTrocarDeChatLimpaOTopico:
 
 
 class TestBotaoCriarSomeParaSensor:
-    """Sensor (`notify_enabled=False`) nunca notifica, entao um topico dele
-    seria um topico eternamente vazio no forum. O botao "criar" so pode
-    aparecer para quem de fato pode ganhar um."""
+    """Sensor searches never notify, so they get no "create topic" button."""
 
     def test_lista_nao_mostra_criar_para_busca_sensor(self, web):
         client, app = web
@@ -1454,10 +1327,7 @@ class TestBotaoCriarSomeParaSensor:
 
 
 class TestRotaTopicoRecusaSensorComMensagemHonesta:
-    """A guarda de verdade mora em `_abrir_topico_da_busca` (nao mexida
-    aqui). O que a rota ganha e uma mensagem que diz o motivo real, em vez
-    da generica de "confira o chat/token/permissao" quando o motivo nem
-    tem a ver com nada disso."""
+    """The route explains that sensor searches get no topic."""
 
     def test_post_topico_em_busca_sensor_menciona_sensor(self, web):
         client, app = web
@@ -1466,19 +1336,13 @@ class TestRotaTopicoRecusaSensorComMensagemHonesta:
             s.commit()
             busca_id = busca.id
         resp = client.post(f"/searches/{busca_id}/topico", follow_redirects=True)
-        # A busca sensor tambem aparece com "sensor" na coluna Papel da
-        # tabela, entao procurar o texto solto na pagina inteira passaria
-        # mesmo sem a mensagem certa. O que importa e o flash de aviso.
+        # "sensor" also appears in the table, so check the flash message only.
         flash = resp.text.split('class="flash">')[1].split("</div>")[0]
         assert "sensor" in flash.lower()
 
 
 class TestRotulosDoTelegramSaoVisiveis:
-    """Placeholder some quando o campo tem valor - com dois campos de
-    topico preenchidos lado a lado, ninguem sabe qual e qual. O rotulo tem
-    que ser um <label for="..."> de verdade, e nao so texto solto (que
-    passaria mesmo se o "rotulo" estivesse escondido dentro de um
-    placeholder)."""
+    """Topic fields need real `<label for>` elements, not only placeholders."""
 
     def test_cada_campo_do_telegram_tem_label_associado(self, web):
         client, _app = web

@@ -1,11 +1,6 @@
-"""A regua de preco: mediana aparada, referencia com fallback e curvas por evidencia.
+"""Price reference: trimmed median, fallback and evidence-based score curves.
 
-Porte dos casos de DINHEIRO da OLX (tests/test_ai.py, test_referencia_no_banco.py,
-test_cobertura_de_variante.py, test_amostra_vence_cobertura.py) com precos em euros
-e rodando contra o SQLite de verdade, e nao contra um desvio: la aqueles testes
-eram marcados `postgres` e pulavam por causa do `date_trunc`, o que deixou o nucleo
-estatistico sem cobertura nenhuma no CI. Aqui `is_covered` usa `func.date`, entao
-nao ha desvio a fazer.
+Runs against real SQLite.
 """
 
 from __future__ import annotations
@@ -33,8 +28,6 @@ from app.db import utcnow
 from app.models import Analysis, Listing
 from app.products import get_profile
 from tests.factories import make_listing, make_search
-
-# --- fabricas do arquivo -----------------------------------------------------
 
 
 def _analise(
@@ -80,7 +73,7 @@ def _comparavel(
     is_product=True,
     discarded=False,
 ) -> Listing:
-    """Um anuncio JA analisado, candidato a entrar na mediana."""
+    """An analyzed listing, candidate for the median."""
     quando = utcnow() - timedelta(days=dias)
     listing = make_listing(
         session, search, price=price, first_seen_at=quando, last_seen_at=quando, discarded=discarded
@@ -108,7 +101,7 @@ def _pontuar(
     shipping=False,
     profile_key="iphone",
 ) -> Analysis:
-    """Um par (anuncio, analise) transiente, so para exercitar a curva."""
+    """A transient (listing, analysis) pair, just to exercise the curve."""
     listing = Listing(id="alvo", title="t", price=price, shipping=shipping)
     analysis = Analysis(
         listing_id="alvo",
@@ -126,20 +119,17 @@ def _pontuar(
     return analysis
 
 
-# --- mediana -----------------------------------------------------------------
-
-
 class TestTrimmedMedian:
     def test_mediana_simples(self):
         assert trimmed_median([100.0, 200.0, 300.0]) == 200.0
 
     def test_apara_dez_por_cento_de_cada_ponta(self):
-        # 1 EUR (golpe) e 100000 (delirio) ficam de fora: n=10, k=1.
+        # 1 EUR (scam) and 100000 are trimmed: n=10, k=1
         precos = [1.0, 400.0, 420.0, 440.0, 460.0, 480.0, 500.0, 520.0, 540.0, 100000.0]
         assert trimmed_median(precos) == 470.0
 
     def test_lista_curta_cai_para_a_mediana_simples(self):
-        # n=5 => k=0: nada e aparado, e a lista curta nao vira lista vazia.
+        # n=5 means k=0: nothing is trimmed
         assert trimmed_median([260.0, 280.0, 300.0, 320.0, 340.0]) == 300.0
         assert trimmed_median([200.0, 300.0]) == 250.0
         assert trimmed_median([200.0]) == 200.0
@@ -148,11 +138,8 @@ class TestTrimmedMedian:
         assert trimmed_median([]) is None
 
 
-# --- quem entra na mediana ---------------------------------------------------
-
-
 class TestReferencePrices:
-    """Cada filtro isolado: um comparavel de CONTROLE ao lado do violador."""
+    """Each filter on its own: a control comparable next to the violating one."""
 
     _KEY = "iphone_13_pro_128"
 
@@ -176,8 +163,7 @@ class TestReferencePrices:
             assert self._chamar(s, cfg=cfg) == [300.0]
 
     def test_piso_do_perfil_corta_preco_simbolico(self, sf, cfg):
-        # iPhone: piso de 100 EUR, e a comparacao e ESTRITA (o proprio 100 fica
-        # fora). "99 EUR" num iPhone e o "escribeme", nao um preco.
+        # iPhone floor of 100 EUR, strict: 99 EUR is a placeholder price.
         with sf() as s:
             busca = make_search(s)
             _comparavel(s, busca, price=300.0, variant_key=self._KEY)
@@ -186,14 +172,13 @@ class TestReferencePrices:
             assert self._chamar(s, cfg=cfg) == [300.0]
 
     def test_perfil_barato_baixa_o_piso(self, sf, cfg):
-        # O generico vende produto de 30 EUR: com o piso do iPhone ele nunca
-        # reuniria um comparavel sequer, em silencio.
+        # The generic profile sells 30 EUR products, so it needs a lower floor.
         with sf() as s:
             busca = make_search(s, profile_key="generico")
             _comparavel(s, busca, price=30.0, profile_key="generico", variant_key=self._KEY)
             _comparavel(s, busca, price=1.0, profile_key="generico", variant_key=self._KEY)
             assert self._chamar(s, profile_key="generico", cfg=cfg) == [30.0]
-            assert self._chamar(s, cfg=cfg) == []  # o mesmo anuncio, piso do iPhone
+            assert self._chamar(s, cfg=cfg) == []  # same listing, iPhone floor
 
     @pytest.mark.parametrize("condicao", ["pecas", "defeito_grave"])
     def test_condicao_excluida_nao_vira_regua(self, sf, cfg, condicao):
@@ -226,12 +211,7 @@ class TestReferencePrices:
             assert self._chamar(s, excluir=eu.id, cfg=cfg) == [300.0]
 
     def test_a_busca_de_origem_nao_fatia_a_amostra(self, sf, cfg):
-        """A referencia e GLOBAL POR PERFIL: duas buscas sobrepostas somam.
-
-        Era a decisao pendente da N:N. Agregar por busca dava medianas
-        diferentes para o mesmo modelo, conforme a busca que tivesse visto o
-        anuncio primeiro.
-        """
+        """The reference is global per profile, so overlapping searches add up."""
         with sf() as s:
             uma = make_search(s, name="busca A")
             outra = make_search(s, name="busca B")
@@ -240,27 +220,16 @@ class TestReferencePrices:
             assert sorted(self._chamar(s, cfg=cfg)) == [300.0, 400.0]
 
     def test_duas_analises_do_mesmo_anuncio_contam_uma_vez(self, sf, cfg):
-        """Aqui um anuncio tem N analises (uma por gatilho), a OLX tinha uma.
-
-        Sem a trava, o anuncio que sofreu queda de preco entra DUAS vezes na
-        amostra e puxa a mediana para o proprio preco, que e justamente o
-        anuncio que mais destoa do mercado.
-        """
+        """A listing with several analyses counts once in the sample."""
         with sf() as s:
             busca = make_search(s)
             caro = _comparavel(s, busca, price=900.0, variant_key=self._KEY)
-            _analise(s, caro, variant_key=self._KEY)  # a analise da queda
+            _analise(s, caro, variant_key=self._KEY)  # the analysis from the price drop
             _comparavel(s, busca, price=300.0, variant_key=self._KEY)
             assert sorted(self._chamar(s, cfg=cfg)) == [300.0, 900.0]
 
     def test_a_analise_pendente_da_queda_nao_apaga_o_anuncio(self, sf, cfg):
-        """Fila nao e retrato.
-
-        A queda de preco enfileira uma analise SEM veredito. Se ela contasse
-        como a mais nova, o anuncio sumiria da base de todo mundo ate o proximo
-        lote rodar, e uma onda de quedas encolheria a amostra da variante
-        inteira, calando os alertas dela em silencio.
-        """
+        """A pending analysis without a verdict must not hide the listing."""
         with sf() as s:
             busca = make_search(s)
             caiu = _comparavel(s, busca, price=300.0, variant_key=self._KEY)
@@ -268,8 +237,7 @@ class TestReferencePrices:
             assert self._chamar(s, cfg=cfg) == [300.0]
 
     def test_vale_a_analise_mais_NOVA_do_anuncio(self, sf, cfg):
-        # A primeira analise dizia 128GB; a re-extracao corrigiu para 256GB. O
-        # anuncio pertence a mediana do 256, e so a ela.
+        # Re-extraction fixed 128GB to 256GB: it belongs only to the 256 median.
         with sf() as s:
             busca = make_search(s)
             corrigido = _comparavel(s, busca, price=500.0, variant_key=self._KEY)
@@ -280,11 +248,8 @@ class TestReferencePrices:
             ) == [500.0]
 
 
-# --- cobertura ---------------------------------------------------------------
-
-
 class TestIsCovered:
-    """Fluxo RECENTE, nao dois pingos espalhados em tres meses (ADR 0015)."""
+    """Coverage means a recent flow, not a few listings spread over months."""
 
     _KEY = "iphone_13_pro_128"
 
@@ -313,8 +278,7 @@ class TestIsCovered:
             assert self._chamar(s, cfg) is False
 
     def test_valvula_do_primeiro_dia_continua_na_janela_de_90(self, sf, cfg):
-        # O baseline de uma busca nova traz centenas de anuncios num dia so, e
-        # ficaria 24h mudo sem esta valvula. Carona nenhuma chega perto.
+        # A baseline brings hundreds of listings in one day, so volume also counts.
         with sf() as s:
             busca = make_search(s)
             for _ in range(COVERAGE_MIN_ADS):
@@ -322,16 +286,12 @@ class TestIsCovered:
             assert self._chamar(s, cfg) is True
 
     def test_condicao_ruim_ainda_e_fluxo(self, sf, cfg):
-        # Cobertura e propriedade da VARIANTE, nao do anuncio: um fluxo de
-        # anuncios ruins ainda e um fluxo. O que ele nao da e mediana.
+        # Coverage belongs to the variant: bad listings still make a flow.
         with sf() as s:
             busca = make_search(s)
             _comparavel(s, busca, price=1.0, dias=5, variant_key=self._KEY, condition="pecas")
             _comparavel(s, busca, price=1.0, dias=10, variant_key=self._KEY, condition="pecas")
             assert self._chamar(s, cfg) is True
-
-
-# --- referencia --------------------------------------------------------------
 
 
 class TestComputeReference:
@@ -385,7 +345,7 @@ class TestComputeReference:
             compute_reference(s, cfg, listing, analysis)
         assert analysis.ref_kind == "none"
         assert analysis.ref_price is None
-        # Existindo chave fina, a grossa nao e comparavel: o parcial seguro e 2.
+        # with a fine key, the coarse one is not comparable
         assert analysis.ref_count == 2
 
     def test_sem_amostra_e_sem_fluxo_e_carona(self, sf, cfg):
@@ -400,12 +360,7 @@ class TestComputeReference:
         assert analysis.ref_count == 0
 
     def test_amostra_pronta_vence_a_cobertura(self, sf, cfg):
-        """Quem ja reuniu comparaveis nao precisa de licenca do fluxo.
-
-        O baseline de uma busca nova entra todo no MESMO dia: nem os 2 dias
-        distintos nem os 50 anuncios da valvula. Enquanto a cobertura vinha
-        primeiro, ela vetava mediana pronta e a busca nascia muda.
-        """
+        """Enough comparables win over coverage, so a new search is not born silent."""
         with sf() as s:
             busca = make_search(s)
             listing, analysis = self._alvo(s, busca, variant=self._VARIANT)
@@ -416,7 +371,7 @@ class TestComputeReference:
         assert analysis.ref_price == 300.0
 
     def test_exatamente_cinco_ja_e_amostra(self, sf, cfg):
-        """A borda de `ref_min_samples`: 4 esperam, 5 pontuam."""
+        """The `ref_min_samples` edge: 4 wait, 5 score."""
         with sf() as s:
             busca = make_search(s)
             listing, analysis = self._alvo(s, busca, variant=self._VARIANT)
@@ -429,7 +384,7 @@ class TestComputeReference:
         assert (analysis.ref_kind, analysis.ref_count) == ("exact", 5)
 
     def test_variante_exata_magra_nao_mistura_capacidades_no_fallback(self, sf, cfg):
-        """128 GB sem amostra nao pode herdar a mediana de 256/512 GB."""
+        """128 GB with no sample must not inherit the 256/512 GB median."""
         with sf() as s:
             busca = make_search(s)
             listing, analysis = self._alvo(s, busca, variant=self._VARIANT, fallback=self._FALLBACK)
@@ -459,23 +414,10 @@ class TestComputeReference:
         assert analysis.ref_count == 4
 
     def test_condicao_saudavel_usa_o_conjunto_saudavel_inteiro(self, sf, cfg):
-        """`excelente` compara com TODA a faixa saudavel, nao so consigo mesma.
+        """Healthy conditions share one sample instead of one bucket each.
 
-        Politica trocada em 02/09/2026 (SCORE_VERSION 4 -> 5). A versao anterior
-        mandava cada classe saudavel comparar so com a propria, e o efeito era o
-        oposto do pretendido: `excelente` e a condicao declarada mais comum,
-        entao o balde mais ESTREITO era justamente o de quem tinha informacao —
-        quem declarava estado recebia a regua mais fina e mais volatil, e muitas
-        vezes nem alcancava `ref_min_samples`.
-
-        Medido no acervo vivo, no PS5 Slim 1TB: 22 comparaveis viravam 5 (o
-        minimo aceito, onde `trimmed_median` nem apara), e a mediana caia de
-        350 EUR para 335 EUR. O anuncio de 335 aparecia como "0% abaixo" de um
-        mercado que na verdade pedia 350.
-
-        A separacao que importa continua de pe, e e o
-        `test_defeito_nao_entra_na_amostra_saudavel` logo abaixo que a guarda:
-        classe de DEFEITO nao se mistura com aparelho saudavel.
+        Per-class buckets would leave sellers who declare a condition with the smallest
+        sample. Defect classes stay separate.
         """
         with sf() as s:
             busca = make_search(s)
@@ -495,20 +437,13 @@ class TestComputeReference:
 
             compute_reference(s, cfg, listing, analysis)
 
-        # 4 excelentes + 5 bons = 9 precos; sem aparo (n < 10), a mediana e o 5o
+        # 4 excellent + 5 good = 9 prices, untrimmed, so the median is the 5th
         assert analysis.ref_kind == "exact"
         assert analysis.ref_count == 9
         assert analysis.ref_price == 340.0
 
     def test_unknown_entra_na_amostra_saudavel(self, sf, cfg):
-        """O maior grupo do acervo deixa de ser invisivel para o preco.
-
-        `unknown` quer dizer "o texto nao falou de conservacao", e nao "o
-        aparelho e ruim" — o menu de estado do Wallapop fica fora do prompt de
-        proposito, entao vendedor que nao escreve sobre estado cai aqui. No PS5
-        Slim 1TB do acervo vivo, `unknown` era o MAIOR grupo (11 de 22) e o mais
-        caro (mediana 365 EUR), e nao entrava em mediana nenhuma.
-        """
+        """`unknown` means the text said nothing about condition, so it counts."""
         with sf() as s:
             busca = make_search(s)
             listing, analysis = self._alvo(s, busca, variant=self._VARIANT)
@@ -538,12 +473,7 @@ class TestComputeReference:
         assert analysis.ref_price == 400.0
 
     def test_defeito_nao_entra_na_amostra_saudavel(self, sf, cfg):
-        """A trava que a mudanca acima NAO pode ter afrouxado.
-
-        Alargar a faixa saudavel nao vale para classe de defeito: aparelho com
-        defeito derrubando a mediana de um saudavel e exatamente o que o
-        comentario de `reference_prices` existe para impedir.
-        """
+        """Defective devices must not drag down the healthy median."""
         with sf() as s:
             busca = make_search(s)
             listing, analysis = self._alvo(s, busca, variant=self._VARIANT)
@@ -562,12 +492,12 @@ class TestComputeReference:
 
             compute_reference(s, cfg, listing, analysis)
 
-        assert analysis.ref_count == 4  # so os 4 excelentes
-        assert analysis.ref_price is None  # abaixo de ref_min_samples
+        assert analysis.ref_count == 4  # only the 4 excellent
+        assert analysis.ref_price is None  # below ref_min_samples
 
     @pytest.mark.parametrize("condition", [None, "unknown"])
     def test_condicao_desconhecida_usa_apenas_comparaveis_saudaveis(self, sf, cfg, condition):
-        """Ausencia de condicao nao mistura defeitos na mediana saudavel."""
+        """A missing condition does not mix defects into the healthy median."""
         with sf() as s:
             busca = make_search(s)
             listing, analysis = self._alvo(s, busca, variant=self._VARIANT)
@@ -614,7 +544,7 @@ class TestComputeReference:
 
 
 class TestScore001CasosComerciais:
-    """Vereditos 1-9 do dono do bot, no limite de SCORE-001."""
+    """Expected verdicts for commercial cases."""
 
     _VARIANT = "iphone_13_pro_128"
 
@@ -698,7 +628,7 @@ class TestScore001CasosComerciais:
                 condition="defeito_leve",
                 extracted={"flags": ["face_id_inoperante"]},
             )
-        assert analysis.ref_price == 280.0  # 400 - custo estimado de 120 EUR
+        assert analysis.ref_price == 280.0  # 400 minus an estimated 120 EUR repair
         assert analysis.discount_pct == 0.0
         assert analysis.score < 70
 
@@ -725,7 +655,7 @@ class TestScore001CasosComerciais:
                 condition="defeito_leve",
                 extracted={"battery_health_pct": 75},
             )
-        assert analysis.ref_price == 320.0  # 400 - troca estimada em 80 EUR
+        assert analysis.ref_price == 320.0  # 400 minus an estimated 80 EUR replacement
         assert analysis.discount_pct == 0.2
         assert analysis.score == 84
 
@@ -738,7 +668,7 @@ class TestScore001CasosComerciais:
                 condition="defeito_leve",
                 extracted={"flags": ["pantalla_rota"]},
             )
-        assert analysis.ref_price == 280.0  # 400 - troca estimada em 120 EUR
+        assert analysis.ref_price == 280.0  # 400 minus an estimated 120 EUR replacement
         assert analysis.discount_pct == 0.2
         assert analysis.score == 84
 
@@ -751,7 +681,7 @@ class TestScore001CasosComerciais:
                 condition="defeito_leve",
                 extracted={"flags": ["pantalla_cambiada"]},
             )
-        assert analysis.ref_price == 320.0  # desvalorizacao estimada em 80 EUR
+        assert analysis.ref_price == 320.0  # estimated 80 EUR depreciation
         assert analysis.discount_pct == 0.2
         assert analysis.score == 84
         assert "pantalla_cambiada" in json.loads(analysis.extracted)["flags"]
@@ -792,15 +722,11 @@ class TestScore001CasosComerciais:
         assert analysis.score is None
 
 
-# --- curvas ------------------------------------------------------------------
-
-
 class TestCurvas:
-    """Os quatro pontos que separam oportunidade de golpe (ADR 0008 da OLX)."""
+    """The four points separating opportunity from scam."""
 
     def test_o_pico_e_o_mesmo_nas_duas_curvas(self):
-        # ate 28% de desconto as curvas sao identicas: a evidencia so muda o
-        # que acontece DEPOIS do pico.
+        # Up to 28% off the curves match: evidence only matters past the peak.
         assert _bell(0.28) == 90.0
         assert _bell(0.28, trusted=True) == 90.0
 
@@ -808,11 +734,11 @@ class TestCurvas:
         assert _bell(0.42) == pytest.approx(52.0)
 
     def test_42_por_cento_com_evidencia_forte_segue_alertando(self):
-        # interpolacao entre (0.28, 90) e (0.45, 80)
+        # interpolation between (0.28, 90) and (0.45, 80)
         assert _bell(0.42, trusted=True) == pytest.approx(81.7647, abs=0.001)
 
     def test_80_por_cento_e_suspeito_ate_corroborado(self):
-        # golpista tambem escreve spec no titulo
+        # scammers also write specs in titles
         assert _bell(0.80, trusted=True) == 32.0
 
     def test_fora_das_pontas_nao_extrapola(self):
@@ -826,12 +752,12 @@ class TestCurvas:
         paciente = _pontuar(232.0, 400.0, extracted=forte, shipping=True)
         assert desconfiada.discount_pct == 0.42
         assert desconfiada.score == 52
-        # 81,76 arredondado: com confianca 1,0 o multiplicador e exatamente 1
+        # 81.76 rounded: confidence 1.0 makes the multiplier 1
         assert paciente.score == 82
 
 
 class TestStrongEvidence:
-    """A cauda de desconto so abre para quem PROVOU o que e."""
+    """The large-discount tail only opens for proven specs."""
 
     def _abre(self, **kw) -> bool:
         dados = {"evidence": {"model": "text"}}
@@ -851,8 +777,8 @@ class TestStrongEvidence:
         assert self._abre() is True
 
     def test_envio_desconhecido_nao_abre(self):
-        # None e ausencia do campo no payload, nao uma promessa de envio: a
-        # compra protegida e o que neutraliza o golpe de pagamento.
+        # A missing field is not a promise of shipping, which is what protects
+        # against payment scams.
         assert self._abre(shipping=None) is False
 
     def test_sem_envio_nao_abre(self):
@@ -862,8 +788,7 @@ class TestStrongEvidence:
         assert self._abre(extracted={"evidence": {"model": "props"}}) is False
 
     def test_variante_do_generico_nunca_alcanca_a_curva_paciente(self):
-        # o motor declarativo grava `variante`, e de proposito: perfil sem
-        # catalogo por tras nao merece a tolerancia a desconto grande.
+        # A profile with no catalog does not earn tolerance for large discounts.
         assert self._abre(extracted={"evidence": {"variante": "text"}}) is False
 
     def test_geracao_ecoada_abre_para_o_watch(self):
@@ -884,12 +809,11 @@ class TestStrongEvidence:
         assert self._abre(condition=condicao) is False
 
     def test_estado_desconhecido_nao_fecha(self):
-        # o teste e NEGATIVO (nao pode ter defeito), e nao positivo: anuncio
-        # honesto que nao escreveu sobre conservacao sai `unknown`.
+        # The check is negative (no defect), so `unknown` qualifies.
         assert self._abre(condition="unknown") is True
 
     def test_o_watch_corroborado_de_verdade_alcanca_a_curva(self):
-        """Fim a fim pela derivacao, sem evidencia montada na mao."""
+        """End to end through derivation, with no hand-built evidence."""
         from app.ai.extract import derive
 
         listing = Listing(
@@ -921,14 +845,10 @@ class TestStrongEvidence:
         assert _strong_evidence(listing, analysis) is True
 
 
-# --- ajustes -----------------------------------------------------------------
-
-
 class TestAjustes:
-    """Cada desconto de ponto, isolado. Confianca 1,0 para o multiplicador
-    valer exatamente 1 e o delta aparecer limpo na nota."""
+    """Each adjustment alone, with confidence 1.0 so the delta shows cleanly."""
 
-    # 20% de desconto: interpolacao entre (0.18, 82) e (0.28, 90) = 83,6
+    # 20% off: interpolation between (0.18, 82) and (0.28, 90) = 83.6
     _BASE = 84
 
     def test_a_base_e_a_curva_pura(self):
@@ -946,15 +866,14 @@ class TestAjustes:
         assert _pontuar(320.0, 400.0, extracted={"inconsistencies": ["x"]}).score == self._BASE - 12
 
     def test_defeito_leve_nao_recebe_desconto_arbitrario_de_pontos(self):
-        # O custo concreto ja reduziu ref_price em compute_reference.
+        # the repair cost already lowered ref_price in compute_reference
         assert _pontuar(320.0, 400.0, condition="defeito_leve").score == self._BASE
 
     def test_regular_e_julgado_contra_a_propria_condicao(self):
         assert _pontuar(320.0, 400.0, condition="regular").score == self._BASE
 
     def test_o_menu_de_estado_nao_compra_nota(self):
-        # o bonus de novo/excelente morreu: um clique que ninguem confere nao
-        # vale ponto nenhum.
+        # a "new" claim nobody can verify earns no bonus
         base = _pontuar(320.0, 400.0, condition="unknown").score
         for clicado in ("novo", "excelente", "bom"):
             assert _pontuar(320.0, 400.0, condition=clicado).score == base
@@ -963,7 +882,7 @@ class TestAjustes:
         assert _pontuar(320.0, 400.0, extracted={"flags": ["pantalla_rota"]}).score == self._BASE
 
     def test_confianca_escala_a_nota(self):
-        # 0,6 + 0,4 * 0,4 = 0,76 sobre a curva pura (83,6)
+        # 0.6 + 0.4 * 0.4 = 0.76 over the curve (83.6)
         assert _pontuar(320.0, 400.0, confidence=0.4).score == 64
         assert _pontuar(320.0, 400.0, confidence=0.4).score < self._BASE
 
@@ -971,8 +890,7 @@ class TestAjustes:
         assert _pontuar(320.0, 400.0, confidence=None).score == round(83.6 * 0.8)
 
     def test_a_nota_nunca_sai_de_0_a_100(self):
-        # 15% ACIMA da mediana (curva no 18) com todos os descontos: -21 bruto,
-        # e nota negativa nao existe.
+        # 15% above the median with every penalty: the score floors at zero.
         caro = _pontuar(
             460.0,
             400.0,
@@ -985,7 +903,7 @@ class TestAjustes:
 
 
 class TestCondicaoMortaNaoDependeDeReferencia:
-    """ "pecas"/"defeito grave" e veredito sobre o APARELHO, nao sobre o preco."""
+    """A "parts" or severe defect verdict is about the device, not the price."""
 
     def test_pecas_sem_referencia_pontua_zero(self):
         assert _pontuar(100.0, None, condition="pecas").score == 0
@@ -1002,9 +920,6 @@ class TestCondicaoMortaNaoDependeDeReferencia:
 
     def test_sem_preco_nao_ha_nota(self):
         assert _pontuar(None, 400.0).score is None
-
-
-# --- a etapa inteira ---------------------------------------------------------
 
 
 class TestScoreAnalysis:
@@ -1027,8 +942,7 @@ class TestScoreAnalysis:
         assert analysis.scored_at is not None
 
     def test_nao_produto_sai_da_fila_com_a_versao_carimbada(self, sf, cfg):
-        # sem a versao aqui, a repontuacao re-seleciona os nao-produtos a cada
-        # ciclo, para sempre: eles nunca alcancam a versao.
+        # Without the version, rescoring would reselect non-products forever.
         with sf() as s:
             busca = make_search(s)
             listing = make_listing(s, busca)
@@ -1051,11 +965,7 @@ class TestScoreAnalysis:
         assert analysis.ref_price is None
 
     def test_a_chave_grossa_sozinha_ainda_pontua(self, sf, cfg):
-        """Estado NORMAL do generico: o vendedor nao declara a configuracao.
-
-        Exigir a chave fina calaria para sempre todo produto cuja variante quase
-        nunca e declarada (Ray-Ban Meta, Apple Watch, PS5).
-        """
+        """The coarse key alone still scores, since many sellers omit the config."""
         with sf() as s:
             busca = make_search(s)
             listing = make_listing(s, busca, price=320.0)
@@ -1086,7 +996,7 @@ class TestScoreAnalysis:
 
 class TestRescore:
     def test_repontua_sem_gastar_ia(self, sf, cfg):
-        """A regua nova vale para o acervo, de graca."""
+        """A new scoring rule applies to stored listings without LLM calls."""
         with sf() as s:
             busca = make_search(s, profile_key="iphone")
             listing = make_listing(
@@ -1113,18 +1023,14 @@ class TestRescore:
                 _comparavel(s, busca, price=400.0, dias=i, variant_key="iphone_13_pro_256")
             rescore(s, cfg, listing, analysis)
             s.commit()
-        # a derivacao corrigiu a chave, e so entao a mediana existiu
+        # the median only exists once derivation fixed the key
         assert analysis.variant_key == "iphone_13_pro_256"
         assert analysis.ref_kind == "exact"
         assert analysis.score == 84
 
 
-# --- plano de consulta da regua -----------------------------------------------
-
-
 def _planos_das_consultas(sf, executar) -> list[str]:
-    """Roda `executar(session)` e devolve o EXPLAIN QUERY PLAN de cada SELECT
-    que ele disparou contra `analyses`."""
+    """Returns EXPLAIN QUERY PLAN for each SELECT on `analyses` run by `executar`."""
     from sqlalchemy import event
 
     capturadas: list[tuple[str, object]] = []
@@ -1150,13 +1056,10 @@ def _planos_das_consultas(sf, executar) -> list[str]:
 
 
 def test_regua_nunca_varre_analyses_inteira(sf, cfg):
-    """Regressao do ciclo de reinicios de 11/2026 na VPS.
+    """Every reference query on `analyses` must use an index.
 
-    `_ULTIMA_ANALISE` procura a ultima analise de cada comparavel por
-    `listing_id`. Sem indice nessa coluna o SQLite le a tabela inteira por
-    comparavel: com 138 mil analises, 45 s por consulta, e o watchdog matava o
-    processo a cada ~11 min. Toda leitura de `analyses` da regua tem de usar
-    indice.
+    Without one on `listing_id` queries took seconds and the watchdog kept killing
+    the process.
     """
     with sf() as s:
         busca = make_search(s)

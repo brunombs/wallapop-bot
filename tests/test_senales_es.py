@@ -12,8 +12,7 @@ class TestNegacaoImei(unittest.TestCase):
 
 
 class TestRobadYBloqueo(unittest.TestCase):
-    """A4 (09/12/2026): `robad` pegava "probado"; `reportad` solto pegava aviso
-    de golpe; "sin bloqueo de activacion" e argumento de venda."""
+    """`robad` must not match "probado"; "sin bloqueo de activacion" is a sales pitch."""
 
     def test_probado_e_comprobado_nao_sao_robo(self):
         for texto in ("Revisado y probado por nuestros técnicos", "comprobado"):
@@ -25,7 +24,7 @@ class TestRobadYBloqueo(unittest.TestCase):
         for texto in ("Sin bloqueo de activación", "no tendrá bloqueo de activación"):
             with self.subTest(texto=texto):
                 self.assertNotIn("icloud_bloqueado", _text_flags(texto.lower()))
-        # O GRAVE_RX so tem a guarda do "sin" (sem janela de negacao).
+        # GRAVE_RX only guards "sin", with no negation window
         self.assertIsNone(GRAVE_RX.search("sin bloqueo de activación"))
 
     def test_reportado_solto_nao_e_imei(self):

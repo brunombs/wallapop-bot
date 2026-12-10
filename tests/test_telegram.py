@@ -40,13 +40,8 @@ class FakeHttp:
 
 
 def _analysis(listing, score=85, defects=None, **kw):
-    # Os defeitos vem do payload da extracao (`extracted`), nao de coluna
-    # propria: e o que o LLM disse, e o bruto e o unico lugar onde isso nao se
-    # mistura com o que o codigo derivou depois.
-    #
-    # A regua de preco (mediana, desconto, tamanho da amostra) vem da propria
-    # analise: e o numero que produziu a nota, e nao uma segunda estatistica
-    # calculada na hora do envio.
+    # Defects come from the raw LLM payload (`extracted`), and the price reference
+    # from the analysis that produced the score.
     dados = dict(
         ref_price=285.0,
         discount_pct=0.2982,
@@ -79,7 +74,7 @@ def test_render_alert_completo(sf):
 
 
 def test_render_alert_sem_mediana_so_mostra_o_preco(sf):
-    # `ref_kind` none/carona/ambiguous: sem regua, o alerta nao inventa uma.
+    # no reference (none/carona/ambiguous): the alert invents none
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=200.0)
@@ -112,12 +107,11 @@ def test_render_alert_usa_a_chave_grossa_quando_a_mediana_veio_dela(sf):
             "new",
             search,
         )
-    assert text.endswith("\niPhone 13 Pro")  # o rotulo da grossa, sem a capacidade
+    assert text.endswith("\niPhone 13 Pro")  # the coarse key label, without capacity
 
 
 def test_aviso_enxuto_omite_o_que_nao_muda_a_decisao(sf):
-    # Aviso real de 07/12/2026: "Cabe no seu teto", "a 408 km", "Estado:
-    # unknown", envio, cidade, views/favs e vendedor ok eram so ruido.
+    # the alert omits noise lines
     with sf() as s:
         search = make_search(s)
         search.teto_eur = 700
@@ -156,8 +150,7 @@ def test_aviso_traduz_o_estado_conhecido(sf):
 
 
 def test_aviso_acima_do_teto_nao_diz_quanto_pedir(sf):
-    # Pedido do dono (06/12/2026): "Pedir 30 EUR (5%) para chegar a 550" so
-    # poluia o aviso.
+    # no negotiation suggestion line
     with sf() as s:
         search = make_search(s)
         search.teto_eur = 200
@@ -258,7 +251,7 @@ def test_sender_envia_foto_e_marca_sent(sf):
 
 
 def test_sender_registra_transicao_correlacionada_sem_token(sf, caplog):
-    """O log permite ligar o envio ao id persistido sem expor o token."""
+    """The log ties the send to the stored id without leaking the token."""
     _sender_setup(sf, photo=False)
     with sf() as s:
         set_setting(s, "telegram_token", "token-ultra-secreto")
@@ -562,7 +555,7 @@ def test_sender_erro_temporario_apos_limite_continua_na_fila(sf):
     ],
 )
 def test_sender_falha_permanente_de_chat_nao_volta_para_fila(sf, description):
-    """Remover a classificacao terminal reintroduz retry infinito no chat morto."""
+    """A dead chat is a terminal failure, never retried forever."""
     _sender_setup(sf, photo=False)
     sender = TelegramSender(
         sf, http=FakeHttp([_R({"ok": False, "description": description})]), sleep=lambda _s: None
@@ -609,8 +602,7 @@ def test_status_e_command_poller(sf):
 
 
 def test_status_do_telegram_resume_freio_e_silencio_contavel(sf):
-    """T1.19: o /status do Telegram ganha um resumo curto das mesmas fontes da
-    aba web (autofreio, recusas da IA), sem virar tabela."""
+    """/status includes a short summary of the throttle and the LLM rejections."""
     with sf() as s:
         search = make_search(s)
         recusado = make_listing(s, search, id="recusado-tg")
@@ -702,7 +694,7 @@ def test_aviso_mostra_vendedor_so_quando_suspeito(sf):
 
 
 def test_conta_apagada_nao_avisa(sf):
-    # Aviso real de 07/12/2026: "Vendedor: conta nao existe mais" chegou.
+    # a deleted seller account must not show in the alert
     from app.db import utcnow
     from app.models import Notification, Seller
 
@@ -728,7 +720,7 @@ class _RespRecusa:
 
 
 class _HttpRecusa:
-    """Recusa (400) tudo para o chat '-ruim'; aceita o resto."""
+    """Rejects (400) everything for chat '-ruim' and accepts the rest."""
 
     def __init__(self):
         self.enviados = []

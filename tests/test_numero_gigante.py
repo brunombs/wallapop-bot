@@ -1,5 +1,4 @@
-"""O LLM as vezes devolve um numero absurdo. Em 27/11/2026 isso quebrava a
-derivacao do anuncio com `OverflowError: int too large to convert to float`."""
+"""An absurdly large number from the LLM must not raise OverflowError."""
 
 import pytest
 

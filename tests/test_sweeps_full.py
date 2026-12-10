@@ -20,7 +20,7 @@ def test_queda_de_preco_enfileira_reanalise(sf, cfg):
     search_id = _setup(sf, cfg, [item("a", price=300.0), item("b", price=300.0)])
     client = FakeWallapopClient(pages=[[item("a", price=240.0), item("b", price=295.0)]])
     result = run_full_sweep(sf, client, search_id, cfg)
-    assert result.drops == 1  # queda de 20% sim, queda de 1.6% nao
+    assert result.drops == 1  # the 20% drop counts, the 1.6% one does not
     with sf() as s:
         pend = s.query(Analysis).filter_by(status="pending").all()
         assert [(a.listing_id, a.trigger, a.price_at) for a in pend] == [("a", "price_drop", 240.0)]
@@ -51,7 +51,7 @@ def test_varredura_truncada_nao_marca_gone(sf, cfg):
 
 
 def test_gone_espera_todas_as_buscas_que_vinculam_o_anuncio(sf, cfg, monkeypatch):
-    """Anuncio coberto por duas buscas so morre quando some das duas."""
+    """A listing linked to two searches is gone only when both lose it."""
 
     class _Relogio:
         agora = datetime(2099, 1, 1)
@@ -70,17 +70,13 @@ def test_gone_espera_todas_as_buscas_que_vinculam_o_anuncio(sf, cfg, monkeypatch
     run_baseline(sf, FakeWallapopClient(pages=[pagina]), id_b, cfg)
     with sf() as s:
         assert s.query(ListingSearch).filter_by(listing_id="x").count() == 2
-    # a B varre tudo e encontra o anuncio: e essa varredura que a cobertura da
-    # B tem que provar quando a A perguntar
     run_full_sweep(sf, FakeWallapopClient(pages=[pagina]), id_b, cfg)
 
-    # a A varre tudo e nao acha mais o anuncio, mas a B ainda o cobre
     vazia = run_full_sweep(sf, FakeWallapopClient(pages=[[]]), id_a, cfg)
     assert (vazia.completed, vazia.gone) == (True, 0)
     with sf() as s:
         assert s.get(Listing, "x").status == "active"
 
-    # agora a B tambem varre tudo sem encontrar: ai sim o anuncio morre
     vazia_b = run_full_sweep(sf, FakeWallapopClient(pages=[[]]), id_b, cfg)
     assert vazia_b.gone == 1
     with sf() as s:
@@ -124,16 +120,11 @@ def test_heartbeat_bate_a_cada_pagina(sf, cfg):
     client = FakeWallapopClient(pages=[[item("a")], [item("b")], [item("c")]])
     batidas = []
     run_full_sweep(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
-    assert len(batidas) == 5  # 3 paginas + 2 tentativas de detalhe
+    assert len(batidas) == 5  # 3 pages + 2 detail attempts
 
 
 def test_varredura_truncada_nao_carimba_a_data_da_completa(sf, cfg):
-    """O defeito herdado da T1.1: truncada carimbava e provava cobertura falsa.
-
-    Com o carimbo indevido, o anuncio que ficou nas paginas nao lidas passava a
-    parecer coberto por esta busca e podia virar `gone` cedo demais, com o
-    alerta perdido no caminho.
-    """
+    """A truncated sweep must not stamp its date, or unread listings turn `gone`."""
     search_id = _setup(sf, cfg, [item("a"), item("b")])
     client = FakeWallapopClient(pages=[[item("a")], [item("b")]])
     result = run_full_sweep(sf, client, search_id, _menos_paginas(cfg, 1))
@@ -155,7 +146,7 @@ def test_retomada_continua_do_cursor_em_vez_de_recomecar(sf, cfg):
 
     segunda = FakeWallapopClient(pages=paginas)
     run_full_sweep(sf, segunda, search_id, uma_pagina)
-    # retomou na pagina 2, nao recomecou do topo
+    # resumed at page 2, not from the top
     assert [c["next_page"] for c in segunda.search_calls] == ["1"]
 
     terceira = FakeWallapopClient(pages=paginas)
@@ -164,16 +155,14 @@ def test_retomada_continua_do_cursor_em_vez_de_recomecar(sf, cfg):
     assert result.completed is True
     with sf() as s:
         busca = s.get(Search, search_id)
-        assert busca.full_sweep_cursor is None  # completou: cursor limpo
-        assert busca.last_full_sweep_at is not None  # e so agora carimba
+        assert busca.full_sweep_cursor is None
+        assert busca.last_full_sweep_at is not None  # only now it is stamped
 
 
 def test_retomada_nao_mata_o_que_a_primeira_parte_ja_tinha_visto(sf, cfg):
-    """O carimbo da varredura e o inicio da PRIMEIRA parte, e vai no cursor.
+    """The sweep timestamp is the first part's start and travels in the cursor.
 
-    Sem isso, a parte final carimbaria a propria hora de inicio e tudo que a
-    parte anterior viu ficaria com `last_seen_at` mais velho que o carimbo, ou
-    seja, o anuncio vivo da pagina 1 morreria por causa da retomada.
+    Otherwise resuming would kill listings seen in the earlier part.
     """
     search_id = _setup(sf, cfg, [item("a"), item("b")])
     paginas = [[item("a")], [item("b")]]
@@ -222,15 +211,15 @@ def test_detalhe_com_mais_de_sete_dias_volta_ao_orcamento(sf, cfg):
         details={"a": detail("a", views=99, favorites=7, price=280.0), "b": detail("b")},
     )
     run_full_sweep(sf, client, search_id, cfg)
-    assert client.detail_calls == ["a"]  # o de 2 dias nao custa requisicao
+    assert client.detail_calls == ["a"]  # the 2-day-old one costs no request
     with sf() as s:
         anuncio = s.get(Listing, "a")
         assert (anuncio.views, anuncio.favorites) == (99, 7)
-        assert anuncio.price == 280.0  # o preco do detalhe corrige o da busca
+        assert anuncio.price == 280.0  # the detail price corrects the search price
 
 
 def test_redetalhe_nao_rouba_o_orcamento_do_anuncio_novo(sf, cfg):
-    """Anuncio novo vem primeiro: ele e o que pode virar alerta hoje."""
+    """New listings come first: they can still alert today."""
     um_detalhe = type(cfg)(**{**cfg.__dict__, "detail_budget_per_cycle": 1})
     search_id = _setup(sf, um_detalhe, [item("a")])
     with sf() as s:
@@ -270,12 +259,11 @@ def test_completa_monta_alerta_de_vinculo_depois_do_vendedor(sf, cfg):
         primeira = make_search(s)
         listing = make_listing(s, primeira, id="compartilhado", seller_id="v1")
         s.add(Analysis(listing_id=listing.id, trigger="new", status="done", score=90))
-        # trava desligada: o teste e da linha do vendedor no alerta, nao da
-        # trava (que nasce ligada e calaria a conta nova sem vendas)
+        # guard off: this test is about the seller line, not the seller block
         segunda_id = make_search(s, bloquear_vendedor_suspeito=False).id
         s.commit()
 
-    # 10 dias: na faixa em que as vendas sao consultadas (7 a 30)
+    # 10 days: in the range where sales are checked (7 to 30)
     registrado = int((utcnow() - timedelta(days=10)).timestamp() * 1000)
     client = FakeWallapopClient(
         pages=[[item("compartilhado", user_id="v1")]],
@@ -300,8 +288,7 @@ def test_completa_monta_alerta_de_vinculo_depois_do_vendedor(sf, cfg):
 
 
 def test_heartbeat_bate_tambem_entre_os_detalhes(sf, cfg):
-    """Ate 20 detalhes cabem entre duas paginas; a API lenta estoura os 600 s
-    do watchdog no meio deles e o processo morre em loop."""
+    """Detail fetches between pages must beat, or the watchdog kills the process."""
     search_id = _setup(sf, cfg, [item("a")])
     client = FakeWallapopClient(
         pages=[[item("a"), item("n1"), item("n2")]],
@@ -311,7 +298,7 @@ def test_heartbeat_bate_tambem_entre_os_detalhes(sf, cfg):
     run_full_sweep(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
     assert client.detail_calls == ["n1", "n2"]
     assert client.seller_calls == []
-    assert len(batidas) == 3  # 1 pagina + 1 por detalhe
+    assert len(batidas) == 3  # 1 page + 1 per detail
 
 
 def test_completa_carimba_a_agenda_com_o_fim_e_a_cobertura_com_o_inicio(sf, cfg):
@@ -323,13 +310,7 @@ def test_completa_carimba_a_agenda_com_o_fim_e_a_cobertura_com_o_inicio(sf, cfg)
 
 
 def test_queda_vista_so_no_detalhe_realerta(sf, cfg):
-    """Re-detalhe semanal: a busca traz o preco velho e so o detalhe cai.
-
-    T1.22, achado F2: `apply_detail` devolvia o preco anterior e
-    `_aplica_detalhes` so gravava o PricePoint, entao a queda vista pelo
-    detalhe (o caminho do `rebuscar`, que por definicao so pega anuncio ativo e
-    ja com retrato) nunca chamava o handler.
-    """
+    """A price drop seen only on a weekly refetch of the detail must re-alert."""
     with sf() as s:
         search = make_search(s, price_drop_pct=10, min_score=70, baseline_done=False)
         search_id = search.id
@@ -382,8 +363,7 @@ def test_queda_vista_so_no_detalhe_realerta(sf, cfg):
 
 
 def test_cursor_vencido_avisa_ops(sf, cfg):
-    """Reinicio silencioso e a busca grande relendo a cabeca para sempre: nunca
-    carimba, nunca marca gone, e consome teto toda hora sem ninguem saber."""
+    """A silent restart would loop forever on a large search, so ops is warned."""
     from app.settings_store import set_setting
 
     search_id = _setup(sf, cfg, [item("a")])

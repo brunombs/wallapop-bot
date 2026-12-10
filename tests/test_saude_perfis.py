@@ -1,4 +1,4 @@
-"""A saude por perfil (`app/products/saude.py`), usada na aba Status."""
+"""Per-profile health (`app/products/saude.py`), shown in the Status tab."""
 
 from app.models import Analysis
 from app.products.saude import LIMIAR_PERFIL_MUDO, saude
@@ -33,7 +33,7 @@ def test_saude_conta_coletados_analisados_com_chave_e_referencia(sf):
         item = saude(s)["iphone"]
 
     assert item["coletados"] == 3
-    assert item["analisados"] == 2  # so os "done" contam
+    assert item["analisados"] == 2  # only "done" counts
     assert item["com_chave"] == 2
     assert item["com_referencia"] == 1
     assert item["mudo"] is False

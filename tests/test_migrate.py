@@ -1,4 +1,4 @@
-"""Alembic e create_all precisam produzir o mesmo schema, sempre."""
+"""Alembic and create_all must produce the same schema."""
 
 import sqlite3
 
@@ -7,14 +7,13 @@ from alembic import command
 
 import app.migrate as migrate_module
 from app.db import init_db, make_engine, make_session_factory
-from app.migrate import _cfg, run_migrations  # _cfg: montar o Alembic do projeto
+from app.migrate import _cfg, run_migrations  # _cfg builds the project's Alembic config
 from tests.factories import make_listing, make_search
 
 
 def _schema(db_path: str) -> dict[str, set[tuple[str, int]]]:
-    # Compara nome e nulidade (c[1] e c[3] do pragma). So o nome deixava passar
-    # divergencia de NOT NULL entre a migracao e o create_all, que e justamente
-    # o tipo de mudanca que uma revisao de alteracao de coluna faz.
+    # Compares name and nullability (c[1] and c[3] of the pragma): names alone
+    # would miss a NOT NULL mismatch between a migration and create_all.
     con = sqlite3.connect(db_path)
     tabelas = {
         r[0]
@@ -64,7 +63,7 @@ def test_upgrade_pendente_cria_backup_verificado_antes_de_migrar(tmp_path):
 
 
 def test_revisao_desconhecida_falha_sem_criar_backup(tmp_path):
-    """Rollback de imagem nao pode copiar o banco inteiro a cada restart."""
+    """An image rollback must not copy the whole database on every restart."""
     db = str(tmp_path / "mais-novo.db")
     engine = make_engine(db)
     run_migrations(engine)
@@ -220,30 +219,24 @@ def test_upgrade_cria_o_mesmo_schema_que_create_all(tmp_path):
     run_migrations(make_engine(via_alembic))
     init_db(make_engine(via_create_all))
     assert _schema(via_alembic) == _schema(via_create_all)
-    # a troca de indice da 003 tambem tem que bater: o batch recria os indices
-    # da tabela copiada, e um esquecido so aparece na consulta lenta em producao
+    # The batch mode recreates indexes, so a forgotten one must show up here.
     assert _indices(via_alembic) == _indices(via_create_all)
 
 
 def test_017_adiciona_alvos_preservando_o_comportamento_de_hoje(tmp_path):
-    """As três colunas nascem com o padrão que É o comportamento atual.
-
-    É isso que permite migrar o banco de produção ANTES de recriar as buscas,
-    sem uma janela em que alguma busca já criada alerte diferente.
-    """
+    """New columns default to the previous behavior, so old searches keep working."""
     db = str(tmp_path / "alvos.db")
     run_migrations(make_engine(db))
 
-    # _schema devolve {tabela: {(coluna, notnull)}}
     nulidade = dict(_schema(db)["searches"])
-    assert nulidade["teto_eur"] == 0  # anulável: NULL = sem teto
-    assert nulidade["margem_pct"] == 1  # NOT NULL, com padrão 25
+    assert nulidade["teto_eur"] == 0  # nullable: NULL means no ceiling
+    assert nulidade["margem_pct"] == 1  # NOT NULL, default 25
     assert nulidade["variantes_permitidas"] == 1
 
     con = sqlite3.connect(db)
     padroes = {c[1]: c[4] for c in con.execute("pragma table_info(searches)")}
     con.close()
-    assert padroes["teto_eur"] is None  # sem DEFAULT: NULL de verdade
+    assert padroes["teto_eur"] is None  # no DEFAULT: a real NULL
     assert "25" in str(padroes["margem_pct"])
 
 
@@ -273,21 +266,16 @@ def test_017_preserva_defaults_em_busca_existente(tmp_path):
 def test_banco_pre_alembic_e_carimbado_sem_recriar(tmp_path):
     db = str(tmp_path / "c.db")
     engine = make_engine(db)
-    init_db(engine)  # banco "de producao" sem alembic_version
-    run_migrations(engine)  # nao pode falhar tentando recriar tabela
+    init_db(engine)  # a database without alembic_version
+    run_migrations(engine)  # must not try to recreate existing tables
     con = sqlite3.connect(db)
     (versao,) = con.execute("select version_num from alembic_version").fetchone()
     con.close()
-    assert versao  # carimbado e atualizado ate head
+    assert versao
 
 
 def test_banco_create_all_de_hoje_nao_replica_revisao_ja_aplicada(tmp_path):
-    """create_all produz o schema do topo: carimbar a baseline nele quebraria.
-
-    A 003 cria listing_searches e derruba listings.search_id; num banco que ja
-    nasceu com o schema novo (create_all da versao atual), reexecutar a
-    revisao daria "table already exists". Por isso o carimbo olha o schema.
-    """
+    """A current create_all schema is stamped by inspection, not replayed."""
     db = str(tmp_path / "e.db")
     engine = make_engine(db)
     init_db(engine)
@@ -306,7 +294,7 @@ def test_banco_create_all_de_hoje_nao_replica_revisao_ja_aplicada(tmp_path):
 
 
 def _banco_no_schema_da_002_com_linhas(engine, db: str) -> None:
-    """Reproduz o banco da VPS: schema antigo (com search_id) e sem carimbo."""
+    """Builds a populated database in the 002 schema, with no Alembic stamp."""
     command.upgrade(_cfg(engine), "002")
     con = sqlite3.connect(db)
     con.execute(
@@ -329,34 +317,29 @@ def _banco_no_schema_da_002_com_linhas(engine, db: str) -> None:
         "insert into price_history (listing_id, price, observed_at) "
         "values ('velho1', 250.0, '2026-07-01 10:00:00')"
     )
-    con.execute("drop table alembic_version")  # banco "de producao" sem carimbo
+    con.execute("drop table alembic_version")
     con.commit()
     con.close()
 
 
 def test_banco_pre_alembic_populado_migra_sem_quebrar_chave_estrangeira(tmp_path):
-    """O banco da VPS tem linhas, e todo listing tem PricePoint apontando pra ele.
+    """Table recreation in batch mode must not break foreign keys on real rows.
 
-    A recriacao de tabela do batch_alter_table faz DROP TABLE listings, que com
-    PRAGMA foreign_keys=ON (ligado em toda conexao por app/db.py) viola a FK de
-    price_history. O rollback nao removia a _alembic_tmp_listings, entao a
-    segunda tentativa tambem quebrava e o bot nao subia mais.
-
-    A 003 e a revisao que mais mexe nessa tabela: cria listing_searches, faz o
-    backfill do vinculo e so entao derruba a coluna search_id.
+    PRAGMA foreign_keys is on for every connection, and revision 003 recreates
+    `listings`, which price_history references.
     """
     db = str(tmp_path / "d.db")
     engine = make_engine(db)
     _banco_no_schema_da_002_com_linhas(engine, db)
 
     run_migrations(engine)
-    run_migrations(engine)  # reexecutar (restart do container) segue limpo
+    run_migrations(engine)
 
     con = sqlite3.connect(db)
     assert con.execute("select count(*) from listings").fetchone() == (1,)
     assert con.execute("select shipping from listings").fetchone() == (1,)
     assert con.execute("select count(*) from price_history").fetchone() == (1,)
-    # o vinculo nasce do backfill, com as datas que o anuncio ja tinha
+    # the link comes from the backfill, with the listing's own dates
     assert con.execute(
         "select listing_id, search_id, first_seen_at, last_seen_at from listing_searches"
     ).fetchall() == [("velho1", 7, "2026-07-01 10:00:00", "2026-07-02 11:00:00")]
@@ -375,18 +358,10 @@ def test_banco_pre_alembic_populado_migra_sem_quebrar_chave_estrangeira(tmp_path
 
 
 def _seed_par_duplicado(engine, db: str) -> None:
-    """Popula, sob o schema da 006 (antes do indice unico da 007), o par
-    duplicado (listing_id, search_id) que o codigo PRE-T1.16 produzia de
-    verdade: o caminho antigo de queda de preco reenfileirava analise a cada
-    ciclo acima do limiar, e o `enqueue_alert` de entao inseria uma segunda
-    linha "sent"/"pending" para o mesmo par, num preco diferente, sem checar
-    a existente primeiro.
+    """Seeds, on the 006 schema, a duplicated (listing_id, search_id) pair.
 
-    Tambem seeda duas linhas com `search_id` nulo (legado, anterior a
-    associacao N:N) e duas com `listing_id` nulo (avisos de ops): nenhuma
-    delas colide no indice unico (NULL e distinto de qualquer NULL no
-    SQLite), e e isso que o teste prova ao conferir que elas sobrevivem
-    intocadas.
+    Also seeds rows with NULL search_id or listing_id, which never collide in the
+    unique index added by 007.
     """
     command.upgrade(_cfg(engine), "006")
     con = sqlite3.connect(db)
@@ -406,8 +381,6 @@ def _seed_par_duplicado(engine, db: str) -> None:
         "0, 'https://es.wallapop.com/item/a', 'active', 0, 0, "
         "'2026-08-01 09:00:00', '2026-08-01 09:00:00')"
     )
-    # o par duplicado de verdade: enviado no preco velho, e uma segunda
-    # linha (id maior, mais nova) que o codigo antigo inseria cego na queda
     con.execute(
         "insert into notifications (id, listing_id, search_id, chat_id, "
         "reason, text, score, price_at, attempts, status, created_at) "
@@ -420,7 +393,6 @@ def _seed_par_duplicado(engine, db: str) -> None:
         "values (2, 'a', 1, '-100', 'price_drop', 'texto novo', 90, 240.0, "
         "0, 'pending', '2026-08-01 11:00:00')"
     )
-    # legado (search_id nulo): duas linhas, nunca colidem entre si
     con.execute(
         "insert into notifications (id, listing_id, search_id, chat_id, "
         "reason, text, attempts, status, created_at) "
@@ -433,7 +405,6 @@ def _seed_par_duplicado(engine, db: str) -> None:
         "values (4, 'a', NULL, '-100', 'new', 'legado 2', 0, 'sent', "
         "'2026-08-01 08:30:00')"
     )
-    # ops (listing_id nulo): duas linhas, nunca colidem entre si
     con.execute(
         "insert into notifications (id, listing_id, search_id, chat_id, "
         "reason, text, attempts, status, created_at) "
@@ -446,33 +417,28 @@ def _seed_par_duplicado(engine, db: str) -> None:
         "values (6, NULL, NULL, '-200', 'ops', 'aviso 2', 0, 'sent', "
         "'2026-08-01 08:30:00')"
     )
-    # alembic_version fica carimbada em "006" (o proprio `command.upgrade`
-    # cuida disso): e essa presenca que faz `run_migrations` seguir dai em
-    # diante, em vez de reconhecer o schema como "de hoje" e so estampar o
-    # topo sem rodar a 007 (o heuristico de banco pre-Alembic olha so a
-    # coluna listings.search_id, que ja sumiu desde a 003).
+    # The 006 stamp makes `run_migrations` run 007 instead of treating this as
+    # an up-to-date pre-Alembic database.
     con.commit()
     con.close()
 
 
 def test_par_duplicado_e_deduplicado_antes_do_indice_unico(tmp_path):
-    """A 007 tem que ser correta contra banco POPULADO (regra desde a T0.1):
-    sem o dedup defensivo, `CREATE UNIQUE INDEX` quebraria contra o par que
-    o codigo pre-T1.16 duplicava de verdade."""
+    """Revision 007 dedupes before creating the unique index on a populated database."""
     db = str(tmp_path / "dup.db")
     engine = make_engine(db)
     _seed_par_duplicado(engine, db)
 
-    run_migrations(engine)  # nao pode falhar por causa da duplicata
-    run_migrations(engine)  # reexecutar (restart do container) segue limpo
+    run_migrations(engine)
+    run_migrations(engine)
 
     con = sqlite3.connect(db)
-    # do par duplicado, so a linha mais nova (id 2) sobrevive
+    # only the newest row of the pair (id 2) survives
     assert con.execute(
         "select id, status, text, price_at from notifications "
         "where listing_id = 'a' and search_id = 1"
     ).fetchall() == [(2, "pending", "texto novo", 240.0)]
-    # legado e ops nunca colidem no indice unico: o dedup nao mexe neles
+    # NULL rows never collide, so the dedup leaves them alone
     assert con.execute(
         "select count(*) from notifications where listing_id = 'a' and search_id is null"
     ).fetchone() == (2,)
@@ -532,7 +498,7 @@ def test_022_le_o_envio_da_url_e_apaga_a_coluna(tmp_path):
     engine = make_engine(db)
     command.upgrade(_cfg(engine), "021")
     with sqlite3.connect(db) as con:
-        # colunas obrigatorias da revisao 021, preenchidas com o neutro do tipo
+        # required columns of revision 021, filled with neutral values
         obrigatorias = {
             nome: (0 if "INT" in tipo or "BOOL" in tipo else "")
             for _cid, nome, tipo, notnull, padrao, _pk in con.execute("pragma table_info(searches)")
@@ -583,11 +549,9 @@ def test_023_liga_a_trava_do_suspeito_e_muda_o_padrao(tmp_path):
         assert con.execute("SELECT bloquear_vendedor_suspeito FROM searches").fetchone() == (0,)
     command.upgrade(_cfg(engine), "head")
     with sqlite3.connect(db) as con:
-        # a busca que ja existia liga...
         assert con.execute(
             "SELECT bloquear_vendedor_suspeito FROM searches WHERE id = 1"
         ).fetchone() == (1,)
-        # ...e a que nasce sem dizer nada tambem
         linha = {**obrigatorias, "id": 2, "api_params": "{}"}
         linha.pop("bloquear_vendedor_suspeito", None)
         con.execute(
@@ -622,20 +586,17 @@ def test_025_apaga_o_groq_e_tira_o_38_flash_e_o_gemma_das_cadeias(tmp_path):
     with sqlite3.connect(db) as con:
         guardado = dict(con.execute("SELECT key, value FROM settings"))
     assert not any(chave.startswith("groq_") for chave in guardado)
-    # o resto da cadeia fica na ordem que o dono gravou
+    # the rest of the chain keeps its saved order
     assert guardado["gemini_confirm_models"] == (
         "gemini-3.6-flash:20:12:high,gemini-4-hydrogen:20:12:high"
     )
-    # cadeia que fica vazia sai do banco: volta a valer o padrao do codigo
+    # an emptied chain is removed, so the code default applies again
     assert "gemini_analyze_models" not in guardado
     assert guardado["gemini_api_key"] == "fica"
 
 
 def test_backup_pre_migracao_de_banco_wal_nao_deixa_resto(tmp_path):
-    """Regressao 24/11/2026: o banco de producao e WAL, e o backup copiava o
-    modo junto e deixava as conexoes abertas (`with sqlite3.connect` so faz
-    commit, nao fecha). Sobravam `.pre-migration-*.tmp-shm` e `-wal` vazios
-    na pasta de backups a cada boot com migracao."""
+    """Backing up a WAL database must not leave -wal/-shm files behind."""
     import gc
 
     db = str(tmp_path / "origem.db")
@@ -648,10 +609,9 @@ def test_backup_pre_migracao_de_banco_wal_nao_deixa_resto(tmp_path):
 
     backup_dir = tmp_path / "backups"
     final = migrate_module.create_pre_migration_backup(db, str(backup_dir))
-    gc.collect()  # conexao esquecida aberta so fecha (e apaga) aqui, tarde
+    gc.collect()  # a leaked connection only closes (and cleans up) here
 
     assert sorted(p.name for p in backup_dir.iterdir()) == [final.name]
-    # O backup e um arquivo so, que abre sozinho sem -wal ao lado.
     leitura = sqlite3.connect(final)
     try:
         assert leitura.execute("pragma journal_mode").fetchone() == ("delete",)

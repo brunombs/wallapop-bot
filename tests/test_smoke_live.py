@@ -1,18 +1,7 @@
-"""Testes contra a API real. Rodar manualmente: pytest -m smoke -q
+"""Tests against the real API. Run manually: pytest -m smoke -q
 
-O smoke passa pelo metodo publico `WallapopClient.search_page`, de proposito:
-quem tem que quebrar quando a API mudar e o mesmo codigo que roda em producao,
-extracao do envelope e montagem do `next_page` inclusive. Um extrator proprio
-aqui, mais tolerante que o do client, deixaria o smoke verde justamente no dia
-em que a producao parasse de funcionar.
-
-Pela mesma razao a decodificacao do cursor sai de `app/wallapop/cursor.py`, e
-nao de uma copia local.
-
-A migracao para `/api/v3/search/section` foi cancelada: o endpoint novo devolve
-HTTP 400 com corpo vazio para todo conjunto de parametros testado, enquanto
-`/api/v3/search` entrega pagina cheia, `meta.next_page` e cursor com
-`remaining_documents`.
+Uses the production `WallapopClient.search_page` and cursor decoding, so the
+smoke test breaks when production would.
 """
 
 import json
@@ -38,8 +27,7 @@ def test_busca_ao_vivo_pagina_cheia_cursor_e_detalhe():
 
     page1, token1 = client.search_page(params)
     print(f"[smoke] itens normalizados na pagina 1: {len(page1)}")
-    # Pagina cheia sao 40 itens; o piso em 35 absorve flutuacao pequena do
-    # estoque do dia sem deixar passar pagina truncada.
+    # A full page has 40 items; 35 absorbs stock fluctuation.
     assert len(page1) >= 35, f"pagina nao veio cheia: {len(page1)} itens"
     assert token1, "sem token de paginacao (meta.next_page)"
 

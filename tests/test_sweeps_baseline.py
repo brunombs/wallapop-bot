@@ -73,8 +73,7 @@ def test_notify_backlog_processa_e_alerta_o_acervo_da_propria_busca(sf, cfg):
     run_baseline(sf, client, search_id, cfg)
     assert client.seller_calls == []
     with sf() as s:
-        # O detalhe e externo ao contrato desta regressao; deixa a fila pronta
-        # para provar o fluxo baseline -> analise -> notificacao.
+        # Detail fetching is outside this test; mark it done.
         s.get(Listing, "acervo").detail_fetched = True
         s.commit()
 
@@ -94,13 +93,7 @@ def test_notify_backlog_processa_e_alerta_o_acervo_da_propria_busca(sf, cfg):
 
 
 def test_notify_backlog_avisa_a_propria_busca_mesmo_com_analise_de_outra(sf, cfg):
-    """Acervo ja retratado por OUTRA busca nao pode silenciar o backlog desta.
-
-    `has_analysis` corretamente evita reanalisar, mas sem `notificar_vinculo_novo`
-    o vinculo novo desta busca nunca aplica o proprio corte ao veredito que ja
-    existe: o anuncio elegivel do acervo simplesmente desaparece, sem alerta e
-    sem nova analise.
-    """
+    """An analysis from another search must not silence this search's backlog."""
     with sf() as s:
         alerta_id = make_search(
             s,
@@ -157,14 +150,13 @@ def test_notify_backlog_monta_vinculo_depois_de_consultar_vendedor(sf, cfg):
         primeira = make_search(s)
         listing = make_listing(s, primeira, id="compartilhado", seller_id="v1")
         s.add(Analysis(listing_id=listing.id, trigger="new", status="done", score=90))
-        # trava desligada: o teste e da linha do vendedor no alerta, nao da
-        # trava (que nasce ligada e calaria a conta nova sem vendas)
+        # guard off: this test is about the seller line, not the seller block
         backlog_id = make_search(
             s, baseline_done=False, notify_backlog=True, bloquear_vendedor_suspeito=False
         ).id
         s.commit()
 
-    # 10 dias: na faixa em que as vendas sao consultadas (7 a 30)
+    # 10 days: in the range where sales are checked (7 to 30)
     registrado = int((utcnow() - timedelta(days=10)).timestamp() * 1000)
     client = FakeWallapopClient(
         pages=[[item("compartilhado", user_id="v1")]],
@@ -411,7 +403,7 @@ def test_baseline_e_idempotente(sf, cfg):
     assert result.new == 0
     with sf() as s:
         assert s.query(Listing).count() == 2
-        assert s.query(PricePoint).count() == 2  # preco igual nao duplica ponto
+        assert s.query(PricePoint).count() == 2  # the same price adds no point
 
 
 def test_baseline_de_alerta_nao_enfileira_quando_envio_vira_true(sf, cfg):
@@ -480,9 +472,7 @@ def test_heartbeat_bate_a_cada_pagina(sf, cfg):
 
 
 def test_baseline_truncada_nao_se_declara_pronta(sf, cfg):
-    """Baseline que fecha na metade entrega o resto do acervo a completa como
-    anuncio NOVO, e o acervo velho vira enxurrada de alerta: e exatamente o
-    que a baseline silenciosa existe para evitar."""
+    """A truncated baseline is not ready, or old stock would alert as new."""
     uma_pagina = type(cfg)(**{**cfg.__dict__, "max_pages": 1})
     with sf() as s:
         search_id = make_search(s, baseline_done=False).id
@@ -514,30 +504,20 @@ def test_baseline_retoma_do_cursor_e_so_ai_fecha(sf, cfg):
         assert s.get(Listing, "b") is not None
 
 
-# --- a trava do envio e da BUSCA, nao global (migracao 018) ------------------
-
-
 class TestExigeEnvio:
-    """Busca de carro precisa analisar anuncio SEM envio.
-
-    Medido em producao em 02/09/2026: a busca sensor de BMW rodou dias, ligou
-    171 anuncios e produziu ZERO analises, porque `enfileirar_analise` exigia
-    `shipping is True` para TODO mundo e nenhum carro tem envio no Wallapop.
-    Sem analise nao ha chave nem nota, e o portao devolve "sem busca, anuncio
-    ou analise" — a busca coletava para o vazio, sem erro e sem log.
-    """
+    """Searches that do not require shipping, such as cars, analyze without it."""
 
     def test_sem_envio_continua_barrado_na_busca_que_exige(self, sf):
-        """O padrao nao mudou: eletronico sem envio segue fora da fila."""
+        """By default, listings without shipping stay out of the queue."""
         from app.sweeps import enfileirar_analise
 
         with sf() as s:
-            busca = make_search(s)  # exige_envio=True por padrao
+            busca = make_search(s)  # exige_envio=True by default
             listing = make_listing(s, busca, title="iPhone 13 mini 128GB", shipping=False)
             assert enfileirar_analise(s, listing, "new") is None
 
     def test_busca_que_dispensa_envio_analisa_o_anuncio(self, sf):
-        """A busca de carro resgata o anuncio que a trava global calava."""
+        """A search that waives shipping queues the listing."""
         from app.sweeps import enfileirar_analise
 
         with sf() as s:
@@ -549,12 +529,7 @@ class TestExigeEnvio:
             assert analysis.status == "pending"
 
     def test_basta_UMA_busca_dispensar(self, sf):
-        """Anuncio coberto por duas buscas: a permissiva vence.
-
-        A pergunta e "alguem esta esperando por ele", e nao "o que ele e" —
-        por isso vale qualquer busca ligada, e nao a primeira (ao contrario de
-        `profile_key_do_anuncio`).
-        """
+        """If any linked search waives shipping, the listing is analyzed."""
         from app.models import ListingSearch
         from app.sweeps import enfileirar_analise
 
@@ -568,7 +543,7 @@ class TestExigeEnvio:
             assert enfileirar_analise(s, listing, "new") is not None
 
     def test_com_envio_nao_depende_de_busca_nenhuma(self, sf):
-        """Quem tem envio entra pela porta de sempre, sem consultar buscas."""
+        """Listings with shipping are queued without checking searches."""
         from app.sweeps import enfileirar_analise
 
         with sf() as s:

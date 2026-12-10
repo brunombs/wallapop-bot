@@ -38,7 +38,7 @@ def test_centro_vem_da_config(cfg):
 
 
 def test_centro_em_branco_cai_para_madri():
-    # o request tem que sair sempre com lat/long, mesmo com o campo apagado
+    # the request always carries lat/long, even if the field is cleared
     p = search_url_to_params(
         "https://es.wallapop.com/search?keywords=iphone", cfg=Config(center_lat="", center_lon="  ")
     )
@@ -67,8 +67,7 @@ def test_descarta_filters_source_e_aceita_so_categoria():
 
 
 def test_traduz_category_ids_plural_para_category_id_singular():
-    # A API real so aceita category_id (singular); o plural e ignorado em
-    # silencio, entao nunca pode ser enviado.
+    # The API only accepts category_id; the plural is silently ignored.
     p = search_url_to_params("https://es.wallapop.com/search?category_ids=24200")
     assert p["category_id"] == "24200"
     assert "category_ids" not in p
@@ -91,12 +90,12 @@ def test_params_for_sweep():
     p = search_url_to_params(URL)
     inc = params_for_sweep(p, incremental=True)
     assert inc["order_by"] == "newest"
-    # incremental sobrescreve o que veio na URL colada (mesmo lastWeek)
+    # the incremental sweep overrides the pasted URL
     assert inc["time_filter"] == "today"
     full = params_for_sweep(p, incremental=False)
     assert "time_filter" not in full
     assert full["order_by"] == "newest"
-    assert p["time_filter"] == "lastWeek"  # original intacto
+    assert p["time_filter"] == "lastWeek"  # original untouched
 
 
 def test_params_for_sweep_incremental_forca_today_sem_time_filter_na_url():
@@ -107,9 +106,7 @@ def test_params_for_sweep_incremental_forca_today_sem_time_filter_na_url():
 
 
 def test_shipping_da_url_vira_is_shippable():
-    """O `shipping=true` do site nao filtra nada na API: ao vivo, em 22/11/2026,
-    32 itens e 23 com envio, igual a sem filtro. `is_shippable=true` devolveu
-    23 de 23. As buscas com `shipping` recebiam 25 a 45% de anuncio sem envio."""
+    """The site's `shipping=true` filters nothing in the API; `is_shippable` does."""
     p = search_url_to_params("https://es.wallapop.com/search?keywords=ps5+slim&shipping=true")
     assert "shipping" not in p
     assert p["is_shippable"] == "true"
@@ -121,8 +118,7 @@ def test_url_sem_envio_nao_ganha_filtro():
 
 
 def test_exige_envio_e_lido_dos_parametros(sf):
-    """Uma fonte so: a URL colada. O campo separado `exige_envio` podia
-    discordar dela, e quem decidia era o campo."""
+    """The pasted URL is the only source for `exige_envio`."""
     import json
 
     from sqlalchemy import select
@@ -153,7 +149,7 @@ BASE = "https://es.wallapop.com/search?keywords=iphone"
 
 
 def test_distance_em_metros_vira_distance_in_km():
-    # a API ignora `distance` em silencio; so `distance_in_km` filtra o raio
+    # the API silently ignores `distance`; only `distance_in_km` filters
     p = search_url_to_params(BASE + "&distance=20500")
     assert p["distance_in_km"] == "21"
     assert "distance" not in p

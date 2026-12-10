@@ -1,7 +1,6 @@
-"""Regras do dono para carro: fatos do anuncio, pontos, vetos e alerta.
+"""Vehicle search rules: listing facts, points, vetoes and alerts.
 
-As frases vem do acervo real da busca 18 (11/2026), inclusive os falsos
-positivos que uma regex ingenua pegaria.
+Phrases are real, including false positives a naive regex would catch.
 """
 
 import json
@@ -44,7 +43,7 @@ CORUNHA = (43.3623, -8.4115)
         ("se vende, el motor roto de ahi el precio", f.MOTOR_QUEBRADO),
         ("el coche no arranca", f.MOTOR_QUEBRADO),
         ("vendo para reparar motor", f.MOTOR_QUEBRADO),
-        # BMW avisado em 06/12/2026 (1331806253): "bloqueado" faltava na lista
+        # "bloqueado" engine
         ("Motor bloqueado especialmente para mecanico", f.MOTOR_QUEBRADO),
         ("se vende con el motor gripado", f.MOTOR_QUEBRADO),
         ("motor reventado, el resto bien", f.MOTOR_QUEBRADO),
@@ -123,7 +122,7 @@ def test_silencio_nao_afirma_nada():
         ("BMW Serie 1", 3, True),
         ("BMW Serie 1", 5, False),
         ("BMW Serie 1", None, False),
-        # campo e texto brigam: na duvida, nao descarta
+        # field and text disagree: when in doubt, keep it
         ("BMW 3 puertas", 5, False),
         ("BMW 5 puertas", 3, False),
     ],
@@ -181,7 +180,7 @@ def test_bonus_somam_ate_o_teto_e_o_km_desconta_por_fora():
         "itv recien pasada. neumaticos nuevos"
     )
     av = avaliar(*_carro(texto, {"km": 260_000}))
-    # 8 + 8 + 5 + 6 + 4 = 31, limitado a 20; menos 10 de km
+    # 8 + 8 + 5 + 6 + 4 = 31, capped at 20; minus 10 for mileage
     assert av.ajuste == 10
     assert av.nota(60) == 70
 
@@ -235,7 +234,7 @@ def test_veto_cala_mesmo_abaixo_do_teto():
 
 
 def test_bmw_de_motor_bloqueado_nao_alerta():
-    """Regressao: avisado em 06/12/2026 na busca BMW 12-15, sem nota."""
+    """A seized engine must not alert, even with no score."""
     search, listing, analysis = _carro(
         "Leer antes!!! Bmw serie 1 el 120d \nEsta bastante bien cuidado y "
         "mantenido\nMotor bloqueado especialmente para mecanico o persona que "
@@ -316,9 +315,6 @@ def test_fila_de_ia_alerta_o_bom_e_cala_o_descartado(sf, cfg):
     )
 
     assert avisados == ["bom"]
-
-
-# --- perfil e coleta ------------------------------------------------------
 
 
 def test_perfil_de_codigo_le_descricao_longa_e_pede_os_fatos():

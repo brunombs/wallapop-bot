@@ -1,20 +1,10 @@
-"""Testes do perfil Ray-Ban Meta (`app/products/rayban.py`).
+"""Ray-Ban Meta profile tests (`app/products/rayban.py`).
 
-O corte da secao 2 e o mais estreito do repositorio: SO a gen 2 (setembro de
-2025), com a gen 3 aceita por regra no dia em que a Meta anunciar. A decisao
-central, e a que este arquivo persegue em quase todo teste, e a do dono
-(06/08): SEM PROVA DE GERACAO NO TEXTO, SEM CHAVE E SEM ALERTA, e o anuncio e
-contado no painel como "geracao nao declarada".
+Without proof of the generation in the text there is no key and no alert; the
+listing is counted as "generation not declared".
 
-E o inverso do silencio dos outros perfis Apple: la, o modelo fora do corte sai
-calado porque a decisao comercial ja o descartou; aqui, o anuncio pode ser
-exatamente o produto que interessa e mesmo assim nao vira chave, porque o
-vendedor nao disse a geracao. O contador existe para essa diferenca aparecer.
-
-A chave e `rayban_meta_{gen}_{armacao}` (fina, armacao SO com eco) ou
-`rayban_meta_{gen}` (grossa). A LENTE nao entra na chave (mercado pequeno demais
-para fatiar a mediana em 12 celulas: vira flag informativa) e o storage tambem
-nao (e sempre 32GB, ou seja, nao discrimina preco nenhum).
+Keys are `rayban_meta_{gen}_{frame}` (frame only with textual evidence) or
+`rayban_meta_{gen}`. Lens and storage are not part of the key.
 """
 
 import re
@@ -54,8 +44,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 
 RAYBAN = get_profile("rayban")
 
-# Os nomes de flag que este perfil produz, das duas procedencias (a lente sai
-# fora: e informativa e nasce do proprio texto, sem tabela).
+# Flags this profile produces; lens flags are informative and have no table.
 PROPRIAS = tuple(nome for nome, _rx, _guarda in _SINAIS_RAYBAN)
 PRODUZIDAS = set(PROPRIAS) | set(_FLAGS)
 
@@ -63,7 +52,7 @@ SEM_GERACAO = "geração não declarada"
 
 
 def _chave(data, strong="", weak=""):
-    """Do payload do LLM ate a chave, passando pela corroboracao."""
+    """From the LLM payload to the key, through corroboration."""
     eff, ev = _corroborate(data, strong, weak)
     fina, grossa, assumidos = _build_keys(eff)
     return fina, grossa, assumidos, ev
@@ -73,17 +62,14 @@ class TestRegistro:
     def test_identidade_do_perfil(self):
         assert PROFILE.key == "rayban"
         assert PROFILE.display_name == "Ray-Ban Meta"
-        # O plural e DECLARADO: colar "s" no display_name (o que o painel faz
-        # quando o campo esta vazio) produziria "Ray-Ban Metas".
+        # Appending "s" to the display name would give "Ray-Ban Metas".
         assert PROFILE.display_name_plural == "Ray-Ban Meta"
         assert PROFILE.noun == "Ray-Ban Meta"
         assert PROFILE.example_url.startswith("https://es.wallapop.com/")
 
     def test_piso_de_preco(self):
-        # Decisao 3 da spec: 80 EUR. O piso padrao (100) foi calibrado com
-        # iPhone e MacBook e aqui apagaria comparavel legitimo, porque uma gen 2
-        # com lente rayada sai abaixo disso. O piso existe contra preco
-        # SIMBOLICO ("escribeme"), nao contra produto barato.
+        # 80 EUR: the default floor of 100 would drop valid comparables, such as a
+        # gen 2 with a scratched lens.
         assert PROFILE.ref_price_floor_eur == 80
 
     def test_spec_props_do_wallapop(self):
@@ -96,8 +82,6 @@ class TestRegistro:
         assert r.stdout.strip() == "rayban"
 
     def test_fecha_o_bloco_de_perfis(self):
-        # A ordem do registro e a do `<select>` de tipo de produto e a dos
-        # grupos da aba Modelos. O Ray-Ban fecha a fase 1; o veiculo veio depois.
         assert [p.key for p in perfis_de_codigo()] == [
             "generico",
             "iphone",
@@ -109,7 +93,6 @@ class TestRegistro:
         ]
 
     def test_hooks_ligados_no_perfil(self):
-        # Escrever a funcao nao basta: ela precisa estar ligada no perfil.
         assert PROFILE.corroborate is not None
         assert PROFILE.text_flags is not None
         assert PROFILE.grave_defect_rx is not None
@@ -123,15 +106,13 @@ class TestRegistro:
 class TestCatalogo:
     def test_corte_da_secao_2(self):
         assert _GEN_MIN == 2
-        # A gen 3 entrou no catalogo em 12/2026 (busca propria, teto do dono).
         assert _GEN_MAX_CONHECIDA == 3
 
     def test_anos_do_brief(self):
         assert _ANO_POR_GERACAO == {1: 2023, 2: 2025, 3: 2026}
 
     def test_a_maior_conhecida_e_a_do_catalogo(self):
-        # Amarra os dois: quem acrescentar a gen 3 na tabela de anos e esquecer
-        # de mover o teto (ou o contrario) quebra aqui, e nao em producao.
+        # Catches a generation added to one table but not the other.
         assert max(_ANO_POR_GERACAO) == _GEN_MAX_CONHECIDA
 
     def test_armacoes_e_lentes_do_brief(self):
@@ -139,8 +120,7 @@ class TestCatalogo:
         assert _LENTES == ("sol", "transitions", "graduada", "clara")
 
     def test_o_storage_fica_fora(self):
-        # Toda Ray-Ban Meta e 32GB: um eixo que nao discrimina preco so
-        # fatiaria a amostra, e amostra fatiada e variante muda.
+        # Every Ray-Ban Meta has 32GB, so storage would only split the sample.
         assert "storage_gb" not in _EXTRA_FIELDS
         assert "storage" not in str(_EXTRA_FIELDS)
         fina, grossa, _a, _e = _chave(
@@ -169,9 +149,7 @@ class TestNormalize:
         assert _normalize(2) == "rayban_meta_2"
 
     def test_geracao_futura_aceita_por_regra(self):
-        # A Meta lanca geracao nova com frequencia; o catalogo nasce aberto para
-        # cima, senao o produto novo saia calado justamente no mes em que ele e
-        # o negocio.
+        # The catalog is open to future generations.
         assert _normalize(3) == "rayban_meta_3"
         assert _normalize(4) == "rayban_meta_4"
 
@@ -184,7 +162,6 @@ class TestNormalize:
         assert _normalize(ger) is None
 
     def test_numero_em_texto_e_aceito(self):
-        # O LLM devolve o inteiro na maioria das vezes e a string no resto.
         assert _normalize("2") == "rayban_meta_2"
         assert _normalize(2.0) == "rayban_meta_2"
 
@@ -200,17 +177,14 @@ class TestChaves:
         assert ev.get("armacao") != "none"
 
     def test_sem_eco_de_armacao_a_chave_fica_na_grossa(self):
-        # E o estado NORMAL do mercado (a maioria dos anuncios nao diz a
-        # armacao), entao nao entra em `assumed`: marcar suposicao aqui encheria
-        # o painel de aviso sobre o caso comum.
+        # Most listings omit the frame, so it is not marked as assumed.
         fina, grossa, assumidos, ev = _chave({"geracao": 2}, "ray-ban meta gen 2")
         assert fina == grossa == "rayban_meta_2"
         assert assumidos == []
         assert ev.get("armacao") in (None, "none")
 
     def test_armacao_alegada_sem_eco_nao_entra_na_chave(self):
-        # A IA inventa spec com conviccao (ADR 0008): sem a palavra do vendedor,
-        # a chave fina nasceria de um chute e a mediana seria a de outra coisa.
+        # Without the seller's word the fine key would be a guess.
         fina, grossa, _a, ev = _chave(
             {"geracao": 2, "armacao": "headliner"}, "ray-ban meta gen 2 impecables"
         )
@@ -245,7 +219,7 @@ class TestChaves:
 
 
 class TestEvidenciaDeGeracao:
-    """A decisao central do perfil: geracao provada ou silencio contado."""
+    """Proven generation, or a counted silence."""
 
     @pytest.mark.parametrize(
         "texto",
@@ -263,7 +237,7 @@ class TestEvidenciaDeGeracao:
         ],
     )
     def test_as_formas_que_provam_a_gen_2(self, texto):
-        # O video 3K e EXCLUSIVO da gen 2: citar a resolucao e citar o produto.
+        # Only gen 2 records 3K video.
         _f, grossa, _a, ev = _chave({"geracao": 2}, texto)
         assert grossa == "rayban_meta_2"
         assert ev["geracao"] == "text"
@@ -273,31 +247,23 @@ class TestEvidenciaDeGeracao:
         fina, grossa, _a, ev = _chave(data, "gafas ray-ban meta como nuevas")
         assert fina is None and grossa is None
         assert ev["geracao"] == "none"
-        # Contado, e nao calado: e a diferenca deliberada para o modelo antigo
-        # dos outros perfis. Sem isto, o anuncio que interessa desapareceria
-        # sem numero nenhum no painel.
+        # Counted, not silent: the listing may be the product we want.
         assert _unknown_spec({}) == SEM_GERACAO
         assert _unknown_spec({"geracao": None}) == SEM_GERACAO
 
     def test_o_contador_le_o_payload_EFETIVO(self):
-        # CONTRATO do hook, pinado aqui: `unknown_spec` recebe o payload
-        # pos-corroboracao, e nao o bruto do LLM. Os dois casos que so o
-        # efetivo acerta, e os dois sao desta decisao central:
-        #
-        # 1. a IA ALEGOU gen 2 sem eco nenhum no texto. E exatamente o caso que
-        #    a corroboracao existe para pegar, e sob o bruto ele sumiria calado.
+        # `unknown_spec` receives the post-corroboration payload, not the raw one.
+        # 1. The LLM claimed gen 2 with no evidence in the text.
         eff, _ev = _corroborate({"geracao": 2}, "gafas ray-ban meta como nuevas", "")
         assert _unknown_spec(eff) == SEM_GERACAO
-        assert _unknown_spec({"geracao": 2}) is None  # o bruto nao serve
-        # 2. a IA OMITIU o campo e o texto declara a gen 1. O anuncio declarou a
-        #    geracao (so que fora do corte): contar seria numero falso no painel.
+        assert _unknown_spec({"geracao": 2}) is None  # the raw payload would miss it
+        # 2. The LLM omitted the field but the text declares gen 1.
         eff, _ev = _corroborate({}, "ray-ban meta gen 1, las primeras", "")
         assert _unknown_spec(eff) is None
-        assert _unknown_spec({}) == SEM_GERACAO  # o bruto contaria falso
+        assert _unknown_spec({}) == SEM_GERACAO  # the raw payload would count it
 
     def test_a_geracao_declarada_1_sai_calada(self):
-        # Fora do corte por decisao comercial, como o iPhone 12: avisar aqui
-        # afogaria o aviso que interessa.
+        # Out of scope, so no warning.
         fina, grossa, _a, _e = _chave({"geracao": 1}, "ray-ban meta gen 1 wayfarer")
         assert fina is None and grossa is None
         assert _unknown_spec({"geracao": 1}) is None
@@ -311,9 +277,7 @@ class TestEvidenciaDeGeracao:
     @pytest.mark.parametrize(
         "texto,grossa",
         [
-            # Frases reais do acervo (06/12/2026). O numeral logo depois do nome
-            # e a geracao: em 33 anuncios com ele e uma geracao escrita ao lado,
-            # 31 batiam e os 2 restantes tambem nomeavam a gen 1.
+            # A number right after the name is the generation.
             ("Gafas Ray-Ban Meta 2", "rayban_meta_2"),
             ("Rayban meta 2 headliner", "rayban_meta_2"),
             ("Gafas Ray-Ban Meta Wayfarer 2", "rayban_meta_2"),
@@ -331,7 +295,7 @@ class TestEvidenciaDeGeracao:
             "ray-ban meta, 2 pares disponibles",
             "ray-ban meta 2 unidades",
             "ray-ban meta 2 veces usadas",
-            # Troca nao fala do produto anunciado (frase real).
+            # A trade request is not about the advertised product.
             "gafas de sol color negro o cambio por rayban meta 2 translucidos",
         ],
     )
@@ -343,13 +307,13 @@ class TestEvidenciaDeGeracao:
     @pytest.mark.parametrize(
         "titulo,descricao,grossa",
         [
-            # O codigo do modelo, copiado da haste (frases reais).
+            # the model code printed on the temple
             ("Gafas Ray-Ban Meta Wayfarer RW4012", "", "rayban_meta_2"),
             ("Ray-Ban Meta Wayfarer Gen 3 RW4011", "", "rayban_meta_3"),
             ("Gafas Ray-Ban Meta Aviator", "Modelo RW4016 601/1M.", "rayban_meta_3"),
             ("Gafas Ray-Ban Meta G1 RW 4008", "", None),
-            # RW4006 e gen 1, e vence a "segunda generacion" da descricao
-            # automatica pela regra da mais barata.
+            # RW4006 is gen 1 and beats an auto "segunda generacion":
+            # the cheapest declared generation wins.
             (
                 "Gafas Ray-Ban Meta Wayfarer Transition RW4006",
                 "Gafas inteligentes Ray-Ban Meta de segunda generación.",
@@ -364,7 +328,7 @@ class TestEvidenciaDeGeracao:
     @pytest.mark.parametrize(
         "texto,grossa",
         [
-            # "Ray-Ban Meta 1ra Generación" foi AVISADA como gen 2 (05/11/2026).
+            # "1ra Generación" must not read as gen 2.
             ("Ray-Ban Meta 1ra Generación", None),
             ("RAY BAN WAYFARER META 1th GENERACIÓN", None),
             ("Ray-Ban Meta Smart Glasses (1.ª generación) - Transitions", None),
@@ -383,8 +347,7 @@ class TestEvidenciaDeGeracao:
         assert grossa is None
 
     def test_a_pausa_entre_titulo_e_descricao_segura_o_numeral(self):
-        # CONTRATO com `base.texto_forte`: juntar os campos com espaco apagaria
-        # o limite entre eles e "…ultima gen" + "2 pares" viraria "gen 2".
+        # Joining the fields with a space would turn "gen" + "2 pares" into "gen 2".
         forte = texto_forte("Gafas Ray-Ban Meta ultima gen", "2 pares disponibles")
         _f, grossa, _a, _e = _chave({"geracao": 2}, forte)
         assert grossa is None
@@ -396,9 +359,7 @@ class TestEvidenciaDeGeracao:
         assert grossa is None
 
     def test_a_prosa_apos_o_numeral_continua_valendo(self):
-        # A lista e do que NAO pode, e nao do que pode: o vendedor escreve prosa
-        # depois do modelo, e exigir permissao para cada palavra mataria o
-        # anuncio bom.
+        # A blocklist, since sellers write free prose after the model name.
         for texto in (
             "ray-ban meta gen 2 impecables",
             "ray-ban meta gen 2 como nuevas",
@@ -408,21 +369,17 @@ class TestEvidenciaDeGeracao:
             assert grossa == "rayban_meta_2", texto
 
     def test_o_texto_manda_quando_a_ia_omite(self):
-        # A prova esta no anuncio; exigir que a IA tambem tenha lido perderia o
-        # negocio por um campo em branco.
         _f, grossa, _a, ev = _chave({}, "vendo ray-ban meta segunda generacion")
         assert grossa == "rayban_meta_2"
         assert ev["geracao"] == "text"
 
     def test_o_texto_manda_quando_a_ia_erra_para_cima(self):
-        # Texto diz gen 1, IA diz 2: fica a do vendedor, que aqui e a de fora do
-        # corte. Medir uma gen 1 contra a mediana da gen 2 e a direcao cara.
+        # Text beats the LLM: measuring a gen 1 against the gen 2 median is costly.
         _f, grossa, _a, _e = _chave({"geracao": 2}, "ray-ban meta gen 1, las primeras")
         assert grossa is None
 
     def test_duas_geracoes_no_texto_ficam_na_mais_barata(self):
-        # "Vendo la gen 2, cambio por la gen 3" nao prova nenhuma das duas:
-        # fica a mais barata, que e o pior caso e o padrao deste repositorio.
+        # Two generations in the text prove neither, so the cheaper one wins.
         _f, grossa, _a, _e = _chave({"geracao": 3}, "ray-ban meta gen 2, cambio por gen 3")
         assert grossa == "rayban_meta_2"
 
@@ -436,9 +393,7 @@ class TestEvidenciaDeGeracao:
         ],
     )
     def test_a_negacao_na_mesma_frase_apaga_a_geracao(self, texto):
-        # E o vendedor HONESTO de uma gen 1 escrevendo. Ler isso como declaracao
-        # de gen 2 mede o aparelho barato contra a mediana do caro: desconto
-        # aparente, alerta falso, o erro caro deste sistema.
+        # A negated mention from a gen 1 seller must not declare gen 2.
         _f, grossa, _a, ev = _chave({"geracao": 2}, texto)
         assert grossa is None
         assert ev["geracao"] == "none"
@@ -446,45 +401,36 @@ class TestEvidenciaDeGeracao:
     @pytest.mark.parametrize(
         "texto",
         [
-            # A pausa de frase separa a negacao de OUTRA ideia.
+            # punctuation ends the negation
             "no dudes en preguntar, son las gen 2",
             "no tienen garantia. son las gen 2",
-            # Negacao de outra coisa, longe demais para falar da geracao.
+            # negation of something else, too far to apply
             "no incluye estuche pero son gen 2",
         ],
     )
     def test_a_negacao_de_outra_ideia_nao_apaga_a_geracao(self, texto):
-        # A janela curta e a pausa sao o que impede a guarda de comer o anuncio
-        # legitimo: negar demais custa um negocio perdido em silencio.
+        # A short window keeps the negation guard from eating valid listings.
         _f, grossa, _a, _e = _chave({"geracao": 2}, texto)
         assert grossa == "rayban_meta_2"
 
     def test_a_guarda_de_negacao_nao_alcanca_a_recusa_contraditoria(self):
-        # La a frase INTEIRA e uma negacao ("no existen las gen 2"), e aplicar a
-        # guarda apagaria justamente a mencao que a trava procura.
+        # There the whole phrase is a negation, so the guard must not apply.
         assert (
             _denied_spec({"is_target": False, "inconsistencies": ["no existen las gen 2"]})
             == "rayban_meta_2"
         )
 
     def test_os_atributos_estruturados_nao_cunham_geracao(self):
-        # O campo do Wallapop e auto-preenchido e ja mentiu chip (ADR 0022): a
-        # geracao e a unica coisa que decide COM QUEM o preco e comparado, entao
-        # ela exige a palavra do VENDEDOR.
+        # The platform field is auto-filled, so only the seller's text counts.
         _f, grossa, _a, ev = _chave({"geracao": 2}, "gafas ray-ban meta", "gen 2")
         assert grossa is None
         assert ev["geracao"] == "none"
 
 
 class TestGrafiasDaMarca:
-    """Toda grafia do nome comercial chega na MESMA familia de chave.
+    """Every spelling of the brand lands in the same key family.
 
-    Residuo herdado da T1.6: no perfil GENERICO, "gafas meta rayban" (rayban
-    colado, nesta ordem) ainda canoniza para `ray_ban_meta_ray_ban` e "meta ray
-    ban" para `meta_ray_ban`, ou seja, o mesmo produto em tres chaves. Aqui isso
-    nao acontece e nao pode acontecer: a chave deste perfil NAO passa pelo
-    vocabulario canonico, ela e montada a partir da geracao do catalogo. O nome
-    da marca nao entra na chave em grafia nenhuma.
+    The key is built from the catalog generation, never from the brand name.
     """
 
     @pytest.mark.parametrize(
@@ -529,9 +475,7 @@ class TestLente:
         assert flag in _text_flags(texto)
 
     def test_a_lente_nunca_entra_na_chave(self):
-        # Fatiar a mediana em 12 celulas (3 armacoes x 4 lentes) num mercado
-        # deste tamanho deixaria toda variante abaixo do minimo de comparaveis,
-        # ou seja, muda para sempre.
+        # Splitting by frame and lens would leave every variant short of comparables.
         fina, grossa, _a, _e = _chave(
             {"geracao": 2, "armacao": "wayfarer", "lente": "transitions"},
             "ray-ban meta gen 2 wayfarer con lentes transitions",
@@ -545,8 +489,7 @@ class TestLente:
         assert ev["lente"] == "none"
 
     def test_a_lente_nao_pesa(self):
-        # Flag informativa: peso 0. Ela conta a historia no alerta sem mexer no
-        # score, porque o mercado nao paga (nem cobra) por ela de forma estavel.
+        # informative flag: shown in the alert, weight 0
         assert PROFILE.score_penalty({"flags": ["lente_sol", "lente_transitions"]}) == 0
 
 
@@ -568,9 +511,7 @@ class TestRotulo:
         "chave", [None, "", "rayban_meta", "rayban_meta_2_aviator", "watch_ultra_2"]
     )
     def test_chave_estranha_nao_vira_excecao_dentro_da_notificacao(self, chave):
-        # Casar a forma INTEIRA (em vez de fatiar por posicao) e o que impede
-        # uma chave antiga do banco de explodir justamente onde o alerta se
-        # perderia sem ninguem ver.
+        # Matching the whole shape keeps old stored keys from crashing the label.
         assert _label(chave) == "Ray-Ban Meta nao identificado"
 
 
@@ -586,8 +527,7 @@ class TestForaDeEscopo:
         ],
     )
     def test_produto_irmao_morre_no_titulo(self, titulo):
-        # "Stories" e o produto de 2021, "Display" e "Oakley Meta" sao outros
-        # produtos: nem vale a requisicao do detalhe, que e o recurso escasso.
+        # Other products: not worth the detail request.
         assert _out_of_scope(titulo) is True
 
     @pytest.mark.parametrize(
@@ -603,9 +543,7 @@ class TestForaDeEscopo:
         assert _out_of_scope(titulo) is False
 
     def test_qualquer_mencao_mata_mesmo_com_a_gen_2_no_titulo(self):
-        # Sem regra de "dentro" de proposito: quem vende a gen 2 nao escreve
-        # "stories" no titulo, entao a mencao e sinal de que o anuncio e outro
-        # produto (ou de que o vendedor esta empurrando o antigo).
+        # Anyone selling a gen 2 does not write "stories" in the title.
         assert _out_of_scope("Ray-Ban Stories, no son las gen 2") is True
 
     def test_o_titulo_nulo_nao_explode(self):
@@ -613,7 +551,7 @@ class TestForaDeEscopo:
 
 
 class TestRecusaContraditoria:
-    """ADR 0019 da OLX: o catalogo e a fonte, a IA de lote foi treinada antes."""
+    """The catalog is the source of truth, not the LLM's training cutoff."""
 
     def test_a_gen_2_negada_volta_para_a_fila(self):
         assert (
@@ -640,8 +578,7 @@ class TestRecusaContraditoria:
         )
 
     def test_a_negacao_longe_da_geracao_nao_conta(self):
-        # Sem a janela, "el numero de serie no existe ... dice que es gen 2"
-        # (recusa correta) viraria contradicao.
+        # Without a window, a correct refusal would read as a contradiction.
         assert (
             _denied_spec(
                 {
@@ -657,8 +594,7 @@ class TestRecusaContraditoria:
         )
 
     def test_recusa_sem_negacao_de_modelo_nao_conta(self):
-        # "Estas gafas no son Ray-Ban Meta" e uma recusa CORRETA: proteger isso
-        # transformaria a trava em defensora de replica.
+        # That refusal is correct: protecting it would defend replicas.
         assert (
             _denied_spec(
                 {
@@ -690,11 +626,10 @@ class TestSinais:
             ("lentes rayadas por el uso", "lente_rayada"),
             ("cristal arañado", "lente_rayada"),
             ("lente rayada en el borde", "lente_rayada"),
-            # A ordem inversa, que e como metade dos anuncios escreve.
+            # reversed word order
             ("tiene arañazos en el cristal", "lente_rayada"),
             ("con rayas... arañazos en las lentes", "lente_rayada"),
-            # ENCHIMENTO entre o substantivo e o defeito: sao as frases mais
-            # comuns do anuncio real, e todas escapavam da adjacencia estrita.
+            # filler words between noun and defect
             ("el cristal tiene arañazos", "lente_rayada"),
             ("lentes con arañazos", "lente_rayada"),
             ("cristal con arañazos leves", "lente_rayada"),
@@ -721,9 +656,7 @@ class TestSinais:
         [
             ("sin lentes rayadas, impecables", "lente_rayada"),
             ("sin arañazos en el cristal", "lente_rayada"),
-            # O enchimento nao pode ENGOLIR a negacao: se ele atravessasse o
-            # "sin", a guarda de negacao (que olha ANTES do casamento) nao veria
-            # nada e o argumento de venda viraria defeito.
+            # the filler must not swallow the negation
             ("lentes sin rayas ni arañazos", "lente_rayada"),
             ("cristal sin ninguna raya", "lente_rayada"),
             ("la bisagra no esta floja", "bisagra_floja"),
@@ -732,13 +665,10 @@ class TestSinais:
         ],
     )
     def test_negacao_apaga_o_sinal(self, texto, flag):
-        # "Sin lentes rayadas" e argumento de VENDA: le-lo como defeito
-        # derrubaria justamente o anuncio bom.
         assert flag not in _text_flags(texto)
 
     def test_sin_estuche_nao_leva_guarda_de_negacao(self):
-        # Aqui o defeito E a negacao: o estojo e o CARREGADOR destas gafas, e
-        # faltar custa caro. Aplicar a guarda apagaria o sinal que se quer pegar.
+        # Here the negation is the defect: the case is the charger.
         assert "sin_estuche" in _text_flags("ray-ban meta gen 2, sin estuche de carga")
 
     @pytest.mark.parametrize(
@@ -754,13 +684,11 @@ class TestSinais:
         ],
     )
     def test_defeito_grave_zera_pela_condicao(self, texto):
-        # Replica e PRAGA nesta categoria, e o prompt reforca: o clone barato e
-        # justamente o que aparece com preco de oportunidade.
+        # Replicas are common and look like bargains.
         assert _GRAVE_RX.search(texto)
 
     def test_lente_rayada_nao_e_grave(self):
-        # Risco em lente e desconto, nao descarte: e o anuncio que se compra
-        # abaixo do mercado.
+        # A scratched lens is a discount, not a rejection.
         assert _GRAVE_RX.search("lentes rayadas") is None
 
     def test_texto_vazio_nao_explode(self):
@@ -768,8 +696,7 @@ class TestSinais:
         assert _text_flags(None) == []
 
     def test_a_flag_nao_entra_duas_vezes(self):
-        # Duas procedencias da MESMA flag (a ordem direta e a inversa) num texto
-        # so: sem o `not in`, o peso sairia em dobro.
+        # Two patterns for one flag must not double the weight.
         flags = _text_flags("lentes rayadas y arañazos en el cristal")
         assert flags.count("lente_rayada") == 1
 
@@ -779,13 +706,9 @@ class TestSinais:
             "cristal impecable",
             "lentes impecables, como nuevas",
             "cristal original de ray-ban",
-            # Quem segura este aqui e a VIRGULA, e nao o orcamento de palavras
-            # (o enchimento e de tres): `\w+\s+` nao atravessa pontuacao, entao
-            # a folga nunca vaza para a frase seguinte, por mais curta que ela
-            # seja. O que esta rayada e a funda, e nao a lente.
+            # the comma stops the filler: the case is scratched, not the lens
             "lentes de sol, la funda de carga esta rayada",
-            # Sem virgula e fora do orcamento de tres palavras: aqui quem
-            # segura e a distancia.
+            # no comma, but beyond the three-word budget
             "lentes de sol y la funda de carga esta rayada",
         ],
     )
@@ -813,19 +736,17 @@ class TestPesos:
         assert PROFILE.score_penalty({"flags": ["precintado_o_garantia"]}) == 3
 
     def test_flag_grave_nao_pesa_duas_vezes(self):
-        # As graves zeram pela condicao; somar peso seria descontar duas vezes.
+        # Severe flags already zero the score through the condition.
         assert PROFILE.score_penalty({"flags": ["no_enciende", "piezas"]}) == 0
 
     def test_todo_peso_tem_flag_que_o_produz(self):
-        # Peso de flag que o perfil nunca produz e desconto que nunca acontece,
-        # em silencio, para sempre.
+        # A weight for a flag never produced would be dead silently.
         for nome in _PESOS:
             assert nome in PRODUZIDAS, nome
 
 
 class TestTabelaCompartilhada:
-    """Uma fonte so para os sinais espanhois dos perfis Apple (e destes oculos:
-    e o mesmo vendedor espanhol escrevendo)."""
+    """One source of Spanish signals for the Apple profiles and these glasses."""
 
     def test_usa_a_tabela_compartilhada(self):
         assert _GRAVE_RX is senales_es.GRAVE_RX
@@ -836,15 +757,11 @@ class TestTabelaCompartilhada:
         )
 
     def test_os_sinais_proprios_nao_colidem_com_a_tabela(self):
-        # Um nome nos dois lugares seria pontuado duas vezes ou sombreado, e
-        # nada acusaria.
+        # A name in both places would be scored twice or shadowed.
         for nome in PROPRIAS:
             assert nome not in senales_es.SINAIS, nome
 
     def test_a_bateria_degradada_mudou_para_a_tabela_compartilhada(self):
-        # Era propria do Watch, com a regra escrita la: "o dia em que um segundo
-        # perfil precisar dela, ela MUDA para senales_es em vez de ser copiada".
-        # Este perfil e o segundo, entao a mudanca aconteceu.
         from app.products import watch
 
         assert "bateria_degradada" in senales_es.SINAIS
@@ -854,15 +771,13 @@ class TestTabelaCompartilhada:
         assert "bateria_degradada" in watch._text_flags("bateria degradada")
 
     def test_o_perfil_escolhe_o_seu_subconjunto(self):
-        # Nao ha Face ID nem iCloud numas gafas (a conta e da Meta), e a tela
-        # trincada e de outro produto: as flags dos perfis Apple nao vazam.
+        # No Face ID, iCloud or phone screen on glasses.
         for nome in ("face_id_inoperante", "icloud_bloqueado", "pantalla_rota"):
             assert nome not in _FLAGS, nome
         assert _text_flags("sin face id, pantalla rota") == []
 
     def test_flag_nova_na_tabela_compartilhada_nao_vaza(self, monkeypatch):
-        # A prova do contrato: uma flag de OUTRO produto entra na tabela
-        # compartilhada e este perfil tem que continuar exatamente o mesmo.
+        # A flag added for another product must not change this profile.
         import importlib
 
         from app.products import rayban
@@ -881,15 +796,13 @@ class TestTabelaCompartilhada:
 
 class TestPrompt:
     def test_afirma_que_a_gen_2_existe(self):
-        # A IA de lote foi treinada antes de setembro de 2025 e recusa em BLOCO
-        # (ADR 0019): listar o modelo no schema nao basta, o prompt AFIRMA.
+        # The LLM may predate the product, so the prompt states that it exists.
         assert "gen 3 (2026) EXISTEM" in _PROMPT_RULES
         assert "gen 4 ou maior e REAL quando anunciada" in _PROMPT_RULES
         assert "NUNCA registre em `inconsistencies` que a gen 2 ou a gen 3" in (_PROMPT_RULES)
 
     def test_manda_omitir_a_geracao_nao_declarada(self):
-        # E o par do lado do codigo: deduzir a geracao pela data ou pelo preco e
-        # exatamente o que produziria a chave sem prova.
+        # Guessing the generation from date or price would build an unproven key.
         assert "NAO deduza pela data nem pelo preco" in _PROMPT_RULES
         assert "OMITA o campo" in _PROMPT_RULES
 
@@ -906,5 +819,5 @@ class TestPrompt:
         assert PROFILE.extra_fields is _EXTRA_FIELDS
 
     def test_sem_travessao_no_prompt(self):
-        # Regra de estilo do repositorio (e o prompt vai para a IA em ASCII).
+        # the prompt goes to the LLM without typographic dashes
         assert "—" not in _PROMPT_RULES and "–" not in _PROMPT_RULES

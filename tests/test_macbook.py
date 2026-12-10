@@ -1,19 +1,7 @@
-"""Testes do perfil MacBook (`app/products/macbook.py`): Apple Silicon apenas.
+"""MacBook profile tests (`app/products/macbook.py`): Apple Silicon only.
 
-O catalogo veio do perfil equivalente da OLX com o M-series intacto, mas o
-ESCOPO mudou (decisao da secao 2 da spec): Intel esta fora, entao a maquinaria
-de ano Intel morreu e o Intel virou refutacao mais descarte deliberado. O
-futuro e aberto por regra, no espirito do iPhone: M6, M7... sao aceitos como
-chips reais e herdam a config base da ultima geracao conhecida.
-
-Tres destinos para um chip, e a diferenca entre eles e o que o painel mostra:
-
-- Intel (i5/i7, "core", 2006 a 2020): reconhecido e CALADO de proposito;
-- geracao M acima da conhecida: tratada como real, vira chave, nada a avisar;
-- qualquer outra coisa (ryzen, lixo): aviso de catalogo incompleto.
-
-A regua de defeito e POR PERFIL de proposito: tela trincada ("pantalla rota")
-CONDENA um MacBook, ao contrario do iPhone, onde e oportunidade de revenda.
+Intel is recognized and skipped silently, future M generations are accepted by
+rule, and anything else raises the incomplete-catalog warning.
 """
 
 import subprocess
@@ -55,7 +43,7 @@ MACBOOK = get_profile("macbook")
 
 
 def _chave(data, strong, weak=""):
-    """Do payload do LLM ate a chave, passando pela corroboracao."""
+    """From the LLM payload to the key, through corroboration."""
     eff, ev = _corroborate(data, strong, weak)
     chave, _ = _build_variant(eff)
     return chave, ev
@@ -76,8 +64,8 @@ class TestRegistro:
         assert PROFILE.example_url.startswith("https://es.wallapop.com/")
 
     def test_piso_de_preco(self):
-        # Decisao 3 da spec: nenhum MacBook Apple Silicon real custa menos de
-        # 150 EUR; abaixo disso e preco simbolico ("escribeme").
+        # No real Apple Silicon MacBook sells under 150 EUR; below that the price
+        # is symbolic ("escribeme").
         assert PROFILE.ref_price_floor_eur == 150
 
     def test_spec_props_do_wallapop(self):
@@ -90,7 +78,6 @@ class TestRegistro:
         assert r.stdout.strip() == "macbook"
 
     def test_hooks_ligados_no_perfil(self):
-        # Escrever a funcao nao basta: ela precisa estar ligada no perfil.
         assert PROFILE.corroborate is not None
         assert PROFILE.grave_defect_rx is not None
         assert PROFILE.unknown_spec({"chip": "snapdragon"}) is not None
@@ -98,7 +85,6 @@ class TestRegistro:
         assert PROFILE.score_penalty({"battery_cycles": 900}) == -8.0
 
     def test_sem_ambiguidade_neste_catalogo(self):
-        # A unica ambiguidade da OLX (Intel sem ano) morreu com o corte.
         assert PROFILE.is_ambiguous("air_m1_13pol_8_256") is False
         assert PROFILE.is_ambiguous(None) is False
         assert is_ambiguous("qualquer_coisa_intel_na") is False
@@ -106,8 +92,7 @@ class TestRegistro:
 
 class TestCatalogoCoerente:
     def test_todo_chip_tem_ano_e_nenhum_ano_sobrando(self):
-        # Sem ano o chip nao pode ser afirmado no prompt, e a frase o
-        # esconderia em silencio (a recusa muda que o ADR 0018 proibiu).
+        # Without a year the prompt would silently omit the chip.
         assert set(APPLE_CHIPS) == set(CHIP_YEAR)
 
     def test_todo_chip_tem_configs(self):
@@ -115,15 +100,13 @@ class TestCatalogoCoerente:
 
     @pytest.mark.parametrize("chip", sorted(CHIP_CONFIGS))
     def test_config_base_existe_de_verdade(self, chip):
-        # Foi a base errada do M5 Pro que fabricou uma variante inteira na OLX
-        # (21 anuncios num produto que a Apple vende a partir de 1TB).
+        # A wrong base config invents a variant that Apple does not sell.
         ram, ssd = base_config(chip)
         ram_ok, ssd_ok = config_valida(chip, ram, ssd)
         assert ram_ok, f"{chip}: RAM base {ram}GB nao esta em CHIP_CONFIGS"
         assert ssd_ok, f"{chip}: SSD base {ssd}GB nao esta em CHIP_CONFIGS"
 
     def test_ultra_e_intel_fora_do_catalogo(self):
-        # M1 Ultra nunca foi vendido em notebook; Intel esta fora do corte.
         assert "m1_ultra" not in APPLE_CHIPS
         assert "intel" not in APPLE_CHIPS
 
@@ -155,20 +138,16 @@ class TestNormalizeChip:
         "futuro", ["m6", "m6_pro", "m6_max", "M7 Pro", "m10", "m10_max", "m12"]
     )
     def test_chip_futuro_e_aceito_como_real(self, futuro):
-        # A Apple lanca um por ano: m6 em diante casa a regra do futuro e e
-        # aceito sem ninguem abrir este arquivo.
+        # m6 and later match the future rule with no catalog change.
         assert normalize_chip(futuro) is not None
         assert normalize_chip(futuro) != "intel"
 
     @pytest.mark.parametrize("intel", ["intel", "i5", "i7", "core i5", "core 2 duo"])
     def test_intel_e_reconhecido_para_a_refutacao(self, intel):
-        # "intel" nunca vira chave, mas a normalizacao o reconhece para o
-        # descarte deliberado.
         assert normalize_chip(intel) == "intel"
 
     @pytest.mark.parametrize("lixo", ["ryzen", "snapdragon", "", None, "m1_ultra"])
     def test_o_que_nao_e_chip_do_catalogo(self, lixo):
-        # m1_ultra incluso: Ultra nunca existiu em notebook nenhum.
         assert normalize_chip(lixo) is None
 
 
@@ -189,8 +168,7 @@ class TestBaseConfig:
         assert base_config(chip) == base
 
     def test_chip_futuro_herda_a_base_da_ultima_geracao(self):
-        # m6 herda do m5, m6_pro do m5_pro, m6_max do m5_max. Quando a Apple
-        # mudar a base, a correcao e UMA linha.
+        # m6 inherits from m5, m6_pro from m5_pro, m6_max from m5_max.
         ultima = f"m{_GERACAO_MAX_CONHECIDA}"
         assert base_config("m6") == _BASE_CONFIG[ultima]
         assert base_config("m6_pro") == _BASE_CONFIG[f"{ultima}_pro"]
@@ -218,8 +196,6 @@ class TestChaves:
         assert fb == "pro_m6_pro"
 
     def test_intel_fica_sem_chave_de_proposito(self):
-        # Silencio deliberado, como o iPhone 12: fora do corte e decisao, nao
-        # catalogo incompleto.
         assert MACBOOK.build_keys(
             {"family": "pro", "chip": "intel", "ram_gb": 8, "ssd_gb": 256}
         ) == (None, None, [])
@@ -236,7 +212,7 @@ class TestChaves:
 
 
 class TestPolegadaNaChave:
-    """14" e 16" M1 Pro dividiam a mesma chave e a mesma mediana."""
+    """The 14" and 16" M1 Pro must not share a key (and a median)."""
 
     def test_polegada_declarada_entra_na_chave(self):
         chave, _ = build_variant_key("pro", "m1_pro", 16, 512, screen_inches=16)
@@ -248,21 +224,17 @@ class TestPolegadaNaChave:
         assert c14 != c16
 
     def test_sem_declaracao_cai_na_polegada_base_da_familia(self):
-        """14" e a config base do Pro; o Air base e 13". Mesma regua
-        conservadora de RAM/SSD: a mais barata e o pior caso."""
+        """The base size is the cheapest one (14" Pro, 13" Air), like RAM and SSD."""
         assert build_variant_key("pro", "m1_pro", 16, 512)[0] == "pro_m1_pro_14pol_16_512"
         assert build_variant_key("air", "m1", 8, 256)[0] == "air_m1_13pol_8_256"
 
     def test_polegada_assumida_NAO_entra_em_assumed(self):
-        """`assumed` custa -4 no score. A polegada quase nunca e declarada, e
-        soma-la ali empurraria -4 em praticamente todo MacBook, mudando o
-        significado de uma penalidade que ja existia."""
+        """`assumed` costs score points and screen size is rarely declared."""
         _, assumed = build_variant_key("pro", "m1_pro", 16, 512)
         assert assumed == []
 
     def test_polegada_absurda_cai_na_base_em_vez_de_virar_chave(self):
-        """Valor impossivel e dado errado, nao configuracao rara — a mesma
-        politica do `_snap_storage` do iPhone."""
+        """An impossible size is bad data, so it falls back to the base."""
         assert (
             build_variant_key("pro", "m1_pro", 16, 512, screen_inches=99)[0]
             == "pro_m1_pro_14pol_16_512"
@@ -292,8 +264,6 @@ class TestLabel:
 
 class TestCorroboracaoDeSpecs:
     def test_ram_sem_eco_cai_para_a_base(self):
-        # O caso da OLX ("64 GB ou maior" lido como 64): aqui o campo do
-        # Wallapop e exato, mas continua auto-preenchivel e sem eco nao prova.
         chave, _ = _chave(
             {"family": "air", "chip": "m1", "ram_gb": 64, "ssd_gb": 256},
             "macbook air m1 impecable 256gb",
@@ -301,8 +271,7 @@ class TestCorroboracaoDeSpecs:
         assert chave == "air_m1_13pol_8_256"
 
     def test_ram_impossivel_cai_para_a_base_com_registro(self):
-        # 64GB tem eco, mas o M1 so teve 8 ou 16: valor impossivel e valor nao
-        # provado, e a evidencia registra o que caiu.
+        # 64GB has textual evidence, but the M1 only shipped with 8 or 16.
         chave, ev = _chave(
             {"family": "air", "chip": "m1", "ram_gb": 64, "ssd_gb": 256},
             "macbook air m1 64gb ram 256gb",
@@ -311,7 +280,7 @@ class TestCorroboracaoDeSpecs:
         assert ev.get("ram_gb_impossivel") == 64
 
     def test_ssd_impossivel_para_o_chip(self):
-        # M5 Max comeca em 2TB: 512GB com eco ainda assim nao existe.
+        # M5 Max starts at 2TB.
         chave, _ = _chave(
             {"family": "pro", "chip": "m5_max", "ram_gb": 36, "ssd_gb": 512},
             "macbook pro m5 max 36gb 512gb",
@@ -326,8 +295,8 @@ class TestCorroboracaoDeSpecs:
         assert chave == "air_m1_13pol_8_256", "12GB nao vira 16GB, vira a base"
 
     def test_snap_de_ssd_do_llm(self):
-        # A IA devolve 1000 para "1TB" e 500 para "512GB"; sem o degrau
-        # canonico, air_m3_16_1000 e air_m3_16_1024 seriam variantes DIFERENTES.
+        # The LLM returns 1000 for "1TB": without snapping, 1000 and 1024 would be
+        # different variants.
         chave, _ = _chave(
             {"family": "air", "chip": "m3", "ram_gb": 16, "ssd_gb": 1000},
             "macbook air m3 16gb 1tb",
@@ -360,8 +329,7 @@ class TestCorroboracaoDeSpecs:
             assert _chave(data, strong)[0] == esperado
 
     def test_sufixo_sem_eco_degrada_para_o_chip_base(self):
-        # "M1 Pro" alegado com so "M1" no texto fica o M1 (variante mais
-        # barata provavel).
+        # "M1 Pro" claimed with only "M1" in the text stays M1, the cheaper variant.
         chave, _ = _chave(
             {"family": "pro", "chip": "m1_pro", "ram_gb": 16, "ssd_gb": 512},
             "macbook pro m1 16gb 512gb",
@@ -388,21 +356,13 @@ class TestCorroboracaoDeSpecs:
         ],
     )
     def test_numero_de_preco_nao_prova_ssd(self, strong, ssd):
-        """O eco de SSD por numero SOLTO casava com o preco (T1.22, F4).
-
-        256/512/1024 sao precos plausiveis de MacBook no Wallapop. Ler o preco
-        como armazenamento lava uma spec que ninguem provou (o campo
-        estruturado que mente, ADR 0022), contamina a cesta do 512 e pontua o
-        anuncio contra a mediana errada, que e mais cara: desconto inflado e
-        alerta falso. Sem prova, cai para a config base, como qualquer spec sem
-        eco.
-        """
+        """256, 512 and 1024 are plausible prices, so a bare number proves no SSD."""
         eff, ev = _corroborate(
             {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": ssd}, strong, ""
         )
         assert eff["ssd_gb"] is None
         assert ev["ssd_gb"] == "none"
-        assert _build_variant(eff)[0] == "air_m1_13pol_8_256"  # a base, nao o preco
+        assert _build_variant(eff)[0] == "air_m1_13pol_8_256"  # base config, not the price
 
     @pytest.mark.parametrize(
         "strong",
@@ -419,8 +379,7 @@ class TestCorroboracaoDeSpecs:
 
 
 class TestIntelRefutado:
-    """Os dois bracos de refutacao da OLX, com destino novo: sem chave, nunca
-    chave Intel."""
+    """Intel evidence yields no key, never an Intel key."""
 
     @pytest.mark.parametrize(
         "titulo",
@@ -440,8 +399,7 @@ class TestIntelRefutado:
         assert ev.get("chip_refutado") == "m1"
 
     def test_titulo_mentiroso_com_intel_explicito_fica_sem_chave(self):
-        # "Macbook Air M1 2015 core i5": o eco do m1 no titulo nao pode vencer
-        # o i5 do MESMO texto.
+        # The i5 in the same text beats the m1 echo in the title.
         chave, ev = _chave(
             {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": 256},
             "macbook air m1 2015 core i5 8gb 256gb",
@@ -450,8 +408,7 @@ class TestIntelRefutado:
         assert ev.get("chip_refutado") == "m1"
 
     def test_ncore_nao_dispara_intel(self):
-        # "10-core CPU" e como a Apple descreve o Apple Silicon; um Air M5
-        # lacrado ja foi refutado como Mac Intel por causa disso na OLX.
+        # "10-core CPU" is how Apple describes Apple Silicon, not an Intel Core.
         chave, ev = _chave(
             {"family": "air", "chip": "m5", "ram_gb": 16, "ssd_gb": 512},
             "macbook air m5 precintado 16gb 512gb 10-core cpu 8-core gpu",
@@ -460,8 +417,7 @@ class TestIntelRefutado:
         assert ev.get("chip_refutado") is None
 
     def test_ano_antigo_sozinho_nao_refuta_chip_com_eco(self):
-        # Limitacao deliberada (auditoria da OLX): "M2 con garantia hasta
-        # 2020" nao pode derrubar anuncio legitimo.
+        # A year alone ("garantia hasta 2020") must not reject a valid listing.
         chave, ev = _chave(
             {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": 256},
             "macbook air m1 2015 8gb 256gb",
@@ -479,8 +435,7 @@ class TestIntelRefutado:
         assert ev.get("chip_refutado") == "m1"
 
     def test_intel_corroborado_fica_intel_e_sem_chave(self):
-        # A IA diz "intel" e o texto confirma: o chip fica "intel" no efetivo
-        # (nao e refutacao) e a chave simplesmente nao existe.
+        # Text confirms "intel": the effective chip keeps it and no key is built.
         eff, ev = _corroborate(
             {"family": "pro", "chip": "intel", "ram_gb": 8, "ssd_gb": 256},
             "macbook pro 2015 intel core i5 8gb 256gb",
@@ -502,8 +457,7 @@ class TestIntelRefutado:
 
 class TestNeo:
     def test_neo_no_texto_preenche_o_chip(self):
-        # "MacBook Neo 256gb precintado" e como a maioria anuncia: dizer "neo"
-        # JA e evidencia do chip, porque o Neo so existe com A18 Pro.
+        # "neo" alone proves the chip, since the Neo only ships with the A18 Pro.
         chave, ev = _chave(
             {"family": "neo", "ram_gb": None, "ssd_gb": 256},
             "macbook neo 256gb precintado",
@@ -512,7 +466,7 @@ class TestNeo:
         assert ev.get("chip") == "text"
 
     def test_neo_com_m_series_e_contradicao(self):
-        # Nao existe Neo com M4: sem chave e melhor do que variante inventada.
+        # There is no Neo with M4: no key is better than an invented variant.
         chave, ev = _chave(
             {"family": "neo", "chip": "m4", "ram_gb": 16, "ssd_gb": 256},
             "macbook neo m4 16gb 256gb",
@@ -521,10 +475,8 @@ class TestNeo:
         assert ev.get("family") == "none"
 
     def test_neo_com_a18_sem_pro_no_texto_ganha_chave(self):
-        # Probe da revisao da T1.8: "A18" sem "Pro" so existe no Neo. A
-        # degradacao de sufixo sem eco tem que voltar ao canonico pelo alias
-        # (a18 -> a18_pro); com o "a18" cru, o guarda do Neo lia contradicao
-        # e MAIS informacao no anuncio matava a chave.
+        # "A18" without "Pro" only exists in the Neo, so the alias must map it back
+        # to a18_pro instead of reading a contradiction.
         chave, ev = _chave(
             {"family": "neo", "chip": "a18_pro", "ram_gb": None, "ssd_gb": 256},
             "macbook neo a18 256gb precintado",
@@ -564,7 +516,7 @@ class TestFamiliaValida:
 
     @pytest.mark.parametrize("familia", sorted(FAMILIES))
     def test_ultra_recusado_em_qualquer_familia(self, familia):
-        # Ultra e chip de Mac Studio/Mac Pro, nunca de notebook.
+        # Ultra chips never shipped in a notebook.
         assert not familia_valida("m1_ultra", familia)
 
     def test_a18_pro_so_no_neo_e_neo_so_com_a18_pro(self):
@@ -609,12 +561,12 @@ class TestForaDeEscopoPeloTitulo:
         ],
     )
     def test_modelo_no_escopo_segue(self, titulo):
-        # "blanco" com M1 no titulo e cor, nao o MacBook de policarbonato.
+        # "blanco" next to M1 is a color, not the old polycarbonate MacBook.
         assert _out_of_scope(titulo) is False
 
     @pytest.mark.parametrize("titulo", ["macbook air", "portatil apple", "MacBook con cargador"])
     def test_titulo_sem_sinal_segue_o_caminho_normal(self, titulo):
-        # Na duvida, gasta: e mais barato que perder o negocio.
+        # When in doubt, spend the request: cheaper than losing the deal.
         assert _out_of_scope(titulo) is False
 
     def test_titulo_vazio(self):
@@ -631,14 +583,7 @@ class TestForaDeEscopoPeloTitulo:
         ],
     )
     def test_2020_sozinho_nao_pula(self, titulo):
-        """2020 e o ano-vala (T1.22, achado F3).
-
-        O Air M1 e de novembro de 2020 e e o Apple Silicon mais negociado do
-        Wallapop; muito vendedor nao escreve "M1" no titulo. Pular por causa do
-        ano matava justamente ele, sem detalhe, sem IA e sem ninguem saber. O
-        Intel de 2020 titulado so com o ano passa a gastar um detalhe e morre
-        depois no ramo intel da corroboracao, que e o trade correto.
-        """
+        """The M1 Air launched in 2020, so the year alone must not skip a listing."""
         assert _out_of_scope(titulo) is False
 
     def test_2020_com_sinal_intel_explicito_continua_pulando(self):
@@ -646,11 +591,10 @@ class TestForaDeEscopoPeloTitulo:
         assert _out_of_scope("macbook pro 2020 intel") is True
 
     def test_air_2020_intel_morre_na_corroboracao_e_nao_na_porta(self):
-        """A guarda que sustenta o fix acima: o ano ainda REFUTA la dentro.
+        """The year still refutes inside corroboration.
 
-        Chip valioso alegado so no campo estruturado + 2020 no texto = o
-        cenario do ADR 0022. Sem chip nao ha chave, e o Air Intel nunca entra
-        na mediana do M1.
+        A chip claimed only in the structured field plus 2020 in the text yields no
+        key, so an Intel Air never enters the M1 median.
         """
         eff, ev = _corroborate({"family": "air", "chip": "m1"}, "macbook air 13 2020", "m1")
         assert eff["chip"] is None
@@ -695,8 +639,7 @@ class TestDefeitoGrave:
         assert not _GRAVE_RX.search(ok), ok
 
     def test_a_regua_e_por_perfil_de_proposito(self):
-        # Tela trincada CONDENA um MacBook (troca cara) e e oportunidade num
-        # iPhone (troca barata): a mesma frase, duas reguas.
+        # A cracked screen rules out a MacBook but is an opportunity on an iPhone.
         assert _GRAVE_RX.search("pantalla rota")
         iphone = get_profile("iphone")
         assert not iphone.grave_defect_rx.search("pantalla rota")
@@ -713,12 +656,11 @@ class TestScorePenalty:
 
 
 class TestSilencioDoEscopo:
-    """Intel e reconhecido e calado; so o que o catalogo NAO reconhece dispara
-    o aviso de catalogo incompleto."""
+    """Intel is skipped silently; only unrecognized chips warn."""
 
     @pytest.mark.parametrize("intel", ["intel", "i5", "i7", "core i5"])
     def test_intel_sai_calado(self, intel):
-        # Fora do corte e decisao, nao catalogo incompleto.
+        # Out of scope is not an incomplete catalog.
         assert _unknown_spec({"family": "air", "chip": intel}) is None
 
     def test_chip_futuro_nao_avisa_porque_vira_chave(self):
@@ -740,13 +682,10 @@ class TestSilencioDoEscopo:
 
 
 class TestAvisoSobreviveNoPayloadEfetivo:
-    """O hook `unknown_spec` recebe o payload EFETIVO (contrato em base.py).
+    """`unknown_spec` receives the effective payload (contract in base.py).
 
-    O aviso de chip novo (ADR 0018) morria ai: `_chip_evidence` devolve None
-    para tudo que o catalogo nao normaliza, entao o efetivo nunca carregava a
-    string do chip e o ramo virava codigo morto. Quem preserva a informacao
-    agora e `chip_desconhecido`, um campo PARALELO: o chip principal continua
-    None, para nenhuma chave nascer de um chip que ninguem reconhece.
+    Unknown chips survive in the parallel `chip_desconhecido` field, while `chip`
+    stays None so no key is built from them.
     """
 
     @pytest.mark.parametrize(
@@ -763,9 +702,8 @@ class TestAvisoSobreviveNoPayloadEfetivo:
         assert _unknown_spec(eff) == f"chip {chip}"
 
     def test_o_chip_desconhecido_nao_vira_chave(self):
-        # O ponto do campo paralelo: ele avisa e nao pontua. Chave nascida de um
-        # chip que o catalogo nao conhece viraria preco de referencia de si
-        # mesma (a licao do `iphone_17_128` fantasma da OLX).
+        # The parallel field warns but never scores: a key from an unknown chip would
+        # become its own reference price.
         eff, _ev = _corroborate(
             {"family": "air", "chip": "m5 ultra", "ram_gb": 16}, "macbook air m5 ultra", ""
         )
@@ -773,9 +711,7 @@ class TestAvisoSobreviveNoPayloadEfetivo:
         assert MACBOOK.build_keys(eff)[0] is None
 
     def test_chip_conhecido_sem_eco_continua_sem_aviso(self):
-        # O caso NORMAL, e a razao de o campo ser paralelo em vez de o aviso ler
-        # o chip cru do efetivo: "ninguem confirmou o M3" nao e catalogo
-        # incompleto, e avisar aqui afogaria o aviso que interessa.
+        # An unconfirmed known chip is not an incomplete catalog.
         eff, _ev = _corroborate({"family": "air", "chip": "m3"}, "macbook air 8gb", "")
         assert eff["chip"] is None
         assert "chip_desconhecido" not in eff
@@ -797,10 +733,8 @@ class TestAvisoSobreviveNoPayloadEfetivo:
         ],
     )
     def test_o_chip_do_efetivo_e_sempre_canonico_ou_nulo(self, data, strong):
-        # A prova de que o ramo antigo (ler `chip` cru) e INERTE sob o contrato:
-        # o efetivo nunca carrega string que `normalize_chip` rejeite. Ele fica
-        # no codigo para quem chamar o hook com o payload bruto, e este teste e
-        # o que garante que ele nao pode disparar duas vezes nem em falso.
+        # The effective payload never carries a chip that `normalize_chip` rejects,
+        # so the raw-chip branch cannot fire here.
         eff, _ev = _corroborate(data, strong, "")
         chip = eff.get("chip")
         assert chip is None or normalize_chip(chip) is not None
@@ -833,8 +767,7 @@ class TestRecusaContraditoria:
         assert _denied_spec(data) == "a18_pro"
 
     def test_chip_futuro_tambem_protegido(self):
-        # O catalogo trata m6 como real por regra, entao nega-lo E contradicao
-        # (mesma postura do iPhone com a geracao futura).
+        # The catalog treats m6 as real, so denying it is a contradiction.
         data = {"is_target": False, "inconsistencies": ["el chip m6 no existe"]}
         assert _denied_spec(data) == "m6"
 
@@ -895,12 +828,11 @@ class TestFrase:
         assert "m5_pro" not in frase
 
     def test_chip_novo_aparece_sozinho(self):
-        # O ponto da derivacao: ninguem precisa editar prosa.
         frase = _frase_chips_reais({"m6"}, {"m6": 2026})
         assert "M6 (2026)" in frase
 
     def test_ano_faltando_nao_passa_calado(self):
-        # Melhor quebrar no teste do que mandar chip sem data para a IA.
+        # Fail here rather than send an undated chip to the LLM.
         with pytest.raises(KeyError):
             _frase_chips_reais({"m9"}, {})
 

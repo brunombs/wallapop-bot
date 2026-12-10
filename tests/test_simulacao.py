@@ -1,4 +1,4 @@
-"""O portao de confianca: o que o bot TERIA alertado, sem mandar nada."""
+"""Confidence gate: what the bot would have alerted, sending nothing."""
 
 from sqlalchemy import select
 
@@ -30,8 +30,7 @@ def test_simula_o_alvo_novo_que_alerta_pelo_teto(sf):
 
 
 def test_simula_e_explica_quem_a_lista_de_variantes_cala(sf):
-    """A medição que justifica a reforma: o 17 Pro Max que a busca de 15 Pro
-    encontrava agora tem um motivo escrito para não alertar."""
+    """A listing blocked by the variant list reports the reason."""
     with sf() as s:
         search = make_search(s, teto_eur=900, variantes_permitidas="iphone_15_pro*")
         intruso = make_listing(s, search, price=800.0)
@@ -52,8 +51,7 @@ def test_simula_e_explica_quem_a_lista_de_variantes_cala(sf):
 
 
 def test_simular_nao_escreve_nada_no_banco(sf):
-    """É um portão de LEITURA. Se ele enfileirasse qualquer coisa, o passo 6
-    deixaria de ser a trava e passaria a ser o disparo."""
+    """The simulation is read-only and enqueues nothing."""
     with sf() as s:
         search = make_search(s, teto_eur=120)
         listing = make_listing(s, search, price=50.0)

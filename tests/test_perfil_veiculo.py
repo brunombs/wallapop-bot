@@ -1,4 +1,4 @@
-"""Perfil de veiculo sobre casos reais da busca 18."""
+"""Vehicle profile on real listings."""
 
 from dataclasses import replace
 from itertools import product
@@ -38,8 +38,7 @@ def _perfil():
     return get_profile("veiculo")
 
 
-# As chaves que o perfil do banco produzia antes de virar codigo: mudar uma
-# delas separa o acervo ja coletado dos comparaveis novos.
+# Changing one of these keys would split stored listings from new comparables.
 @pytest.mark.parametrize(
     "dados, esperado",
     [

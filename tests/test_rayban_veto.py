@@ -1,9 +1,8 @@
-"""Travas do Ray-Ban Meta no portao (`rayban.veto_de_oculos`).
+"""Ray-Ban Meta vetoes in the gate (`rayban.veto_de_oculos`).
 
-Regra do dono (06/12/2026): so chega ao Telegram oculos que revende no Brasil
-sem conserto. Cada frase abaixo e trecho REAL do acervo de producao (busca 15,
-4.026 anuncios). O segundo bloco e o que importa mais: calar anuncio bom e o
-erro caro, entao cada falso positivo achado na medicao virou teste.
+Only glasses that need no repair should alert. Phrases are real listing
+excerpts; silencing a good listing is the costly error, so every measured false
+positive has a test.
 """
 
 import pytest
@@ -16,7 +15,7 @@ from app.products.rayban import VETOS, veto_de_oculos
 @pytest.mark.parametrize(
     "descricao,motivo",
     [
-        # Sem estojo de carga (8 avisos do acervo eram assim).
+        # no charging case
         (
             "Gafas inteligentes Ray-Ban Meta de segunda generación.\n- se entregan sin estuche.",
             VETOS["sin_estuche"],
@@ -26,7 +25,7 @@ from app.products.rayban import VETOS, veto_de_oculos
         ("- sin funda  solos las. gafas  el precio es negociable", VETOS["sin_estuche"]),
         ("son meta pero no tiene su funda y nose si graban", VETOS["sin_estuche"]),
         ("Solo las gafas, perdí el estuche de carga.", VETOS["sin_estuche"]),
-        # Lente riscada, quebrada ou ausente.
+        # scratched, broken or missing lens
         (
             "Presentan un arañazo en el cristal izquierdo, que se muestra en las fotografías",
             VETOS["lente_rayada"],
@@ -38,10 +37,10 @@ from app.products.rayban import VETOS, veto_de_oculos
         ("los cristales tienen algun rayajo como se puede ver en las fotos", VETOS["lente_rayada"]),
         ("!!atencion sin cristales ya que usaba los mios graduados!!", VETOS["lente_rota"]),
         ("Atención no lleva cristales ya que utilize los míos graduados", VETOS["lente_rota"]),
-        # Haste quebrada.
+        # broken temple
         ("Gafas Ray-Ban Wayfarer Gen 2 Patilla Rota", VETOS["patilla_rota"]),
         ("tiene la patilla izquiera un poco partida, abria que cambiarla", VETOS["patilla_rota"]),
-        # A parte inteligente com defeito.
+        # faulty electronics
         (
             "lo único,por eso el precio,que la camara no funciona ya que se quito el led",
             VETOS["falla_funcion"],
@@ -49,7 +48,7 @@ from app.products.rayban import VETOS, veto_de_oculos
         ("Unico problema no se conecta al bluetooth por eso su precio.", VETOS["no_funciona"]),
         ("el panel táctil derecho no responde actualmente", VETOS["falla_funcion"]),
         ("leer bien.....no cargan!!!\nen excelente estado estético", VETOS["no_funciona"]),
-        # Graduada instalada e sem a lente original.
+        # prescription lenses fitted, originals missing
         (
             "los cristales verdes transitions estan graduados, las gafas se entregan con "
             "ellos, el cliente tendra que realizar el cambio",
@@ -72,18 +71,18 @@ def test_defeito_real_cala(descricao, motivo):
 @pytest.mark.parametrize(
     "descricao",
     [
-        # Estojo presente, ou "cargador" que e o de tomada (a Ray-Ban nao inclui).
+        # Case included, or "cargador" meaning the wall plug.
         "Incluye estuche de transporte en tono marrón.",
         "no incluye cargador, pero se cargan con cualquier cargador usb",
         "solo las gafas con su estuche y cable cargador",
         "Precintadas, SIN USO. Estuche de transporte incluido.",
-        # Lente sem defeito, com negacao em todas as formas que o acervo tem.
+        # undamaged lens, negated in several forms
         "funcionan perfectamente, no tienen ningún golpe ni rayada en las lentes.",
         "lentes sin ningun arañazo, estado impecable",
         "totalmente funcionales, sin rayones en los lentes ni partes rotas.",
         "los cristales están impecables (sin arañazos). funcionan al 100%.",
         "las lentes no llevan ningun arañazo y *no* son graduadas.",
-        # Graduada que nao e a lente instalada, ou com a original junto.
+        # prescription lens not fitted, or original included
         "montura apta para lentes graduadas con muchos tipos de lentes",
         "admite lentes graduadas de muchos tipos para elegir.",
         "las vendo porque me las he comprado graduadas para poder usarlas todo el dia.",
@@ -91,9 +90,9 @@ def test_defeito_real_cala(descricao, motivo):
         "tiene los cristales graduados pero tengo los originales de sol.",
         "cristales verdes a estrenar, ya que llevaba instalados unos cristales graduados.",
         "lentes transitions sin graduación, que pasan de claras a oscuras",
-        # Conta Meta: no acervo so aparece como argumento de venda.
+        # Meta account mentioned as a selling point
         "se entregan restablecidas de fábrica y desvinculadas de mi cuenta",
-        # Falar em tese de defeito nao e defeito.
+        # talking about defects in general
         "asegurarme de que no vendo algo que no funciona",
         "Funcionan perfectamente, cámara y audio impecables.",
     ],
@@ -135,5 +134,5 @@ def test_portao_deixa_passar_o_oculos_bom():
 
 
 def test_a_trava_e_so_do_ray_ban():
-    # "sin funda" num iPhone e capa, nao o carregador.
+    # on an iPhone, "sin funda" is a cover
     assert explica_alvo(*_cenario("se entrega sin funda", perfil="iphone"))[0] is True

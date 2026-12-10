@@ -1,9 +1,8 @@
-"""Realerta em queda de preco (T1.16), porte de reaberturas.py da OLX.
+"""Re-alert on price drop.
 
-`_price_drop_action` e a maquina de estados pura (sem banco); `handle_price_drop`
-e a orquestracao: repontua de graca (score_analysis, sem IA) e reabre o
-alerta reutilizando a MESMA linha de Notification por par (anuncio, busca),
-nunca duplicando (indice unico da migracao 007).
+`_price_drop_action` is the pure state machine; `handle_price_drop` rescores
+without the LLM and reuses the same Notification row per (listing, search),
+never duplicating it.
 """
 
 from datetime import timedelta
@@ -16,8 +15,6 @@ from app.sweeps import run_baseline, run_full_sweep
 from app.telegram import enqueue_alert
 from tests.factories import make_listing, make_search
 from tests.fakes import FakeWallapopClient, item, nota_fixa
-
-# --- _price_drop_action: maquina de estados pura ----------------------------
 
 
 def test_status_none_enqueue():
@@ -42,12 +39,9 @@ def test_status_pending_skip():
 
 
 def test_descartado_manual_nunca_reabre_qualquer_que_seja_o_status():
-    """Veredito humano e final: nenhuma queda de preco o revoga."""
+    """A manual discard is final: no price drop revokes it."""
     for status in (None, "pending", "sent", "failed"):
         assert _price_drop_action(status, 90.0, 10.0, True) == "skip"
-
-
-# --- handle_price_drop: orquestracao com banco ------------------------------
 
 
 def _analise_pronta(listing, **kw) -> Analysis:
@@ -74,30 +68,22 @@ def test_sem_analise_pronta_devolve_none_e_nao_mexe_em_nada(sf, cfg):
 
 
 def test_queda_repontua_de_graca(sf, cfg):
-    """O score novo vem do `pontuar` injetado (a estatistica de verdade nao
-    entra neste teste)."""
+    """The new score comes from the injected `pontuar`."""
     with sf() as s:
         search = make_search(s, price_drop_pct=10)
         listing = make_listing(s, search, price=98.0)
         analysis = _analise_pronta(listing)
         s.add(analysis)
         s.flush()
-        # queda de 2%, bem abaixo do limiar de realerta (10%)
         handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(85))
         s.commit()
     with sf() as s:
         a = s.query(Analysis).one()
-        assert a.score == 85  # repontuado de graca
+        assert a.score == 85  # rescored without the LLM
 
 
 def test_queda_de_preco_alerta_abaixo_do_teto_sem_mediana(sf, cfg):
-    """Preço caiu para dentro do teto e não há mediana: hoje `handle_price_drop`
-    devolve 0 antes de qualquer portão, e o realerta nunca sai.
-
-    `pontuar=nota_fixa(None)` é o cenário inteiro: o alvo novo, sem os 5
-    comparáveis, tem score None por construção e mesmo assim está a 100€ num
-    teto de 120€.
-    """
+    """A drop below the ceiling alerts even with no median (score None)."""
     with sf() as s:
         search = make_search(s, price_drop_pct=10, min_score=70, teto_eur=120)
         listing = make_listing(s, search, price=100.0)
@@ -108,8 +94,7 @@ def test_queda_de_preco_alerta_abaixo_do_teto_sem_mediana(sf, cfg):
 
 
 def test_queda_abaixo_do_limiar_repontua_sem_mensagem(sf, cfg):
-    """Par ja tinha sido AVISADO (status=sent): queda pequena repontua, mas
-    nao reenvia (a linha existente fica intocada)."""
+    """A small drop on a sent pair rescores without resending."""
     with sf() as s:
         search = make_search(s, price_drop_pct=10, min_score=70)
         listing = make_listing(s, search, price=98.0)
@@ -133,7 +118,7 @@ def test_queda_abaixo_do_limiar_repontua_sem_mensagem(sf, cfg):
         s.commit()
         assert contagem == 0
     with sf() as s:
-        assert s.query(Analysis).one().score == 85  # repontuado
+        assert s.query(Analysis).one().score == 85
         n = s.query(Notification).one()
         assert n.id == antiga_id
         assert (n.status, n.text, n.price_at) == ("sent", "texto antigo", 100.0)
@@ -161,14 +146,13 @@ def test_realerta_reusa_a_mesma_linha_nao_duplica(sf, cfg):
         s.add(antiga)
         s.flush()
         antiga_id = antiga.id
-        # queda de 20%, acima do limiar de 10%
         contagem = handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(90))
         s.commit()
         assert contagem == 1
     with sf() as s:
-        assert s.query(Notification).count() == 1  # nunca duplica
+        assert s.query(Notification).count() == 1  # never duplicates
         n = s.query(Notification).one()
-        assert n.id == antiga_id  # MESMA linha
+        assert n.id == antiga_id  # same row
         assert n.status == "pending"
         assert n.telegram_message_id is None
         assert n.price_at == 80.0
@@ -178,7 +162,7 @@ def test_realerta_reusa_a_mesma_linha_nao_duplica(sf, cfg):
 
 
 def test_realerta_nao_apaga_id_de_entrega_incerta_para_auditoria(sf):
-    """Uma reabertura nao pode apagar a unica prova de entrega ambigua."""
+    """Reopening must not erase the only proof of an ambiguous delivery."""
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search, price=80.0)
@@ -211,15 +195,14 @@ def test_realerta_nao_apaga_id_de_entrega_incerta_para_auditoria(sf):
 
 
 def test_enqueue_quando_par_nunca_foi_notificado(sf, cfg):
-    """Par sem linha nenhuma: a queda destrava o alerta normal (sem cabecalho
-    de realerta, porque ninguem tinha recebido o anuncio ainda)."""
+    """A pair never notified gets a normal alert, without the re-alert header."""
     with sf() as s:
         search = make_search(s, price_drop_pct=10, min_score=70)
         listing = make_listing(s, search, price=80.0)
         analysis = _analise_pronta(listing)
         s.add(analysis)
         s.flush()
-        # queda de 1%, mas o "enqueue" nao exige limiar nenhum
+        # "enqueue" needs no threshold
         contagem = handle_price_drop(s, cfg, listing, 80.8, pontuar=nota_fixa(90))
         s.commit()
         assert contagem == 1
@@ -252,7 +235,7 @@ def test_failed_reabre_a_mesma_linha_mesmo_com_queda_pequena(sf, cfg):
         s.add(antiga)
         s.flush()
         antiga_id = antiga.id
-        # queda de 1%, bem abaixo do limiar (10%): "reopen" nao exige limiar
+        # "reopen" needs no threshold
         contagem = handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(85))
         s.commit()
         assert contagem == 1
@@ -263,7 +246,7 @@ def test_failed_reabre_a_mesma_linha_mesmo_com_queda_pequena(sf, cfg):
         assert n.status == "pending"
         assert n.attempts == 0
         assert n.error is None
-        assert "PRECO CAIU" not in n.text  # reopen nao e realert
+        assert "PRECO CAIU" not in n.text  # reopen is not a re-alert
 
 
 def test_descartado_manual_nao_reabre_mas_ainda_repontua(sf, cfg):
@@ -290,19 +273,13 @@ def test_descartado_manual_nao_reabre_mas_ainda_repontua(sf, cfg):
         assert contagem == 0
     with sf() as s:
         n = s.query(Notification).one()
-        assert (n.status, n.text) == ("sent", "texto antigo")  # nunca reabre
-        # mas a repontuacao de graca aconteceu (score novo)
+        assert (n.status, n.text) == ("sent", "texto antigo")  # never reopens
         a = s.query(Analysis).one()
         assert a.score == 95
 
 
 def test_queda_fatiada_realerta_contra_o_preco_do_ultimo_envio(sf, cfg):
-    """Rebaixa gradual: -6%, -6%, e nenhum passo cruza os 10% (T1.22, F6).
-
-    A regua certa e o preco do ULTIMO ENVIO daquele par, que a propria linha de
-    Notification guarda em `price_at`: o dono ja viu o anuncio a 100 e o que
-    importa para ele e quanto caiu DESDE ENTAO, nao desde ontem.
-    """
+    """Gradual drops add up against the price last sent for the pair (`price_at`)."""
     with sf() as s:
         search = make_search(s, price_drop_pct=10, min_score=70)
         listing = make_listing(s, search, price=94.0)
@@ -321,10 +298,8 @@ def test_queda_fatiada_realerta_contra_o_preco_do_ultimo_envio(sf, cfg):
             )
         )
         s.flush()
-        # primeira fatia: -6% sobre 100, ninguem e incomodado
+        # first step: 6% off 100, no alert
         assert handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(85)) == 0
-        # segunda fatia: -6.4% sobre 94, mas -12% sobre o preco ALERTADO
-        # O adaptador fecha a sessao antes da rede; recarrega para nova coleta.
         listing = s.get(Listing, listing.id)
         listing.price = 88.0
         assert handle_price_drop(s, cfg, listing, 94.0, pontuar=nota_fixa(85)) == 1
@@ -336,8 +311,7 @@ def test_queda_fatiada_realerta_contra_o_preco_do_ultimo_envio(sf, cfg):
 
 
 def test_preco_que_subiu_desde_o_envio_nao_realerta(sf, cfg):
-    """A regua do par tambem protege o outro lado: o vendedor que subiu para
-    200 e depois "baixou" para 150 nao merece realerta de quem viu 100."""
+    """A price raised and then lowered is still above what was last sent."""
     with sf() as s:
         search = make_search(s, price_drop_pct=10, min_score=70)
         listing = make_listing(s, search, price=150.0)
@@ -374,7 +348,7 @@ def test_sensor_nunca_realerta(sf, cfg):
         assert contagem == 0
     with sf() as s:
         assert s.query(Notification).count() == 0
-        assert s.query(Analysis).one().score == 95  # sensor repontua normal
+        assert s.query(Analysis).one().score == 95  # the sensor still rescores
 
 
 def test_score_none_apos_repontuar_nao_notifica_nem_quebra(sf, cfg):
@@ -403,35 +377,24 @@ def test_score_none_apos_repontuar_nao_notifica_nem_quebra(sf, cfg):
         assert contagem == 0
     with sf() as s:
         n = s.query(Notification).one()
-        assert n.text == "texto antigo"  # intocada
-
-
-# --- integracao ponta a ponta, com o scorer de VERDADE (sem pontuar) --------
+        assert n.text == "texto antigo"  # untouched
 
 
 def test_run_full_sweep_realerta_com_scorer_real(sf, cfg):
-    """`run_full_sweep` -> `handle_price_drop` -> `score_analysis` real, sem
-    nenhum `pontuar` injetado: prova que a nota que sai do realerta vem da
-    estatistica de verdade (mediana dos comparaveis), nao de um duble.
+    """The re-alert score comes from the real statistics, not a stub.
 
-    Reusa o mesmo ponto de curva que
-    `test_score.py::TestScoreAnalysis::test_fim_a_fim_pontua_e_carimba_a_versao`
-    ja confere (mediana 400€, desconto de 20% -> score 84), so que aqui a
-    queda de preco E o gatilho: 400€ na baseline, 320€ na varredura completa
-    (20% de queda, acima do limiar de 10% da busca).
+    Median 400, drop to 320: 20% off gives score 84.
     """
     with sf() as s:
         search = make_search(s, price_drop_pct=10, min_score=70, baseline_done=False)
         search_id = search.id
         s.commit()
 
-    # baseline: o alvo entra a 400€, sem desconto nenhum ainda
     run_baseline(sf, FakeWallapopClient(pages=[[item("alvo", price=400.0)]]), search_id, cfg)
 
     with sf() as s:
         search = s.get(Search, search_id)
-        # 5 comparaveis DE VERDADE, ja analisados, com a mesma variante: a
-        # mediana real fica em 400€.
+        # five analyzed comparables of the same variant: median 400
         for i, preco in enumerate([380.0, 400.0, 400.0, 420.0, 400.0]):
             quando = utcnow() - timedelta(days=i + 1)
             comp = make_listing(s, search, price=preco, first_seen_at=quando, last_seen_at=quando)
@@ -447,7 +410,6 @@ def test_run_full_sweep_realerta_com_scorer_real(sf, cfg):
                     confidence=1.0,
                 )
             )
-        # o retrato do alvo
         alvo = Analysis(
             listing_id="alvo",
             trigger="new",
@@ -459,7 +421,7 @@ def test_run_full_sweep_realerta_com_scorer_real(sf, cfg):
             confidence=1.0,
         )
         s.add(alvo)
-        # notificacao ja enviada no preco antigo: e ela que o realerta reusa
+        # the re-alert reuses this row
         s.add(
             Notification(
                 listing_id="alvo",
@@ -475,15 +437,13 @@ def test_run_full_sweep_realerta_com_scorer_real(sf, cfg):
         s.commit()
         alvo_id = alvo.id
 
-    # queda de 20% (400 -> 320), acima do limiar de 10% da busca
     client = FakeWallapopClient(pages=[[item("alvo", price=320.0)]])
     result = run_full_sweep(sf, client, search_id, cfg)
     assert result.drops == 1
 
     with sf() as s:
         analysis = s.get(Analysis, alvo_id)
-        # o scorer de VERDADE rodou: mediana 400, alvo a 320 -> 20% de
-        # desconto, o mesmo ponto de curva que test_score.py ja confere
+        # median 400, target at 320: 20% off
         assert analysis.ref_kind == "exact"
         assert analysis.ref_price == 400.0
         assert analysis.discount_pct == 0.2
@@ -500,7 +460,7 @@ def test_run_full_sweep_realerta_com_scorer_real(sf, cfg):
 
 
 def test_repontuacao_nao_reenvia_alerta_ja_enviado_quando_preco_mudou(sf, cfg):
-    """Repontuar (sem queda real) nao reabre alerta ja enviado como novo."""
+    """Rescoring without a real drop does not reopen a sent alert."""
     import json as _json
 
     from app.ai.analyze import repontuar_pendentes

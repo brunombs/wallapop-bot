@@ -1,9 +1,6 @@
-"""Testes do motor declarativo de chaves (`app/products/motor.py`).
+"""Tests for the declarative key engine (`app/products/motor.py`).
 
-O `Motor` daqui e de TESTE: o vocabulario espanhol abaixo nao pertence a perfil
-nenhum (os seis chegam nas tarefas seguintes, cada um com o seu). O que se
-exercita e o MECANISMO de montar chave, que e igual para todos os perfis sem
-catalogo fechado.
+The `Motor` and its Spanish vocabulary are test-only.
 """
 
 import re
@@ -13,8 +10,7 @@ import pytest
 from app.products.canon import Vocabulario
 from app.products.motor import _PREPOSICOES, Motor
 
-# "con" e "sin" NUNCA entram no ruido: sao a diferenca entre PS5 normal e PS5
-# Digital, dois precos distintos.
+# "con" and "sin" are never noise: they separate the PS5 from the PS5 Digital.
 _RUIDO = frozenset(
     {
         "nuevo",
@@ -76,9 +72,8 @@ _REGRAS: tuple[tuple["re.Pattern[str]", object], ...] = (
     (re.compile(r"(?<![a-z0-9])(\d{1,3})_?mm(?![a-z0-9])"), r"\1mm"),
 )
 
-# O que ACOMPANHA a venda, barrado so na variante. "lector" NAO entra: e a
-# diferenca entre PS5 normal e PS5 Digital, pelo mesmo motivo que "con"/"sin"
-# ficam fora do ruido.
+# What comes with the sale, blocked only in the variant. "lector" is excluded
+# because it separates the two PS5 models.
 _ACOMPANHA = frozenset(
     {
         "caja",
@@ -112,13 +107,11 @@ def m() -> Motor:
 
 class TestConfiguracao:
     def test_limites_das_colunas(self, m):
-        # Os limites nascem com o tamanho das colunas de `app/models.py`.
+        # limits match the column sizes in `app/models.py`
         assert m.max_fina == 80
         assert m.max_grossa == 60
 
     def test_as_preposicoes_sao_espanholas(self):
-        # Wallapop e Espanha: quem separa PS5 normal de PS5 Digital e
-        # "con lector" contra "sin lector".
         assert _PREPOSICOES == ("con", "sin")
 
     def test_bruto_e_canon_saem_do_vocabulario(self, m):
@@ -137,15 +130,13 @@ class TestChaves:
         assert assumidas == []
 
     def test_a_geracao_no_modelo_separa_a_chave_grossa(self, m):
-        # iPad Air 4 e Air 5 sao produtos de precos diferentes e nao podem
-        # cair na mesma mediana.
+        # Different generations must not share a median.
         _, g4, _ = m.build_keys({"marca": "Apple", "modelo": "iPad Air 4"})
         _, g5, _ = m.build_keys({"marca": "Apple", "modelo": "iPad Air 5"})
         assert g4 != g5
 
     def test_capacidades_diferentes_compartilham_a_chave_grossa(self, m):
-        # O outro lado: 64 e 256 da MESMA geracao se encontram no nivel grosso
-        # quando faltar amostra no fino.
+        # Different storage of one generation meets at the coarse level.
         _, g64, _ = m.build_keys({"marca": "Apple", "modelo": "iPad Air 5", "variante": "64GB"})
         _, g256, _ = m.build_keys({"marca": "Apple", "modelo": "iPad Air 5", "variante": "256GB"})
         assert g64 == g256 == "gen_apple_ipad_air_5"
@@ -161,7 +152,7 @@ class TestChaves:
         assert grossa == "gen_meta_ray_ban_meta"
 
     def test_sem_modelo_nao_produz_chave(self, m):
-        # Marca sozinha ("Apple") descreveria desde um cabo ate um MacBook.
+        # A brand alone could be anything from a cable to a MacBook.
         assert m.build_keys({"marca": "Apple"}) == (None, None, [])
         assert m.build_keys({}) == (None, None, [])
 
@@ -199,20 +190,13 @@ class TestCortesEColisoes:
         assert fina is None or len(fina) <= 80
 
     def test_marca_ruidosa_nao_fragmenta_o_mesmo_produto(self, m):
-        # A marca entra na chave so pelo PRIMEIRO token: a razao social inteira
-        # e o nome curto caem na mesma chave grossa.
-        #
-        # O modelo e CURTO de proposito. Com um modelo longo, o corte por
-        # prioridade descarta o `cede_primeiro` inteiro e as duas chaves ficam
-        # iguais porque a marca SUMIU dos dois lados, e nao porque o corte em
-        # um token funcionou: o teste passaria sem exercitar nada.
+        # Only the first brand token counts. The model is short on purpose: a long
+        # one would drop the brand entirely and the test would prove nothing.
         _, curta, _ = m.build_keys({"marca": "Samsung", "modelo": "Galaxy S23 Ultra"})
         _, longa, _ = m.build_keys(
             {"marca": "Samsung Electronics Iberia Tienda Oficial", "modelo": "Galaxy S23 Ultra"}
         )
         assert curta == longa == "gen_samsung_galaxy_s23_ultra"
-        # A marca esta na chave (nao sumiu no corte) e entrou so pelo primeiro
-        # token.
         assert "samsung" in longa.split("_")
         for sobra in ("electronics", "iberia", "tienda", "oficial"):
             assert sobra not in longa.split("_")
@@ -227,9 +211,7 @@ class TestCortesEColisoes:
             assert len(chave) <= 60
 
     def test_tamanhos_de_tela_diferentes_nao_colidem(self, m):
-        # COLISAO do achado critico: cortando a CAUDA do modelo, "65
-        # pulgadas" e "85 pulgadas" perdiam justo o discriminador e as duas TVs
-        # caiam na mesma chave grossa (mediana errada, alerta falso).
+        # Truncating the model's tail would drop the size and merge two TVs.
         _, g65, _ = m.build_keys({"marca": "Samsung", "modelo": MODELO_TV + " 65 pulgadas"})
         _, g85, _ = m.build_keys({"marca": "Samsung", "modelo": MODELO_TV + " 85 pulgadas"})
         assert g65 != g85
@@ -256,13 +238,8 @@ class TestCortesEColisoes:
         assert m.build_keys(payload)[1] == m.build_keys(payload)[1]
 
     def test_variante_comida_pela_truncagem_devolve_fina_nula(self, m):
-        # A fina identica a grossa e a mesma semantica de "sem variante", e
-        # devolve-la esconderia isso.
-        #
-        # Para o ramo existir o corte tem que ACONTECER de verdade: a chave
-        # grossa ja ocupa quase os 80 caracteres da fina e o unico token da
-        # variante e comprido demais para caber no que sobrou, entao
-        # `cortar_cauda` come a variante inteira.
+        # The fine key equals the coarse one when truncation eats the whole variant,
+        # which requires a token too long for the space left.
         variante = "esternocleidomastoideo"
         fina, grossa, _ = m.build_keys(
             {
@@ -284,10 +261,7 @@ class TestLimpezaDaVariante:
         assert fina == "gen_logitech_mx_master_3s_gris"
 
     def test_chave_copiada_no_campo_variante_cai_no_nivel_grosso(self, m):
-        # O prompt afirma as chaves ja produzidas e pede para reproduzi-las, e
-        # o modelo copia a CHAVE em vez de descrever o atributo. Como
-        # `fina = grossa + variante`, marca e modelo se duplicavam dentro da
-        # propria chave e o produto se repartia em variantes de 1 anuncio.
+        # The LLM may repeat brand and model inside the variant.
         fina, grossa, _ = m.build_keys(
             {
                 "marca": "Logitech",
@@ -299,18 +273,14 @@ class TestLimpezaDaVariante:
         assert grossa == "gen_logitech_mx_master_3s"
 
     def test_resto_numerico_do_modelo_anterior_nao_fabrica_chave(self, m):
-        # Caso real: um anuncio de MX Master 3S trouxe a variante do modelo
-        # ANTERIOR. O descarte por igualdade tira "mx" e "master", mas o "3"
-        # sobra e fabrica `..._3s_3_gris`, chave que nao descreve produto
-        # nenhum.
+        # A variant from the previous model would leave a stray "3" in the key.
         fina, _, _ = m.build_keys(
             {"marca": "Logitech", "modelo": "MX Master 3S", "variante": "mx master 3 gris"}
         )
         assert fina == "gen_logitech_mx_master_3s_gris"
 
     def test_medida_com_unidade_nao_e_confundida_com_resto_de_modelo(self, m):
-        # A regra e estreita de proposito: so digito puro. Capacidade e medida
-        # carregam unidade e precisam sobreviver.
+        # Only bare digits are dropped: capacities keep their unit.
         fina, _, _ = m.build_keys(
             {"marca": "Samsung", "modelo": "Smart TV Crystal", "variante": "55 pulgadas"}
         )
@@ -321,8 +291,7 @@ class TestLimpezaDaVariante:
         assert "45mm" in fina
 
     def test_o_que_acompanha_a_venda_nao_e_configuracao(self, m):
-        # Anuncio com caixa custa mais caro: uma regua propria de "con caja"
-        # nasceria inflada e o produto nunca mais acusaria oportunidade.
+        # Boxed listings cost more, so "con caja" must not get its own reference price.
         assert (
             m.build_keys({"marca": "Logitech", "modelo": "MX Master 3S", "variante": "con caja"})[0]
             is None
@@ -357,18 +326,16 @@ class TestLimpezaDaVariante:
         assert chaves == {"gen_logitech_mx_master_3s_gris"}
 
     def test_caja_continua_identificando_produto_no_modelo(self, m):
-        # A trava vale so na variante: no MODELO, "caja" e o produto.
+        # Only the variant is filtered: in the model, "caja" is the product.
         _, grossa, _ = m.build_keys({"marca": "JBL", "modelo": "Caja de sonido Boombox 3"})
         assert "caja" in grossa
 
 
 class TestPreposicaoOrfa:
-    """A preposicao so sobrevive se o token que ela introduz sobreviveu."""
+    """A preposition survives only if the token it introduces survives."""
 
     def test_preposicao_orfa_e_descartada(self, m):
-        # "gris con caja y factura" perdia caja/factura e sobrava `con_gris`,
-        # uma chave diferente do `gris` do vizinho: o mesmo produto em duas
-        # medianas.
+        # Dropping caja/factura must not leave `con_gris`, a second key for `gris`.
         fina, _, _ = m.build_keys(
             {
                 "marca": "Logitech",
@@ -392,11 +359,9 @@ class TestPreposicaoOrfa:
 
 
 class TestPlacaDeVideo:
-    """A marca que MONTA a placa nao e a identidade do produto.
+    """For graphics cards the assembler brand is not part of the product identity.
 
-    A mesma RX 580 e vendida por ASRock, Gigabyte, Sapphire e XFX a precos que
-    nao se distinguem, e a marca na chave grossa transformava um produto em
-    cinco. O que separa preco aqui e a MEMORIA, e ela e variante.
+    What changes the price is the memory, which is a variant.
     """
 
     def test_montadores_diferentes_caem_na_mesma_chave_grossa(self, m):
@@ -428,22 +393,19 @@ class TestPlacaDeVideo:
         assert m.build_keys({"marca": "Asus", "modelo": "Arc A750"})[1] == "gen_intel_arc_a750"
 
     def test_modelos_diferentes_da_mesma_marca_de_chip_nao_colidem(self, m):
-        # Colisao custa mais caro que fragmentacao: juntar RX 580 com RX 6600
-        # produz alerta falso, que e pior que silencio.
+        # A collision causes a false alert, which is worse than fragmentation.
         assert (
             m.build_keys({"marca": "ASRock", "modelo": "RX 580"})[1]
             != m.build_keys({"marca": "ASRock", "modelo": "RX 6600"})[1]
         )
 
     def test_asus_que_nao_e_placa_de_video_mantem_a_marca(self, m):
-        # Apagar "asus" em toda parte destruiria a chave de um monitor ou
-        # portatil Asus, onde Asus e a marca de verdade.
+        # For an Asus laptop or monitor, Asus is the real brand.
         _, grossa, _ = m.build_keys({"marca": "Asus", "modelo": "ROG Strix G15"})
         assert grossa.startswith("gen_asus_")
 
     def test_memoria_sozinha_no_modelo_nao_vira_chave_de_toda_a_amd(self, m):
-        # "8gb" sem linha nao identifica placa nenhuma, e `gen_amd` juntaria
-        # todas as GPUs da AMD numa mediana so.
+        # "8gb" alone identifies no card.
         _, grossa, _ = m.build_keys({"marca": "AMD", "modelo": "8GB"})
         assert grossa != "gen_amd"
 
@@ -468,9 +430,7 @@ class TestCorroboracao:
         assert "_variante_parcial" not in eff
 
     def test_pedaco_sem_eco_sai_da_chave(self, m):
-        # A IA afirma variante a partir de nada, com conviccao. Sem esta
-        # trava, a variante inventada cria uma chave fantasma que nunca junta
-        # comparaveis e nunca alerta, em silencio.
+        # An invented variant would create a key that never gathers comparables.
         eff, ev = m.corroborate(
             {"modelo": "iPad Air 5", "variante": "256GB WiFi"},
             "ipad air 5 wifi, muy cuidado",
@@ -495,15 +455,11 @@ class TestCorroboracao:
         assert ev["confidence_cap"] == 0.5
 
     def test_o_eco_e_procurado_na_forma_canonica(self, m):
-        # O vendedor escreve "256 GB" e a IA devolve "256gb": sem normalizar
-        # os dois lados, uma variante correta viraria assumida.
         _, ev = m.corroborate({"variante": "256gb"}, "iPad con 256 GB de almacenamiento", "")
         assert ev["variante"] == "text"
 
     def test_atributo_estruturado_do_wallapop_nao_serve_de_eco(self, m):
-        # `weak` sao os atributos auto-preenchidos da plataforma, que ja
-        # mentiram chip no MacBook (ADR 0022 da OLX). Aceita-los tornaria a
-        # checagem circular.
+        # `weak` holds platform auto-filled attributes, which can be wrong.
         _, ev = m.corroborate({"variante": "256gb"}, "vendo ipad", "memoria 256 gb")
         assert ev["variante"] == "none"
 
@@ -513,26 +469,21 @@ class TestCorroboracao:
         assert ev == {}
 
     def test_nunca_grava_a_chave_chip(self, m):
-        # `evidence["chip"]` e o gatilho da curva paciente do score, e um
-        # perfil sem catalogo nao merece aquela tolerancia a desconto.
+        # `evidence["chip"]` relaxes the discount curve, only for closed catalogs.
         _, ev = m.corroborate({"variante": "256gb"}, "ipad air 5 256gb", "")
         assert "chip" not in ev
 
     def test_o_eco_nao_casa_dentro_de_outro_numero(self, m):
-        # A borda de `tem_eco`: "256gb" nao pode achar eco em "1256gb".
+        # "256gb" must not match inside "1256gb".
         _, ev = m.corroborate({"variante": "256gb"}, "ipad air 5 1256gb", "")
         assert ev["variante"] == "none"
 
 
 class TestAdjacenciaDoConESin:
-    """O eco parcial nao pode embaralhar a variante.
+    """A partial echo must keep the original token order.
 
-    `build_keys` conta com a ADJACENCIA original para decidir se "con"/"sin"
-    sobrevive (a preposicao so vale junto do token que ela introduz). Em ordem
-    alfabetica o "sin" do PS5 Digital cai depois de "lector", fica orfao no fim
-    da lista e e descartado: o console SEM lector (mais barato) iria parar na
-    chave do console COM lector, e a mesma variante geraria chaves diferentes
-    conforme o eco fosse total ou parcial.
+    `build_keys` relies on adjacency to keep "con"/"sin": sorted tokens would
+    orphan "sin" and merge the PS5 Digital with the PS5.
     """
 
     DIGITAL = "playstation 5 digital 1tb sin lector"
@@ -547,16 +498,13 @@ class TestAdjacenciaDoConESin:
         return fina
 
     def test_eco_parcial_e_eco_total_do_digital_dao_a_mesma_chave(self, m):
-        # No parcial a IA acrescentou uma cor que o vendedor nao escreveu: o
-        # que sobra e o mesmo console do eco total.
+        # The LLM added a color the seller never wrote.
         parcial = self._fina(m, "1TB sin lector blanco", self.DIGITAL)
         total = self._fina(m, "1TB sin lector", self.DIGITAL)
         assert parcial == total == "gen_sony_playstation_5_1024gb_lector_sin"
 
     def test_o_digital_nao_cai_na_chave_do_ps5_estandar(self, m):
-        # O PS5 com lector custa bem mais. Perder o "sin" punha o console
-        # barato na mediana do caro, que nunca alerta e ainda a puxa para
-        # baixo.
+        # Losing "sin" would put the cheaper console in the expensive one's median.
         estandar = self._fina(m, "1TB con lector", "playstation 5 1tb con lector de disco")
         digital = self._fina(m, "1TB sin lector blanco", self.DIGITAL)
         assert estandar == "gen_sony_playstation_5_1024gb_con_lector"

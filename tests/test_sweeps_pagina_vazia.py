@@ -1,7 +1,6 @@
-"""Com `distance_in_km` a API devolve pagina vazia NO MEIO, ainda com `next_page`.
+"""With `distance_in_km` the API returns empty pages mid-search with `next_page`.
 
-Medido ao vivo em 26/11/2026 (raio de 60 km: paginas com 2, 1, 0 e 1 itens).
-Fim de varredura e a falta de `next_page`, nunca a pagina vazia.
+A sweep ends when `next_page` is missing, never on an empty page.
 """
 
 from app.models import Listing, Search

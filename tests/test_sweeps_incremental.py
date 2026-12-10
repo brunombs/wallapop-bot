@@ -92,9 +92,9 @@ def test_orcamento_de_detalhes_respeitado(sf, cfg):
     new_ids = run_incremental(sf, client, search_id, small)
     assert set(new_ids) == {"n1", "n2"}
     assert len(client.detail_calls) == 1
-    # So os alertas aprovados consultam vendedor pela fila persistida.
+    # only approved alerts query the seller, through the persisted queue
     assert client.seller_calls == []
-    with sf() as s:  # os dois entram na fila de IA mesmo sem detalhe
+    with sf() as s:  # both are queued for the LLM even without detail
         assert s.query(Analysis).filter_by(status="pending").count() == 2
 
 
@@ -103,12 +103,11 @@ def test_vinculo_novo_espera_fila_antes_de_montar_alerta_com_vendedor(sf, cfg):
         primeira = make_search(s)
         listing = make_listing(s, primeira, id="compartilhado", seller_id="v1")
         s.add(Analysis(listing_id=listing.id, trigger="new", status="done", score=90))
-        # trava desligada: o teste e da linha do vendedor no alerta, nao da
-        # trava (que nasce ligada e calaria a conta nova sem vendas)
+        # guard off: this test is about the seller line, not the seller block
         segunda_id = make_search(s, bloquear_vendedor_suspeito=False).id
         s.commit()
 
-    # 10 dias: na faixa em que as vendas sao consultadas (7 a 30)
+    # 10 days: in the range where sales are checked (7 to 30)
     registrado = int((utcnow() - timedelta(days=10)).timestamp() * 1000)
     client = FakeWallapopClient(
         pages=[[item("compartilhado", user_id="v1")]],
@@ -134,9 +133,10 @@ def test_vinculo_novo_espera_fila_antes_de_montar_alerta_com_vendedor(sf, cfg):
 
 
 def test_trava_ligada_cala_vinculo_novo_de_conta_suspeita(sf, cfg):
-    """O caminho de producao desde 24/11/2026: a trava nasce ligada, o
-    vendedor e consultado na fila e a conta de 3 dias cala o alerta (sem nem
-    gastar a consulta de vendas, que abaixo de 7 dias nao muda nada)."""
+    """With the block on, a 3-day-old account silences the alert.
+
+    Under 7 days the sales lookup is skipped.
+    """
     with sf() as s:
         primeira = make_search(s)
         listing = make_listing(s, primeira, id="compartilhado", seller_id="v1")
@@ -212,8 +212,7 @@ def test_bloqueio_do_vendedor_nao_descarta_detalhe_ja_baixado(sf, cfg):
 
 
 def test_detalhe_vale_assim_que_chega(sf, cfg):
-    """Um detalhe por transacao: a IA (outro laco) ve o do n1 enquanto o do
-    n2 ainda esta a caminho, em vez de esperar o lote da pagina inteira."""
+    """One transaction per detail, so the LLM loop sees each one as it arrives."""
     visto = {}
 
     class _Espia(FakeWallapopClient):
@@ -314,12 +313,10 @@ def test_detalhe_e_buscado_fora_da_transacao(sf, cfg):
     from app.settings_store import get_setting, set_setting
 
     class _ProbeClient(FakeWallapopClient):
-        """item_detail abre e comita sua propria escrita (linha nova a cada
-        chamada, para nao virar update sem efeito) na mesma session factory
-        da pagina. Sob a transacao antiga, a partir do segundo item novo a
-        pagina ja tem escrita pendente autoflushada e este commit trava no
-        lock ate estourar o busy_timeout; com o detalhe buscado fora da
-        transacao da pagina, precisa passar limpo e rapido."""
+        """`item_detail` commits its own write on the same session factory.
+
+        It would block on the lock if the page transaction were still open.
+        """
 
         def __init__(self, sf, **kw):
             super().__init__(**kw)
@@ -349,9 +346,7 @@ def test_detalhe_e_buscado_fora_da_transacao(sf, cfg):
 
 
 def test_atualizacao_corrige_envio_do_anuncio_conhecido(sf, cfg):
-    # O vendedor pode ligar ou desligar o envio depois de publicado, e o valor
-    # antigo pode ter vindo da leitura errada do campo: o ramo de update do
-    # upsert reavalia shipping a cada varredura.
+    # Sellers can toggle shipping after posting, so updates re-evaluate it.
     search_id = _setup(sf, cfg, [item("k0", shipping=False)])
     with sf() as s:
         assert s.get(Listing, "k0").shipping is False
@@ -359,8 +354,7 @@ def test_atualizacao_corrige_envio_do_anuncio_conhecido(sf, cfg):
     assert run_incremental(sf, client, search_id, cfg) == []
     with sf() as s:
         assert s.get(Listing, "k0").shipping is True
-    # ja desconhecido nao apaga o que se sabe: sem o dict shipping no payload
-    # a busca nao esta afirmando que o envio sumiu, so nao informou.
+    # A payload without the shipping dict does not erase what is known.
     client2 = FakeWallapopClient(pages=[[item("k0", shipping=None)]])
     run_incremental(sf, client2, search_id, cfg)
     with sf() as s:
@@ -395,8 +389,7 @@ def test_so_enfileira_quando_envio_muda_para_true_e_nao_duplica(sf, cfg):
 
 
 def test_incremental_le_o_topo_em_toda_volta(sf, cfg):
-    """Com uma pagina por volta o topo (o alerta) nunca cede a continuacao;
-    a continuacao so anda nas voltas com folga (max_pages=2)."""
+    """The top is read every round; the continuation only advances with spare pages."""
     conhecidos = [item(f"k{i}") for i in range(5)]
     search_id = _setup(sf, cfg, conhecidos)
     paginas = [[item("novo-topo")], [item("antigo-1")], [item("antigo-2")]]
@@ -407,7 +400,7 @@ def test_incremental_le_o_topo_em_toda_volta(sf, cfg):
         return [x["next_page"] for x in c.search_calls]
 
     assert volta(1) == [None]
-    assert volta(1) == [None]  # hoje a 2a volta lia "1": topo adiado
+    assert volta(1) == [None]  # the top is never postponed
     assert volta(2) == [None, "1"]
     assert volta(2) == [None, "2"]
     with sf() as s:
@@ -508,12 +501,7 @@ def test_detalhe_sem_envio_nao_apaga_o_da_busca(sf, cfg):
 
 
 def test_anuncio_visto_pela_busca_b_ganha_vinculo_e_analise_na_b(sf, cfg):
-    """O defeito que a N:N corrige: anuncio capturado pela A alerta na B.
-
-    A extracao e uma so (a Analysis e por anuncio), mas o par (anuncio, B)
-    nasce na varredura da B e essa busca avalia seu proprio min_score e manda
-    para o seu proprio chat, sem gastar IA de novo.
-    """
+    """A listing captured by search A also alerts in B, without a new LLM call."""
     with sf() as s:
         busca_a = make_search(s, name="busca A", chat_id="chatA")
         busca_b = make_search(s, name="busca B", chat_id="chatB")
@@ -537,7 +525,6 @@ def test_anuncio_visto_pela_busca_b_ganha_vinculo_e_analise_na_b(sf, cfg):
     assert novos_b == ["comum"]
     with sf() as s:
         assert s.get(ListingSearch, ("comum", id_b)) is not None
-        # nenhuma extracao nova: a analise continua unica, por anuncio
         assert s.query(Analysis).filter_by(listing_id="comum").count() == 1
         assert s.query(Analysis).filter_by(status="pending").count() == 0
         alerta_b = s.query(Notification).filter_by(chat_id="chatB").one()
@@ -585,11 +572,7 @@ def test_reexecutar_nao_duplica_analise(sf, cfg):
 
 
 def test_fora_do_escopo_sem_envio_nao_gasta_detalhe_nem_ia(sf, cfg):
-    """O filtro do perfil roda na PERSISTENCIA, antes do recurso escasso.
-
-    O escasso nao e a cota de IA, e a requisicao do detalhe: filtrar so na
-    frente da IA economizaria a cota que sobra e nao a que falta.
-    """
+    """The profile filter runs before the detail request, the scarce resource."""
     with sf() as s:
         search_id = make_search(s, profile_key="rayban", baseline_done=True).id
         s.commit()
@@ -600,18 +583,17 @@ def test_fora_do_escopo_sem_envio_nao_gasta_detalhe_nem_ia(sf, cfg):
     )
     run_incremental(sf, client, search_id, cfg)
 
-    assert client.detail_calls == ["meta1"]  # o irmao nem custou requisicao
+    assert client.detail_calls == ["meta1"]  # the other one cost no request
     with sf() as s:
         assert s.query(Analysis).filter_by(listing_id="stories1").count() == 0
         assert s.query(Analysis).filter_by(listing_id="meta1").one().status == "pending"
-    # e a IA tambem nao o ve: a fila so entrega o que esta pendente
     pool = FakePool([[extraido("meta1")]])
     process_pending(sf, pool, cfg)
     assert pool.calls[0]["ids"] == ["meta1"]
 
 
 def test_preco_simbolico_abaixo_do_piso_do_perfil_nao_gasta_detalhe(sf, cfg):
-    """ "1 EUR" e o "escribeme" do vendedor, nao um preco: nao vale a requisicao."""
+    """A 1 EUR placeholder price is not worth the detail request."""
     with sf() as s:
         search_id = make_search(s, profile_key="iphone", baseline_done=True).id
         s.commit()
@@ -627,19 +609,14 @@ def test_preco_simbolico_abaixo_do_piso_do_perfil_nao_gasta_detalhe(sf, cfg):
     run_incremental(sf, client, search_id, cfg)
     assert client.detail_calls == ["real"]
     with sf() as s:
-        # segue na fila da IA (o piso e sobre o DETALHE, nao sobre a analise)
+        # the floor only gates the detail, not the analysis
         assert s.query(Analysis).filter_by(listing_id="isca").one().status == "pending"
 
 
 def test_queda_vista_pela_incremental_realerta(sf, cfg):
-    """A queda mais comum do Wallapop e vista PRIMEIRO aqui (T1.22, achado F1).
+    """A drop first seen by the incremental sweep must re-alert.
 
-    A incremental roda a cada ~30 min e a completa uma vez por dia, e o padrao
-    do vendedor e subir o anuncio (bump) junto com a rebaja. Enquanto a
-    incremental descartava o preco anterior que `upsert_listing` devolve, a
-    queda morria: a completa do dia seguinte ja via o preco NOVO, sem nada com
-    que comparar, e o realerta nunca acontecia. Fluxo inteiro, com o scorer
-    real: 400 EUR alertados, 320 EUR vistos pela incremental.
+    With the real scorer: alerted at 400 EUR, seen at 320 EUR.
     """
     with sf() as s:
         search = make_search(s, price_drop_pct=10, min_score=70, baseline_done=False)
@@ -682,16 +659,11 @@ def test_queda_vista_pela_incremental_realerta(sf, cfg):
         n = s.query(Notification).filter_by(listing_id="alvo").one()
         assert (n.status, n.reason, n.price_at) == ("waiting_seller", "price_drop", 320.0)
         assert "PRECO CAIU" in n.text
-        # o realerta repontuou de graca com a estatistica de verdade
         assert s.query(Analysis).filter_by(listing_id="alvo").one().score == 84
 
 
 def test_queda_pequena_na_incremental_enfileira_analise_quando_falta_retrato(sf, cfg):
-    """Sem retrato nenhum, a queda cai no caminho caro: fila de extracao.
-
-    E o mesmo par de acoes da varredura completa (`handle_price_drop` primeiro,
-    `enfileirar_analise` como plano B), e o limiar da busca vale aqui tambem.
-    """
+    """With no analysis yet, the drop queues an extraction, past the threshold."""
     search_id = _setup(sf, cfg, [item("a", price=300.0), item("b", price=300.0)])
     client = FakeWallapopClient(
         pages=[[item("a", price=240.0, bumped=True), item("b", price=295.0, bumped=True)]]
@@ -699,32 +671,23 @@ def test_queda_pequena_na_incremental_enfileira_analise_quando_falta_retrato(sf,
     run_incremental(sf, client, search_id, cfg)
     with sf() as s:
         pend = s.query(Analysis).filter_by(status="pending").all()
-        # queda de 20% sim, queda de 1.6% nao
         assert [(a.listing_id, a.trigger, a.price_at) for a in pend] == [("a", "price_drop", 240.0)]
 
 
 def test_anuncio_que_volta_do_gone_volta_para_a_fila(sf, cfg):
-    """gone -> reaparece era silencio permanente e sem contador (T1.22, F5).
-
-    A analise pendente no momento em que o anuncio sai do ar e fechada sem IA;
-    quando o vendedor o reativa, `criado` e `vinculo_novo` sao os dois falsos e
-    nada re-enfileirava. So uma queda de preco acima do limiar o resgataria.
-    """
+    """A listing that returns from `gone` goes back to the queue."""
     search_id = _setup(sf, cfg, [item("k0")])
     client = FakeWallapopClient(
         pages=[[item("volta"), item("k0")]], details={"volta": detail("volta")}
     )
     assert run_incremental(sf, client, search_id, cfg) == ["volta"]
 
-    # o vendedor pausa o anuncio: a completa o marca gone e a fila fecha a
-    # pendente sem gastar requisicao
     run_full_sweep(sf, FakeWallapopClient(pages=[[item("k0")]]), search_id, cfg)
     process_pending(sf, FakePool([]), cfg)
     with sf() as s:
         assert s.get(Listing, "volta").status == "gone"
         assert s.query(Analysis).filter_by(listing_id="volta").one().status == "skipped"
 
-    # e reativa: o anuncio volta ao feed e precisa voltar tambem para a fila
     run_incremental(sf, FakeWallapopClient(pages=[[item("volta"), item("k0")]]), search_id, cfg)
     with sf() as s:
         assert s.get(Listing, "volta").status == "active"
@@ -732,8 +695,7 @@ def test_anuncio_que_volta_do_gone_volta_para_a_fila(sf, cfg):
 
 
 def test_anuncio_que_volta_do_gone_com_retrato_pronto_nao_regasta_ia(sf, cfg):
-    """Quem ja foi extraido uma vez nao volta para a fila: a volta ao ar nao
-    apaga o retrato, e re-analisar de graca custaria cota de verdade."""
+    """An already extracted listing returning from `gone` is not analyzed again."""
     search_id = _setup(sf, cfg, [item("k0")])
     run_incremental(sf, FakeWallapopClient(pages=[[item("volta"), item("k0")]]), search_id, cfg)
     with sf() as s:
@@ -749,8 +711,7 @@ def test_anuncio_que_volta_do_gone_com_retrato_pronto_nao_regasta_ia(sf, cfg):
 
 
 def test_volta_do_gone_com_retrato_reavalia_o_portao(sf, cfg):
-    """Em gone o should_notify cala; ao voltar ao ar com retrato pronto, nada
-    mais reavaliava e o anuncio bom ficava mudo."""
+    """Back from `gone` with an analysis, the gate runs again."""
     with sf() as s:
         search = make_search(s)
         make_listing(s, search, id="g1", status="gone", seller_id="v1")
@@ -774,8 +735,7 @@ def _reservado_com_nota(sf, reservado=True):
 
 
 def test_reserva_que_cai_reavalia_o_portao(sf, cfg):
-    """O portao calou na hora da analise porque o anuncio estava reservado;
-    a reserva caiu e nada reavaliava: silencio permanente."""
+    """When a reservation is lifted, the gate runs again."""
     search_id = _reservado_com_nota(sf)
     run_incremental(
         sf, FakeWallapopClient(pages=[[item("r1", reserved=False, user_id="v1")]]), search_id, cfg
@@ -825,7 +785,7 @@ def test_reserva_que_cai_nao_repete_alerta_ja_enviado(sf, cfg):
 
 
 def _recusado_pela_ia(sf, cfg, listing_id="volta"):
-    """Busca com o anuncio ja recusado pela IA ("nao e o produto")."""
+    """Search with a listing the LLM already rejected as not the product."""
     search_id = _setup(sf, cfg, [item("k0")])
     run_incremental(
         sf, FakeWallapopClient(pages=[[item(listing_id, price=300.0), item("k0")]]), search_id, cfg
@@ -840,11 +800,7 @@ def _recusado_pela_ia(sf, cfg, listing_id="volta"):
 
 
 def test_recusado_pela_ia_que_volta_do_gone_nao_regasta_ia(sf, cfg):
-    """A recusa e veredito tanto quanto o retrato (onda 0, 22/11/2026).
-
-    So o `done` contava, e 16.588 chamadas (19% de todas) reanalisaram anuncio
-    que a IA ja tinha recusado; 99,4% foram recusados de novo.
-    """
+    """A rejection is a verdict too, so it is not analyzed again."""
     search_id = _recusado_pela_ia(sf, cfg)
     with sf() as s:
         s.get(Listing, "volta").status = "gone"
@@ -883,7 +839,7 @@ def test_recusado_pela_ia_que_liga_o_envio_nao_regasta_ia(sf, cfg):
 
 
 def test_recusado_pela_ia_com_titulo_novo_volta_para_a_fila(sf, cfg):
-    """Titulo novo e anuncio novo para a IA: "Movil" pode virar "iPhone 13"."""
+    """A new title is a new listing to the LLM."""
     search_id = _recusado_pela_ia(sf, cfg)
     run_incremental(
         sf,
@@ -914,4 +870,4 @@ def test_heartbeat_bate_tambem_entre_os_detalhes(sf, cfg):
     batidas = []
     run_incremental(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
     assert client.seller_calls == []
-    assert len(batidas) == 3  # 1 pagina + 1 por detalhe
+    assert len(batidas) == 3  # 1 page + 1 per detail

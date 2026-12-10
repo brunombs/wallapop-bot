@@ -1,8 +1,7 @@
-"""Onda C da revisao (12/2026): desempenho e estabilidade.
+"""Performance and stability regressions.
 
-Os testes de plano capturam o SQL que o app REALMENTE manda (com os mesmos
-parametros) e perguntam ao SQLite qual indice ele usa: e a unica forma de
-perceber que alguem tirou um indice de uso sem mudar o resultado.
+The query plan tests capture the SQL the app actually sends and ask SQLite
+which index it uses.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ from tests.test_telegram import _R, FakeHttp, _sender_setup
 
 
 def _capturar(sf, acao) -> list[tuple[str, tuple]]:
-    """Roda `acao` e devolve cada (sql, parametros) que foi ao banco."""
+    """Runs `acao` and returns every (sql, parameters) sent to the database."""
     vistos = []
 
     def _anota(_conn, _cursor, sql, parametros, _context, _many):
@@ -54,9 +53,6 @@ def _plano(sf, sql, parametros) -> str:
         return " | ".join(linha[3] for linha in cursor.fetchall())
     finally:
         con.close()
-
-
-# ------------------------------------------------------------ C1 ----------
 
 
 def _analise(session, listing_id, **kw) -> int:
@@ -122,9 +118,6 @@ def test_c1_teto_vale_para_a_soma_dos_ramos(sf, cfg):
     )
 
 
-# ------------------------------------------------------------ C2 ----------
-
-
 def test_c2_backfill_de_vendedor_usa_o_indice_de_data(sf):
     vistos = _capturar(sf, lambda: fila_vendedores.backfill_um_vendedor(sf, None))
     consultas = [(sql, p) for sql, p in vistos if sql.startswith("SELECT listings.seller_id")]
@@ -159,15 +152,9 @@ def test_033_cria_os_indices_num_banco_que_vem_da_034(tmp_path):
     assert parciais["ix_listings_status_first_seen"] == 0
 
 
-# ------------------------------------------------------------ C3 ----------
-
-
 def test_c3_wal_tem_teto_de_tamanho(sf):
     with sf() as s:
         assert s.execute(text("PRAGMA journal_size_limit")).scalar() == 67108864
-
-
-# ------------------------------------------------------------ C4 ----------
 
 
 def test_c4_json_quebrado_nao_derruba_as_contagens_do_status(sf):
@@ -216,9 +203,6 @@ def test_c4_tamanho_por_tabela_e_medido_no_maximo_uma_vez_por_hora(sf, cfg, monk
     assert len(medicoes) == 2
 
 
-# ------------------------------------------------------------ C5 ----------
-
-
 @pytest.mark.parametrize("hora,minuto,esperado", [(3, 59, 0), (4, 30, 1)])
 def test_c5_backup_sai_de_madrugada(sf, cfg, monkeypatch, hora, minuto, esperado):
     feitos = []
@@ -235,9 +219,6 @@ def test_c5_guarda_tres_copias(monkeypatch):
     assert load_config().backup_keep == 3
 
 
-# ------------------------------------------------------------ C6 ----------
-
-
 def _busca(**kw):
     return Search(name="s", url="u", api_params="{}", chat_id="-1", baseline_done=True, **kw)
 
@@ -249,11 +230,8 @@ def test_c6_completas_saem_em_horas_diferentes():
     assert devida(15, 4) and not devida(15, 3)  # 15 % 6 = 3
     assert devida(12, 7) and not devida(12, 6)  # 12 % 6 = 0
     assert devida(17, 2) and not devida(17, 1)  # 17 % 6 = 5
-    # hora 0 continua valendo para todas
+    # hour 0 still applies to all
     assert all(devida(i, 0, base=0) for i in range(1, 8))
-
-
-# ------------------------------------------------------------ C7 ----------
 
 
 def test_c7_watchdog_encerra_se_o_remetente_para_de_bater(sf, cfg):

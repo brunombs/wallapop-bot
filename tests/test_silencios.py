@@ -1,4 +1,4 @@
-"""Silencio: o que o portao calou perto do teto deixa rastro para revisao."""
+"""Silences: listings blocked near the ceiling are recorded for review."""
 
 from datetime import timedelta
 
@@ -127,7 +127,7 @@ def test_linha_comentada_fica_congelada(sf):
         registrar_silencio(s, listing, search, analysis, MOTIVO_TELA)
         s.flush()
         s.query(Silencio).one().comentario = "devia ter avisado"
-        s.flush()  # o upsert e SQL puro: nao dispara o autoflush
+        s.flush()  # the upsert is raw SQL and does not trigger autoflush
         listing.price = 400.0
         registrar_silencio(s, listing, search, analysis, MOTIVO_RESERVADO)
         s.commit()
@@ -143,9 +143,6 @@ def test_traseira_trincada_usa_o_teto_reduzido(sf):
         assert not registrar_silencio(s, listing, search, analysis, MOTIVO_TELA)
         listing.price = 470.0
         assert registrar_silencio(s, listing, search, analysis, MOTIVO_TELA)
-
-
-# ------------------------------------------------ motivo espelha should_notify
 
 
 def _mexe_sem_envio(s, search, listing, analysis):
@@ -253,9 +250,6 @@ def test_motivo_do_silencio_espelha_should_notify(sf, mexe, esperado):
         motivo = motivo_do_silencio(s, listing, search, analysis)
         assert motivo == esperado
         assert should_notify(s, listing, search, analysis) is (esperado is None)
-
-
-# ------------------------------------------------------- pontos de captura
 
 
 def test_vinculo_novo_calado_grava_e_commita(sf):

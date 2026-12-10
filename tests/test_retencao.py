@@ -1,9 +1,7 @@
-"""Retencao do acervo, poda de payload e teto de espaco (ADR 0034 em SQLite).
+"""Retention, payload pruning and disk ceiling.
 
-Toda funcao aqui APAGA, e o erro so tem uma direcao: perda permanente. Por
-isso a maior parte destes testes nao verifica o que sumiu, e sim o que TINHA
-que sobrar (o anuncio dentro da janela da mediana, o texto que alimenta o
-rescore, a linha ativa que carrega o dedup).
+Every function here deletes data permanently, so most tests check what must
+survive.
 """
 
 import sqlite3
@@ -24,7 +22,7 @@ def _velho(dias: int):
 
 
 def _com_orbita(session, search, **kw):
-    """Um anuncio com tudo que pendura nele: historico, analise, alerta e par."""
+    """A listing with all its satellites: history, analysis, alert and pair."""
     listing = make_listing(session, search, **kw)
     session.add(PricePoint(listing_id=listing.id, price=listing.price))
     session.add(Analysis(listing_id=listing.id, trigger="new", status="done"))
@@ -40,9 +38,6 @@ def _com_orbita(session, search, **kw):
     )
     session.flush()
     return listing
-
-
-# --- poda de payload --------------------------------------------------------
 
 
 def test_poda_zera_payload_velho_e_preserva_o_texto_do_rescore(sf, cfg):
@@ -67,8 +62,7 @@ def test_poda_zera_payload_velho_e_preserva_o_texto_do_rescore(sf, cfg):
         s.refresh(podado)
         assert podado.raw is None
         assert podado.detail_raw is None
-        # `title`, `description` e `attrs` alimentam `derive` a cada rescore:
-        # zera-los degradaria nota em silencio meses depois.
+        # `title`, `description` and `attrs` feed `derive` on every rescore.
         assert podado.description == "iPhone 13 Pro 128GB azul"
         assert podado.attrs == '{"marca": "apple"}'
         assert podado.title
@@ -97,12 +91,9 @@ def test_poda_nao_toca_payload_recente(sf, cfg):
 
 
 def test_cada_coluna_envelhece_pelo_proprio_carimbo(sf, cfg):
-    """`raw` por `first_seen_at`, `detail_raw` por `detail_fetched_at`.
+    """`raw` ages by `first_seen_at`, `detail_raw` by `detail_fetched_at`.
 
-    Trocar os dois criaria um defeito PERMANENTE: o redetalhe regrava
-    `detail_raw` em anuncio antigo que ainda esta vivo, e julgado por
-    `first_seen_at` ele seria zerado toda manha e regravado toda tarde, para
-    sempre.
+    Otherwise a refetched old listing would be pruned again every day.
     """
     with sf() as s:
         busca = make_search(s)
@@ -126,13 +117,7 @@ def test_cada_coluna_envelhece_pelo_proprio_carimbo(sf, cfg):
 
 
 def test_poda_grava_null_de_verdade_e_nao_reencontra_o_mesmo_lote(sf, cfg):
-    """A pergunta e feita ao BANCO, nao ao Python.
-
-    Foi assim que o porte da OLX descobriu que `.values(raw=None)` em coluna
-    JSONB gravava o valor JSON `null`: a coluna deixava de ser SQL NULL,
-    `IS NOT NULL` continuava verdadeiro e o lote seguinte reencontrava as
-    mesmas linhas, num laco infinito.
-    """
+    """Pruning must store SQL NULL, not JSON null, or the same batch loops forever."""
     with sf() as s:
         busca = make_search(s)
         for _ in range(3):
@@ -143,7 +128,7 @@ def test_poda_grava_null_de_verdade_e_nao_reencontra_o_mesmo_lote(sf, cfg):
 
         nulos = s.execute(text("select count(*) from listings where raw is null")).scalar()
         assert nulos == 3
-        # segunda passagem nao acha nada: prova de que o predicado fechou
+        # a second pass finds nothing
         assert retencao.podar_payloads(s, cfg) == 0
 
 
@@ -155,7 +140,7 @@ def test_poda_respeita_o_orcamento_da_rodada(sf, cfg, monkeypatch):
             make_listing(s, busca, first_seen_at=_velho(30), raw='{"a": 1}')
         s.commit()
 
-        # dois agora, e o resto fica para a rodada seguinte
+        # two now, the rest in the next run
         assert retencao.podar_payloads(s, cfg, maximo=2) == 2
         restantes = s.execute(text("select count(*) from listings where raw is not null")).scalar()
         assert restantes == 3
@@ -170,9 +155,6 @@ def test_poda_carimba_a_hora_em_que_rodou(sf, cfg):
         retencao.podar_payloads(s, cfg)
 
         assert get_setting(s, espaco.CHAVE_ULTIMA_PODA)
-
-
-# --- retencao do acervo -----------------------------------------------------
 
 
 def test_retencao_apaga_o_inativo_velho_com_toda_a_orbita(sf, cfg):
@@ -198,7 +180,7 @@ def test_retencao_apaga_o_inativo_velho_com_toda_a_orbita(sf, cfg):
 
 
 def test_retencao_nao_deixa_orfao_no_banco(sf, cfg):
-    """A prova e do proprio SQLite, nao do ORM: `pragma foreign_key_check`."""
+    """Checked by SQLite itself with `pragma foreign_key_check`."""
     with sf() as s:
         busca = make_search(s)
         _com_orbita(s, busca, status="gone", first_seen_at=_velho(200), last_seen_at=_velho(200))
@@ -212,14 +194,7 @@ def test_retencao_nao_deixa_orfao_no_banco(sf, cfg):
 
 
 def test_toda_tabela_que_aponta_para_listings_esta_na_purga(sf, cfg):
-    """O guarda-costas desta tarefa inteira.
-
-    A purga apaga uma lista FIXA de satelites. No dia em que alguem criar uma
-    tabela nova com FK para `listings`, ou a purga estoura em producao (FK
-    violada) ou, pior, alguem "conserta" pondo CASCADE e alguma coisa passa a
-    sumir em silencio. Este teste pergunta ao proprio SQLite quem aponta para
-    `listings` e exige que a lista da purga seja exatamente esse conjunto.
-    """
+    """The purge list must match every table with a foreign key to `listings`."""
     con = sqlite3.connect(cfg.db_path)
     tabelas = [
         r[0]
@@ -241,11 +216,11 @@ def test_toda_tabela_que_aponta_para_listings_esta_na_purga(sf, cfg):
 def test_retencao_preserva_o_ativo_e_o_recente(sf, cfg):
     with sf() as s:
         busca = make_search(s)
-        # velho de sobra, mas ainda a venda: nao e acervo, e mercado
+        # old, but still for sale
         ativo = make_listing(
             s, busca, status="active", first_seen_at=_velho(400), last_seen_at=_velho(400)
         )
-        # morto, mas visto ontem
+        # dead, but seen yesterday
         recente = make_listing(
             s, busca, status="gone", first_seen_at=_velho(400), last_seen_at=_velho(1)
         )
@@ -277,23 +252,20 @@ def test_retencao_apaga_o_descartado_velho(sf, cfg):
 
 
 def test_retencao_nunca_alcanca_a_janela_da_mediana(sf, cfg):
-    """O anuncio dentro de `ref_window_days` e comparavel vivo (T1.13).
+    """Listings inside `ref_window_days` are live comparables and must survive.
 
-    Apaga-lo encolheria a base de referencia em silencio. A garantia nao e
-    coincidencia: `last_seen_at >= first_seen_at` sempre, e o prazo efetivo
-    nunca desce do piso de 90 dias, entao quem cai pelo `last_seen_at` ja
-    esta fora da janela pelo `first_seen_at`.
+    `last_seen_at >= first_seen_at` and the retention floor of 90 days guarantee it.
     """
     with sf() as s:
         busca = make_search(s)
-        # visto pela ultima vez ha 89 dias: dentro da janela dos 90
+        # inside the 90-day window
         dentro = make_listing(
             s, busca, status="gone", first_seen_at=_velho(89), last_seen_at=_velho(89)
         )
         s.commit()
         alvo = dentro.id
 
-        # mesmo com o painel pedindo 30 dias de acervo
+        # even with only 30 days of retention configured
         curto = replace(cfg, retencao_dias=30)
         assert retencao.aplicar_retencao(s, curto) == 0
         assert s.get(Listing, alvo) is not None
@@ -304,10 +276,7 @@ def test_retencao_nunca_alcanca_a_janela_da_mediana(sf, cfg):
 
 
 def test_piso_segura_mesmo_com_a_invariante_dos_carimbos_quebrada(sf, cfg):
-    """`last_seen_at < first_seen_at` nao acontece hoje, e nao e o banco que
-    garante isso: e convencao de app/sweeps.py. Uma importacao que preenchesse
-    `first_seen_at` a partir de `posted_at` bastaria para quebrar. Quando
-    quebrar, a retencao tem que continuar parando no piso."""
+    """The floor holds even if `last_seen_at < first_seen_at`."""
     with sf() as s:
         busca = make_search(s)
         torto = make_listing(
@@ -324,7 +293,7 @@ def test_piso_trava_retencao_configurada_abaixo_da_janela(cfg):
     curto = replace(cfg, retencao_dias=30)
     assert espaco.prazo_de_retencao(curto) == 90
     assert espaco.piso_de_seguranca(curto) == 90
-    # e o piso continua valendo se alguem baixar so o piso no env
+    # the floor also holds if only the env floor is lowered
     frouxo = replace(cfg, piso_retencao_dias=10)
     assert espaco.piso_de_seguranca(frouxo) == frouxo.ref_window_days
 
@@ -362,9 +331,6 @@ def test_retencao_apaga_do_mais_velho_para_o_mais_novo(sf, cfg, monkeypatch):
         assert s.get(Listing, ids[1]) is not None
 
 
-# --- medicao de espaco ------------------------------------------------------
-
-
 def test_tamanho_do_banco_soma_wal_e_shm(sf, cfg):
     from pathlib import Path
 
@@ -383,7 +349,7 @@ def test_tamanho_do_banco_soma_wal_e_shm(sf, cfg):
         if p.exists()
     )
     assert medido == soma
-    # o WAL existe e pesa: medir so o arquivo principal mentiria
+    # measuring only the main file would miss the WAL
     assert Path(f"{cfg.db_path}-wal").exists()
     assert medido > principal.stat().st_size
 
@@ -419,9 +385,6 @@ def test_retrato_mostra_o_numero_medido_e_nunca_previsao(sf, cfg):
     assert any(t["tabela"] == "listings" for t in r["tabelas"])
 
 
-# --- guardiao de teto -------------------------------------------------------
-
-
 def _tamanho_fixo(monkeypatch, bytes_: int):
     monkeypatch.setattr(espaco, "tamanho_do_banco", lambda _p: bytes_)
 
@@ -442,8 +405,8 @@ def test_guardiao_abaixo_do_teto_nao_apaga_nada(sf, cfg, monkeypatch):
 
 def test_guardiao_acima_do_teto_apaga_e_carimba(sf, cfg, monkeypatch):
     pequeno = replace(cfg, teto_banco_mb=1)
-    # 2 MB de banco contra 1 MB de teto, com 4 anuncios: cada um "vale"
-    # 512 KB, o excesso e 1 MB, e a meta e ceil(1 MB / 512 KB * 1.2) = 3
+    # 2 MB against a 1 MB ceiling with 4 listings: 512 KB each, so the target
+    # is ceil(1 MB / 512 KB * 1.2) = 3.
     _tamanho_fixo(monkeypatch, 2 * espaco.MB)
     with sf() as s:
         busca = make_search(s)
@@ -464,8 +427,7 @@ def test_guardiao_acima_do_teto_apaga_e_carimba(sf, cfg, monkeypatch):
 
 
 def test_guardiao_repousa_24h_com_carimbo_no_banco(sf, cfg, monkeypatch):
-    """O repouso mora em `settings` e nao em memoria: cada deploy reinicia o
-    worker, e um contador em memoria autorizaria uma passagem por deploy."""
+    """The cooldown lives in `settings`, so a restart does not reset it."""
     pequeno = replace(cfg, teto_banco_mb=1)
     _tamanho_fixo(monkeypatch, 2 * espaco.MB)
     with sf() as s:
@@ -478,7 +440,7 @@ def test_guardiao_repousa_24h_com_carimbo_no_banco(sf, cfg, monkeypatch):
         retencao.guardiao_de_teto(s, pequeno)
         s.commit()
 
-    # sessao nova = worker reiniciado; o carimbo continua no banco
+    # a new session stands for a restarted worker
     with sf() as s:
         r = retencao.guardiao_de_teto(s, pequeno)
         assert r.em_repouso is True
@@ -491,12 +453,11 @@ def test_guardiao_nao_desce_do_piso_nem_toca_no_ativo(sf, cfg, monkeypatch):
     _tamanho_fixo(monkeypatch, 4 * espaco.MB)
     with sf() as s:
         busca = make_search(s)
-        # dentro do piso de 90 dias, e morto: intocavel mesmo assim
+        # dead but inside the 90-day floor
         novo_morto = make_listing(
             s, busca, status="gone", first_seen_at=_velho(10), last_seen_at=_velho(10)
         )
-        # velho de sobra, mas ainda a venda: apaga-lo derrubaria o dedup e a
-        # varredura seguinte o reavisaria como novidade
+        # old but active: deleting it would re-alert it as new
         velho_ativo = make_listing(
             s, busca, status="active", first_seen_at=_velho(500), last_seen_at=_velho(1)
         )
@@ -512,7 +473,7 @@ def test_guardiao_nao_desce_do_piso_nem_toca_no_ativo(sf, cfg, monkeypatch):
 
 
 def test_guardiao_nunca_apaga_mais_que_o_teto_por_passagem(sf, cfg, monkeypatch):
-    """Mesmo sob pressao, meta gigante e sinal de conta errada."""
+    """A huge target signals a wrong calculation, so it is capped."""
     pequeno = replace(cfg, teto_banco_mb=1)
     _tamanho_fixo(monkeypatch, 5000 * espaco.MB)
     monkeypatch.setattr(retencao, "TETO_MAX_POR_PASSAGEM", 2)
@@ -539,9 +500,6 @@ def test_guardiao_com_banco_vazio_nao_divide_por_zero(sf, cfg, monkeypatch):
         r = retencao.guardiao_de_teto(s, pequeno)
         assert r.acima_do_teto is True
         assert r.apagados == 0
-
-
-# --- revisao do dono: o que ele vai comentar nao cai ------------------------
 
 
 def _alerta_do(session, listing):
@@ -609,7 +567,7 @@ def test_retencao_preserva_calado_marcado(sf, cfg):
 
         assert s.get(Listing, a) is not None
         assert s.get(Listing, b) is None
-        # o silencio solto caiu junto (satelite), sem estourar a FK
+        # the loose silence went too, without breaking the foreign key
         assert s.query(Silencio).count() == 1
 
 
@@ -622,7 +580,7 @@ def test_guardiao_respeita_a_revisao(sf, cfg, monkeypatch):
             listing = make_listing(
                 s, busca, status="gone", first_seen_at=_velho(dias), last_seen_at=_velho(dias)
             )
-            if dias == 303:  # o mais velho: o primeiro da fila de apagar
+            if dias == 303:  # the oldest, first in line for deletion
                 s.add(
                     Notification(
                         listing_id=listing.id,
@@ -644,9 +602,6 @@ def test_guardiao_respeita_a_revisao(sf, cfg, monkeypatch):
         assert any(x.first_seen_at < _velho(302) for x in restantes)
 
 
-# --- faxina completa do worker ----------------------------------------------
-
-
 def _ops(session) -> list[str]:
     return [
         n.text
@@ -661,24 +616,24 @@ def test_virada_de_faixa_avisa_uma_vez_so(sf, cfg, monkeypatch):
         set_setting(s, "error_chat_id", "-100")
         s.commit()
 
-        # primeira medicao: e o comeco da instalacao, nao uma virada
+        # first measurement: not a state change
         _tamanho_fixo(monkeypatch, 10 * espaco.MB)
         retencao.faxina_de_espaco(s, cfg)
         assert _ops(s) == []
         assert get_setting(s, espaco.CHAVE_FAIXA_VIGENTE) == "ok"
 
-        # sobe para a faixa amarela: avisa
+        # into the yellow band: warns
         _tamanho_fixo(monkeypatch, 4500 * espaco.MB)
         retencao.faxina_de_espaco(s, cfg)
         avisos = _ops(s)
         assert len(avisos) == 1
         assert "🟡" in avisos[0]
 
-        # continua amarela: cala
+        # still yellow: silent
         retencao.faxina_de_espaco(s, cfg)
         assert len(_ops(s)) == 1
 
-        # volta ao verde: fala de novo, porque funcionar tambem e noticia
+        # back to green: warns again
         _tamanho_fixo(monkeypatch, 10 * espaco.MB)
         retencao.faxina_de_espaco(s, cfg)
         avisos = _ops(s)
@@ -698,7 +653,7 @@ def test_faxina_respeita_o_repouso_de_24h_gravado_no_banco(sf, cfg, monkeypatch)
         assert s.execute(text("select count(*) from listings where raw is not null")).scalar() == 0
         assert len(s.execute(select(Listing)).scalars().all()) == 1
 
-        # segunda rodada no mesmo dia: nao repete nem a poda nem a retencao
+        # a second run on the same day repeats nothing
         make_listing(s, busca, first_seen_at=_velho(30), raw='{"a": 1}')
         make_listing(s, busca, status="gone", first_seen_at=_velho(300), last_seen_at=_velho(300))
         s.commit()
@@ -742,15 +697,11 @@ def test_faxina_avisa_quando_o_piso_impede_a_limpeza(sf, cfg, monkeypatch):
 
 
 def test_faxina_avisa_como_rotina(sf, cfg, monkeypatch):
-    """🧹 e o guardiao fazendo o trabalho dele, com nada quebrado — nao e
-    alarme. Rotina diaria num canal de alarme e como o alarme deixa de ser
-    lido. Mesmo cenario de `test_guardiao_acima_do_teto_apaga_e_carimba`
-    (banco acima do teto, com acervo antigo apagavel), mas passando pela
-    faxina inteira para chegar na mensagem 🧹 de verdade. Os dias ficam entre
-    o piso (90) e o prazo normal de retencao (120): velhos o bastante para o
-    guardiao poder apagar, recentes o bastante para `aplicar_retencao` (que
-    roda antes, dentro da faxina) nao os apagar primeiro e esvaziar o
-    cenario."""
+    """The cleanup message is routine, not an alarm.
+
+    Ages sit between the floor (90) and the normal retention (120), so only the
+    disk guard can delete them.
+    """
     avisos = []
     monkeypatch.setattr(
         retencao, "notify_ops", lambda s, t, rotina=False: avisos.append((t, rotina))
@@ -798,20 +749,14 @@ def test_worker_roda_a_faxina_no_ciclo(sf, cfg, monkeypatch):
         assert get_setting(s, espaco.CHAVE_ULTIMA_PODA)
 
 
-# --- devolucao de paginas ao sistema ----------------------------------------
-
-
 def test_auto_vacuum_incremental_esta_ligado_no_banco_novo(sf, cfg):
-    """A ordem dos PRAGMAs importa: `auto_vacuum` DEPOIS de `journal_mode=WAL`
-    e silenciosamente ignorado, e o banco cresce para sempre."""
+    """`auto_vacuum` set after `journal_mode=WAL` is silently ignored."""
     with sf() as s:
         assert s.execute(text("pragma auto_vacuum")).scalar() == 2
 
 
 def test_revisao_010_liga_o_auto_vacuum_em_banco_que_ja_existe(tmp_path):
-    """O pragma de `make_engine` so pega em banco novo: o cabecalho de um banco
-    que ja tem pagina nao muda sem `VACUUM`. Quem conserta o banco da VPS e a
-    revisao 010, e este teste simula exatamente aquele banco."""
+    """An existing database only gets auto_vacuum through revision 010's VACUUM."""
     from alembic import command
     from sqlalchemy import create_engine
 
@@ -819,12 +764,8 @@ def test_revisao_010_liga_o_auto_vacuum_em_banco_que_ja_existe(tmp_path):
     from app.migrate import _cfg, run_migrations
 
     db = str(tmp_path / "legado.db")
-    # engine CRU, sem os pragmas do projeto: e assim que nasce o banco que ja
-    # esta em producao, com o schema da 009 e sem auto_vacuum nenhum. Roda a
-    # cadeia de revisoes DE VERDADE ate "009" (e nao `init_db` + `stamp`,
-    # que cria o schema de HOJE): a partir da 011 (T1.20) o schema de hoje tem
-    # tabelas que a 009 ainda nao tinha, e `stamp` sem migrar de verdade
-    # deixaria o `run_migrations` abaixo tentando recriá-las.
+    # Raw engine without the project pragmas, migrated for real up to 009:
+    # `init_db` plus `stamp` would create tables that later revisions add.
     bruto = create_engine(f"sqlite:///{db}")
     command.upgrade(_cfg(bruto), "009")
     bruto.dispose()
@@ -841,13 +782,7 @@ def test_revisao_010_liga_o_auto_vacuum_em_banco_que_ja_existe(tmp_path):
 
 
 def test_purga_devolve_paginas_ao_sistema(sf, cfg, monkeypatch):
-    """A pagina apagada tem que sair do ARQUIVO, nao so da tabela.
-
-    `freelist_count` e a medida que importa: o `DELETE` sozinho manda a pagina
-    para a lista livre e o arquivo continua do mesmo tamanho. Se a lista livre
-    sobreviver a purga, o disco nunca volta e o teto continua vendo o banco
-    cheio depois de uma limpeza que "funcionou".
-    """
+    """Purged pages must leave the file, not just move to the free list."""
     monkeypatch.setattr(retencao, "LOTE_RETENCAO", 50)
     with sf() as s:
         busca = make_search(s)
@@ -869,9 +804,8 @@ def test_purga_devolve_paginas_ao_sistema(sf, cfg, monkeypatch):
 
         paginas_depois = s.execute(text("pragma page_count")).scalar()
         livres = s.execute(text("pragma freelist_count")).scalar()
-        # nada preso na lista livre: tudo que saiu voltou para o sistema
         assert livres == 0
-        # e o banco encolheu de verdade, nao por uma pagina de cortesia
+        # it really shrank
         assert paginas_depois < paginas_antes * 0.2
 
 

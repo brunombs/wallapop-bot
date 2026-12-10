@@ -47,12 +47,7 @@ def test_full_sweep_due():
 
 
 def test_completa_que_atravessou_a_meia_noite_nao_dispara_de_novo(sf, cfg):
-    """A agenda olha o FIM da varredura; a cobertura do gone, o inicio.
-
-    Uma completa retomada comeca ontem e termina hoje. Carimbar a agenda com o
-    inicio faria `full_sweep_due` dizer "ontem, esta vencida" e uma segunda
-    volta completa sairia no mesmo dia, no pior momento possivel.
-    """
+    """The schedule uses the sweep's end, while `gone` coverage uses its start."""
     madrid_8h = datetime(2026, 7, 20, 8, 0, tzinfo=MADRID)
     atravessou = _search(
         last_full_sweep_at=datetime(2026, 7, 19, 23, 40),
@@ -206,7 +201,7 @@ def test_loop_roda_baseline_e_incremental(sf, cfg):
 
 
 def test_fila_de_ia_roda_antes_da_coleta(sf, cfg, monkeypatch):
-    """Uma varredura lenta nao pode segurar o backlog que ja estava pronto."""
+    """A slow sweep must not hold the LLM backlog."""
     import app.worker as worker_mod
 
     eventos = []
@@ -231,7 +226,7 @@ def test_fila_de_ia_roda_antes_da_coleta(sf, cfg, monkeypatch):
 
 @pytest.mark.parametrize("api_params_invalido", ["{", "[]"])
 def test_api_params_invalido_isola_so_a_busca_defeituosa(sf, cfg, api_params_invalido):
-    """JSON quebrado ou JSON que nao e objeto nao pode abortar outra busca."""
+    """Broken `api_params` JSON must not abort other searches."""
     with sf() as s:
         make_search(
             s,
@@ -273,12 +268,12 @@ def test_bloqueio_pausa_a_busca_e_alerta_com_todas_paradas(sf, cfg):
         busca = s.query(Search).one()
         assert busca.block_level == 1
         assert busca.blocked_until > utcnow()
-        # alerta de bloqueio no grupo de erros: a unica busca ativa esta parada
+        # the only active search is blocked, so ops is alerted
         assert s.query(Notification).filter_by(reason="ops").count() == 1
-    worker.loop_once()  # busca em cooldown: nem tenta, entao nao corta de novo
+    worker.loop_once()  # the search is cooling down, so it cuts no further
     with sf() as s:
         assert s.query(Search).one().block_level == 1
-    # o prazo vence e o wallapop volta: mensagem de normalizacao
+    # the cooldown expires and Wallapop answers again: recovery message
     with sf() as s:
         s.query(Search).one().blocked_until = utcnow() - timedelta(seconds=1)
         s.commit()
@@ -294,7 +289,7 @@ def test_bloqueio_pausa_a_busca_e_alerta_com_todas_paradas(sf, cfg):
 
 
 class _BloqueiaUma(FakeWallapopClient):
-    """Bloqueia so a busca cujas palavras-chave sao o alvo."""
+    """Blocks only the search with the target keywords."""
 
     def __init__(self, alvo, **kw):
         super().__init__(**kw)
@@ -307,18 +302,12 @@ class _BloqueiaUma(FakeWallapopClient):
 
 
 def test_ciclo_acorda_a_espera_por_comparaveis(sf, cfg):
-    """O repontuador so existe se o ciclo o chamar (T1.22, achado F7).
-
-    Ate aqui `rescore` nao tinha chamador nenhum e `score_analysis` so rodava
-    na extracao e na queda de preco: a analise que nasceu sem comparaveis ficava
-    sem nota para sempre, mesmo depois de a variante encher de anuncios.
-    """
+    """Analyses born without comparables get scored once the variant fills up."""
     from tests.factories import make_comparaveis
     from tests.test_analyze import PAYLOAD_IPHONE
 
     with sf() as s:
-        # Varreduras em dia: a completa do fake (vazia) marcaria o alvo `gone`,
-        # e anuncio que sumiu nao avisa.
+        # sweeps are up to date, or an empty full sweep would mark the target `gone`
         search = make_search(
             s,
             profile_key="iphone",
@@ -356,7 +345,7 @@ def test_ciclo_acorda_a_espera_por_comparaveis(sf, cfg):
 
 
 def test_feedback_humano_nao_altera_score_nem_decisao_do_worker(sf, cfg):
-    """O feedback e diagnostico: o worker deve ignorar ate um veredito ruim."""
+    """Human feedback is diagnostic and never changes score or decision."""
     from tests.factories import make_comparaveis
     from tests.test_analyze import PAYLOAD_IPHONE
 
@@ -424,7 +413,7 @@ def test_bloqueio_de_uma_busca_nao_para_as_demais(sf, cfg):
         assert s.get(Search, id_azarada).block_level == 1
         assert s.get(Search, id_outra).block_level in (0, None)
         assert s.get(Search, id_outra).last_incremental_at is not None
-        # O primeiro 403/429 acorda o dono, mesmo que as demais buscas sigam.
+        # the first 403/429 alerts, even if other searches carry on
         assert s.query(Notification).filter_by(reason="ops").count() == 1
 
 
@@ -442,8 +431,7 @@ def test_bloqueio_imediato_avisa_uma_vez_ate_o_freio_voltar_a_cem(sf, cfg):
         s.get(Search, id_azarada).blocked_until = utcnow() - timedelta(seconds=1)
         s.commit()
 
-    # Outro 429 no mesmo episodio corta o freio, mas nao repete Telegram. Um
-    # novo Worker prova que a deduplicacao nao depende so da memoria do processo.
+    # A new Worker proves the dedup does not depend on process memory.
     worker = _worker(sf, cfg, client=client)[0]
     worker.loop_once()
     with sf() as s:
@@ -468,8 +456,7 @@ def test_alerta_imediato_nao_repete_enquanto_todas_seguem_bloqueadas(sf, cfg):
     worker.loop_once()
     with sf() as s:
         assert s.query(Notification).filter_by(reason="ops").count() == 1
-    # Simula reinicio do container durante o mesmo episodio. O fator do
-    # autofreio fica salvo no banco e deve continuar sendo a deduplicacao.
+    # Simulates a restart mid-episode: the stored throttle factor still dedups.
     worker, fake_time = _worker(sf, cfg, client=client, block_alert_minutes=30)
     fake_time[0] += 30 * 60
     worker.loop_once()
@@ -477,7 +464,7 @@ def test_alerta_imediato_nao_repete_enquanto_todas_seguem_bloqueadas(sf, cfg):
         assert s.query(Notification).filter_by(reason="ops").count() == 1
     fake_time[0] += 30 * 60
     worker.loop_once()
-    with sf() as s:  # uma vez por episodio
+    with sf() as s:  # once per episode
         assert s.query(Notification).filter_by(reason="ops").count() == 1
 
 
@@ -492,8 +479,7 @@ def test_bloqueio_corta_o_autofreio_uma_vez_por_ciclo(sf, cfg):
     worker, _t = _worker(sf, cfg, client=client)
     worker.loop_once()
     with sf() as s:
-        # duas buscas bloqueadas no mesmo ciclo, um corte so: o sinal e o
-        # Wallapop reclamando, e ele reclamou uma vez
+        # two searches blocked in one cycle count as a single throttle cut
         assert limites.fator_do_freio(s) == 70
 
 
@@ -511,7 +497,7 @@ def test_teto_de_paginas_esgotado_pula_as_varreduras(sf, cfg):
 
 
 def test_aviso_de_cota_sem_canal_nao_grava_carimbo(sf, cfg, caplog):
-    """Sem destino de ops, a faixa continua elegivel para a proxima tentativa."""
+    """With no ops destination, the warning stays eligible for the next try."""
     with sf() as s:
         limites_mod.registrar_consumo(s, vendedores=960)
         s.commit()
@@ -526,8 +512,7 @@ def test_aviso_de_cota_sem_canal_nao_grava_carimbo(sf, cfg, caplog):
 
 
 def test_aviso_de_cota_sem_canal_loga_uma_vez_so(sf, cfg, caplog):
-    """Sem canal, o aviso ia para o log a CADA ciclo de 5 s (49 linhas em 2 h
-    na VPS, 22/11/2026), afogando o resto do log."""
+    """With no channel the warning is logged once, not every cycle."""
     with sf() as s:
         limites_mod.registrar_consumo(s, vendedores=960)
         s.commit()
@@ -578,12 +563,7 @@ def test_feed_mudo_avisa_uma_vez_por_episodio(sf, cfg, monkeypatch):
 
 
 def test_busca_com_config_invalida_nao_desarma_o_detector_de_feed_mudo(sf, cfg, monkeypatch):
-    """Uma busca com `api_params` quebrado (isolada pelo COL-004) nao pode, de
-    quebra, silenciar o detector de feed mudo das buscas VALIDAS: ela nunca
-    passa por `_registra_incremental`, entao ficaria presa em zero para
-    sempre e `len(mudas) == len(vivas)` nunca se realizaria enquanto ela
-    existisse.
-    """
+    """A search with broken `api_params` must not disarm the silent-feed detector."""
     agora = datetime(2099, 1, 1)
     monkeypatch.setattr("app.worker.utcnow", lambda: agora)
     with sf() as s:
@@ -622,7 +602,7 @@ def test_uma_busca_com_itens_desarma_o_detector_de_feed_mudo(sf, cfg):
 
 
 def test_incremental_due_ganha_ruido_por_busca_e_ciclo(sf, cfg):
-    """O jitter tira as buscas do alinhamento sem mudar o intervalo medio."""
+    """Jitter spreads searches out without changing the average interval."""
     from app import limites
 
     agora = datetime(2026, 8, 7, 12, 30)
@@ -632,10 +612,9 @@ def test_incremental_due_ganha_ruido_por_busca_e_ciclo(sf, cfg):
             id=search_id, interval_minutes=10, last_incremental_at=agora - timedelta(minutes=10)
         )
         ruido = limites.ruido_do_intervalo(search_id, agora)
-        # a due-ness segue exatamente o ruido daquela busca naquele ciclo
         assert incremental_due(busca, agora) is (ruido <= 0)
         vencidas += int(incremental_due(busca, agora))
-    assert 0 < vencidas < 59  # nem todas juntas, nem nenhuma
+    assert 0 < vencidas < 59  # neither all at once nor none
 
 
 def test_backlog_alerta_uma_vez_por_dia(sf, cfg):
@@ -658,8 +637,7 @@ def test_backlog_alerta_uma_vez_por_dia(sf, cfg):
 
 
 def test_backlog_de_ia_avisa_como_rotina(sf, cfg, monkeypatch):
-    """Cota esgotada e o dia a dia do free tier, e a propria mensagem diz
-    "nada se perde, processo quando renovar": e relatorio, nao alarme."""
+    """An exhausted quota is routine, not an alarm."""
     import app.worker as worker_mod
 
     avisos = []
@@ -709,17 +687,17 @@ def test_pool_de_ia_reconstruido_so_quando_a_assinatura_muda(sf, cfg):
     )
     inicial = worker.pool
     worker.loop_once()
-    assert worker.pool is inicial and construidos == []  # banco vazio: nada muda
+    assert worker.pool is inicial and construidos == []  # empty database: no change
     with sf() as s:
         set_settings(s, {"gemini_api_key": "nova"})
     worker.loop_once()
-    # a propriedade publica e o que rota e poller leem: precisa ver o pool novo
+    # routes and the poller read the public property
     assert worker.pool is not inicial
     assert worker.pool is worker._pool
     assert construidos[-1].gemini_api_key == "nova"
     novo = worker.pool
     worker.loop_once()
-    assert worker.pool is novo  # assinatura estavel: nao reconstroi de novo
+    assert worker.pool is novo  # same signature: not rebuilt
 
 
 def test_config_efetiva_do_banco_vale_no_ciclo(sf, cfg):
@@ -752,13 +730,13 @@ def test_watchdog_encerra_processo_quando_travado(sf, cfg):
     exits = []
     dog = Watchdog(worker, exit_fn=lambda: exits.append(1))
     dog.check()
-    assert exits == []  # nunca rodou: nao mata
+    assert exits == []  # never ran: do not kill
     worker.last_loop_at = utcnow() - timedelta(seconds=601)
     dog.check()
     assert exits == [1]
     worker.last_loop_at = utcnow()
     dog.check()
-    assert exits == [1]  # saudavel: nao mata de novo
+    assert exits == [1]  # healthy: no second kill
 
 
 def test_watchdog_nao_mata_ao_voltar_de_sleep(sf, cfg, monkeypatch):
@@ -772,7 +750,7 @@ def test_watchdog_nao_mata_ao_voltar_de_sleep(sf, cfg, monkeypatch):
     dog = worker_mod.Watchdog(worker, exit_fn=lambda: exits.append(1), check_every_s=60.0)
 
     dog.check()
-    relogio[0] += timedelta(seconds=601)  # processo inteiro ficou suspenso
+    relogio[0] += timedelta(seconds=601)  # the whole process was suspended
     dog.check()
 
     assert exits == []
@@ -826,10 +804,10 @@ def test_watchdog_cobre_travamento_antes_do_primeiro_loop(sf, cfg):
     exits = []
     dog = Watchdog(worker, exit_fn=lambda: exits.append(1))
     dog.check()
-    assert exits == []  # recem-criado: dentro da carencia
+    assert exits == []  # just created: within the grace period
     dog._started_at = utcnow() - timedelta(seconds=601)
     dog.check()
-    assert exits == [1]  # nunca completou 1 loop e passou da carencia: mata
+    assert exits == [1]  # no loop completed past the grace period: kill
 
 
 def test_erro_generico_do_wallapop_nao_derruba_o_loop(sf, cfg):
@@ -840,10 +818,10 @@ def test_erro_generico_do_wallapop_nao_derruba_o_loop(sf, cfg):
             raise WallapopError("HTTP 500")
 
     with sf() as s:
-        make_search(s)  # baseline_done=True e last_incremental_at=None: due
+        make_search(s)  # due: baseline done, never swept
         s.commit()
     worker, _t = _worker(sf, cfg, client=_ErroClient())
-    worker.loop_once()  # nao pode propagar
+    worker.loop_once()  # must not propagate
     assert worker.last_loop_at is not None
 
 
@@ -863,15 +841,12 @@ def test_heartbeat_durante_varreduras(sf, cfg):
 
     worker._heartbeat = _spy
     worker.loop_once()
-    # inicio + 1 por busca no minimo (2 buscas) + apos IA: >= 4 no shape atual,
-    # >= 3 mantem o teste robusto a pequenos ajustes de onde o heartbeat bate.
+    # at least start, one per search and one after the LLM step
     assert len(calls) >= 3
 
 
 def test_watchdog_nao_mata_busca_que_progride_entre_detalhes(sf, cfg, monkeypatch):
-    """Dois detalhes lentos somam mais de 600 s, mas cada um progride antes
-    do limiar e precisa renovar o heartbeat para o watchdog nao matar o ciclo.
-    """
+    """Each slow detail must beat the heartbeat, though two exceed 600 s together."""
     import app.worker as worker_mod
 
     relogio = [utcnow()]
@@ -907,9 +882,7 @@ def test_watchdog_nao_mata_busca_que_progride_entre_detalhes(sf, cfg, monkeypatc
 
 
 def test_watchdog_nao_mata_fila_ia_que_progride_entre_anuncios(sf, cfg, monkeypatch):
-    """Dois anuncios lentos somam mais de 600 s, mas cada um progride antes
-    do limiar e precisa renovar o heartbeat dentro de `process_pending`.
-    """
+    """`process_pending` must beat the heartbeat between slow listings."""
     import app.ai.extract as extract_mod
     import app.worker as worker_mod
 
@@ -968,7 +941,7 @@ def test_watchdog_nao_mata_fila_ia_que_progride_entre_anuncios(sf, cfg, monkeypa
 
 
 def test_busca_que_nem_varreu_nao_ganha_o_nivel_zero_de_graca(sf, cfg):
-    """Perdao so por varredura limpa, nunca por ciclo em que ela nao venceu."""
+    """Forgiveness needs a clean sweep, not a cycle where none was due."""
     with sf() as s:
         busca = make_search(
             s, interval_minutes=600, last_incremental_at=utcnow(), full_sweep_done_at=utcnow()
@@ -1000,7 +973,7 @@ def test_uso_de_detalhes_avisa_em_oitenta_e_cem_sem_repetir(sf, cfg):
 
     worker.loop_once()
     worker = _worker(sf, cfg)[0]
-    worker.loop_once()  # o carimbo sobrevive ao restart
+    worker.loop_once()  # the stamp survives a restart
     with sf() as s:
         textos = [n.text for n in s.query(Notification).filter_by(reason="ops")]
         assert len(textos) == 2
@@ -1194,11 +1167,9 @@ def _zera_o_gasto(sf):
 
 
 def test_teto_esgotado_avisa_uma_vez_e_rearma_quando_a_janela_abre(sf, cfg):
-    """Teto no fim para TUDO, inclusive as incrementais: o dono precisa saber.
+    """An exhausted hourly budget warns once and rearms when the window opens.
 
-    Sem o aviso, o bot fica em silencio com o heartbeat batendo, o watchdog
-    satisfeito e o detector de feed mudo cego (ele so conta incremental que
-    rodou): a tela inteira diz que esta tudo bem enquanto nenhum alerta sai.
+    Otherwise the bot goes quiet while every health check looks fine.
     """
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
@@ -1212,10 +1183,10 @@ def test_teto_esgotado_avisa_uma_vez_e_rearma_quando_a_janela_abre(sf, cfg):
     assert client.search_calls == []
     with sf() as s:
         ops = s.query(Notification).filter_by(reason="ops").all()
-        assert len(ops) == 1  # uma vez por episodio, nao um por ciclo de 5 s
+        assert len(ops) == 1  # once per episode, not every cycle
         assert "teto" in ops[0].text.lower()
     _zera_o_gasto(sf)
-    worker.loop_once()  # janela abriu: volta a varrer e rearma o aviso
+    worker.loop_once()  # window open: sweeps again and rearms the warning
     assert client.search_calls != []
     with sf() as s:
         limites_mod.registrar_consumo(s, paginas=100000)
@@ -1226,7 +1197,7 @@ def test_teto_esgotado_avisa_uma_vez_e_rearma_quando_a_janela_abre(sf, cfg):
 
 
 def test_teto_esgotado_nao_retem_o_aviso_de_normalizacao(sf, cfg):
-    """O return precoce nao pode engolir o "voltou a responder" pendente."""
+    """The early return must not swallow a pending recovery message."""
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
         make_search(s)
@@ -1246,12 +1217,7 @@ def test_teto_esgotado_nao_retem_o_aviso_de_normalizacao(sf, cfg):
 
 
 def test_completa_cede_a_vez_quando_o_teto_esta_no_fim(sf, cfg, monkeypatch):
-    """As incrementais sao o alerta; a completa e manutencao e espera.
-
-    Sem a reserva, uma completa truncada (que agora retenta a cada ciclo)
-    drenaria o teto horario nos primeiros minutos e as incrementais ficariam
-    sem nada pelo resto da hora.
-    """
+    """Incrementals produce alerts, so the full sweep yields the budget to them."""
     agora = datetime(2026, 12, 9, 8, 0, 30)
     monkeypatch.setattr("app.worker.utcnow", lambda: agora)
     with sf() as s:
@@ -1271,8 +1237,7 @@ def test_completa_cede_a_vez_quando_o_teto_esta_no_fim(sf, cfg, monkeypatch):
 
 
 def test_completa_nao_come_a_reserva_da_hora(sf, cfg, monkeypatch):
-    """A completa nao pode descer o balde alem do que as incrementais ainda
-    vao pedir ate a hora virar (antes sobravam 6 paginas e a hora ficava muda)."""
+    """The full sweep must leave what incrementals still need this hour."""
     agora = datetime(2026, 12, 9, 8, 0, 30)
     monkeypatch.setattr("app.worker.utcnow", lambda: agora)
     with sf() as s:
@@ -1283,7 +1248,6 @@ def test_completa_nao_come_a_reserva_da_hora(sf, cfg, monkeypatch):
         s.commit()
     client = FakeWallapopClient(pages=[[item(f"p{i}")] for i in range(300)])
     worker, _t = _worker(sf, cfg, client=client)
-    # a completa so e devida porque full_sweep_hour=0 e nunca rodou
     for _ in range(60):
         worker.loop_once(ia=False)
     with sf() as s:
@@ -1291,7 +1255,7 @@ def test_completa_nao_come_a_reserva_da_hora(sf, cfg, monkeypatch):
 
 
 def test_baselines_dividem_as_paginas_disponiveis(sf, cfg):
-    """Uma baseline funda nao pode gastar as paginas da busca seguinte."""
+    """A deep baseline must not use up the next search's pages."""
     with sf() as s:
         make_search(s, name="larga", baseline_done=False, api_params='{"keywords": "larga"}')
         make_search(s, name="estreita", baseline_done=False, api_params='{"keywords": "estreita"}')
@@ -1308,7 +1272,7 @@ def test_baselines_dividem_as_paginas_disponiveis(sf, cfg):
 
 
 def test_primeira_busca_gira_entre_ciclos_com_uma_pagina_livre(sf, cfg):
-    """Saldo minimo nao pode favorecer para sempre o menor id."""
+    """A minimal budget must not always favor the lowest id."""
     with sf() as s:
         for nome in ("a", "b", "c"):
             make_search(s, name=nome, baseline_done=False, api_params=f'{{"keywords": "{nome}"}}')
@@ -1319,7 +1283,7 @@ def test_primeira_busca_gira_entre_ciclos_com_uma_pagina_livre(sf, cfg):
     worker, _t = _worker(sf, cfg, client=client, max_pages=100)
 
     worker._run_sweeps()
-    _zera_o_gasto(sf)  # representa a abertura da proxima janela horaria
+    _zera_o_gasto(sf)
     with sf() as s:
         teto = limites_mod.teto(s, limites_mod.CHAVE_PAGINAS_HORA)
         limites_mod.registrar_consumo(s, paginas=teto - 1)
@@ -1331,7 +1295,7 @@ def test_primeira_busca_gira_entre_ciclos_com_uma_pagina_livre(sf, cfg):
 
 
 def test_buscas_identicas_compartilham_a_pagina_no_mesmo_ciclo(sf, cfg):
-    """Dois consumidores da mesma coleta nao duplicam a chamada externa."""
+    """Identical searches share one request in the same cycle."""
     mesmos_params = '{"keywords": "macbook m1"}'
     with sf() as s:
         primeiro = make_search(
@@ -1353,9 +1317,7 @@ def test_buscas_identicas_compartilham_a_pagina_no_mesmo_ciclo(sf, cfg):
 
 
 def test_gasto_e_debitado_pagina_a_pagina(sf, cfg):
-    """Debito no fim do ciclo some no os._exit(1) do watchdog, e um kill loop
-    faria o bot regastar o teto inteiro a cada restart, que e o oposto do que
-    o anti-ban quer."""
+    """Spend is charged per page, so a watchdog kill cannot reset the budget."""
 
     class _EspiaSobra(FakeWallapopClient):
         def __init__(self, sf_, **kw):
@@ -1376,13 +1338,12 @@ def test_gasto_e_debitado_pagina_a_pagina(sf, cfg):
     worker, _t = _worker(sf, cfg, client=client)
     for _ in range(3):
         worker.loop_once()
-    # Um turno por ciclo, sempre debitado ANTES de a chamada sair.
+    # one turn per cycle, charged before the call goes out
     assert client.sobras == [teto - 1, teto - 2, teto - 3]
 
 
 def test_watchdog_nao_mata_repontuacao_que_progride_entre_analises(sf, cfg, monkeypatch):
-    """Regressao do ciclo de reinicios de 11/2026: a repontuacao rodava sem
-    heartbeat, e duas analises lentas somadas passavam dos 600 s."""
+    """Rescoring must beat the heartbeat between slow analyses."""
     import json
 
     import app.ai.analyze as analyze_mod
@@ -1438,8 +1399,7 @@ def test_watchdog_nao_mata_repontuacao_que_progride_entre_analises(sf, cfg, monk
 
 
 def test_watchdog_grava_a_pilha_das_threads_antes_de_encerrar(sf, cfg, capfd):
-    """Sem a pilha, o log so dizia "travado" e nunca ONDE: descobrir que era a
-    repontuacao exigiu reproduzir o travamento fora da VPS."""
+    """The watchdog dumps thread stacks so the log shows where it hung."""
     from app.worker import Watchdog
 
     worker, _t = _worker(sf, cfg)
@@ -1482,7 +1442,7 @@ def test_ciclo_rapido_nao_gera_log_de_etapa(sf, cfg, caplog, monkeypatch):
 
 
 def _gate_no_relogio(fake_time):
-    """Fila de 3 s fixos que dorme no MESMO relogio falso do worker."""
+    """Fixed 3 s queue that sleeps on the worker's fake clock."""
 
     def _dorme(segundos):
         fake_time[0] += segundos
@@ -1493,9 +1453,7 @@ def _gate_no_relogio(fake_time):
 
 
 def test_pausas_da_fila_nao_contam_como_etapa_lenta(sf, cfg, caplog, monkeypatch):
-    """Regressao 24/11/2026: as varreduras levavam 30-50 s quase so de pausa
-    anti-ban (2-4 s entre requisicoes) e enchiam o log de "etapa lenta". Aqui:
-    15 requisicoes, 42 s de pausa e 7,5 s de trabalho de verdade."""
+    """Anti-ban pauses do not count toward "slow step"."""
     worker, fake_time = _worker(sf, cfg, gate_de=_gate_no_relogio)
 
     def _varredura_com_pausas():
@@ -1512,8 +1470,7 @@ def test_pausas_da_fila_nao_contam_como_etapa_lenta(sf, cfg, caplog, monkeypatch
 
 
 def test_trabalho_lento_entre_pausas_ainda_aparece_no_log(sf, cfg, caplog, monkeypatch):
-    """Descontar a fila nao pode esconder a etapa lenta de verdade: 35 s de
-    trabalho travado somados a 7,5 s de pausa, e o log diz quanto foi pausa."""
+    """Real slow work still gets logged, with the pause time shown."""
     worker, fake_time = _worker(sf, cfg, gate_de=_gate_no_relogio)
 
     def _varredura_lenta():
@@ -1535,10 +1492,7 @@ def test_trabalho_lento_entre_pausas_ainda_aparece_no_log(sf, cfg, caplog, monke
 
 
 def test_completa_nao_encosta_na_reserva_de_detalhes(sf, cfg):
-    """O re-detalhe semanal da completa usava o mesmo teto diario que o
-    anuncio novo e sem reserva: em 22/11/2026 o teto de 2.000 acabou as 19h
-    UTC e o anuncio novo da noite ficou sem detalhe. As paginas ja tinham
-    reserva; os detalhes passam a ter tambem."""
+    """Detail refetches keep a daily reserve for new listings."""
     from types import SimpleNamespace
 
     worker, _t = _worker(sf, cfg)

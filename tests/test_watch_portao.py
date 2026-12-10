@@ -1,9 +1,6 @@
-"""O portao diante de anuncios REAIS de Apple Watch (acervo de producao, 12/2026).
+"""The gate against real Apple Watch listing phrases.
 
-As travas do Watch sao as gerais (tela, bloqueio, lixo). Estes casos fixam o
-que elas fazem com o jeito de escrever de quem vende relogio, e o que o dono
-decidiu deixar passar (06/12/2026): bateria e falta de carregador nao calam,
-arranhao nao cala, relogio sem correa nao cala.
+Battery wear, a missing charger, scratches and a missing strap do not block.
 """
 
 import pytest
@@ -19,7 +16,7 @@ from app.models import Analysis, Listing, Search
 
 
 def _cenario(descricao, titulo="Apple Watch Series 10 42mm"):
-    # A busca 12 de producao: teto 150, margem 15%, so Series 10.
+    # ceiling 150, margin 15%, Series 10 only
     search = Search(
         name="Apple Watch Series 10",
         url="u",
@@ -74,16 +71,15 @@ def test_cala(titulo, descricao, motivo):
 @pytest.mark.parametrize(
     "descricao",
     [
-        # Bateria e carregador: decisao do dono, saem no aviso e nao calam.
         "Salud de batería al 85%. Dura todo el día sin problemas.",
         "Se vende únicamente el reloj, sin correa ni cargador.",
-        # Arranhao, mesmo "algo profundo", passa: e o que o dono quer ver.
+        # even a deep scratch passes
         "Lo único que tiene de pega es que cuenta con un arañazo algo profundo "
         "(ver foto 3) pero que te tienes que fijar bastante para verlo.",
         "Presenta ciertas marcas en la pantalla típicas de uso. Ninguna ralla "
         "profunda, todas son superficiales.",
         "⚠️ ESTÁ UN POCO RAYADO, COMO SE PUEDE APRECIAR EN LAS FOTOGRAFÍAS.",
-        # Conta e acessorio: frases de quem vende limpo.
+        # account and accessory phrases from clean listings
         "Restablecido de fábrica y desvinculado de mi cuenta de icloud.",
         "2 correas: la correa original de apple + una correa de imitación de regalo.",
         "Como nuevo, solo caja abierta, cero marcas de uso.",

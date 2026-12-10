@@ -60,7 +60,7 @@ def _pool(cfg, sf, responses, **cfg_over):
 
 
 def _um_modelo(cfg, sf, responses, *, clock=None, wall_clock=None):
-    """Pool com um modelo so ("g"), para os testes de recuo."""
+    """Pool with a single model, for the backoff tests."""
     kw = {"http": _FakeHttp(responses), "sleep": lambda _s: None}
     if clock is not None:
         kw["clock"] = clock
@@ -117,7 +117,7 @@ def test_429_perday_queima_o_dia_e_cai_para_o_proximo(cfg, sf):
     _data, model = pool.complete_json(pool.chain_analyze, "s", "u")
     assert model == "m2"
     with sf() as s:
-        assert s.get(ProviderState, "m1").used == 2  # rpd inteiro queimado
+        assert s.get(ProviderState, "m1").used == 2  # the whole rpd is burned
 
 
 def test_exclude_e_exaustao_total(cfg, sf):
@@ -203,9 +203,7 @@ def test_json_com_cerca_de_codigo_e_aceito(cfg, sf):
 
 
 def test_gemma_nao_usa_system_instruction_mas_recebe_modo_json(cfg, sf):
-    """Como na OLX, onde o Gemma roda de reserva: o sistema vai no texto, e o
-    modo JSON com schema vale para ele tambem. Sem o modo JSON, 72% das
-    respostas do Gemma vinham fora do formato (1.384 tentativas, 380 acertos)."""
+    """Gemma gets the system prompt inline, plus JSON mode with a schema."""
     pool = _pool(cfg, sf, [_gem('{"ok": 1}')], gemini_analyze_models="gemma-4-31b-it:10:0")
     pool.complete_json(pool.chain_analyze, "SISTEMA", "usuario", response_schema={"type": "object"})
     body = pool._http.calls[0]["json"]
@@ -216,9 +214,7 @@ def test_gemma_nao_usa_system_instruction_mas_recebe_modo_json(cfg, sf):
 
 
 def test_parte_de_raciocinio_e_pulada(cfg, sf):
-    """Modelo que "pensa" devolve o raciocinio na parte 0 e o JSON depois; ler
-    so `parts[0]` dava "sem JSON no texto" (o mesmo defeito que a OLX ja tinha
-    corrigido)."""
+    """Thinking models put reasoning in part 0 and the JSON after it."""
     resposta = _R(
         200,
         {
@@ -262,9 +258,7 @@ def test_parse_chain_le_o_nivel_de_raciocinio():
 
 
 def test_nivel_de_raciocinio_vai_como_thinking_level(cfg, sf):
-    """O Google pediu `thinking_level` no lugar de `thinking_budget` (10/2026).
-    Extrair atributos e tarefa simples: `minimal` gasta menos token e responde
-    mais rapido. Sem nivel na cadeia, vale o padrao do modelo."""
+    """Gemini takes `thinking_level`, not `thinking_budget`."""
     pool = _pool(
         cfg,
         sf,
@@ -359,9 +353,7 @@ def test_log_de_recuo_identifica_cadeia_modelo_tempo_e_origem(
 
 def test_erro_de_rede_rotaciona_para_o_proximo(cfg, sf):
     class _FakeHttpComErro(_FakeHttp):
-        """Mesma interface do _FakeHttp, mas uma resposta pode ser uma
-        Exception: nesse caso post() a levanta em vez de retorna-la (simula
-        ConnectError/ReadTimeout do httpx, que antes escapavam sem rotacao)."""
+        """Like _FakeHttp, but a response may be an Exception that post() raises."""
 
         def post(self, url, json=None, headers=None, timeout=None):
             self.calls.append({"url": url, "json": json, "headers": headers or {}})
@@ -385,8 +377,7 @@ def test_erro_de_rede_rotaciona_para_o_proximo(cfg, sf):
 
 
 def test_exaustao_carrega_a_causa_de_cada_modelo(cfg, sf):
-    # chave invalida devolve 401 em toda a cadeia: quem pergunta precisa saber
-    # que foi o provedor recusando, e nao a cota do dia acabando
+    # A 401 on the whole chain must read as a provider refusal, not as quota.
     pool = _pool(cfg, sf, [_R(401, text="API key not valid"), _R(401, text="API key not valid")])
     with pytest.raises(AllProvidersExhausted) as exc:
         pool.complete_json(pool.chain_analyze, "s", "u")
@@ -426,9 +417,8 @@ def test_pool_nao_cria_http_client_sem_uso(cfg, sf):
 
 
 def test_dia_da_cota_usa_o_fuso_do_provedor_nao_o_de_madri():
-    # 08:30 de 6/ago em Madri = 23:30 de 5/ago no Pacifico: a cota do Gemini
-    # (que reseta a meia-noite de Los Angeles) ainda esta no dia anterior,
-    # e nao no de Madri.
+    # 08:30 in Madrid is still the previous day in Pacific time, where the
+    # Gemini quota resets.
     agora_madrid = datetime(2026, 8, 6, 8, 30, tzinfo=ZoneInfo("Europe/Madrid"))
     assert dia_da_cota("gemini", agora_madrid) == "2026-08-05"
 
@@ -442,14 +432,13 @@ def test_gemini_manda_o_schema_como_trava_da_resposta(cfg, sf):
     gen = pool._http.calls[0]["json"]["generationConfig"]
     assert gen["responseMimeType"] == "application/json"
     assert gen["responseSchema"] == _LOTE
-    # o Google pediu (10/2026): sem temperature/top_p/top_k, que nao tem
-    # efeito desde o 3.6 Flash e vao dar erro nos proximos modelos
+    # Gemini ignores temperature/top_p/top_k and will start rejecting them.
     assert "temperature" not in gen
     assert data == [{"id": "a"}]
 
 
 def test_lista_nua_e_lida_como_lista_e_nao_como_o_primeiro_objeto(cfg, sf):
-    """Procurar `{` antes de `[` faria o lote inteiro virar um anuncio so."""
+    """Looking for `{` before `[` would turn the batch into a single listing."""
     pool = _pool(cfg, sf, [_gem('[{"id": "a"}, {"id": "b"}]')])
     data, _ = pool.complete_json(pool.chain_analyze, "s", "u", response_schema=_LOTE)
     assert data == [{"id": "a"}, {"id": "b"}]
@@ -465,7 +454,7 @@ def test_gemma_recebe_o_schema_do_lote_e_dispensa_o_embrulho(cfg, sf):
 
 
 def test_objeto_sem_lista_reconhecivel_nao_vira_lote_vazio(cfg, sf):
-    """`[]` aqui faria o lote inteiro contar como omitido e queimar tentativa."""
+    """An empty list would count the whole batch as omitted and burn attempts."""
     pool = _pool(
         cfg,
         sf,
@@ -504,9 +493,7 @@ def test_item_incompleto_para_o_schema_tenta_o_proximo_modelo(cfg, sf):
 
 
 def test_varios_blocos_json_seguidos_viram_o_lote(cfg, sf):
-    """O Gemma devolvia um objeto por linha, e `json.loads` do texto inteiro
-    parava em "Extra data: line 2" (36 falhas na primeira meia hora com o
-    modo JSON ligado, 23/11/2026)."""
+    """Gemma may return one JSON object per line."""
     pool = _pool(
         cfg, sf, [_gem('{"id": "a"}\n{"id": "b"}')], gemini_analyze_models="gemma-4-31b-it:10:0"
     )
@@ -521,8 +508,7 @@ def test_lixo_depois_do_json_e_ignorado(cfg, sf):
 
 
 def test_resposta_sem_json_guarda_o_comeco_do_texto(cfg, sf):
-    """Sem o comeco da resposta no erro, nao havia como saber o que o modelo
-    tinha devolvido."""
+    """The error keeps the start of the reply for diagnosis."""
     pool = _pool(
         cfg, sf, [_gem("Aqui esta a analise que voce pediu")], gemini_analyze_models="m1:2:0"
     )

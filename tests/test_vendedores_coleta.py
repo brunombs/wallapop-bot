@@ -1,4 +1,4 @@
-"""Coleta e cache do perfil do vendedor: melhor esforco, com balde proprio."""
+"""Seller profile collection and cache: best effort, with its own budget."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -28,7 +28,7 @@ def test_historico_preserva_400_para_alertas(sf):
 
 
 class _ClienteFalso:
-    """Mesma superficie que o WallapopClient expoe a coleta de vendedor."""
+    """Same surface of WallapopClient that seller collection uses."""
 
     def __init__(self, perfis=None, stats=None):
         self.perfis = perfis or {}
@@ -103,8 +103,7 @@ def test_grava_o_vendedor_com_os_campos_derivados(sf):
 
 
 def test_o_atalho_nao_consulta_stats_de_conta_estabelecida(sf):
-    # ~85% dos vendedores caem aqui. Cada /stats poupado e uma requisicao a
-    # menos no orcamento anti-ban, sem mudar veredito nenhum.
+    # most sellers land here, saving a /stats request each
     with sf() as s:
         _anuncio(s, "a1", "v1")
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 1200)})
@@ -112,8 +111,7 @@ def test_o_atalho_nao_consulta_stats_de_conta_estabelecida(sf):
     assert cliente.chamadas_perfil == ["v1"]
     assert cliente.chamadas_stats == []
     with sf() as s:
-        # `vendas` fica NULL, e NULL e "nao perguntei": a regra tem de
-        # devolver `ok` por idade, nunca `suspeito` por vendas ausentes.
+        # NULL `vendas` means not asked, so the verdict comes from age.
         assert s.get(Seller, "v1").vendas is None
 
 
@@ -130,13 +128,11 @@ def test_conta_nova_consulta_stats(sf):
 def test_cache_nao_reconsulta_dentro_da_validade(sf):
     with sf() as s:
         _anuncio(s, "a1", "v1")
-        _anuncio(s, "a2", "v1")  # mesmo vendedor, outro anuncio
+        _anuncio(s, "a2", "v1")  # same seller, another listing
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 1200)})
     atualiza_vendedores(sf, cliente, ["a1", "a2"], agora=AGORA)
     atualiza_vendedores(sf, cliente, ["a1", "a2"], agora=AGORA + timedelta(days=VALIDADE_DIAS - 1))
-    # Uma consulta para dois anuncios, e nenhuma na segunda volta: e esse
-    # aproveitamento que torna a coleta pagavel (medido: 4.717 anuncios com
-    # detalhe para 3.274 vendedores distintos).
+    # one lookup serves both listings
     assert cliente.chamadas_perfil == ["v1"]
 
 
@@ -152,16 +148,14 @@ def test_cache_reconsulta_depois_da_validade(sf):
 def test_404_grava_conta_sumiu(sf):
     with sf() as s:
         _anuncio(s, "a1", "v1")
-    cliente = _ClienteFalso(perfis={})  # ausente => WallapopNotFound
+    cliente = _ClienteFalso(perfis={})  # missing means WallapopNotFound
     atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
     with sf() as s:
         assert s.get(Seller, "v1").situacao == "sumiu"
 
 
 def test_falha_passageira_nao_grava_nada(sf):
-    # ESTE morde. Gravar "erro" carimbaria `visto_em` e cegaria o bot sobre
-    # este vendedor por uma semana inteira por causa de um timeout de rede.
-    # Sem linha, a proxima passagem do anuncio pelo detalhe tenta de novo.
+    # Storing "erro" would stamp `visto_em` and hide the seller for a week.
     with sf() as s:
         _anuncio(s, "a1", "v1")
     cliente = _ClienteFalso(perfis={"v1": WallapopError("timeout")})
@@ -171,9 +165,7 @@ def test_falha_passageira_nao_grava_nada(sf):
 
 
 def test_bloqueio_sobe_para_o_worker(sf):
-    # WallapopBlocked NAO pode ser engolido: e ele que aciona o freio anti-ban
-    # em `limites.registrar_bloqueio`. Engolido aqui, o bot seguiria batendo no
-    # mesmo ritmo depois de um 403.
+    # WallapopBlocked must propagate: it triggers the anti-ban brake.
     with sf() as s:
         _anuncio(s, "a1", "v1")
     cliente = _ClienteFalso(perfis={"v1": WallapopBlocked("HTTP 403")})
@@ -201,8 +193,7 @@ def test_anuncio_sem_seller_id_e_ignorado(sf):
 
 
 def test_sem_data_de_registro_grava_null_nunca_epoch(sf):
-    # `register_date` ausente vira NULL. Zero viraria 1970, ou seja, a conta
-    # mais velha do mundo: o veredito oposto ao seguro.
+    # A missing `register_date` is NULL; zero would mean 1970, the oldest account.
     with sf() as s:
         _anuncio(s, "a1", "v1")
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 3, registrado_em_ms=None)})
@@ -362,7 +353,7 @@ def test_cliente_contado_debita_antes_da_rede_e_distingue_cota(sf, monkeypatch, 
 
 
 def test_consulta_reserva_usa_o_dia_de_madrid_apos_meia_noite(sf, monkeypatch):
-    # O cache usa UTC; o debito diario do cliente contado usa Madrid.
+    # the cache uses UTC; the client's daily budget uses Madrid time
     monkeypatch.setattr(vendedores, "utcnow", lambda: datetime(2026, 9, 3, 22, 30))
     monkeypatch.setattr(limites, "now_madrid", lambda: datetime(2026, 9, 4, 0, 30))
     with sf() as s:

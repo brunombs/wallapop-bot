@@ -1,8 +1,7 @@
-"""Trava da palavra do produto no titulo (onda 2, 22/11/2026).
+"""Product word guard on titles.
 
-Os titulos vem do banco de producao: os que seguem sao produtos reais (alguns
-com erro de digitacao), os cortados sao o que a IA recusou como "nao e o
-produto" depois de pagar detalhe e chamada.
+Titles are real: some are valid products with typos, others were rejected by
+the LLM after paying for the detail request and the call.
 """
 
 import pytest

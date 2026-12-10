@@ -1,4 +1,4 @@
-"""Testes da espinha dos perfis de produto (registro, sobreposicao, estado)."""
+"""Tests for the product profile registry, overrides and declared condition."""
 
 import json
 from pathlib import Path
@@ -27,7 +27,7 @@ def load(name):
 
 
 def perfil(key: str, **kwargs) -> ProductProfile:
-    """Perfil minimo, so com os campos obrigatorios, para exercitar o registro."""
+    """Minimal profile with only the required fields."""
     base = dict(
         key=key,
         display_name=key.title(),
@@ -44,16 +44,10 @@ def perfil(key: str, **kwargs) -> ProductProfile:
 
 @pytest.fixture(autouse=True)
 def registro_limpo():
-    """Cada teste mexe em dicionarios de modulo, entao restaura o estado depois.
+    """Restores the module-level registries after each test.
 
-    `_REGISTRY` nunca troca de OBJETO (so e mutado, `register` grava chave a
-    chave), entao ler/escrever pelo nome importado direto continua seguro.
-    `_EFETIVO` troca de objeto a cada `aplicar_efetivos` (reatribuicao de
-    ponteiro, T1.21, para a troca ser atomica sob threads concorrentes):
-    por isso e lido por `base._EFETIVO` (atributo do MODULO, sempre o
-    objeto atual) e restaurado pela API publica (`aplicar_efetivos`), nunca
-    por um `_EFETIVO.clear()/.update()` que so mexeria no dict congelado de
-    quando este arquivo foi importado.
+    `_EFETIVO` is reassigned on every `aplicar_efetivos`, so it is read through the
+    module and restored through the public API.
     """
     reg = dict(_REGISTRY)
     efe = dict(base._EFETIVO)
@@ -90,9 +84,8 @@ class TestRegistro:
         register(perfil("veiculo"))
         aplicar_efetivos({"zzz": perfil("zzz"), "aaa": perfil("aaa")})
         chaves = [p.key for p in all_profiles()]
-        # A ordem dos de codigo e a do import em `app/products/__init__.py`, e
-        # e ela que define a ordem do `<select>` de tipo de produto: perfil
-        # novo entra no fim, e os criados pelo painel vem depois, alfabeticos.
+        # Import order in `app/products/__init__.py` sets the order of the product
+        # type select: new profiles go last.
         assert chaves == [
             "generico",
             "iphone",
@@ -112,7 +105,7 @@ class TestSobreposicao:
         sobreposto = perfil("generico", display_name="Generico do painel")
         aplicar_efetivos({"generico": sobreposto})
         assert get_profile("generico") is sobreposto
-        # o registro de codigo continua intacto (e a verdade de base)
+        # the code registry stays untouched
         assert perfis_de_codigo()[0].display_name == "Generico"
 
     def test_re_registro_invalida_o_efetivo(self):
@@ -129,17 +122,12 @@ class TestSobreposicao:
         novo = perfil("generico", display_name="Novo")
         aplicar_efetivos({"generico": novo})
         assert get_profile("generico") is novo
-        # o mapa anterior foi descartado, nao mesclado
+        # the previous map is replaced, not merged
         aplicar_efetivos({})
         assert get_profile("generico").display_name == "Generico"
 
     def test_aplicar_efetivos_reatribui_o_ponteiro_em_vez_de_mutar_o_dict(self):
-        """Fix report da revisao (T1.21, Important 3): a troca tem que ser
-        por REATRIBUICAO (`global _EFETIVO; _EFETIVO = dict(mapa)`), nao por
-        `clear()+update()` no MESMO objeto. Prova: quem capturou uma
-        referencia ao dict ANTES da troca continua vendo o conteudo ANTIGO
-        depois (um `clear()` in-place apagaria essa referencia tambem, por
-        ser o mesmo objeto)."""
+        """The swap must reassign the dict, not mutate it, to be atomic for readers."""
         register(perfil("generico"))
         aplicar_efetivos({"generico": perfil("generico", display_name="Um")})
         referencia_antiga = base._EFETIVO
@@ -151,11 +139,7 @@ class TestSobreposicao:
         assert base._EFETIVO["generico"].display_name == "Dois"
 
     def test_aplicar_efetivos_e_seguro_sob_leitura_concorrente(self):
-        """Nao prova ausencia de race (impossivel garantir num teste), mas
-        reproduz o padrao real (o worker escrevendo o registro efetivo numa
-        thread enquanto requisicoes da API leem em outras) e falha se
-        `get_profile` levantar ou devolver algo que nao seja um perfil
-        valido durante a escrita concorrente."""
+        """`get_profile` stays valid while another thread rewrites the registry."""
         import threading
 
         register(perfil("generico"))
@@ -175,7 +159,7 @@ class TestSobreposicao:
                     p = get_profile("generico")
                     assert isinstance(p, ProductProfile)
                     assert p.key == "generico"
-                except Exception as e:  # noqa: BLE001 - queremos capturar QUALQUER falha
+                except Exception as e:  # noqa: BLE001 - catch any failure
                     erros.append(e)
 
         escritor = threading.Thread(target=escreve)
@@ -216,15 +200,13 @@ class TestPadroesDoContrato:
 
 
 class TestTextoForte:
-    """Titulo + descricao com o LIMITE entre os dois campos preservado."""
+    """Title plus description, keeping the boundary between the two."""
 
     def test_junta_com_pausa_de_frase(self):
         from app.products.base import PAUSA_ENTRE_CAMPOS, texto_forte
 
         assert PAUSA_ENTRE_CAMPOS == ". "
-        # O espaco apagaria o limite: um titulo terminado no nome do modelo e
-        # uma descricao comecada em numero viram "ultra 2", e o perfil do Watch
-        # le aquele "2" como geracao.
+        # A plain space would turn "Watch Ultra" + "2 cargadores" into "ultra 2".
         assert texto_forte("Apple Watch Ultra", "2 cargadores incluidos") == (
             "Apple Watch Ultra. 2 cargadores incluidos"
         )
@@ -257,7 +239,7 @@ class TestEstadoDeclarado:
         attrs = load("item_detail.json")["type_attributes"]
         assert attrs["condition"]["value"] == "as_good_as_new"
         assert estado_declarado(attrs) == "as_good_as_new"
-        # o lado bom do menu nunca vale nota
+        # the good end of the menu never counts
         assert declarou_defeito(attrs) is False
 
     def test_lado_defeito_do_menu(self):
@@ -283,19 +265,13 @@ class TestEstadoDeclarado:
         assert declarou_defeito({}) is False
 
     def test_string_achatada_em_condition_e_exibicao_e_nao_vale_nota(self):
-        """`condition` achatado e o texto que a PESSOA le, nunca o valor fechado.
+        """A flat `condition` string is display text, not the closed-set value.
 
-        O normalizador do detalhe guarda ali "Como nuevo" e "Lo ha dado todo",
-        e so em `condition_value` guarda `as_good_as_new`/`has_given_it_all`.
-        Enquanto esta funcao aceitava a string solta, ela devolvia a frase em
-        espanhol como se fosse valor de maquina: `declarou_defeito` comparava
-        "Lo ha dado todo" com a lista fechada, nunca casava, e a porta ficava
-        MORTA em producao enquanto testes que fabricavam
-        `{"condition": "has_given_it_all"}` na mao passavam de verde.
+        The machine value lives in `condition_value`.
         """
         assert estado_declarado({"condition": "Lo ha dado todo"}) is None
         assert declarou_defeito({"condition": "Lo ha dado todo"}) is False
-        # a forma achatada que VALE e a chave dedicada
+        # the flat form that counts is the dedicated key
         assert estado_declarado({"condition_value": "has_given_it_all"}) == "has_given_it_all"
         assert declarou_defeito({"condition_value": "has_given_it_all"}) is True
 
