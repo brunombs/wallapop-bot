@@ -8,8 +8,3 @@ select = ["E", "F", "W", "B", "UP", "SIM", "I"]
 # B008: Form(...) e Depends(...) como padrao de parametro e o jeito do FastAPI.
 # SIM103: guarda com `return False` e mais legivel que devolver a condicao negada.
 ignore = ["E501", "B008", "SIM103"]
-
-[lint.per-file-ignores]
-# scripts de uso unico, saem na limpeza de codigo morto
-"scripts/arranque_*.py" = ["UP031"]
-"scripts/ligar_alertas.py" = ["UP031"]

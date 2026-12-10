@@ -24,12 +24,13 @@ from app.telegram import defeitos_extraidos
 router = APIRouter()
 
 
-def price_svg(points: list[tuple[datetime, float]], width: int = 600, height: int = 140) -> str:
+def price_svg(points: list[tuple[datetime, float]]) -> str:
     if len(points) < 2:
         return ""
     prices = [price for _dt, price in points]
     low, high = min(prices), max(prices)
     span = (high - low) or 1.0
+    width, height = 600, 140
     margem_x, margem_y = 12, 22
     step = (width - 2 * margem_x) / (len(points) - 1)
     coords = []
@@ -146,13 +147,13 @@ def pagina_de_anuncios(
     return linhas[:POR_PAGINA], len(linhas) > POR_PAGINA
 
 
-def _inteiro(valor, padrao: int, minimo: int = 0, maximo: int | None = None) -> int:
+def _inteiro(valor, padrao: int, maximo: int | None = None) -> int:
     """Parse an int, falling back to the default when invalid or out of range."""
     try:
         n = int(str(valor).strip())
     except (TypeError, ValueError):
         return padrao
-    if n < minimo or (maximo is not None and n > maximo):
+    if n < 0 or (maximo is not None and n > maximo):
         return padrao
     return n
 

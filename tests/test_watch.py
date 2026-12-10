@@ -66,10 +66,7 @@ class TestRegistro:
     def test_identidade_do_perfil(self):
         assert PROFILE.key == "watch"
         assert PROFILE.display_name == "Apple Watch"
-        # an explicit plural, instead of appending "s"
-        assert PROFILE.display_name_plural == "Apple Watches"
         assert PROFILE.noun == "Apple Watch"
-        assert PROFILE.example_url.startswith("https://es.wallapop.com/")
 
     def test_piso_de_preco(self):
         # 60 EUR: the default floor of 100 would drop valid comparables.

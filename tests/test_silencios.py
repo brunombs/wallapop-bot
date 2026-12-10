@@ -9,7 +9,6 @@ from app.ai.analyze import (
     motivo_do_silencio,
     notificar_vinculo_novo,
     repontuar_pendentes,
-    should_notify,
 )
 from app.ai.portao import (
     MOTIVO_ABAIXO_DO_TETO,
@@ -242,14 +241,13 @@ def _nada(s, search, listing, analysis):
         (_mexe_mesmo_preco, MOTIVO_MESMO_PRECO),
     ],
 )
-def test_motivo_do_silencio_espelha_should_notify(sf, mexe, esperado):
+def test_motivo_do_silencio_por_causa(sf, mexe, esperado):
     with sf() as s:
         search, listing, analysis = _cenario(s, 450.0)
         mexe(s, search, listing, analysis)
         s.flush()
         motivo = motivo_do_silencio(s, listing, search, analysis)
         assert motivo == esperado
-        assert should_notify(s, listing, search, analysis) is (esperado is None)
 
 
 def test_vinculo_novo_calado_grava_e_commita(sf):

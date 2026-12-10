@@ -208,8 +208,8 @@ class TestEnfileiramento:
             assert s.query(Notification).count() == 0
 
 
-class TestPortaoDoDestinoNoShouldNotify:
-    """The `should_notify` gate checks the resolved route, not the raw column.
+class TestPortaoDoDestino:
+    """The silence gate checks the resolved route, not the raw column.
 
     With forums an empty `chat_id` is the normal setup. These tests go through the
     gate, not through `enqueue_alert` directly.
@@ -227,28 +227,28 @@ class TestPortaoDoDestinoNoShouldNotify:
 
     def test_busca_no_forum_global_notifica(self, sf):
         """Empty `chat_id` plus a global chat must notify."""
-        from app.ai.analyze import should_notify
+        from app.ai.analyze import motivo_do_silencio
 
         with sf() as s:
             set_setting(s, "telegram_chat_id", "-100999")
             set_setting(s, "telegram_topic_id", "5")
             busca, anuncio, analysis = self._cenario(s, chat_id="", telegram_topic_id=12)
-            assert should_notify(s, anuncio, busca, analysis) is True
+            assert motivo_do_silencio(s, anuncio, busca, analysis) is None
 
     def test_sem_chat_global_configurado_continua_barrando(self, sf):
         """With no destination at all, nothing is queued."""
-        from app.ai.analyze import should_notify
+        from app.ai.analyze import motivo_do_silencio
 
         with sf() as s:
             busca, anuncio, analysis = self._cenario(s, chat_id="", telegram_topic_id=12)
-            assert should_notify(s, anuncio, busca, analysis) is False
+            assert motivo_do_silencio(s, anuncio, busca, analysis) is not None
 
     def test_busca_com_chat_proprio_nao_regrediu(self, sf):
-        from app.ai.analyze import should_notify
+        from app.ai.analyze import motivo_do_silencio
 
         with sf() as s:
             busca, anuncio, analysis = self._cenario(s, chat_id="-100777")
-            assert should_notify(s, anuncio, busca, analysis) is True
+            assert motivo_do_silencio(s, anuncio, busca, analysis) is None
 
 
 class TestDedup:

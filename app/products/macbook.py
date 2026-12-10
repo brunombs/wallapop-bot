@@ -702,7 +702,6 @@ def _out_of_scope(titulo: str | None) -> bool:
 PROFILE = ProductProfile(
     key="macbook",
     display_name="MacBook",
-    display_name_plural="MacBooks",
     noun="MacBook",
     prompt_rules=_PROMPT_RULES,
     extra_fields=_EXTRA_FIELDS,
@@ -719,7 +718,6 @@ PROFILE = ProductProfile(
     spec_props=("brand", "model", "storage_capacity", "condition"),
     # Anything cheaper is a symbolic price.
     ref_price_floor_eur=150,
-    example_url="https://es.wallapop.com/search?keywords=macbook&min_sale_price=300",
 )
 
 register(PROFILE)

@@ -20,7 +20,7 @@ from app.settings_store import get_setting, set_setting
 
 # ------------------------------------------------------------------ keys
 
-# Quotas set from the panel; defaults below apply when unset.
+# Quota settings; the defaults below apply when unset.
 CHAVE_PAGINAS_DIA = "paginas_dia"
 CHAVE_PAGINAS_HORA = "paginas_hora"
 CHAVE_DETALHES_DIA = "detalhes_dia"
@@ -45,14 +45,6 @@ PADROES = {
     CHAVE_VENDEDORES_DIA: 1200,
 }
 
-# Panel values are clamped to these ranges, never rejected. The floor prevents
-# an accidental zero from silently stopping the bot.
-FAIXAS = {
-    CHAVE_PAGINAS_DIA: (500, 40000),
-    CHAVE_PAGINAS_HORA: (50, 2000),
-    CHAVE_DETALHES_DIA: (10, 2000),
-    CHAVE_VENDEDORES_DIA: (0, 3000),  # 0 turns off seller lookups only
-}
 
 # ------------------------------------------------------------------ brake
 
@@ -94,11 +86,6 @@ DETALHES_RESERVADOS_PARA_INCREMENTAIS = 400
 DEAD_MAN_RUNS = 3
 
 
-def aparar(chave: str, valor: int) -> int:
-    minimo, maximo = FAIXAS[chave]
-    return max(minimo, min(maximo, int(valor)))
-
-
 def _get_int(db: Session, chave: str, padrao: int) -> int:
     bruto = get_setting(db, chave)
     if not bruto:
@@ -107,13 +94,6 @@ def _get_int(db: Session, chave: str, padrao: int) -> int:
         return int(bruto)
     except ValueError:
         return padrao
-
-
-def definir_teto(db: Session, chave: str, valor: int | None) -> None:
-    """Set a quota from the panel; `None` restores the default."""
-    if chave not in FAIXAS:
-        raise KeyError(chave)
-    set_setting(db, chave, "" if valor is None else str(aparar(chave, valor)))
 
 
 def teto_configurado(db: Session, chave: str) -> int:
@@ -215,7 +195,7 @@ def estado_freio(db: Session, agora: datetime | None = None) -> dict:
         "proximo_degrau": proximo.isoformat() if proximo else None,
         "teto_cheio_em": cheio.isoformat() if cheio else None,
     }
-    for chave in FAIXAS:
+    for chave in PADROES:
         estado[f"teto_{chave}_configurado"] = teto_configurado(db, chave)
         estado[f"teto_{chave}_efetivo"] = teto(db, chave)
     return estado

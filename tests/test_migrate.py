@@ -6,8 +6,9 @@ import pytest
 from alembic import command
 
 import app.migrate as migrate_module
-from app.db import init_db, make_engine, make_session_factory
+from app.db import make_engine, make_session_factory
 from app.migrate import _cfg, run_migrations  # _cfg builds the project's Alembic config
+from app.models import Base
 from tests.factories import make_listing, make_search
 
 
@@ -80,7 +81,7 @@ def test_revisao_desconhecida_falha_sem_criar_backup(tmp_path):
 def test_backup_falhando_impede_stamp_e_upgrade(tmp_path, monkeypatch):
     db = str(tmp_path / "pre-alembic.db")
     engine = make_engine(db)
-    init_db(engine)
+    Base.metadata.create_all(engine)
 
     def falhar_backup(_db_path: str, _backup_dir: str):
         raise OSError("disco indisponivel")
@@ -217,7 +218,7 @@ def test_upgrade_cria_o_mesmo_schema_que_create_all(tmp_path):
     via_alembic = str(tmp_path / "a.db")
     via_create_all = str(tmp_path / "b.db")
     run_migrations(make_engine(via_alembic))
-    init_db(make_engine(via_create_all))
+    Base.metadata.create_all(make_engine(via_create_all))
     assert _schema(via_alembic) == _schema(via_create_all)
     # The batch mode recreates indexes, so a forgotten one must show up here.
     assert _indices(via_alembic) == _indices(via_create_all)
@@ -266,7 +267,7 @@ def test_017_preserva_defaults_em_busca_existente(tmp_path):
 def test_banco_pre_alembic_e_carimbado_sem_recriar(tmp_path):
     db = str(tmp_path / "c.db")
     engine = make_engine(db)
-    init_db(engine)  # a database without alembic_version
+    Base.metadata.create_all(engine)  # a database without alembic_version
     run_migrations(engine)  # must not try to recreate existing tables
     con = sqlite3.connect(db)
     (versao,) = con.execute("select version_num from alembic_version").fetchone()
@@ -278,7 +279,7 @@ def test_banco_create_all_de_hoje_nao_replica_revisao_ja_aplicada(tmp_path):
     """A current create_all schema is stamped by inspection, not replayed."""
     db = str(tmp_path / "e.db")
     engine = make_engine(db)
-    init_db(engine)
+    Base.metadata.create_all(engine)
     with make_session_factory(engine)() as s:
         search = make_search(s)
         make_listing(s, search)

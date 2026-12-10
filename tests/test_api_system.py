@@ -62,7 +62,7 @@ def test_pagina_sistema_mostra_cota_de_vendedores_desligada(web):
     """Turning collection off in the panel does not show up as a ghost limit."""
     client, app = web
     with app.state.sf() as s:
-        limites.definir_teto(s, limites.CHAVE_VENDEDORES_DIA, 0)
+        set_setting(s, limites.CHAVE_VENDEDORES_DIA, "0")
         s.commit()
 
     page = client.get("/system")

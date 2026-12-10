@@ -96,10 +96,9 @@ def registrar_silencio(session, listing, search, analysis, motivo) -> bool:
     return True
 
 
-def apagar_silencios_velhos(session, agora=None) -> int:
+def apagar_silencios_velhos(session) -> int:
     """Delete old unreviewed silences, without committing."""
-    agora = agora or utcnow()
-    corte = agora - timedelta(days=DIAS_DO_SILENCIO)
+    corte = utcnow() - timedelta(days=DIAS_DO_SILENCIO)
     return session.execute(
         delete(Silencio).where(
             Silencio.atualizado_em < corte,

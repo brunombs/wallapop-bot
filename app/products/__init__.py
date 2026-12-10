@@ -7,12 +7,9 @@ from app.products.base import (  # noqa: F401
     PAUSA_ENTRE_CAMPOS,
     ProductProfile,
     all_profiles,
-    aplicar_efetivos,
     declarou_defeito,
-    default_profile_key,
     estado_declarado,
     get_profile,
-    perfis_de_codigo,
     register,
     texto_forte,
 )

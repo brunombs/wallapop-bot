@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from app.products import senales_es
-from app.products.base import get_profile, perfis_de_codigo, texto_forte
+from app.products.base import all_profiles, get_profile, texto_forte
 from app.products.rayban import (
     _ANO_POR_GERACAO,
     _ARMACOES,
@@ -62,10 +62,7 @@ class TestRegistro:
     def test_identidade_do_perfil(self):
         assert PROFILE.key == "rayban"
         assert PROFILE.display_name == "Ray-Ban Meta"
-        # Appending "s" to the display name would give "Ray-Ban Metas".
-        assert PROFILE.display_name_plural == "Ray-Ban Meta"
         assert PROFILE.noun == "Ray-Ban Meta"
-        assert PROFILE.example_url.startswith("https://es.wallapop.com/")
 
     def test_piso_de_preco(self):
         # 80 EUR: the default floor of 100 would drop valid comparables, such as a
@@ -82,7 +79,7 @@ class TestRegistro:
         assert r.stdout.strip() == "rayban"
 
     def test_fecha_o_bloco_de_perfis(self):
-        assert [p.key for p in perfis_de_codigo()] == [
+        assert [p.key for p in all_profiles()] == [
             "generico",
             "iphone",
             "macbook",

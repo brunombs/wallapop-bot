@@ -56,7 +56,7 @@ def make_engine(db_path: str):
 PAGINAS_POR_DEVOLUCAO = 2000
 
 
-def devolver_paginas(session, paginas: int = PAGINAS_POR_DEVOLUCAO) -> None:
+def devolver_paginas(session) -> None:
     """Return pages freed by deletes to the OS via `incremental_vacuum`.
 
     Uses a raw cursor because SQLAlchemy raises `ResourceClosedError` on this
@@ -66,7 +66,7 @@ def devolver_paginas(session, paginas: int = PAGINAS_POR_DEVOLUCAO) -> None:
         return
     cur = session.connection().connection.cursor()
     try:
-        cur.execute(f"PRAGMA incremental_vacuum({int(paginas)})")
+        cur.execute(f"PRAGMA incremental_vacuum({PAGINAS_POR_DEVOLUCAO})")
         cur.fetchall()
     finally:
         cur.close()
@@ -75,9 +75,3 @@ def devolver_paginas(session, paginas: int = PAGINAS_POR_DEVOLUCAO) -> None:
 
 def make_session_factory(engine) -> sessionmaker:
     return sessionmaker(bind=engine, expire_on_commit=False)
-
-
-def init_db(engine) -> None:
-    from app.models import Base
-
-    Base.metadata.create_all(engine)

@@ -472,7 +472,6 @@ def _denied_spec(data: dict) -> str | None:
 PROFILE = ProductProfile(
     key="iphone",
     display_name="iPhone",
-    display_name_plural="iPhones",
     noun="iPhone",
     prompt_rules=_PROMPT_RULES,
     extra_fields=_EXTRA_FIELDS,
@@ -490,7 +489,6 @@ PROFILE = ProductProfile(
     spec_props=("brand", "model", "storage_capacity", "color", "condition"),
     # Anything cheaper is a symbolic price.
     ref_price_floor_eur=100,
-    example_url="https://es.wallapop.com/search?keywords=iphone%2015&min_sale_price=200",
 )
 
 register(PROFILE)

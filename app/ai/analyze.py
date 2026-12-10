@@ -17,7 +17,7 @@ from app.ai.portao import explica_alvo
 from app.ai.providers import AllProvidersExhausted
 from app.ai.score import SCORE_VERSION, rescore, score_analysis
 from app.config import Config
-from app.db import make_session_factory, utcnow
+from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
 from app.products.base import (
     VEREDITO_FORA_DO_ESCOPO,
@@ -233,7 +233,7 @@ def _vendedor_liberado(session, listing: Listing, search: Search) -> bool:
 def motivo_do_silencio(session, listing: Listing, search: Search, analysis: Analysis) -> str | None:
     """Why the (listing, search) pair does not alert; None means it can.
 
-    The only source of the reason (`should_notify` just checks for None).
+    The only source of the reason.
     Silent "sensor" searches are cut here only; sweeping and scoring still run.
     """
     if listing.shipping is not True and search.exige_envio:
@@ -285,11 +285,6 @@ def motivo_do_silencio(session, listing: Listing, search: Search, analysis: Anal
         if price is not None and abs(price - listing.price) < 0.01:
             return MOTIVO_MESMO_PRECO
     return None
-
-
-def should_notify(session, listing: Listing, search: Search, analysis: Analysis) -> bool:
-    """True when `motivo_do_silencio` finds no reason to stay silent."""
-    return motivo_do_silencio(session, listing, search, analysis) is None
 
 
 def _price_drop_action(
@@ -401,12 +396,10 @@ def _repontuar_queda(sf, cfg, work, pontuar):
         return analysis_id if candidatos else None
 
 
-def finish_price_drops(
-    sf, cfg: Config, works: list[PriceDropWork], *, enqueue=None, pontuar=None
-) -> int:
+def finish_price_drops(sf, cfg: Config, works: list[PriceDropWork], *, pontuar=None) -> int:
     """Rescore, close the session and re-check each pair before notifying."""
-    if enqueue is None:
-        from app.telegram import enqueue_alert as enqueue
+    from app.telegram import enqueue_alert
+
     if pontuar is None:
         pontuar = score_analysis
     count = 0
@@ -432,7 +425,7 @@ def finish_price_drops(
             for search_id, action in _candidaturas_da_queda(
                 s, listing, analysis, work.previous_price
             ):
-                enqueue(
+                enqueue_alert(
                     s,
                     listing,
                     analysis,
@@ -443,23 +436,6 @@ def finish_price_drops(
                 count += 1
             s.commit()
     return count
-
-
-def handle_price_drop(
-    session, cfg: Config, listing: Listing, prev_price: float, enqueue=None, pontuar=None
-) -> int | None:
-    """Legacy adapter: persist and close before rescoring.
-
-    Batch callers should use prepare/finish_price_drops. Returns None when
-    there is no extraction yet.
-    """
-    work = prepare_price_drop(session, cfg, listing, prev_price)
-    if work is None:
-        return None
-    sf = make_session_factory(session.get_bind())
-    session.commit()
-    session.close()
-    return finish_price_drops(sf, cfg, [work], enqueue=enqueue, pontuar=pontuar)
 
 
 def notificar_vinculo_novo(sf, listing_id: str, search_id: int, enqueue=None) -> bool:
@@ -484,14 +460,14 @@ def notificar_vinculo_novo(sf, listing_id: str, search_id: int, enqueue=None) ->
         return True
 
 
-def reavaliar_anuncio(sf, listing_id: str, enqueue=None) -> int:
+def reavaliar_anuncio(sf, listing_id: str) -> int:
     """Re-check after a reservation drops or a gone listing returns.
 
     Pairs with a pending or sent alert are skipped: a state change alone does
     not justify a second message.
     """
-    if enqueue is None:
-        from app.telegram import enqueue_alert as enqueue
+    from app.telegram import enqueue_alert
+
     with sf() as session:
         analysis = _ultima_concluida(session, listing_id)
         listing = session.get(Listing, listing_id)
@@ -514,7 +490,7 @@ def reavaliar_anuncio(sf, listing_id: str, enqueue=None) -> int:
                 continue
             motivo = motivo_do_silencio(session, listing, search, analysis)
             if motivo is None:
-                enqueue(session, listing, analysis, reason="new", search=search)
+                enqueue_alert(session, listing, analysis, reason="new", search=search)
                 n += 1
             else:
                 registrar_silencio(session, listing, search, analysis, motivo)

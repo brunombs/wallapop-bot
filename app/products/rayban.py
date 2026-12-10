@@ -485,8 +485,6 @@ def _score_penalty(ext: dict) -> float:
 PROFILE = ProductProfile(
     key="rayban",
     display_name="Ray-Ban Meta",
-    # brand names are not pluralized
-    display_name_plural="Ray-Ban Meta",
     noun="Ray-Ban Meta",
     prompt_rules=_PROMPT_RULES,
     extra_fields=_EXTRA_FIELDS,
@@ -503,7 +501,6 @@ PROFILE = ProductProfile(
     spec_props=("brand", "model", "condition"),
     # A scratched gen 2 sells below the default floor.
     ref_price_floor_eur=80,
-    example_url=("https://es.wallapop.com/search?keywords=ray-ban%20meta&min_sale_price=100"),
 )
 
 register(PROFILE)

@@ -12,7 +12,6 @@ from app.ai.portao import (
     MOTIVO_SUCATA,
     casa_variante,
     explica_alvo,
-    no_alvo,
     padroes_de_variante,
 )
 from app.models import Analysis, Listing, Search
@@ -57,12 +56,11 @@ class TestCasaVariante:
         assert pos == ["a*", "c"]
         assert neg == ["*b*"]
 
-    def test_filtro_do_arranque_casa_com_as_chaves_reais_do_ps5_generico(self):
-        """The configured filter matches the keys the generic profile stores."""
+    def test_filtro_de_ps5_slim_casa_com_as_chaves_reais_do_ps5_generico(self):
+        """A variant filter matches the keys the generic profile stores."""
         from app.products.generico import PROFILE
-        from scripts.arranque_alvos import ALVOS
 
-        filtro = next(alvo[6] for alvo in ALVOS if alvo[0] == "PS5 Slim")
+        filtro = "gen_*playstation_5_slim*, !*digital*, !*sin_lector*, !*lector_sin*"
         com_leitor = PROFILE.build_keys(
             {
                 "marca": "Sony",
@@ -118,8 +116,8 @@ def _cenario(
 class TestOsSeisPassos:
     def test_sem_teto_se_comporta_exatamente_como_hoje(self):
         """With no ceiling, only the score decides."""
-        assert no_alvo(*_cenario(200, 85)) is True
-        assert no_alvo(*_cenario(200, 69)) is False
+        assert explica_alvo(*_cenario(200, 85))[0] is True
+        assert explica_alvo(*_cenario(200, 69))[0] is False
         assert explica_alvo(*_cenario(200, 69))[1] == MOTIVO_SEM_TETO_ABAIXO
 
     def test_abaixo_do_teto_fala_mesmo_sem_mediana(self):
@@ -129,12 +127,12 @@ class TestOsSeisPassos:
         assert motivo == MOTIVO_ABAIXO_DO_TETO
 
     def test_no_teto_exato_ainda_fala(self):
-        assert no_alvo(*_cenario(120, None, teto=120)) is True
+        assert explica_alvo(*_cenario(120, None, teto=120))[0] is True
 
     def test_na_banda_de_negociacao_o_score_confirma(self):
         """Ceiling 350 with a 25% margin puts the band up to 437.50."""
-        assert no_alvo(*_cenario(400, 85, teto=350)) is True
-        assert no_alvo(*_cenario(400, 60, teto=350)) is False
+        assert explica_alvo(*_cenario(400, 85, teto=350))[0] is True
+        assert explica_alvo(*_cenario(400, 60, teto=350))[0] is False
         assert explica_alvo(*_cenario(400, 60, teto=350))[1] == MOTIVO_BANDA_NAO
 
     def test_na_banda_sem_mediana_avisa_sem_nota(self):
@@ -142,8 +140,8 @@ class TestOsSeisPassos:
         assert explica_alvo(*_cenario(400, None, teto=350)) == (True, MOTIVO_BANDA_SEM_NOTA)
 
     def test_no_limite_exato_da_banda_ainda_e_banda(self):
-        assert no_alvo(*_cenario(437.50, 85, teto=350)) is True
-        assert no_alvo(*_cenario(437.51, 85, teto=350)) is False
+        assert explica_alvo(*_cenario(437.50, 85, teto=350))[0] is True
+        assert explica_alvo(*_cenario(437.51, 85, teto=350))[0] is False
 
     def test_acima_da_banda_cala_por_melhor_que_seja_a_nota(self):
         ok, motivo = explica_alvo(*_cenario(600, 99, teto=350))
@@ -168,14 +166,6 @@ class TestOsSeisPassos:
         ok, motivo = explica_alvo(*_cenario(0, None, teto=120))
         assert ok is False
         assert motivo == MOTIVO_SEM_PRECO
-
-    def test_no_alvo_e_explica_alvo_nunca_discordam(self):
-        """The reason shown is the reason used for the decision."""
-        for preco in (0, 50, 120, 300, 400, 437.50, 900):
-            for score in (None, 0, 60, 85):
-                for teto in (None, 120, 350):
-                    c = _cenario(preco, score, teto=teto)
-                    assert no_alvo(*c) is explica_alvo(*c)[0]
 
 
 def _cenario_banda(preco, score, desconto, teto=150.0, margem=25, min_score=70):

@@ -140,9 +140,9 @@ class _ClienteContado:
         self.itens = 0
         self._paginas_do_ciclo: dict[tuple, tuple[list, str | None]] = {}
 
-    def _debita(self, paginas: int = 0, detalhes: int = 0, vendedores: int = 0) -> None:
+    def _debita(self, paginas: int = 0, detalhes: int = 0) -> None:
         with self._sf() as s:
-            limites.registrar_consumo(s, paginas=paginas, detalhes=detalhes, vendedores=vendedores)
+            limites.registrar_consumo(s, paginas=paginas, detalhes=detalhes)
             s.commit()
 
     def search_page(self, params, next_page=None):

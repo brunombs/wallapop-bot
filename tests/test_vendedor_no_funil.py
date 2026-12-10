@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta
 
-from app.ai.analyze import should_notify
+from app.ai.analyze import motivo_do_silencio
 from app.ai.score import reference_prices
 from app.config import Config
 from app.models import Analysis, Seller
@@ -96,7 +96,7 @@ def test_trava_desligada_deixa_passar_o_suspeito(sf):
         listing = make_listing(s, search, price=300.0)
         listing.seller_id = "v1"
         _vendedor(s, "v1", dias=3, vendas=0)
-        assert should_notify(s, listing, search, _analise(listing)) is True
+        assert motivo_do_silencio(s, listing, search, _analise(listing)) is None
 
 
 def test_trava_ligada_cala_o_suspeito(sf):
@@ -108,7 +108,7 @@ def test_trava_ligada_cala_o_suspeito(sf):
         listing.seller_id = "v1"
         _vendedor(s, "v1", dias=3, vendas=0)
         s.commit()
-        assert should_notify(s, listing, search, _analise(listing)) is False
+        assert motivo_do_silencio(s, listing, search, _analise(listing)) is not None
 
 
 def test_sem_data_de_publicacao_vale_o_primeiro_avistamento(sf):
@@ -120,7 +120,7 @@ def test_sem_data_de_publicacao_vale_o_primeiro_avistamento(sf):
         listing.seller_id = "v1"
         _vendedor(s, "v1", dias=3, vendas=0)
         s.commit()
-        assert should_notify(s, listing, search, _analise(listing)) is False
+        assert motivo_do_silencio(s, listing, search, _analise(listing)) is not None
 
 
 def test_conta_de_menos_de_7_dias_e_calada_mesmo_com_vendas(sf):
@@ -131,7 +131,7 @@ def test_conta_de_menos_de_7_dias_e_calada_mesmo_com_vendas(sf):
         listing.seller_id = "v1"
         _vendedor(s, "v1", dias=5, vendas=4)
         s.commit()
-        assert should_notify(s, listing, search, _analise(listing)) is False
+        assert motivo_do_silencio(s, listing, search, _analise(listing)) is not None
 
 
 def test_busca_nova_nasce_com_a_trava_ligada(sf):
@@ -153,7 +153,7 @@ def test_trava_ligada_nao_cala_vendedor_desconhecido(sf):
         listing = make_listing(s, search, price=300.0)
         listing.seller_id = "v1"  # no row in `sellers`
         s.commit()
-        assert should_notify(s, listing, search, _analise(listing)) is True
+        assert motivo_do_silencio(s, listing, search, _analise(listing)) is None
 
 
 def test_trava_ligada_nao_cala_vendedor_estabelecido(sf):
@@ -164,7 +164,7 @@ def test_trava_ligada_nao_cala_vendedor_estabelecido(sf):
         listing.seller_id = "v1"
         _vendedor(s, "v1", dias=2969, vendas=45)
         s.commit()
-        assert should_notify(s, listing, search, _analise(listing)) is True
+        assert motivo_do_silencio(s, listing, search, _analise(listing)) is None
 
 
 def _comparavel(s, search, price, seller_id, profile_key="iphone"):

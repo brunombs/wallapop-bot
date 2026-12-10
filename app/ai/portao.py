@@ -228,7 +228,3 @@ def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
         return True, MOTIVO_TRASEIRA_BANDA if traseira else MOTIVO_BANDA_OK
 
     return False, (MOTIVO_TRASEIRA_ACIMA if traseira else MOTIVO_ACIMA_DA_BANDA)
-
-
-def no_alvo(search, listing, analysis) -> bool:
-    return explica_alvo(search, listing, analysis)[0]

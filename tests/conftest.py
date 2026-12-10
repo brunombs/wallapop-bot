@@ -2,7 +2,8 @@ import httpx
 import pytest
 
 from app.config import Config
-from app.db import init_db, make_engine, make_session_factory
+from app.db import make_engine, make_session_factory
+from app.models import Base
 
 
 @pytest.fixture
@@ -18,7 +19,7 @@ def cfg(tmp_path) -> Config:
 @pytest.fixture
 def sf(cfg):
     engine = make_engine(cfg.db_path)
-    init_db(engine)
+    Base.metadata.create_all(engine)
     factory = make_session_factory(engine)
     yield factory
     engine.dispose()
@@ -33,15 +34,6 @@ def web(cfg):
     app = create_app(cfg=cfg, start_threads=False)
     with TestClient(app) as client:
         yield client, app
-
-
-@pytest.fixture(autouse=True)
-def _perfis_efetivos_isolados():
-    """`_EFETIVO` in app.products.base is process-global: keep one test's profile out of the next."""
-    from app.products.base import aplicar_efetivos
-
-    yield
-    aplicar_efetivos({})
 
 
 @pytest.fixture(autouse=True)

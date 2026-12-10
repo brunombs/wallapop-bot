@@ -6,8 +6,8 @@ import threading
 
 from sqlalchemy import create_engine, event
 
-from app.db import init_db, make_session_factory
-from app.models import Notification
+from app.db import make_session_factory
+from app.models import Base, Notification
 from app.settings_store import set_setting
 from app.telegram import TelegramSender
 
@@ -49,7 +49,7 @@ def sqlite_session_factory(path, timeout: float):
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
 
-    init_db(engine)
+    Base.metadata.create_all(engine)
     return make_session_factory(engine), engine
 
 

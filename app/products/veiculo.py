@@ -161,7 +161,6 @@ _EXTRA_FIELDS = {
 PROFILE = ProductProfile(
     key="veiculo",
     display_name="Veículo",
-    display_name_plural="Veículos",
     noun="veiculo",
     prompt_rules=_PROMPT_RULES,
     extra_fields=_EXTRA_FIELDS,
@@ -176,10 +175,6 @@ PROFILE = ProductProfile(
     # A complete car does not cost less; cheaper listings are parts or instalments.
     ref_price_floor_eur=2000,
     limite_descricao=2500,
-    example_url=(
-        "https://es.wallapop.com/search?category_id=100&brand=BMW"
-        "&model=Serie+1&min_year=2012&max_year=2015"
-    ),
 )
 
 register(PROFILE)

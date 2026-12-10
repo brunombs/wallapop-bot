@@ -35,9 +35,7 @@ def test_busca_ao_vivo_pagina_cheia_cursor_e_detalhe():
     assert payload is not None, f"cursor nao decodificou: {token1[:80]!r}"
     print(f"[smoke] cursor decodificado: {json.dumps(payload)[:800]}")
     remaining = cursor.remaining_documents(token1)
-    print(
-        f"[smoke] remaining_documents: {remaining!r} | items_count: {cursor.items_count(token1)!r}"
-    )
+    print(f"[smoke] remaining_documents: {remaining!r}")
     assert isinstance(remaining, int) and not isinstance(remaining, bool), (
         "remaining_documents ausente ou nao inteiro em "
         f"params.nextPageParams.pointers.ORGANIC: "

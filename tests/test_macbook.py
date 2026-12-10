@@ -59,9 +59,7 @@ class TestRegistro:
     def test_identidade_do_perfil(self):
         assert PROFILE.key == "macbook"
         assert PROFILE.display_name == "MacBook"
-        assert PROFILE.display_name_plural == "MacBooks"
         assert PROFILE.noun == "MacBook"
-        assert PROFILE.example_url.startswith("https://es.wallapop.com/")
 
     def test_piso_de_preco(self):
         # No real Apple Silicon MacBook sells under 150 EUR; below that the price

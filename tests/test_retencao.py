@@ -765,7 +765,7 @@ def test_revisao_010_liga_o_auto_vacuum_em_banco_que_ja_existe(tmp_path):
 
     db = str(tmp_path / "legado.db")
     # Raw engine without the project pragmas, migrated for real up to 009:
-    # `init_db` plus `stamp` would create tables that later revisions add.
+    # `create_all` plus `stamp` would create tables that later revisions add.
     bruto = create_engine(f"sqlite:///{db}")
     command.upgrade(_cfg(bruto), "009")
     bruto.dispose()

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 
 from fastapi import APIRouter, Request
@@ -42,15 +41,6 @@ def health(request: Request):
 # Status reads, shared by /system and the Telegram summary.
 
 
-def _extraido(bruto: str | None) -> dict:
-    """An Analysis `extracted` column as a dict; invalid or empty becomes {}."""
-    try:
-        dados = json.loads(bruto or "{}")
-    except (TypeError, ValueError):
-        return {}
-    return dados if isinstance(dados, dict) else {}
-
-
 def _incrementais_vazias(request: Request) -> dict[int, int]:
     """Consecutive empty incremental sweeps per search.
 
@@ -73,7 +63,7 @@ def _no_payload(campo: str):
     )
 
 
-def _recusas(session, limite: int = 10) -> dict:
+def _recusas(session) -> dict:
     """AI refusals by reason, read from the stored payload."""
     motivo = _no_payload("refused_reason")
     contagem: Counter = Counter()
@@ -81,10 +71,10 @@ def _recusas(session, limite: int = 10) -> dict:
         select(motivo, func.count()).where(Analysis.is_product.is_(False)).group_by(motivo)
     ):
         contagem[valor or SEM_MOTIVO_DECLARADO] += quantos
-    return {"top": contagem.most_common(limite), "total": sum(contagem.values())}
+    return {"top": contagem.most_common(10), "total": sum(contagem.values())}
 
 
-def _fora_do_catalogo_e_sem_chave(session, limite: int = 10) -> tuple[dict, list[dict]]:
+def _fora_do_catalogo_e_sem_chave(session) -> tuple[dict, list[dict]]:
     """Two views of products with neither `variant_key` nor `fallback_key`.
 
     Returns the top `unknown` values and the count per profile.
@@ -106,7 +96,7 @@ def _fora_do_catalogo_e_sem_chave(session, limite: int = 10) -> tuple[dict, list
         if unknown:
             contagem_unknown[str(unknown)] += quantos
     fora_catalogo = {
-        "top": contagem_unknown.most_common(limite),
+        "top": contagem_unknown.most_common(10),
         "total": sum(contagem_unknown.values()),
     }
     sem_chave = [

@@ -6,9 +6,8 @@ import pytest
 
 from app import limites, vendedores
 from app.limites import CHAVE_VENDEDORES_DIA, resta_vendedores
-from app.models import Listing, Seller
+from app.models import Seller
 from app.settings_store import set_setting
-from app.vendedores import VALIDADE_DIAS, atualiza_vendedores
 from app.wallapop.client import WallapopBlocked, WallapopError, WallapopNotFound
 
 AGORA = datetime(2026, 9, 3, 12, 0, 0)
@@ -81,18 +80,15 @@ def stats(vendas, avaliacoes=0, denuncias=0, nota=0.0):
     )
 
 
-def _anuncio(s, listing_id, seller_id):
-    s.add(Listing(id=listing_id, title="PS5", price=300.0, seller_id=seller_id))
-    s.commit()
+def _consulta(sf, cliente, agora=AGORA):
+    return vendedores.consulta_vendedor(sf, cliente, "v1", prioridade="alerta", agora=agora)
 
 
 def test_grava_o_vendedor_com_os_campos_derivados(sf):
-    with sf() as s:
-        _anuncio(s, "a1", "v1")
     cliente = _ClienteFalso(
         perfis={"v1": perfil("v1", 10)}, stats={"v1": stats(vendas=0, avaliacoes=0)}
     )
-    atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
+    _consulta(sf, cliente)
     with sf() as s:
         vendedor = s.get(Seller, "v1")
         assert vendedor.situacao == "ok"
@@ -104,10 +100,8 @@ def test_grava_o_vendedor_com_os_campos_derivados(sf):
 
 def test_o_atalho_nao_consulta_stats_de_conta_estabelecida(sf):
     # most sellers land here, saving a /stats request each
-    with sf() as s:
-        _anuncio(s, "a1", "v1")
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 1200)})
-    atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
+    _consulta(sf, cliente)
     assert cliente.chamadas_perfil == ["v1"]
     assert cliente.chamadas_stats == []
     with sf() as s:
@@ -116,88 +110,31 @@ def test_o_atalho_nao_consulta_stats_de_conta_estabelecida(sf):
 
 
 def test_conta_nova_consulta_stats(sf):
-    with sf() as s:
-        _anuncio(s, "a1", "v1")
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 10)}, stats={"v1": stats(vendas=2)})
-    atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
+    _consulta(sf, cliente)
     assert cliente.chamadas_stats == ["v1"]
     with sf() as s:
         assert s.get(Seller, "v1").vendas == 2
 
 
-def test_cache_nao_reconsulta_dentro_da_validade(sf):
-    with sf() as s:
-        _anuncio(s, "a1", "v1")
-        _anuncio(s, "a2", "v1")  # same seller, another listing
-    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 1200)})
-    atualiza_vendedores(sf, cliente, ["a1", "a2"], agora=AGORA)
-    atualiza_vendedores(sf, cliente, ["a1", "a2"], agora=AGORA + timedelta(days=VALIDADE_DIAS - 1))
-    # one lookup serves both listings
-    assert cliente.chamadas_perfil == ["v1"]
-
-
 def test_cache_reconsulta_depois_da_validade(sf):
-    with sf() as s:
-        _anuncio(s, "a1", "v1")
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 1200)})
-    atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
-    atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA + timedelta(days=VALIDADE_DIAS + 1))
+    _consulta(sf, cliente)
+    _consulta(sf, cliente, AGORA + timedelta(days=vendedores.VALIDADE_DIAS + 1))
     assert cliente.chamadas_perfil == ["v1", "v1"]
 
 
 def test_404_grava_conta_sumiu(sf):
-    with sf() as s:
-        _anuncio(s, "a1", "v1")
     cliente = _ClienteFalso(perfis={})  # missing means WallapopNotFound
-    atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
+    _consulta(sf, cliente)
     with sf() as s:
         assert s.get(Seller, "v1").situacao == "sumiu"
 
 
-def test_falha_passageira_nao_grava_nada(sf):
-    # Storing "erro" would stamp `visto_em` and hide the seller for a week.
-    with sf() as s:
-        _anuncio(s, "a1", "v1")
-    cliente = _ClienteFalso(perfis={"v1": WallapopError("timeout")})
-    atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
-    with sf() as s:
-        assert s.get(Seller, "v1") is None
-
-
-def test_bloqueio_sobe_para_o_worker(sf):
-    # WallapopBlocked must propagate: it triggers the anti-ban brake.
-    with sf() as s:
-        _anuncio(s, "a1", "v1")
-    cliente = _ClienteFalso(perfis={"v1": WallapopBlocked("HTTP 403")})
-    with pytest.raises(WallapopBlocked):
-        atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
-
-
-def test_balde_esgotado_nao_consulta(sf):
-    with sf() as s:
-        _anuncio(s, "a1", "v1")
-        set_setting(s, CHAVE_VENDEDORES_DIA, "0")
-        s.commit()
-        assert resta_vendedores(s, AGORA) == 0
-    cliente = _ClienteFalso(perfis={"v1": perfil("v1", 10)})
-    atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
-    assert cliente.chamadas_perfil == []
-
-
-def test_anuncio_sem_seller_id_e_ignorado(sf):
-    with sf() as s:
-        _anuncio(s, "a1", None)
-    cliente = _ClienteFalso()
-    assert atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA) == 0
-    assert cliente.chamadas_perfil == []
-
-
 def test_sem_data_de_registro_grava_null_nunca_epoch(sf):
     # A missing `register_date` is NULL; zero would mean 1970, the oldest account.
-    with sf() as s:
-        _anuncio(s, "a1", "v1")
     cliente = _ClienteFalso(perfis={"v1": perfil("v1", 3, registrado_em_ms=None)})
-    atualiza_vendedores(sf, cliente, ["a1"], agora=AGORA)
+    _consulta(sf, cliente)
     with sf() as s:
         assert s.get(Seller, "v1").registrado_em is None
 

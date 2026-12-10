@@ -10,10 +10,10 @@ import pytest
 from app.ai.analyze import (
     ESPERA_POR_DETALHE_MIN,
     fila_por_perfil,
+    motivo_do_silencio,
     notificar_vinculo_novo,
     process_pending,
     repontuar_pendentes,
-    should_notify,
 )
 from app.ai.extract import MAX_ATTEMPTS, payload
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
@@ -517,11 +517,11 @@ def test_should_notify_dedup_por_preco(sf):
             )
         )
         s.flush()
-        assert should_notify(s, listing, search, analysis) is False
+        assert motivo_do_silencio(s, listing, search, analysis) is not None
         listing.price = 200.0
-        assert should_notify(s, listing, search, analysis) is True
+        assert motivo_do_silencio(s, listing, search, analysis) is None
         search.chat_id = ""
-        assert should_notify(s, listing, search, analysis) is False
+        assert motivo_do_silencio(s, listing, search, analysis) is not None
 
 
 def test_should_notify_exige_envio_true(sf):
@@ -533,13 +533,13 @@ def test_should_notify_exige_envio_true(sf):
                 listing_id=listing.id, trigger="new", score=90, variant_key="iphone_13_pro_128"
             )
             s.add(analysis)
-            assert should_notify(s, listing, search, analysis) is False
+            assert motivo_do_silencio(s, listing, search, analysis) is not None
         elegivel = make_listing(s, search, shipping=True)
         analysis = Analysis(
             listing_id=elegivel.id, trigger="new", score=90, variant_key="iphone_13_pro_128"
         )
         s.add(analysis)
-        assert should_notify(s, elegivel, search, analysis) is True
+        assert motivo_do_silencio(s, elegivel, search, analysis) is None
 
 
 def test_should_notify_fala_abaixo_do_teto_mesmo_sem_mediana(sf):
@@ -560,7 +560,7 @@ def test_should_notify_fala_abaixo_do_teto_mesmo_sem_mediana(sf):
         )
         s.add(analysis)
         s.commit()
-        assert should_notify(s, listing, search, analysis) is True
+        assert motivo_do_silencio(s, listing, search, analysis) is None
 
 
 def test_should_notify_cala_variante_fora_da_lista(sf):
@@ -577,7 +577,7 @@ def test_should_notify_cala_variante_fora_da_lista(sf):
         )
         s.add(analysis)
         s.commit()
-        assert should_notify(s, listing, search, analysis) is False
+        assert motivo_do_silencio(s, listing, search, analysis) is not None
 
 
 def test_should_notify_sem_teto_e_sem_lista_nao_mudou_nada(sf):
@@ -594,9 +594,9 @@ def test_should_notify_sem_teto_e_sem_lista_nao_mudou_nada(sf):
         )
         s.add(alto)
         s.commit()
-        assert should_notify(s, listing, search, alto) is True
+        assert motivo_do_silencio(s, listing, search, alto) is None
         alto.score = 69
-        assert should_notify(s, listing, search, alto) is False
+        assert motivo_do_silencio(s, listing, search, alto) is not None
 
 
 def test_vinculo_novo_alerta_sem_gastar_ia(sf):
@@ -690,14 +690,14 @@ def test_notify_backlog_silencia_o_acervo_da_baseline_e_libera_depois(sf):
         s.add(analysis)
         s.flush()
         # search still in its own baseline, no backlog request: stays silent.
-        assert should_notify(s, listing, search, analysis) is False
+        assert motivo_do_silencio(s, listing, search, analysis) is not None
         search.notify_backlog = True
-        assert should_notify(s, listing, search, analysis) is True
+        assert motivo_do_silencio(s, listing, search, analysis) is None
         search.notify_backlog = False
         search.baseline_done = True
         # baseline finished: from here on it alerts, even without notify_backlog
         # (which only covers listings from before the baseline ended).
-        assert should_notify(s, listing, search, analysis) is True
+        assert motivo_do_silencio(s, listing, search, analysis) is None
 
 
 # --- rescorer for listings waiting on comparables ------------------------------
@@ -1002,7 +1002,7 @@ class TestExigeEnvioNoFunil:
 
     Fixing only `sweeps.enfileirar_analise` left listings stuck in the queue with
     `attempts=0`, enqueued by one guard and blocked by another. The queue
-    (`_fila_pendente`) and `should_notify` need the same `shipping is True` rule.
+    (`_fila_pendente`) and `motivo_do_silencio` need the same `shipping is True` rule.
     """
 
     def test_fila_aceita_carro_de_busca_que_dispensa_envio(self, sf):
@@ -1039,7 +1039,7 @@ class TestExigeEnvioNoFunil:
             assert s.execute(_fila_pendente()).scalars().all() == []
 
     def test_should_notify_alerta_carro_sem_envio(self, sf):
-        from app.ai.analyze import should_notify
+        from app.ai.analyze import motivo_do_silencio
 
         with sf() as s:
             busca = make_search(
@@ -1060,10 +1060,10 @@ class TestExigeEnvioNoFunil:
             )
             s.add(analysis)
             s.commit()
-            assert should_notify(s, listing, busca, analysis) is True
+            assert motivo_do_silencio(s, listing, busca, analysis) is None
 
     def test_should_notify_cala_sem_envio_quando_a_busca_exige(self, sf):
-        from app.ai.analyze import should_notify
+        from app.ai.analyze import motivo_do_silencio
 
         with sf() as s:
             busca = make_search(s, min_score=70)
@@ -1079,7 +1079,7 @@ class TestExigeEnvioNoFunil:
             )
             s.add(analysis)
             s.commit()
-            assert should_notify(s, listing, busca, analysis) is False
+            assert motivo_do_silencio(s, listing, busca, analysis) is not None
 
 
 def test_should_notify_cala_anuncio_que_sumiu(sf):
@@ -1092,6 +1092,6 @@ def test_should_notify_cala_anuncio_que_sumiu(sf):
         )
         s.add(analysis)
         s.flush()
-        assert should_notify(s, listing, search, analysis) is True
+        assert motivo_do_silencio(s, listing, search, analysis) is None
         listing.status = "gone"
-        assert should_notify(s, listing, search, analysis) is False
+        assert motivo_do_silencio(s, listing, search, analysis) is not None

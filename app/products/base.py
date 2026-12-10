@@ -89,10 +89,6 @@ class ProductProfile:
     build_keys: Callable[[dict], tuple[str | None, str | None, list[str]]]
     label: Callable[[str | None], str]  # variant_key -> human label
     spec_props: tuple[str, ...]  # type_attributes keys shown in the specs line
-    example_url: str = ""  # sample Wallapop search for the dashboard
-    # Plural name for group headings, since Portuguese cannot be pluralized by
-    # suffix. Empty means `display_name`.
-    display_name_plural: str = ""
     # (trigger, text) prompt blocks, added when the trigger matches a title in the batch.
     # Titles only: descriptions are untrusted and must not pick the model's instructions.
     prompt_blocks: tuple[tuple[re.Pattern[str], str], ...] = ()
@@ -137,43 +133,18 @@ class ProductProfile:
 
 # Filled when each profile module is imported.
 _REGISTRY: dict[str, ProductProfile] = {}
-# In-memory override (`aplicar_efetivos`); only tests write to it now.
-_EFETIVO: dict[str, ProductProfile] = {}
 _DEFAULT = "generico"
 
 
 def register(profile: ProductProfile) -> None:
     _REGISTRY[profile.key] = profile
-    # Re-registering (tests only) drops the override built on the old version.
-    _EFETIVO.pop(profile.key, None)
 
 
 def get_profile(key: str | None) -> ProductProfile:
     """Profile by key, falling back to the default one."""
-    k = key or ""
-    return _EFETIVO.get(k) or _REGISTRY.get(k) or _EFETIVO.get(_DEFAULT) or _REGISTRY[_DEFAULT]
+    return _REGISTRY.get(key or "") or _REGISTRY[_DEFAULT]
 
 
 def all_profiles() -> list[ProductProfile]:
-    """Effective profiles in a stable order, which the UI relies on."""
-    de_codigo = list(_REGISTRY)
-    criados = sorted(k for k in _EFETIVO if k not in _REGISTRY)
-    return [get_profile(k) for k in (*de_codigo, *criados)]
-
-
-def perfis_de_codigo() -> list[ProductProfile]:
-    """Profiles as defined in code, ignoring overrides."""
+    """All profiles in registration order, which the UI relies on."""
     return list(_REGISTRY.values())
-
-
-def aplicar_efetivos(mapa: dict[str, ProductProfile]) -> None:
-    """Swap the whole registry by pointer reassignment, atomic for concurrent readers.
-
-    Read `_EFETIVO` through the module, never via `from ... import _EFETIVO`.
-    """
-    global _EFETIVO
-    _EFETIVO = dict(mapa)
-
-
-def default_profile_key() -> str:
-    return _DEFAULT

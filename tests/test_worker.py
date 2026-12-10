@@ -1244,7 +1244,7 @@ def test_completa_nao_come_a_reserva_da_hora(sf, cfg, monkeypatch):
         _duas_buscas(s)
         for b in s.query(Search):
             b.last_incremental_at = agora
-        limites_mod.definir_teto(s, limites_mod.CHAVE_PAGINAS_HORA, 100)
+        set_setting(s, limites_mod.CHAVE_PAGINAS_HORA, "100")
         s.commit()
     client = FakeWallapopClient(pages=[[item(f"p{i}")] for i in range(300)])
     worker, _t = _worker(sf, cfg, client=client)

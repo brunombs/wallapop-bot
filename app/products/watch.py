@@ -575,7 +575,6 @@ def _score_penalty(ext: dict) -> float:
 PROFILE = ProductProfile(
     key="watch",
     display_name="Apple Watch",
-    display_name_plural="Apple Watches",
     noun="Apple Watch",
     prompt_rules=_PROMPT_RULES,
     extra_fields=_EXTRA_FIELDS,
@@ -592,9 +591,6 @@ PROFILE = ProductProfile(
     spec_props=("brand", "model", "condition"),
     # Used watches sell below the default floor.
     ref_price_floor_eur=60,
-    example_url=(
-        "https://es.wallapop.com/search?keywords=apple%20watch%20series%2010&min_sale_price=150"
-    ),
 )
 
 register(PROFILE)

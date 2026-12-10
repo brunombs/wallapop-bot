@@ -10,7 +10,7 @@ from app.ai.extract import build_extraction_prompt
 from app.ai.score import compute_reference
 from app.models import Analysis, Listing
 from app.products import veiculo
-from app.products.base import aplicar_efetivos, get_profile
+from app.products.base import _REGISTRY, get_profile
 from tests.factories import make_comparaveis, make_listing, make_search
 from tests.fakes import FakePool
 
@@ -59,12 +59,6 @@ def _perfil():
 )
 def test_chaves_do_acervo_nao_mudam(dados, esperado):
     assert _perfil().build_keys(dados)[:2] == esperado
-
-
-def _ativar_perfil():
-    perfil = _perfil()
-    aplicar_efetivos({"veiculo": perfil})
-    return perfil
 
 
 def test_prompt_proprio_substitui_a_recusa_de_veiculo_do_generico():
@@ -176,8 +170,8 @@ def test_cor_e_acompanhamento_nao_entram_na_chave(cor):
     assert assumidas == []
 
 
-def test_piso_de_2000_exclui_a_peca_da_mediana(sf, cfg):
-    perfil = _ativar_perfil()
+def test_piso_de_2000_exclui_a_peca_da_mediana(sf, cfg, monkeypatch):
+    perfil = _perfil()
 
     variante = "veiculo_bmw_serie_1_118i_2018"
     with sf() as s:
@@ -217,7 +211,7 @@ def test_piso_de_2000_exclui_a_peca_da_mediana(sf, cfg):
             None,
         )
 
-        aplicar_efetivos({"veiculo": replace(perfil, ref_price_floor_eur=10)})
+        monkeypatch.setitem(_REGISTRY, "veiculo", replace(perfil, ref_price_floor_eur=10))
         compute_reference(s, cfg, alvo, analise)
         assert (analise.ref_kind, analise.ref_count, analise.ref_price) == (
             "exact",
@@ -227,7 +221,6 @@ def test_piso_de_2000_exclui_a_peca_da_mediana(sf, cfg):
 
 
 def test_rejilla_real_de_15_euros_nao_alerta(sf, cfg):
-    _ativar_perfil()
     chamadas = []
 
     def registrar(*args, **kwargs):

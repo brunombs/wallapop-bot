@@ -62,7 +62,7 @@ class Vocabulario:
         self.sin_rx = compilar_sinonimos(self.sinonimos)
 
     def _aplicar_sinonimos(self, texto: str) -> str:
-        """Aplica sinonimos ate o ponto fixo, com limite contra ciclos."""
+        """Apply synonyms up to a fixed point, with a cap against cycles."""
         t = texto
         for _ in range(3):
             trocado = self.sin_rx.sub(lambda m: self.sinonimos[m.group(1)], t)

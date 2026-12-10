@@ -85,9 +85,9 @@ def _baixar(http, url, destino: Path) -> bool:
     return True
 
 
-def baixar_pendentes(sf, cfg, http, limite: int = POR_VOLTA, agora=None) -> int:
+def baixar_pendentes(sf, cfg, http, limite: int = POR_VOLTA) -> int:
     """Download photos of sent alerts, without holding a session during I/O."""
-    agora = agora or utcnow()
+    agora = utcnow()
     with sf() as s:
         linhas = s.execute(
             select(Notification.id, Notification.photo_url)
@@ -113,9 +113,9 @@ def baixar_pendentes(sf, cfg, http, limite: int = POR_VOLTA, agora=None) -> int:
     return sum(1 for _, ok in resultados if ok)
 
 
-def limpar_fotos(sf, cfg, agora=None) -> int:
+def limpar_fotos(sf, cfg) -> int:
     """Daily cleanup of old uncommented, orphaned and leftover .tmp photos."""
-    agora = agora or utcnow()
+    agora = utcnow()
     with sf() as s:
         if espaco.em_repouso(s, CHAVE_ULTIMA_LIMPEZA, 24):
             return 0

@@ -271,7 +271,6 @@ _EXTRA_FIELDS = {
 PROFILE = ProductProfile(
     key="generico",
     display_name="Produtos (geral)",
-    display_name_plural="Produtos em geral",
     noun="produto",
     prompt_rules=_PROMPT_RULES,
     extra_fields=_EXTRA_FIELDS,
@@ -289,7 +288,6 @@ PROFILE = ProductProfile(
     spec_props=("brand", "model", "storage_capacity", "color", "condition"),
     # This profile covers cheap items, so only symbolic prices are filtered.
     ref_price_floor_eur=10,
-    example_url="https://es.wallapop.com/search?keywords=ipad%20air%205",
 )
 
 register(PROFILE)

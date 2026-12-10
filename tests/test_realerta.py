@@ -1,20 +1,31 @@
 """Re-alert on price drop.
 
-`_price_drop_action` is the pure state machine; `handle_price_drop` rescores
+`_price_drop_action` is the pure state machine; `prepare/finish_price_drops` rescore
 without the LLM and reuses the same Notification row per (listing, search),
 never duplicating it.
 """
 
 from datetime import timedelta
 
-from app.ai.analyze import _price_drop_action, handle_price_drop
+from app.ai.analyze import _price_drop_action, finish_price_drops, prepare_price_drop
 from app.ai.score import SCORE_VERSION
-from app.db import utcnow
+from app.db import make_session_factory, utcnow
 from app.models import Analysis, Listing, Notification, Search
 from app.sweeps import run_baseline, run_full_sweep
 from app.telegram import enqueue_alert
 from tests.factories import make_listing, make_search
 from tests.fakes import FakeWallapopClient, item, nota_fixa
+
+
+def _queda_de_preco(session, cfg, listing, prev_price, pontuar):
+    """Run both steps as a sweep does, closing the session before rescoring."""
+    work = prepare_price_drop(session, cfg, listing, prev_price)
+    if work is None:
+        return None
+    sf = make_session_factory(session.get_bind())
+    session.commit()
+    session.close()
+    return finish_price_drops(sf, cfg, [work], pontuar=pontuar)
 
 
 def test_status_none_enqueue():
@@ -62,7 +73,7 @@ def test_sem_analise_pronta_devolve_none_e_nao_mexe_em_nada(sf, cfg):
         search = make_search(s, price_drop_pct=10)
         listing = make_listing(s, search, price=90.0)
         s.flush()
-        resultado = handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(85))
+        resultado = _queda_de_preco(s, cfg, listing, 100.0, pontuar=nota_fixa(85))
         assert resultado is None
         assert s.query(Notification).count() == 0
 
@@ -75,7 +86,7 @@ def test_queda_repontua_de_graca(sf, cfg):
         analysis = _analise_pronta(listing)
         s.add(analysis)
         s.flush()
-        handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(85))
+        _queda_de_preco(s, cfg, listing, 100.0, pontuar=nota_fixa(85))
         s.commit()
     with sf() as s:
         a = s.query(Analysis).one()
@@ -89,7 +100,7 @@ def test_queda_de_preco_alerta_abaixo_do_teto_sem_mediana(sf, cfg):
         listing = make_listing(s, search, price=100.0)
         s.add(_analise_pronta(listing, score=None, variant_key="iphone_12_pro_128"))
         s.flush()
-        assert handle_price_drop(s, cfg, listing, 200.0, pontuar=nota_fixa(None)) == 1
+        assert _queda_de_preco(s, cfg, listing, 200.0, pontuar=nota_fixa(None)) == 1
         assert s.query(Notification).count() == 1
 
 
@@ -114,7 +125,7 @@ def test_queda_abaixo_do_limiar_repontua_sem_mensagem(sf, cfg):
         s.add(antiga)
         s.flush()
         antiga_id = antiga.id
-        contagem = handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(85))
+        contagem = _queda_de_preco(s, cfg, listing, 100.0, pontuar=nota_fixa(85))
         s.commit()
         assert contagem == 0
     with sf() as s:
@@ -146,7 +157,7 @@ def test_realerta_reusa_a_mesma_linha_nao_duplica(sf, cfg):
         s.add(antiga)
         s.flush()
         antiga_id = antiga.id
-        contagem = handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(90))
+        contagem = _queda_de_preco(s, cfg, listing, 100.0, pontuar=nota_fixa(90))
         s.commit()
         assert contagem == 1
     with sf() as s:
@@ -203,7 +214,7 @@ def test_enqueue_quando_par_nunca_foi_notificado(sf, cfg):
         s.add(analysis)
         s.flush()
         # "enqueue" needs no threshold
-        contagem = handle_price_drop(s, cfg, listing, 80.8, pontuar=nota_fixa(90))
+        contagem = _queda_de_preco(s, cfg, listing, 80.8, pontuar=nota_fixa(90))
         s.commit()
         assert contagem == 1
     with sf() as s:
@@ -236,7 +247,7 @@ def test_failed_reabre_a_mesma_linha_mesmo_com_queda_pequena(sf, cfg):
         s.flush()
         antiga_id = antiga.id
         # "reopen" needs no threshold
-        contagem = handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(85))
+        contagem = _queda_de_preco(s, cfg, listing, 100.0, pontuar=nota_fixa(85))
         s.commit()
         assert contagem == 1
     with sf() as s:
@@ -268,7 +279,7 @@ def test_descartado_manual_nao_reabre_mas_ainda_repontua(sf, cfg):
         )
         s.add(antiga)
         s.flush()
-        contagem = handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(95))
+        contagem = _queda_de_preco(s, cfg, listing, 100.0, pontuar=nota_fixa(95))
         s.commit()
         assert contagem == 0
     with sf() as s:
@@ -299,10 +310,10 @@ def test_queda_fatiada_realerta_contra_o_preco_do_ultimo_envio(sf, cfg):
         )
         s.flush()
         # first step: 6% off 100, no alert
-        assert handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(85)) == 0
+        assert _queda_de_preco(s, cfg, listing, 100.0, pontuar=nota_fixa(85)) == 0
         listing = s.get(Listing, listing.id)
         listing.price = 88.0
-        assert handle_price_drop(s, cfg, listing, 94.0, pontuar=nota_fixa(85)) == 1
+        assert _queda_de_preco(s, cfg, listing, 94.0, pontuar=nota_fixa(85)) == 1
         s.commit()
     with sf() as s:
         n = s.query(Notification).one()
@@ -330,7 +341,7 @@ def test_preco_que_subiu_desde_o_envio_nao_realerta(sf, cfg):
             )
         )
         s.flush()
-        assert handle_price_drop(s, cfg, listing, 200.0, pontuar=nota_fixa(85)) == 0
+        assert _queda_de_preco(s, cfg, listing, 200.0, pontuar=nota_fixa(85)) == 0
         s.commit()
     with sf() as s:
         assert s.query(Notification).one().text == "texto antigo"
@@ -343,7 +354,7 @@ def test_sensor_nunca_realerta(sf, cfg):
         analysis = _analise_pronta(listing)
         s.add(analysis)
         s.flush()
-        contagem = handle_price_drop(s, cfg, listing, 100.0, pontuar=nota_fixa(95))
+        contagem = _queda_de_preco(s, cfg, listing, 100.0, pontuar=nota_fixa(95))
         s.commit()
         assert contagem == 0
     with sf() as s:
@@ -372,7 +383,7 @@ def test_score_none_apos_repontuar_nao_notifica_nem_quebra(sf, cfg):
         analysis = _analise_pronta(listing)
         s.add(analysis)
         s.flush()
-        contagem = handle_price_drop(s, cfg, listing, 100.0, pontuar=pontuar_ambiguo)
+        contagem = _queda_de_preco(s, cfg, listing, 100.0, pontuar=pontuar_ambiguo)
         s.commit()
         assert contagem == 0
     with sf() as s:

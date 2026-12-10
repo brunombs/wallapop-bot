@@ -456,7 +456,6 @@ def _score_penalty(ext: dict) -> float:
 PROFILE = ProductProfile(
     key="ipad",
     display_name="iPad",
-    display_name_plural="iPads",
     noun="iPad",
     prompt_rules=_PROMPT_RULES,
     extra_fields=_EXTRA_FIELDS,
@@ -473,7 +472,6 @@ PROFILE = ProductProfile(
     spec_props=("brand", "model", "storage_capacity", "condition"),
     # Used iPads are cheaper; this only filters symbolic prices.
     ref_price_floor_eur=60,
-    example_url="https://es.wallapop.com/search?keywords=ipad%20air&min_sale_price=150",
 )
 
 register(PROFILE)

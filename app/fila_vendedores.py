@@ -18,7 +18,6 @@ from app.vendedores import VALIDADE_DIAS, ResultadoVendedor, consulta_vendedor
 from app.wallapop.client import WallapopBlocked
 
 RETRY_AT_SECONDS = (0, 20, 60, 90)
-SELLER_DEADLINE_SECONDS = 120
 SELLER_BACKFILL_INTERVAL_SECONDS = 120
 
 log = logging.getLogger(__name__)

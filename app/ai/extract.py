@@ -141,7 +141,7 @@ def _ad_block(listing: Listing, limite_descricao: int = 700) -> str:
     )
 
 
-def chaves_conhecidas(session: Session, profile_key: str, limite: int = 40) -> list[str]:
+def chaves_conhecidas(session: Session, profile_key: str) -> list[str]:
     """Most used fine and coarse keys of a profile.
 
     No time window, so a returning product finds its old key.
@@ -158,7 +158,7 @@ def chaves_conhecidas(session: Session, profile_key: str, limite: int = 40) -> l
             select(uniao.c.chave)
             .group_by(uniao.c.chave)
             .order_by(func.count().desc(), uniao.c.chave)
-            .limit(limite)
+            .limit(40)
         )
         .scalars()
         .all()

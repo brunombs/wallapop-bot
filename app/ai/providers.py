@@ -287,7 +287,7 @@ class ModelSpec:
 NIVEIS_DE_PENSAMENTO = ("minimal", "low", "medium", "high")
 
 
-def parse_chain(raw: str, provider: str = "gemini", chain_id: str = "default") -> list[ModelSpec]:
+def parse_chain(raw: str, chain_id: str = "default") -> list[ModelSpec]:
     """Parse `model:rpd:interval[:level]`, comma separated.
 
     A numeric fourth field is a legacy format and ignored; unknown text is an
@@ -315,7 +315,7 @@ def parse_chain(raw: str, provider: str = "gemini", chain_id: str = "default") -
                 name=fields[0],
                 rpd=int(fields[1]),
                 interval_s=float(fields[2]),
-                provider=provider,
+                provider="gemini",
                 chain_id=chain_id,
                 pensamento=pensamento,
             )

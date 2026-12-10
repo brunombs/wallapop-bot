@@ -15,7 +15,6 @@ class Config:
     request_delay_max: float = 4.0
     max_pages: int = 100
     detail_budget_per_cycle: int = 20
-    default_interval_minutes: int = 5
     full_sweep_hour: int = 7
     ai_budget_per_cycle: int = 10
     # Listings per extraction call. Provider quotas are per request, so batching
@@ -64,7 +63,6 @@ def load_config() -> Config:
         request_delay_max=_get("REQUEST_DELAY_MAX", 4.0, float),
         max_pages=_get("MAX_PAGES", 100, int),
         detail_budget_per_cycle=_get("DETAIL_BUDGET_PER_CYCLE", 20, int),
-        default_interval_minutes=_get("DEFAULT_INTERVAL_MINUTES", 5, int),
         full_sweep_hour=_get("FULL_SWEEP_HOUR", 7, int),
         ai_budget_per_cycle=_get("AI_BUDGET_PER_CYCLE", 10, int),
         ai_batch_size=_get("AI_BATCH_SIZE", 8, int),

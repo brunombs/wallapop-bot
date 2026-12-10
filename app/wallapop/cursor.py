@@ -30,8 +30,3 @@ def remaining_documents(token: str | None) -> int | None:
         "remaining_documents"
     )
     return int(valor) if isinstance(valor, (int, float)) else None
-
-
-def items_count(token: str | None) -> int | None:
-    valor = _next_page_params(token).get("items_count")
-    return int(valor) if isinstance(valor, (int, float)) else None

@@ -45,11 +45,7 @@ class TestRegistro:
     def test_identidade_do_perfil(self):
         assert PROFILE.key == "iphone"
         assert PROFILE.display_name == "iPhone"
-        # The plural is declared: appending "s" to display_name is what the
-        # field avoids.
-        assert PROFILE.display_name_plural == "iPhones"
         assert PROFILE.noun == "iPhone"
-        assert PROFILE.example_url.startswith("https://es.wallapop.com/")
 
     def test_piso_de_preco(self):
         # iPhone keeps the 100 EUR floor: nothing in the line costs less, and

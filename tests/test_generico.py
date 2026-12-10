@@ -1,6 +1,6 @@
 """Tests for the generic profile (`app/products/generico.py`).
 
-It is the default profile (`default_profile_key()`). Key assembly is covered in
+It is the default profile. Key assembly is covered in
 `tests/test_motor.py`; here we test this profile's Spanish vocabulary and its
 `ProductProfile` wiring.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from app.products.base import default_profile_key, get_profile
+from app.products.base import get_profile
 from app.products.generico import (
     _ACOMPANHA,
     _GRAVE_RX,
@@ -37,7 +37,7 @@ def chaves(marca=None, modelo=None, variante=None, **extra):
 
 class TestRegistro:
     def test_o_generico_e_o_perfil_padrao(self):
-        assert default_profile_key() == "generico"
+        assert get_profile(None) is PROFILE
         assert get_profile("generico") is PROFILE
 
     def test_chave_desconhecida_cai_no_generico(self):
@@ -59,10 +59,7 @@ class TestRegistro:
     def test_identidade_do_perfil(self):
         assert PROFILE.key == "generico"
         assert PROFILE.display_name == "Produtos (geral)"
-        # The plural is declared: appending "s" would give "Produtos (geral)s".
-        assert PROFILE.display_name_plural == "Produtos em geral"
         assert PROFILE.noun == "produto"
-        assert PROFILE.example_url.startswith("https://es.wallapop.com/")
 
     def test_piso_de_preco_do_generico(self):
         # 10 EUR. The default (100) was tuned for Apple products and would leave

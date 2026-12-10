@@ -3,8 +3,6 @@
 import threading
 from datetime import datetime, timedelta
 
-import pytest
-
 from app import limites
 from app.models import Search
 from app.settings_store import get_setting, set_setting
@@ -89,7 +87,7 @@ def test_carimbo_ilegivel_nao_derruba_o_freio(sf):
 
 def test_freio_nunca_zera_o_teto(sf):
     with sf() as s:
-        limites.definir_teto(s, limites.CHAVE_DETALHES_DIA, 10)
+        set_setting(s, limites.CHAVE_DETALHES_DIA, "10")
         set_setting(s, limites.CHAVE_FATOR, "40")
         s.commit()
     with sf() as s:
@@ -98,34 +96,16 @@ def test_freio_nunca_zera_o_teto(sf):
         assert limites._com_freio(1, 40) == 1
 
 
-def test_tetos_do_painel_sao_aparados_nunca_recusados(sf):
-    assert limites.aparar(limites.CHAVE_PAGINAS_DIA, 1) == 500
-    assert limites.aparar(limites.CHAVE_PAGINAS_DIA, 999999) == 40000
-    assert limites.aparar(limites.CHAVE_PAGINAS_HORA, 0) == 50
-    assert limites.aparar(limites.CHAVE_DETALHES_DIA, 0) == 10
-    assert limites.aparar(limites.CHAVE_DETALHES_DIA, 999999) == 2000
-    with sf() as s:
-        limites.definir_teto(s, limites.CHAVE_PAGINAS_HORA, 99999)
-        s.commit()
-    with sf() as s:
-        assert limites.teto(s, limites.CHAVE_PAGINAS_HORA) == 2000
-
-
 def test_teto_apagado_volta_ao_padrao_do_codigo(sf):
     with sf() as s:
-        limites.definir_teto(s, limites.CHAVE_PAGINAS_DIA, 800)
+        set_setting(s, limites.CHAVE_PAGINAS_DIA, "800")
         s.commit()
     with sf() as s:
         assert limites.teto(s, limites.CHAVE_PAGINAS_DIA) == 800
-        limites.definir_teto(s, limites.CHAVE_PAGINAS_DIA, None)
+        set_setting(s, limites.CHAVE_PAGINAS_DIA, "")
         s.commit()
     with sf() as s:
         assert limites.teto(s, limites.CHAVE_PAGINAS_DIA) == 5000
-
-
-def test_definir_teto_recusa_chave_desconhecida(sf):
-    with sf() as s, pytest.raises(KeyError):
-        limites.definir_teto(s, "chave_inventada", 10)
 
 
 def test_estado_freio_para_o_painel(sf):
@@ -161,7 +141,7 @@ def test_consumo_gasta_o_teto_do_dia_e_da_hora(sf):
         assert limites.resta_paginas(s, AGORA) == 300
         # an hour later the hourly window resets, but the daily one remembers
         assert limites.resta_paginas(s, AGORA + timedelta(hours=1)) == 400
-        limites.definir_teto(s, limites.CHAVE_PAGINAS_DIA, 500)
+        set_setting(s, limites.CHAVE_PAGINAS_DIA, "500")
         s.commit()
     with sf() as s:
         assert limites.resta_paginas(s, AGORA + timedelta(hours=1)) == 400

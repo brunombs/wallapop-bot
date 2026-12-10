@@ -14,12 +14,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import select
-
 from app import limites
 from app.ai.vendedor import avalia_vendedor, precisa_das_vendas
 from app.db import MADRID, utcnow
-from app.models import Listing, Seller
+from app.models import Seller
 from app.wallapop.client import WallapopBlocked, WallapopError, WallapopNotFound
 
 log = logging.getLogger(__name__)
@@ -50,27 +48,6 @@ def _de_epoch_ms(ms) -> datetime | None:
 
 def _vencido(vendedor: Seller, agora: datetime) -> bool:
     return vendedor.visto_em < agora - timedelta(days=VALIDADE_DIAS)
-
-
-def _a_consultar(session, listing_ids: list[str], agora: datetime) -> list[str]:
-    """Deduplicated sellers of these listings whose cache is missing or stale."""
-    if not listing_ids:
-        return []
-    seller_ids = (
-        session.execute(
-            select(Listing.seller_id).where(
-                Listing.id.in_(listing_ids), Listing.seller_id.is_not(None)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    pendentes: list[str] = []
-    for seller_id in dict.fromkeys(seller_ids):
-        vendedor = session.get(Seller, seller_id)
-        if vendedor is None or _vencido(vendedor, agora):
-            pendentes.append(seller_id)
-    return pendentes
 
 
 def _retrato(
@@ -195,31 +172,3 @@ def consulta_vendedor(
             _grava(s, seller_id, retrato, visto_em)
             s.commit()
     return ResultadoVendedor(estado, seller_id)
-
-
-def atualiza_vendedores(
-    sf, client, listing_ids: list[str], *, heartbeat=None, agora: datetime | None = None
-) -> int:
-    """Fetch and store the sellers of these listings; return how many were stored.
-
-    Only `WallapopBlocked` propagates.
-    """
-    agora = agora or utcnow()
-    with sf() as s:
-        pendentes = _a_consultar(s, listing_ids, agora)
-        cabem = limites.resta_vendedores(s, agora)
-    if not pendentes or cabem <= 0:
-        return 0
-    consultados = 0
-    for seller_id in pendentes[:cabem]:
-        _estado, retrato = _retrato(client, seller_id, agora)
-        # With a slow API a batch alone can exceed the 600 s watchdog.
-        if heartbeat is not None:
-            heartbeat()
-        if retrato is None:
-            continue
-        with sf() as s:
-            _grava(s, seller_id, retrato, agora)
-            s.commit()
-        consultados += 1
-    return consultados

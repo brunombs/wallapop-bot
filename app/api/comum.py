@@ -77,22 +77,6 @@ def _responder(
     )
 
 
-def _pool_atual(request: Request, cfg=None):
-    """The AI pool in use right now.
-
-    The worker rebuilds its pool when settings change, so it wins over the
-    startup pool, which keeps the old model chain.
-    """
-    worker = request.app.state.worker
-    if worker is not None:
-        return worker.pool
-    if request.app.state.pool is not None:
-        return request.app.state.pool
-    from app.ai.providers import pool_efetivo
-
-    return pool_efetivo(_sf(request), cfg or request.app.state.cfg)
-
-
 def _cotas_das_cadeias(session, cfg) -> tuple[list[dict], str | None]:
     """Today's usage for the models in the current chains only.
 

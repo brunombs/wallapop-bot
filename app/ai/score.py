@@ -91,12 +91,12 @@ def _bell(d: float, trusted: bool = False) -> float:
     return _interp(_BELL_ANCHORS_TRUSTED if trusted else _BELL_ANCHORS, d)
 
 
-def trimmed_median(prices: list[float], trim_ratio: float = 0.1) -> float | None:
+def trimmed_median(prices: list[float]) -> float | None:
     """Median without the top and bottom 10% (no trimming below 10 prices)."""
     if not prices:
         return None
     prices = sorted(prices)
-    k = int(len(prices) * trim_ratio)
+    k = int(len(prices) * 0.1)
     trimmed = prices[k : len(prices) - k] or prices
     return float(statistics.median(trimmed))
 
