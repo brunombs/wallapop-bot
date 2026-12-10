@@ -9,6 +9,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from app.api.glossario import dica, ha
+from app.api.menu import resumo_do_menu
 from app.models import ProviderState
 from app.preferencias import CONJUNTOS
 
@@ -17,6 +18,8 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 # icone "?" com explicacao e "ha 3 min" disponiveis em todo template
 templates.env.globals["dica"] = dica
+# saude + contagem de Revisar do menu (cache de 15 s em app.state)
+templates.env.globals["menu"] = resumo_do_menu
 templates.env.globals["conjuntos_de_regras"] = CONJUNTOS
 templates.env.filters["ha"] = ha
 

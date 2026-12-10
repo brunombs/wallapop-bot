@@ -4,26 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block titulo %}Painel{% endblock %} · Wallapop Bot</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/app.js" defer></script>
 </head>
 <body>
 {% set caminho = request.url.path %}
+{% set m = menu(request) %}
+{% set rotulos_saude = {"ok": "tudo certo", "atencao": "atenção", "problema": "problema", "desconhecido": "sem dado"} %}
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
 <header class="topbar">
-  <a class="brand" href="/searches"><span class="dot"></span>Wallapop Bot</a>
-  <nav class="tabs">
-    <a href="/searches" class="{{ 'ativo' if caminho.startswith('/searches') }}">Buscas</a>
-    <a href="/listings" class="{{ 'ativo' if caminho.startswith('/listings') }}">Anúncios</a>
-    <a href="/enviados" class="{{ 'ativo' if caminho.startswith('/enviados') or caminho.startswith('/revisao') }}">Enviados</a>
-    <a href="/calados" class="{{ 'ativo' if caminho.startswith('/calados') }}">Calados</a>
-    <a href="/system" class="{{ 'ativo' if caminho.startswith('/system') }}">Sistema</a>
-    <a href="/status" class="{{ 'ativo' if caminho.startswith('/status') }}">Status</a>
+  <a class="brand" href="/searches"><span class="dot"></span><span class="nome">Wallapop Bot</span></a>
+  <nav class="tabs" aria-label="Principal">
+    <a href="/searches" {% if caminho.startswith('/searches') %}class="ativo" aria-current="page"{% endif %}>Buscas</a>
+    <a href="/listings" {% if caminho.startswith('/listings') %}class="ativo" aria-current="page"{% endif %}>Anúncios</a>
+    <a href="/enviados" {% if caminho.startswith(('/enviados', '/calados', '/revisao')) %}class="ativo" aria-current="page"{% endif %}{% if m.sem_revisao %} aria-label="Revisar, {{ m.sem_revisao }} {{ 'alerta sem comentário' if m.sem_revisao == 1 else 'alertas sem comentário' }}"{% endif %}>Revisar{% if m.sem_revisao %} <span class="conta">{{ m.sem_revisao }}</span>{% endif %}</a>
+    <a href="/system" {% if caminho.startswith(('/system', '/status')) %}class="ativo" aria-current="page"{% endif %} title="{{ m.problemas|join('; ') if m.problemas else 'Saúde: ' ~ rotulos_saude[m.nivel] }}" aria-label="Sistema, saúde: {% if m.problemas %}{{ m.problemas|join('; ') }}{% else %}{{ rotulos_saude[m.nivel] }}{% endif %}">Sistema <span class="ponto {{ m.nivel }}" aria-hidden="true"></span><span class="vis-oculto">saúde: {% if m.problemas %}{{ m.problemas|length }} {{ 'aviso' if m.problemas|length == 1 else 'avisos' }}{% else %}{{ rotulos_saude[m.nivel] }}{% endif %}</span></a>
   </nav>
 </header>
 {% if msg %}<div class="flash-wrap"><div role="status" data-tipo="{{ 'erro' if msg.startswith('Erro') or 'falhou' in msg or 'Nao deu' in msg else 'ok' }}" class="flash"><span>{{ msg }}</span><button type="button" class="fechar" aria-label="Fechar aviso">×</button></div></div>{% endif %}
-<main>{% block content %}{% endblock %}</main>
+<main id="conteudo">{% block content %}{% endblock %}</main>
 </body>
 </html>

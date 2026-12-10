@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Revisão{% endblock %}
 {% block content %}
+{% set aba = "resumo" %}{% include "_subnav_revisar.html" %}
 <div class="page-head">
   <div>
     <h1>Revisão {{ dica("revisao") }}</h1>

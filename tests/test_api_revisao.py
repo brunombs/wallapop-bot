@@ -269,6 +269,8 @@ def test_tela_antiga_saiu(web):
     r = client.get("/listings/review", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/listings?")
     assert client.post("/listings/x/evaluate").status_code in (404, 405)
-    nav = client.get("/enviados").text
+    t = client.get("/enviados").text
+    nav = t[t.index('<nav class="subnav"'):]
+    nav = nav[:nav.index("</nav>")]
     assert 'href="/enviados"' in nav and 'href="/calados"' in nav
-    assert "Avaliar" not in nav
+    assert "Avaliar" not in t

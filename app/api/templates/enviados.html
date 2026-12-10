@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Enviados{% endblock %}
 {% block content %}
+{% set aba = "enviados" %}{% include "_subnav_revisar.html" %}
 {% set u = request.url.remove_query_params("msg") %}
 <div class="page-head">
   <div>

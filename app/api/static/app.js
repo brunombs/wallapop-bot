@@ -138,6 +138,9 @@
     }
   });
   window.addEventListener("scroll", esconder, { passive: true });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && atual) esconder();
+  });
 
   document.querySelectorAll("[data-alterna]").forEach(function (botao) {
     var alvo = document.getElementById(botao.dataset.alterna);
