@@ -24,6 +24,7 @@ Os comentários dos catálogos abaixo vêm do brief da tarefa e estão preservad
 como foram escritos, sem acento, de propósito: eles são a fonte, e reescrevê-los
 tornaria impossível conferir a fidelidade da cópia.
 """
+
 from __future__ import annotations
 
 import re
@@ -36,19 +37,66 @@ from app.products.motor import Motor
 #
 # Palavras que descrevem o ESTADO ou a VENDA, não o produto. Se entrarem na
 # chave, o mesmo iPad vira duas chaves só porque um vendedor escreveu "nuevo".
-_RUIDO = frozenset({
-    # estado e venda, nao o produto
-    "nuevo", "nueva", "usado", "usada", "seminuevo", "seminueva", "semi",
-    "precintado", "precintada", "original", "impecable", "perfecto", "perfecta",
-    "oferta", "rebajado", "chollo", "ocasion", "oportunidad", "urge", "urgente",
-    "barato", "barata", "economico", "economica", "negociable",
-    "envio", "envios", "incluido", "incluida", "completo", "completa",
-    "unidad", "modelo", "version", "generacion",
-    # conectivos
-    "de", "del", "la", "el", "los", "las", "en", "por", "para", "y", "o",
-    # o que acompanha citado em frase ("todos los accesorios")
-    "todo", "toda", "todos", "todas", "accesorios", "accesorio", "extras",
-})
+_RUIDO = frozenset(
+    {
+        # estado e venda, nao o produto
+        "nuevo",
+        "nueva",
+        "usado",
+        "usada",
+        "seminuevo",
+        "seminueva",
+        "semi",
+        "precintado",
+        "precintada",
+        "original",
+        "impecable",
+        "perfecto",
+        "perfecta",
+        "oferta",
+        "rebajado",
+        "chollo",
+        "ocasion",
+        "oportunidad",
+        "urge",
+        "urgente",
+        "barato",
+        "barata",
+        "economico",
+        "economica",
+        "negociable",
+        "envio",
+        "envios",
+        "incluido",
+        "incluida",
+        "completo",
+        "completa",
+        "unidad",
+        "modelo",
+        "version",
+        "generacion",
+        # conectivos
+        "de",
+        "del",
+        "la",
+        "el",
+        "los",
+        "las",
+        "en",
+        "por",
+        "para",
+        "y",
+        "o",
+        # o que acompanha citado em frase ("todos los accesorios")
+        "todo",
+        "toda",
+        "todos",
+        "todas",
+        "accesorios",
+        "accesorio",
+        "extras",
+    }
+)
 # "con" e "sin" NAO entram: sao a diferenca entre "1tb con lector" e
 # "1tb sin lector" (PS5 normal contra Digital), dois precos distintos.
 
@@ -57,22 +105,30 @@ _RUIDO = frozenset({
 # mais de um token ("play_5"), e o valor também ("playstation_5"). A lista
 # começa pequena de propósito e cresce quando aparecer duplicata no painel.
 _SINONIMOS: dict[str, str] = {
-    "ps5": "playstation_5", "ps_5": "playstation_5", "play_5": "playstation_5",
+    "ps5": "playstation_5",
+    "ps_5": "playstation_5",
+    "play_5": "playstation_5",
     "playstation5": "playstation_5",
-    "ps4": "playstation_4", "ps_4": "playstation_4",
+    "ps4": "playstation_4",
+    "ps_4": "playstation_4",
     "play_station": "playstation",
     "iwatch": "apple_watch",
-    "reloj_apple": "apple_watch", "reloj_apple_watch": "apple_watch",
+    "reloj_apple": "apple_watch",
+    "reloj_apple_watch": "apple_watch",
     "watch_apple": "apple_watch",
     "rayban": "ray_ban",
     "gafas_meta": "ray_ban_meta",
     "gafas_meta_ray_ban": "ray_ban_meta",
     "gafas_ray_ban_meta": "ray_ban_meta",
     "gafas_rayban_meta": "ray_ban_meta",
-    "movil": "smartphone", "telefono": "smartphone",
-    "television": "tv", "televisor": "tv", "smart_tv": "tv",
+    "movil": "smartphone",
+    "telefono": "smartphone",
+    "television": "tv",
+    "televisor": "tv",
+    "smart_tv": "tv",
     "wi_fi": "wifi",
-    "portatil": "laptop", "ordenador_portatil": "laptop",
+    "portatil": "laptop",
+    "ordenador_portatil": "laptop",
 }
 # Regra de manutencao identica a da OLX (generico.py:51-123): chave de varios
 # tokens que seja PREFIXO de frase real precisa da entrada da frase inteira
@@ -106,8 +162,10 @@ _REGRAS: tuple[tuple[re.Pattern[str], object], ...] = (
     (re.compile(r"(?<![a-z0-9])(\d{1,2})_?a?_(?:generacion|gen)(?![a-z0-9])"), r"\1"),
     (re.compile(r"(?<![a-z0-9])(?:generacion|gen)_(\d{1,2})(?![a-z0-9])"), r"\1"),
     # 1 TB == 1024 GB, um degrau de preco so
-    (re.compile(r"(?<![a-z0-9])(\d{1,2})_?tb(?![a-z0-9])"),
-     lambda m: f"{int(m.group(1)) * 1024}gb"),
+    (
+        re.compile(r"(?<![a-z0-9])(\d{1,2})_?tb(?![a-z0-9])"),
+        lambda m: f"{int(m.group(1)) * 1024}gb",
+    ),
     (re.compile(r"(?<![a-z0-9])(\d{1,5})_?gb(?![a-z0-9])"), r"\1gb"),
     (re.compile(r"(?<![a-z0-9])(\d{1,3})_?mm(?![a-z0-9])"), r"\1mm"),
     (re.compile(r"(?<![a-z0-9])(\d{1,3})_?pulgadas?(?![a-z0-9])"), r"\1pulgadas"),
@@ -123,11 +181,25 @@ _REGRAS: tuple[tuple[re.Pattern[str], object], ...] = (
 # Por que importa mais do que parece: anúncio com caja custa mais caro, então
 # uma régua própria de `..._caja` nasceria inflada e comparada só com outros que
 # têm caja, e o produto nunca mais acusaria oportunidade, sem erro e sem log.
-_ACOMPANHA = frozenset({
-    "caja", "embalaje", "precinto", "factura", "ticket", "recibo", "manual",
-    "garantia", "cargador", "cable", "fuente", "funda", "protector",
-    "pegatina", "regalo",
-})
+_ACOMPANHA = frozenset(
+    {
+        "caja",
+        "embalaje",
+        "precinto",
+        "factura",
+        "ticket",
+        "recibo",
+        "manual",
+        "garantia",
+        "cargador",
+        "cable",
+        "fuente",
+        "funda",
+        "protector",
+        "pegatina",
+        "regalo",
+    }
+)
 # "lector" NAO entra (PS5 Digital); "caja" entra aqui e NAO no ruido, porque
 # "caja de herramientas" e produto e "con caja" e acompanhamento.
 
@@ -137,8 +209,9 @@ _ACOMPANHA = frozenset({
 # A LÓGICA de montar chave mora em `app/products/motor.py`, parametrizada pela
 # configuração acima. O prefixo é o que impede uma chave deste perfil de colidir
 # com a de outro, e é o que `label` remove para exibir.
-_MOTOR = Motor(prefixo="gen_", vocabulario=Vocabulario(_SINONIMOS, _REGRAS, _RUIDO),
-               acompanha=_ACOMPANHA)
+_MOTOR = Motor(
+    prefixo="gen_", vocabulario=Vocabulario(_SINONIMOS, _REGRAS, _RUIDO), acompanha=_ACOMPANHA
+)
 
 
 # --- Defeitos, em três camadas ----------------------------------------------
@@ -153,8 +226,8 @@ _GRAVE_RX = re.compile(
     r"|mojad|oxidad|da[ñn]o\s*por\s*agua"
     r"|placa\s*(quemad|estropead)"
     r"|r[ée]plica|clon|copia\s*exacta|\b1:1\b"
-    r"|solo\s*(la\s*)?caja"          # vende so a caixa: golpe classico
-    r"|solo\s*cambio|permuto\s*solo" # sem venda, o preco anunciado nao e preco
+    r"|solo\s*(la\s*)?caja"  # vende so a caixa: golpe classico
+    r"|solo\s*cambio|permuto\s*solo"  # sem venda, o preco anunciado nao e preco
 )
 
 # CAMADA 3 (parte 1): sinais lidos direto do TEXTO do vendedor. Complementam o
@@ -168,8 +241,12 @@ _SINAIS: tuple[tuple[str, re.Pattern[str], bool], ...] = tuple(
     (nome, re.compile(padrao), guarda)
     for nome, padrao, guarda in (
         ("pantalla_rota", r"(pantalla|cristal)\s*(rot|rajad|agrietad|estallad)|grieta", True),
-        ("bateria_degradada", r"bater[íi]a\s*(degradad|agotad|para\s*cambiar|mal)"
-                              r"|salud\s*(de\s*)?bater[íi]a\s*(baja|al\s*[0-7]\d\s*%)", True),
+        (
+            "bateria_degradada",
+            r"bater[íi]a\s*(degradad|agotad|para\s*cambiar|mal)"
+            r"|salud\s*(de\s*)?bater[íi]a\s*(baja|al\s*[0-7]\d\s*%)",
+            True,
+        ),
         ("no_funciona_algo", r"no\s*funciona|dej[óo]\s*de\s*funcionar|fall[ao]", True),
         ("sin_cargador", r"sin\s*cargador|no\s*incluye\s*cargador", False),
         ("precintado_o_garantia", r"precintad|sin\s*abrir|garant[íi]a|factura", True),
@@ -178,8 +255,13 @@ _SINAIS: tuple[tuple[str, re.Pattern[str], bool], ...] = tuple(
 # CAMADA 3 (parte 2): a tradução em pontos, que é do CÓDIGO e não da IA. Os
 # valores são ponto de partida: recalibrar e subir a versão do score repontua
 # todo o histórico de graça.
-_PESOS = {"pantalla_rota": -10, "bateria_degradada": -8, "no_funciona_algo": -8,
-          "sin_cargador": -2, "precintado_o_garantia": 3}
+_PESOS = {
+    "pantalla_rota": -10,
+    "bateria_degradada": -8,
+    "no_funciona_algo": -8,
+    "sin_cargador": -2,
+    "precintado_o_garantia": 3,
+}
 # Palavras que INVERTEM o sentido do sinal quando aparecem logo antes dele.
 # "Nunca tuvo la pantalla rota" é argumento de venda, e lê-la como defeito
 # derrubaria justamente o anúncio bom.
@@ -279,17 +361,24 @@ _EXTRA_FIELDS = {
     "marca": {"type": "string"},
     "modelo": {"type": "string"},
     "variante": {"type": "string"},
-    "impacto_funcional": {"type": "string",
-                          "enum": ["nenhum", "estetico", "limita_uso", "nao_funciona"]},
+    "impacto_funcional": {
+        "type": "string",
+        "enum": ["nenhum", "estetico", "limita_uso", "nao_funciona"],
+    },
 }
 
 PROFILE = ProductProfile(
-    key="generico", display_name="Produtos (geral)",
-    display_name_plural="Produtos em geral", noun="produto",
-    prompt_rules=_PROMPT_RULES, extra_fields=_EXTRA_FIELDS,
-    build_keys=_MOTOR.build_keys, label=_MOTOR.label,
+    key="generico",
+    display_name="Produtos (geral)",
+    display_name_plural="Produtos em geral",
+    noun="produto",
+    prompt_rules=_PROMPT_RULES,
+    extra_fields=_EXTRA_FIELDS,
+    build_keys=_MOTOR.build_keys,
+    label=_MOTOR.label,
     corroborate=_MOTOR.corroborate,
-    grave_defect_rx=_GRAVE_RX, text_flags=_text_flags,
+    grave_defect_rx=_GRAVE_RX,
+    text_flags=_text_flags,
     score_penalty=_score_penalty,
     # Sem régua de escopo por título, ao contrário do perfil equivalente da OLX:
     # aquela lista é de palavras PORTUGUESAS ("capa", "película", "só a caixa") e

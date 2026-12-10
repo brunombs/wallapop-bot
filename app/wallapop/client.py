@@ -1,4 +1,5 @@
 """Cliente da API interna do Wallapop. Toda chamada ao Wallapop passa por aqui."""
+
 from __future__ import annotations
 
 import time
@@ -305,8 +306,7 @@ class WallapopClient:
         # mais rapido do que qualquer um dos dois sozinho. O `gate` injetado e o
         # compartilhado (`app.state.gate`); o proprio so existe para o cliente
         # avulso de um teste ou de um script.
-        self._gate = gate or RequestGate(cfg.request_delay_min,
-                                         cfg.request_delay_max, sleep=sleep)
+        self._gate = gate or RequestGate(cfg.request_delay_min, cfg.request_delay_max, sleep=sleep)
         device_id = str(uuid.uuid4())
         mpid = str(-(uuid.uuid4().int >> 65))
         self._headers = build_headers(device_id, mpid)
@@ -321,8 +321,7 @@ class WallapopClient:
             # verdade e conta no espacamento como qualquer outra.
             self._gate.wait()
             try:
-                resp = self._session.get(url, params=params,
-                                         headers=self._headers, timeout=30)
+                resp = self._session.get(url, params=params, headers=self._headers, timeout=30)
             except Exception as exc:  # rede caiu, timeout, etc
                 last_error = exc
                 continue
@@ -343,8 +342,9 @@ class WallapopClient:
                 raise WallapopSchemaError(f"resposta nao é JSON: {exc}") from exc
         raise WallapopError(f"falha apos retries: {last_error}")
 
-    def search_page(self, params: dict[str, str],
-                    next_page: str | None = None) -> tuple[list[dict], str | None]:
+    def search_page(
+        self, params: dict[str, str], next_page: str | None = None
+    ) -> tuple[list[dict], str | None]:
         query = dict(params)
         if next_page:
             query["next_page"] = next_page

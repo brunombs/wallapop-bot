@@ -15,6 +15,7 @@ Bateria e armazenamento NAO sao trava (decisao do dono).
 Le so o texto do vendedor e os `defects` que a IA copiou dele. Modulo PURO:
 o portao depende dele.
 """
+
 from __future__ import annotations
 
 import re
@@ -23,19 +24,22 @@ import re
 PERFIS_APPLE = frozenset({"iphone", "ipad", "watch", "macbook"})
 
 # Ponto e virgula entre digitos nao separam: "la camara del 0,5 no enfoca".
-_FRASES = re.compile(r"(?:(?<!\d)[.,]|[.,](?!\d)|[!?;()\n\r•|*])+"
-                     r"|\s[-–—]\s|✅|⚠️|❌|🚫|📱|📌")
+_FRASES = re.compile(
+    r"(?:(?<!\d)[.,]|[.,](?!\d)|[!?;()\n\r•|*])+"
+    r"|\s[-–—]\s|✅|⚠️|❌|🚫|📱|📌"
+)
 
 # Negacao pouco antes da palavra do problema: "sin roturas", "ni la trasera
 # rota", "no esta bloqueado".
 _NEGACAO = re.compile(
     r"\b(?:sin|ni|no|nunca|tampoco|nada|ning[úu]n[ao]?|jam[áa]s|cero|libre|not|sem"
     r"|nem|n[ãa]o)\b"
-    r"(?:[\s/]+\w+){0,4}[\s/]*$")
+    r"(?:[\s/]+\w+){0,4}[\s/]*$"
+)
 
 
 def _negado(frase: str, inicio: int) -> bool:
-    return bool(_NEGACAO.search(frase[max(0, inicio - 30):inicio]))
+    return bool(_NEGACAO.search(frase[max(0, inicio - 30) : inicio]))
 
 
 # --- Vidro traseiro ---------------------------------------------------------
@@ -43,36 +47,44 @@ def _negado(frase: str, inicio: int) -> bool:
 # "cristal trasero" (masculino) e "tapa" sozinha tambem sao a traseira: no
 # iPhone a tapa e o vidro de tras ("Estado estetico: tapa rota, pantalla
 # perfecta", 06/12/2026). "tapa de la camara" e a lente.
-_TRASEIRA = (r"(?:(?:tapa|parte|cristal|vidrio|cara|carcasa)\s+(?:de\s+)?"
-             r"(?:traser[ao]|posterior|atr[áa]s|detr[áa]s)|traser[ao]|"
-             r"(?:parte|cristal|vidrio)\s+de\s+(?:atr[áa]s|detr[áa]s)|espalda"
-             r"|\btapa\b(?!\s+(?:de\s+(?:la\s+|las\s+)?|del\s+)?(?:c[áa]mara|lente"
-             r"|objetivo|bater|sim|puerto|altavo|caja|funda)))")
-_DANO = (r"(?:\brot[oa]s?\b|rotura|rajad|\braja\b|agrietad|grietas?\b"
-         r"|estallad|quebrad|fisura|\bpartid[oa]s?\b|trencad|astillad"
-         r"|resquebrajad)")
+_TRASEIRA = (
+    r"(?:(?:tapa|parte|cristal|vidrio|cara|carcasa)\s+(?:de\s+)?"
+    r"(?:traser[ao]|posterior|atr[áa]s|detr[áa]s)|traser[ao]|"
+    r"(?:parte|cristal|vidrio)\s+de\s+(?:atr[áa]s|detr[áa]s)|espalda"
+    r"|\btapa\b(?!\s+(?:de\s+(?:la\s+|las\s+)?|del\s+)?(?:c[áa]mara|lente"
+    r"|objetivo|bater|sim|puerto|altavo|caja|funda)))"
+)
+_DANO = (
+    r"(?:\brot[oa]s?\b|rotura|rajad|\braja\b|agrietad|grietas?\b"
+    r"|estallad|quebrad|fisura|\bpartid[oa]s?\b|trencad|astillad"
+    r"|resquebrajad)"
+)
 # Camera e protetor nao sao o vidro: "camara trasera rota" e outro defeito,
 # "protector trasero roto" nao e defeito nenhum.
 _NAO_E_VIDRO = re.compile(
     r"(?:c[áa]maras?|lentes?|objetivos?|protector(?:es)?|funda|templado)"
-    r"\s+(?:de\s+(?:la\s+)?)?(?:traser[ao]s?|de\s+atr[áa]s|posterior(?:es)?)")
-_REGRAS_TRASEIRA = tuple(re.compile(p) for p in (
-    # "parte trasera rota", "la parte de atras esta rajada"
-    rf"{_TRASEIRA}(?:(?!\bpero\b|\baunque\b|pantalla)[^\n]){{0,40}}?{_DANO}",
-    # "grieta en la parte trasera", "rotura en la espalda"
-    rf"{_DANO}(?:(?!\bpero\b|\baunque\b|pantalla|c[áa]mara)[^\n]){{0,30}}?"
-    rf"{_TRASEIRA}",
-))
+    r"\s+(?:de\s+(?:la\s+)?)?(?:traser[ao]s?|de\s+atr[áa]s|posterior(?:es)?)"
+)
+_REGRAS_TRASEIRA = tuple(
+    re.compile(p)
+    for p in (
+        # "parte trasera rota", "la parte de atras esta rajada"
+        rf"{_TRASEIRA}(?:(?!\bpero\b|\baunque\b|pantalla)[^\n]){{0,40}}?{_DANO}",
+        # "grieta en la parte trasera", "rotura en la espalda"
+        rf"{_DANO}(?:(?!\bpero\b|\baunque\b|pantalla|c[áa]mara)[^\n]){{0,30}}?"
+        rf"{_TRASEIRA}",
+    )
+)
 # "cristal roto" sem lado: no iPhone, qualquer lado cala. Mas so quando a frase
 # nao fala de camera ou protetor: "la camara tiene el cristal roto" e a lente.
 _VIDRO_SEM_LADO = re.compile(rf"(?:cristal|vidrio)\s+(?:est[áa]\s+)?{_DANO}")
-_OUTRO_VIDRO = re.compile(
-    r"c[áa]mara|objetivo|lente|protector|templado|funda|mica|l[áa]mina")
+_OUTRO_VIDRO = re.compile(r"c[áa]mara|objetivo|lente|protector|templado|funda|mica|l[áa]mina")
 _ALVO_DANO = re.compile(_DANO)
 # "la rotura es del protector": o vidro esta inteiro.
 _CULPA_DO_PROTETOR = re.compile(
     r"\b(?:es|son|del|de\s+la|en\s+el)\s+(?:s[óo]lo\s+)?(?:el\s+|la\s+)?"
-    r"(?:protector|cristal\s+(?:templado|protector)|vinilo|funda)")
+    r"(?:protector|cristal\s+(?:templado|protector)|vinilo|funda)"
+)
 
 
 def vidro_trincado(*textos: str | None) -> str | None:
@@ -97,7 +109,10 @@ def _vidro(textos, traseira: bool, sem_lado: bool) -> str | None:
                 regras = regras + (_VIDRO_SEM_LADO,)
             for regra in regras:
                 for achado in regra.finditer(frase):
-                    alvo = next(reversed(list(_ALVO_DANO.finditer(frase, achado.start(), achado.end()))), None)
+                    alvo = next(
+                        reversed(list(_ALVO_DANO.finditer(frase, achado.start(), achado.end()))),
+                        None,
+                    )
                     inicio = alvo.start() if alvo else achado.start()
                     if not _negado(frase, inicio):
                         return " ".join(frase.split())
@@ -113,9 +128,12 @@ _FACE_ID = re.compile(
     r"|non\s+funziona|(?:est[áa]\s+)?(?:roto|estropeado|desactivado|averiado"
     r"|da[ñn]ado)|falla|ha\s+dejado|dej[óo]\s+de|ha\s+smesso)"
     r"|(?:\bsin|\bno\s+(?:le\s+)?(?:tiene|funciona|va|trabaja)(?:\s+el)?)"
-    r"\s+face\s*id")
-_CAMERA = (r"(?:c[áa]maras?|objetivo|lentes?|teleobjetivo|gran\s+angular|zoom"
-           r"|\bx\s*[235]\b|\b[235]\s*x\b|\b0[.,]5\s*x?|selfie)")
+    r"\s+face\s*id"
+)
+_CAMERA = (
+    r"(?:c[áa]maras?|objetivo|lentes?|teleobjetivo|gran\s+angular|zoom"
+    r"|\bx\s*[235]\b|\b[235]\s*x\b|\b0[.,]5\s*x?|selfie)"
+)
 _DEFEITO_CAMERA = (
     r"(?:no\s+(?:funciona|va\b|enfoca|abre|graba)|desenfoc"
     r"|(?:problemas?|fallos?)\s+(?:de|al|con)\s+(?:el\s+)?(?:enfoque|enfocar)"
@@ -124,22 +142,29 @@ _DEFEITO_CAMERA = (
     r"|(?:muestra|sale|se\s+ve|aparece)n?\s+(?:un\s+)?tono\s+(?:violeta|morad|rosa)"
     r"|averiad|\brot[oa]s?\b|rotura|rajad|agrietad|\bda[ñn]ad|\bfalla\b"
     r"|(?:se\s+ve|sale|queda|pantalla)\s+en\s+negro"
-    r"|borros|sucia\s+por\s+dentro|polvo\s+(?:dentro|interno)|manch)")
+    r"|borros|sucia\s+por\s+dentro|polvo\s+(?:dentro|interno)|manch)"
+)
 # Entre a camera e o defeito, nada de outra peca: "las camaras funcionan y la
 # tapa trasera rota" e da traseira.
-_OUTRA_PECA_CAMERA = (r"\sy\s|\bpero\b|\baunque\b|tapa|parte|carcasa|marco|borde"
-                      r"|cristal\s+trasero|pantalla|bater|protector|funda|templad"
-                      r"|altavo|micr[óo]fono|puerto|bot[óo]n|face")
-_REGRAS_CAMERA = tuple(re.compile(p) for p in (
-    rf"{_CAMERA}(?:(?!{_OUTRA_PECA_CAMERA})[^\n]){{0,40}}?{_DEFEITO_CAMERA}",
-    # "le falla la camara delantera" (10/12/2026): verbo antes da peca
-    rf"\bfall(?:a|an|[óo])\s+(?:la\s+|las\s+|el\s+)?{_CAMERA}",
-    rf"(?:\brot[oa]|rajad[oa]|da[ñn]ad[oa]|estropead[oa])\s+(?:el\s+|la\s+)?"
-    rf"(?:cristal\s+de\s+(?:la\s+)?)?{_CAMERA}",
-))
+_OUTRA_PECA_CAMERA = (
+    r"\sy\s|\bpero\b|\baunque\b|tapa|parte|carcasa|marco|borde"
+    r"|cristal\s+trasero|pantalla|bater|protector|funda|templad"
+    r"|altavo|micr[óo]fono|puerto|bot[óo]n|face"
+)
+_REGRAS_CAMERA = tuple(
+    re.compile(p)
+    for p in (
+        rf"{_CAMERA}(?:(?!{_OUTRA_PECA_CAMERA})[^\n]){{0,40}}?{_DEFEITO_CAMERA}",
+        # "le falla la camara delantera" (10/12/2026): verbo antes da peca
+        rf"\bfall(?:a|an|[óo])\s+(?:la\s+|las\s+|el\s+)?{_CAMERA}",
+        rf"(?:\brot[oa]|rajad[oa]|da[ñn]ad[oa]|estropead[oa])\s+(?:el\s+|la\s+)?"
+        rf"(?:cristal\s+de\s+(?:la\s+)?)?{_CAMERA}",
+    )
+)
 _ALVO_CAMERA = re.compile(_DEFEITO_CAMERA)
 _PROTETOR_DE_CAMERA = re.compile(
-    r"protector(?:es)?\s+(?:de\s+(?:la\s+|las\s+)?)?(?:c[áa]maras?|lentes?)")
+    r"protector(?:es)?\s+(?:de\s+(?:la\s+|las\s+)?)?(?:c[áa]maras?|lentes?)"
+)
 
 
 _PARENTESE_CURTO = re.compile(r"\(([\w\s]{1,15})\)")
@@ -159,7 +184,10 @@ def camera_ou_face_id(*textos: str | None) -> str | None:
             frase = _PROTETOR_DE_CAMERA.sub(" protector ", frase)
             for regra in _REGRAS_CAMERA:
                 for achado in regra.finditer(frase):
-                    alvo = next(reversed(list(_ALVO_CAMERA.finditer(frase, achado.start(), achado.end()))), None)
+                    alvo = next(
+                        reversed(list(_ALVO_CAMERA.finditer(frase, achado.start(), achado.end()))),
+                        None,
+                    )
                     inicio = alvo.start() if alvo else achado.start()
                     if not _negado(frase, inicio):
                         return " ".join(frase.split())
@@ -168,9 +196,11 @@ def camera_ou_face_id(*textos: str | None) -> str | None:
 
 # --- Bloqueio: iCloud, operadora, IMEI, MDM ---------------------------------
 
-_OPERADORAS = (r"(?:operador[ao]?|compa[ñn][íi]a|movistar|vodafone|orange"
-               r"|yoigo|digi|jazztel|lowi|simyo|masmovil|o2|pepephone"
-               r")")
+_OPERADORAS = (
+    r"(?:operador[ao]?|compa[ñn][íi]a|movistar|vodafone|orange"
+    r"|yoigo|digi|jazztel|lowi|simyo|masmovil|o2|pepephone"
+    r")"
+)
 _BLOQUEIO = re.compile(
     r"icloud\s+(?:est[áa]\s+)?(?:bloquead|activ[oa]\b|activad|vinculad|puest"
     r"|sin\s+quitar|del?\s+(?:anterior|otr[oa]))"
@@ -201,7 +231,8 @@ _BLOQUEIO = re.compile(
     r"|id\s+de\s+apple|apple\s*id)"
     r"|\bmdm\b|gestionado\s+por\s+(?:una\s+)?empresa"
     r"|perfil\s+(?:de\s+)?(?:empresa|gesti[óo]n\s+remota)"
-    r"|gesti[óo]n\s+remota")
+    r"|gesti[óo]n\s+remota"
+)
 
 
 # Lista negada inteira: "libre de iCloud, MDM y bloqueos", "libre de icloud y
@@ -215,12 +246,14 @@ _LISTA_NEGADA = re.compile(
     # "ningun" antes de "ni": senao o "ni" comia o comeco dela (10/12/2026,
     # "sin ningun tipo de bloqueo de iCloud" cortava em "ngun")
     r"|ning[úu]n|ni\b|tipo|otro|restricci[óo]n(?:es)?|gesti[óo]n|remota|empresa|perfil(?:es)?)"
-    r"[\s,()/]*)+")
+    r"[\s,()/]*)+"
+)
 # Negacao DEPOIS da palavra: "MDM: ausente", "bloqueo de activacion
 # desactivado".
 _NEGACAO_DEPOIS = re.compile(
     r"\w*\s*(?::|est[áa]|ha\s+sido|fue)?\s*(?:desactivad|ausente|quitad|eliminad"
-    r"|removid|desvinculad|borrad|fuera\b|off\b|no\b|libre)")
+    r"|removid|desvinculad|borrad|fuera\b|off\b|no\b|libre)"
+)
 
 
 def bloqueio(*textos: str | None) -> str | None:

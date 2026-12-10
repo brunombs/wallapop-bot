@@ -12,6 +12,7 @@ de um iPad não é o de um Gol. O que mora aqui é o MECANISMO, e principalmente
 `cortar_com_prioridade`, cujas regras de corte custaram dois achados críticos de
 COLISÃO (dois produtos diferentes na mesma chave) para serem descobertas.
 """
+
 from __future__ import annotations
 
 import re
@@ -102,9 +103,7 @@ class Vocabulario:
             t = trocado
         return t
 
-    def canon(
-        self, texto: object, ordenar: bool = False, filtrar_ruido: bool = True
-    ) -> str:
+    def canon(self, texto: object, ordenar: bool = False, filtrar_ruido: bool = True) -> str:
         """A forma canônica que entra na chave.
 
         `ordenar=True` põe os pedaços em ordem alfabética e tira repetição, o
@@ -148,10 +147,7 @@ class Vocabulario:
         t = self._aplicar_sinonimos(t)
         for rx, para in self.regras:
             t = rx.sub(para, t)
-        tokens = [
-            tk for tk in t.split("_")
-            if tk and (not filtrar_ruido or tk not in self.ruido)
-        ]
+        tokens = [tk for tk in t.split("_") if tk and (not filtrar_ruido or tk not in self.ruido)]
         sem_ruido = "_".join(tokens)
         if filtrar_ruido and sem_ruido != t:
             # 03/09/2026: em 21 de 26 titulos BMW com F20/F21, Serie 1 tambem
@@ -160,10 +156,7 @@ class Vocabulario:
             sem_ruido = self._aplicar_sinonimos(sem_ruido)
             for rx, para in self.regras:
                 sem_ruido = rx.sub(para, sem_ruido)
-            tokens = [
-                tk for tk in sem_ruido.split("_")
-                if tk and tk not in self.ruido
-            ]
+            tokens = [tk for tk in sem_ruido.split("_") if tk and tk not in self.ruido]
         if ordenar:
             tokens = sorted(set(tokens))
         return "_".join(tokens)
@@ -255,7 +248,7 @@ def cortar_com_prioridade(
     # É a cauda). `meio` é a cabeça descartável, cortada do seu próprio fim
     # (o lado mais perto da cauda) para o começo.
     cauda_n = min(2, len(modelo) - 1) if len(modelo) >= 3 else len(modelo)
-    cauda = modelo[len(modelo) - cauda_n:]
+    cauda = modelo[len(modelo) - cauda_n :]
     meio = modelo[: len(modelo) - cauda_n]
     while len(chave) > limite and meio:
         meio = meio[:-1]

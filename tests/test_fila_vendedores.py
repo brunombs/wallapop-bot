@@ -1,4 +1,5 @@
 """A fila persiste prazo e tentativas sem segurar sessao durante a rede."""
+
 import logging
 from datetime import UTC, datetime, timedelta
 
@@ -17,8 +18,7 @@ def waiting_notification(sf, now, *, seller_id="seller-1", block=False):
     with sf() as s:
         search = make_search(s, bloquear_vendedor_suspeito=block)
         listing = make_listing(s, search, seller_id=seller_id)
-        analysis = Analysis(listing_id=listing.id, trigger="new", status="done",
-                            score=90)
+        analysis = Analysis(listing_id=listing.id, trigger="new", status="done", score=90)
         s.add(analysis)
         s.flush()
         enqueue_alert(s, listing, analysis, "new", search)
@@ -46,18 +46,27 @@ def test_enqueue_sem_cache_espera_vendedor(sf):
         assert row.seller_deadline_at == row.created_at + timedelta(seconds=120)
 
 
-@pytest.mark.parametrize("fresh,days,sales,want", [
-    (True, 100, None, "pending"),
-    (True, 10, 2, "pending"),
-    (True, 10, None, "waiting_seller"),
-    (False, 100, 2, "waiting_seller"),
-])
+@pytest.mark.parametrize(
+    "fresh,days,sales,want",
+    [
+        (True, 100, None, "pending"),
+        (True, 10, 2, "pending"),
+        (True, 10, None, "waiting_seller"),
+        (False, 100, 2, "waiting_seller"),
+    ],
+)
 def test_enqueue_cache_so_libera_quando_fresco_e_completo(sf, fresh, days, sales, want):
     now = utcnow()
     with sf() as s:
-        s.add(Seller(id="seller-1", situacao="ok", vendas=sales,
-                     registrado_em=now - timedelta(days=days),
-                     visto_em=now - timedelta(days=0 if fresh else 8)))
+        s.add(
+            Seller(
+                id="seller-1",
+                situacao="ok",
+                vendas=sales,
+                registrado_em=now - timedelta(days=days),
+                visto_em=now - timedelta(days=0 if fresh else 8),
+            )
+        )
         search = make_search(s)
         listing = make_listing(s, search, seller_id="seller-1")
         analysis = Analysis(listing_id=listing.id, trigger="new", score=90)
@@ -88,11 +97,17 @@ def test_reenfileirar_nao_reinicia_prazo_de_quem_ja_espera(sf):
     nid = waiting_notification(sf, now)
     with sf() as s:
         from app.models import Listing, Search
+
         row = s.get(Notification, nid)
         row.seller_attempts = 2
         s.commit()
-        enqueue_alert(s, s.get(Listing, row.listing_id), s.query(Analysis).one(),
-                      "new", s.get(Search, row.search_id))
+        enqueue_alert(
+            s,
+            s.get(Listing, row.listing_id),
+            s.query(Analysis).one(),
+            "new",
+            s.get(Search, row.search_id),
+        )
         s.commit()
         assert row.created_at == now
         assert row.seller_deadline_at == now + timedelta(seconds=120)
@@ -104,8 +119,9 @@ def test_fila_consulta_e_libera_alerta_com_vendedor(sf):
 
     now = utcnow()
     nid = waiting_notification(sf, now)
-    client = FakeWallapopClient(sellers={"seller-1": {
-        "registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}})
+    client = FakeWallapopClient(
+        sellers={"seller-1": {"registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}}
+    )
     assert processar_fila_vendedores(sf, client, agora=now) == 1
     with sf() as s:
         row = s.get(Notification, nid)
@@ -122,14 +138,17 @@ def test_fila_registra_resultado_de_vendedor_correlacionado(sf, caplog):
 
     now = utcnow()
     notification_id = waiting_notification(sf, now)
-    client = FakeWallapopClient(sellers={"seller-1": {
-        "registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}})
+    client = FakeWallapopClient(
+        sellers={"seller-1": {"registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}}
+    )
 
     with caplog.at_level(logging.INFO, logger="app.fila_vendedores"):
         assert processar_fila_vendedores(sf, client, agora=now) == 1
 
-    assert (f"notification_id={notification_id} status=pending seller_result=ready "
-            "telegram_message_id=None") in caplog.text
+    assert (
+        f"notification_id={notification_id} status=pending seller_result=ready "
+        "telegram_message_id=None"
+    ) in caplog.text
 
 
 class FailingClient(FakeWallapopClient):
@@ -161,12 +180,15 @@ def test_retries_persistem_e_prazo_libera_sem_quinta_chamada(sf):
     assert segundos_ate_proximo_vendedor(sf, agora=now) is None
 
 
-@pytest.mark.parametrize("kind,status", [
-    ("missing_id", "pending"),
-    # conta apagada nao avisa (07/12/2026)
-    ("not_found", "filtered"),
-    ("quota_exhausted", "pending"),
-])
+@pytest.mark.parametrize(
+    "kind,status",
+    [
+        ("missing_id", "pending"),
+        # conta apagada nao avisa (07/12/2026)
+        ("not_found", "filtered"),
+        ("quota_exhausted", "pending"),
+    ],
+)
 def test_resultados_terminais_liberam_no_mesmo_ciclo(sf, kind, status):
     from app.fila_vendedores import processar_fila_vendedores
     from app.models import Listing
@@ -193,11 +215,18 @@ def test_fila_reavalia_bloqueio_de_suspeito_antes_de_liberar(sf):
 
     now = utcnow()
     nid = waiting_notification(sf, now, block=True)
-    client = FakeWallapopClient(sellers={"seller-1": {
-        "registrado_em_ms": int((now - timedelta(days=10)).timestamp() * 1000),
-        "tipo": "normal", "raw": {}}}, seller_stats={"seller-1": {
-            "vendas": 0, "avaliacoes": 0, "denuncias": 0, "nota": None,
-            "raw": {}}})
+    client = FakeWallapopClient(
+        sellers={
+            "seller-1": {
+                "registrado_em_ms": int((now - timedelta(days=10)).timestamp() * 1000),
+                "tipo": "normal",
+                "raw": {},
+            }
+        },
+        seller_stats={
+            "seller-1": {"vendas": 0, "avaliacoes": 0, "denuncias": 0, "nota": None, "raw": {}}
+        },
+    )
     processar_fila_vendedores(sf, client, agora=now)
     with sf() as s:
         assert s.get(Notification, nid).status == "filtered"
@@ -254,9 +283,16 @@ def test_rede_sem_nenhuma_sessao_aberta(sf):
 
     now = utcnow()
     nid = waiting_notification(sf, now)
-    client = ProbeClient(sellers={"seller-1": {
-        "registrado_em_ms": int((now - timedelta(days=10)).timestamp() * 1000), "tipo": "normal", "raw": {}}},
-        seller_stats={"seller-1": {"vendas": 1, "raw": {}}})
+    client = ProbeClient(
+        sellers={
+            "seller-1": {
+                "registrado_em_ms": int((now - timedelta(days=10)).timestamp() * 1000),
+                "tipo": "normal",
+                "raw": {},
+            }
+        },
+        seller_stats={"seller-1": {"vendas": 1, "raw": {}}},
+    )
     processar_fila_vendedores(tracked_sf, _ClienteContado(client, tracked_sf), agora=now)
     with sf() as s:
         assert s.get(Notification, nid).status == "pending"
@@ -271,8 +307,15 @@ def test_uma_chamada_restante_preserva_perfil_sem_overshoot(sf):
     with sf() as s:
         limites.registrar_consumo(s, vendedores=1199)
         s.commit()
-    client = FakeWallapopClient(sellers={"seller-1": {
-        "registrado_em_ms": int((now - timedelta(days=10)).timestamp() * 1000), "tipo": "normal", "raw": {}}})
+    client = FakeWallapopClient(
+        sellers={
+            "seller-1": {
+                "registrado_em_ms": int((now - timedelta(days=10)).timestamp() * 1000),
+                "tipo": "normal",
+                "raw": {},
+            }
+        }
+    )
     processar_fila_vendedores(sf, _ClienteContado(client, sf), agora=now)
     assert client.seller_calls == ["seller-1"]
     assert client.seller_stats_calls == []
@@ -291,12 +334,20 @@ def test_backfill_escolhe_so_mais_recente_ativo_sem_cache_fresco(sf):
     now = utcnow()
     with sf() as s:
         search = make_search(s)
-        for sid, age, status in [("old", 9, "active"), ("new", 2, "active"),
-                                  ("gone", 0, "gone"), ("cached", 0, "active")]:
-            make_listing(s, search, seller_id=sid, status=status,
-                         first_seen_at=now - timedelta(days=age))
-        s.add(Seller(id="cached", registrado_em=now - timedelta(days=100),
-                     visto_em=now, situacao="ok"))
+        for sid, age, status in [
+            ("old", 9, "active"),
+            ("new", 2, "active"),
+            ("gone", 0, "gone"),
+            ("cached", 0, "active"),
+        ]:
+            make_listing(
+                s, search, seller_id=sid, status=status, first_seen_at=now - timedelta(days=age)
+            )
+        s.add(
+            Seller(
+                id="cached", registrado_em=now - timedelta(days=100), visto_em=now, situacao="ok"
+            )
+        )
         s.commit()
     client = FakeWallapopClient()  # 404 e terminal e grava cache negativo
     assert backfill_um_vendedor(sf, _ClienteContado(client, sf), agora=now) == 1
@@ -316,10 +367,13 @@ def test_backfill_nao_disputa_com_alerta_vencido(sf):
     assert client.seller_calls == []
 
 
-@pytest.mark.parametrize("spent,want,calls,balance", [
-    (798, 1, ["seller-1"], 400),
-    (799, 0, [], 401),
-])
+@pytest.mark.parametrize(
+    "spent,want,calls,balance",
+    [
+        (798, 1, ["seller-1"], 400),
+        (799, 0, [], 401),
+    ],
+)
 def test_backfill_reserva_duas_chamadas_acima_de_400(sf, spent, want, calls, balance):
     from app.fila_vendedores import backfill_um_vendedor
     from app.worker import _ClienteContado
@@ -329,9 +383,16 @@ def test_backfill_reserva_duas_chamadas_acima_de_400(sf, spent, want, calls, bal
         make_listing(s, make_search(s), seller_id="seller-1")
         limites.registrar_consumo(s, vendedores=spent)
         s.commit()
-    client = FakeWallapopClient(sellers={"seller-1": {
-        "registrado_em_ms": int((now - timedelta(days=10)).timestamp() * 1000), "tipo": "normal", "raw": {}}},
-        seller_stats={"seller-1": {"vendas": 1, "raw": {}}})
+    client = FakeWallapopClient(
+        sellers={
+            "seller-1": {
+                "registrado_em_ms": int((now - timedelta(days=10)).timestamp() * 1000),
+                "tipo": "normal",
+                "raw": {},
+            }
+        },
+        seller_stats={"seller-1": {"vendas": 1, "raw": {}}},
+    )
     assert backfill_um_vendedor(sf, _ClienteContado(client, sf), agora=now) == want
     assert client.seller_calls == client.seller_stats_calls == calls
     with sf() as s:
@@ -418,8 +479,7 @@ def test_fila_cota_usa_dia_de_madrid(sf, monkeypatch):
 
 
 @pytest.mark.parametrize("operacao", ["fila", "backfill"])
-def test_agora_explicito_utc_mantem_cota_no_dia_de_madrid(sf, monkeypatch,
-                                                          operacao):
+def test_agora_explicito_utc_mantem_cota_no_dia_de_madrid(sf, monkeypatch, operacao):
     """Um relogio UTC da agenda nao pode manter a cota no dia anterior."""
     import app.fila_vendedores as fila
     from app.worker import _ClienteContado
@@ -428,8 +488,7 @@ def test_agora_explicito_utc_mantem_cota_no_dia_de_madrid(sf, monkeypatch,
     madrugada_madrid = datetime(2026, 9, 4, 0, 30)
     monkeypatch.setattr(limites, "now_madrid", lambda: madrugada_madrid)
     with sf() as s:
-        limites.registrar_consumo(s, vendedores=1200,
-                                  agora=datetime(2026, 9, 3, 23, 30))
+        limites.registrar_consumo(s, vendedores=1200, agora=datetime(2026, 9, 3, 23, 30))
         if operacao == "fila":
             waiting_notification(sf, agenda_utc)
         else:
@@ -438,11 +497,9 @@ def test_agora_explicito_utc_mantem_cota_no_dia_de_madrid(sf, monkeypatch,
 
     client = FakeWallapopClient()
     if operacao == "fila":
-        fila.processar_fila_vendedores(sf, _ClienteContado(client, sf),
-                                       agora=agenda_utc)
+        fila.processar_fila_vendedores(sf, _ClienteContado(client, sf), agora=agenda_utc)
     else:
-        fila.backfill_um_vendedor(sf, _ClienteContado(client, sf),
-                                  agora=agenda_utc)
+        fila.backfill_um_vendedor(sf, _ClienteContado(client, sf), agora=agenda_utc)
 
     assert client.seller_calls == ["seller-1"]
 
@@ -459,10 +516,15 @@ def test_retry_de_stats_preserva_idade_e_mostra_no_alerta(sf):
             raise WallapopError("stats timeout")
 
     registered = now - timedelta(days=10)
-    client = StatsFail(sellers={"seller-1": {
-        "registrado_em_ms": int(registered.replace(
-            tzinfo=UTC).timestamp() * 1000),
-        "tipo": "normal", "raw": {}}})
+    client = StatsFail(
+        sellers={
+            "seller-1": {
+                "registrado_em_ms": int(registered.replace(tzinfo=UTC).timestamp() * 1000),
+                "tipo": "normal",
+                "raw": {},
+            }
+        }
+    )
     for offset in (0, 20, 60, 90, 120):
         processar_fila_vendedores(sf, client, agora=now + timedelta(seconds=offset))
     assert client.seller_calls == ["seller-1"]
@@ -484,8 +546,13 @@ def test_enqueue_nao_sobrescreve_envio_em_andamento_ou_ambiguo(sf, status):
         row.status = status
         row.text = "mensagem reservada"
         s.commit()
-        enqueue_alert(s, s.get(Listing, row.listing_id), s.query(Analysis).one(),
-                      "new", s.get(Search, row.search_id))
+        enqueue_alert(
+            s,
+            s.get(Listing, row.listing_id),
+            s.query(Analysis).one(),
+            "new",
+            s.get(Search, row.search_id),
+        )
         s.commit()
         assert row.status == status
         assert row.text == "mensagem reservada"
@@ -501,8 +568,9 @@ def test_texto_liberado_e_metadados_usam_mesmo_preco_e_nota(sf):
         s.query(Listing).one().price = 220
         s.query(Analysis).one().score = 95
         s.commit()
-    client = FakeWallapopClient(sellers={"seller-1": {
-        "registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}})
+    client = FakeWallapopClient(
+        sellers={"seller-1": {"registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}}
+    )
     processar_fila_vendedores(sf, client, agora=now)
     with sf() as s:
         row = s.get(Notification, nid)

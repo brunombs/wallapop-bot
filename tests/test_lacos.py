@@ -4,6 +4,7 @@ Cada teste reproduz um defeito que so existe com duas threads: contador que
 perde soma, intervalo do modelo violado, alerta duplicado que derruba o lote,
 watchdog cego para um laco parado e coleta presa atras da IA (ou o contrario).
 """
+
 from __future__ import annotations
 
 import threading
@@ -27,9 +28,13 @@ ESPERA_S = 5.0
 
 
 def _worker(sf, cfg, client=None, **kw):
-    return Worker(sf, replace(cfg, full_sweep_hour=0),
-                  client=client or FakeWallapopClient(pages=[[]]),
-                  pool=FakePool([]), **kw)
+    return Worker(
+        sf,
+        replace(cfg, full_sweep_hour=0),
+        client=client or FakeWallapopClient(pages=[[]]),
+        pool=FakePool([]),
+        **kw,
+    )
 
 
 def _laco(worker):
@@ -39,6 +44,7 @@ def _laco(worker):
 
 
 # ----------------------------------------------------------- cota da IA ----
+
 
 class _HttpQueAnota:
     """Responde sempre o mesmo JSON e anota QUANDO cada chamada saiu."""
@@ -51,13 +57,14 @@ class _HttpQueAnota:
         with self._lock:
             self.inicios.append(time.monotonic())
         return SimpleNamespace(
-            status_code=200, headers={}, text="",
-            json=lambda: {"candidates": [
-                {"content": {"parts": [{"text": '{"ok": 1}'}]}}]})
+            status_code=200,
+            headers={},
+            text="",
+            json=lambda: {"candidates": [{"content": {"parts": [{"text": '{"ok": 1}'}]}}]},
+        )
 
 
-def test_duas_threads_no_mesmo_modelo_respeitam_o_intervalo_e_somam_a_cota(
-        sf, cfg):
+def test_duas_threads_no_mesmo_modelo_respeitam_o_intervalo_e_somam_a_cota(sf, cfg):
     """Sem trava, as duas threads leem `_last_call` juntas e saem juntas.
 
     E o caso real da onda 9: a fila de IA e outra chamada (que roda
@@ -67,7 +74,8 @@ def test_duas_threads_no_mesmo_modelo_respeitam_o_intervalo_e_somam_a_cota(
     """
     http = _HttpQueAnota()
     pool = ProviderPool(
-        replace(cfg, gemini_api_key="gk", gemini_analyze_models="g:100:0.3"), sf, http=http)
+        replace(cfg, gemini_api_key="gk", gemini_analyze_models="g:100:0.3"), sf, http=http
+    )
     largada = threading.Barrier(2)
 
     def chama():
@@ -91,6 +99,7 @@ def test_duas_threads_no_mesmo_modelo_respeitam_o_intervalo_e_somam_a_cota(
 
 # --------------------------------------------------- fila do Telegram ------
 
+
 def test_mesmo_par_enfileirado_por_duas_sessoes_nao_derruba_a_segunda(sf):
     """IA e queda de preco enfileirando o mesmo (anuncio, busca) juntas.
 
@@ -102,15 +111,13 @@ def test_mesmo_par_enfileirado_por_duas_sessoes_nao_derruba_a_segunda(sf):
     with sf() as s:
         search = make_search(s)
         listing = make_listing(s, search)
-        analysis = Analysis(listing_id=listing.id, trigger="new",
-                            status="done", score=90)
+        analysis = Analysis(listing_id=listing.id, trigger="new", status="done", score=90)
         s.add(analysis)
         s.commit()
         ids = (listing.id, search.id, analysis.id)
 
     def carrega(s):
-        return (s.get(Listing, ids[0]), s.get(Analysis, ids[2]),
-                s.get(type(search), ids[1]))
+        return (s.get(Listing, ids[0]), s.get(Analysis, ids[2]), s.get(type(search), ids[1]))
 
     # Duas conexoes ja abertas no pool, como em producao. Conexao NOVA roda
     # os PRAGMAs de abertura (`app.db._pragmas`), e eles esperam a trava de
@@ -151,6 +158,7 @@ def test_mesmo_par_enfileirado_por_duas_sessoes_nao_derruba_a_segunda(sf):
 
 # ------------------------------------------------------------ watchdog -----
 
+
 def test_watchdog_encerra_quando_o_laco_de_ia_para_de_bater(sf, cfg):
     worker = _worker(sf, cfg)
     laco = LacoIA(worker)
@@ -170,11 +178,10 @@ def test_watchdog_encerra_quando_o_laco_de_ia_para_de_bater(sf, cfg):
 
 def test_health_fica_nao_saudavel_com_o_laco_de_ia_parado(web):
     client, app = web
-    app.state.worker = SimpleNamespace(last_loop_at=utcnow(),
-                                       is_alive=lambda: True)
+    app.state.worker = SimpleNamespace(last_loop_at=utcnow(), is_alive=lambda: True)
     app.state.laco_ia = SimpleNamespace(
-        name="ia", last_beat_at=utcnow() - timedelta(seconds=601),
-        is_alive=lambda: True)
+        name="ia", last_beat_at=utcnow() - timedelta(seconds=601), is_alive=lambda: True
+    )
 
     data = client.get("/health").json()
 
@@ -184,6 +191,7 @@ def test_health_fica_nao_saudavel_com_o_laco_de_ia_parado(web):
 
 
 # ------------------------------------------------- um nao espera o outro ---
+
 
 def test_coleta_roda_com_a_ia_presa_numa_chamada(sf, cfg, monkeypatch):
     """A IA presa (chamada de 90 s, Gemini com 503) nao segura a varredura."""
@@ -220,8 +228,7 @@ def test_coleta_roda_com_a_ia_presa_numa_chamada(sf, cfg, monkeypatch):
 def test_ia_anda_com_a_varredura_presa_no_wallapop(sf, cfg, monkeypatch):
     """Uma varredura longa (completa da manha) nao segura a fila de IA."""
     rodou_ia = threading.Event()
-    monkeypatch.setattr(worker_mod, "process_pending",
-                        lambda *_a, **_kw: rodou_ia.set() or 0)
+    monkeypatch.setattr(worker_mod, "process_pending", lambda *_a, **_kw: rodou_ia.set() or 0)
     solta = threading.Event()
 
     class _ClientePreso(FakeWallapopClient):
@@ -233,8 +240,7 @@ def test_ia_anda_com_a_varredura_presa_no_wallapop(sf, cfg, monkeypatch):
     with sf() as s:
         make_search(s, baseline_done=True)
         s.commit()
-    worker = _worker(sf, cfg, client=_ClientePreso(pages=[[]]),
-                     ia_separada=True)
+    worker = _worker(sf, cfg, client=_ClientePreso(pages=[[]]), ia_separada=True)
     coleta = threading.Thread(target=worker.volta)
     coleta.start()
     laco = _laco(worker)
@@ -248,13 +254,14 @@ def test_ia_anda_com_a_varredura_presa_no_wallapop(sf, cfg, monkeypatch):
         laco.join(timeout=ESPERA_S)
 
 
-def test_volta_do_wallapop_nao_chama_a_ia_quando_separada(sf, cfg,
-                                                          monkeypatch):
+def test_volta_do_wallapop_nao_chama_a_ia_quando_separada(sf, cfg, monkeypatch):
     chamadas = []
-    monkeypatch.setattr(worker_mod, "process_pending",
-                        lambda *_a, **_kw: chamadas.append("ia") or 0)
-    monkeypatch.setattr(worker_mod, "repontuar_pendentes",
-                        lambda *_a, **_kw: chamadas.append("repontuar") or 0)
+    monkeypatch.setattr(
+        worker_mod, "process_pending", lambda *_a, **_kw: chamadas.append("ia") or 0
+    )
+    monkeypatch.setattr(
+        worker_mod, "repontuar_pendentes", lambda *_a, **_kw: chamadas.append("repontuar") or 0
+    )
     worker = _worker(sf, cfg, ia_separada=True)
 
     worker.volta()
@@ -267,8 +274,9 @@ def test_volta_do_wallapop_nao_chama_a_ia_quando_separada(sf, cfg,
 def test_loop_once_continua_rodando_tudo(sf, cfg, monkeypatch):
     """`loop_once` e a volta inteira (testes e scripts), separada ou nao."""
     chamadas = []
-    monkeypatch.setattr(worker_mod, "process_pending",
-                        lambda *_a, **_kw: chamadas.append("ia") or 0)
+    monkeypatch.setattr(
+        worker_mod, "process_pending", lambda *_a, **_kw: chamadas.append("ia") or 0
+    )
     worker = _worker(sf, cfg, ia_separada=True)
 
     worker.loop_once()
@@ -313,8 +321,8 @@ def test_laco_de_ia_sobrevive_a_um_erro(sf, cfg, monkeypatch):
 
 # --------------------------------------------- vendedor entre as buscas ----
 
-def test_vendedor_que_vence_no_meio_da_varredura_sai_antes_da_proxima_busca(
-        sf, cfg):
+
+def test_vendedor_que_vence_no_meio_da_varredura_sai_antes_da_proxima_busca(sf, cfg):
     """Sem a IA no laco, a espera do vendedor vira o tempo de UMA busca.
 
     O alerta entra em `waiting_seller` enquanto a primeira busca varre; a
@@ -335,12 +343,18 @@ def test_vendedor_que_vence_no_meio_da_varredura_sai_antes_da_proxima_busca(
             if ordem.count("pagina") == 1:
                 agora = utcnow()
                 with sf() as s:
-                    s.add(Notification(
-                        listing_id=dono_id, search_id=busca_id,
-                        chat_id="-1", reason="new",
-                        text="alerta", status="waiting_seller",
-                        seller_next_attempt_at=agora - timedelta(seconds=1),
-                        seller_deadline_at=agora + timedelta(seconds=120)))
+                    s.add(
+                        Notification(
+                            listing_id=dono_id,
+                            search_id=busca_id,
+                            chat_id="-1",
+                            reason="new",
+                            text="alerta",
+                            status="waiting_seller",
+                            seller_next_attempt_at=agora - timedelta(seconds=1),
+                            seller_deadline_at=agora + timedelta(seconds=120),
+                        )
+                    )
                     s.commit()
             return super().search_page(params, next_page)
 
@@ -356,6 +370,7 @@ def test_vendedor_que_vence_no_meio_da_varredura_sai_antes_da_proxima_busca(
 
 # ---------------------------------------------------------------- SQLite ---
 
+
 def test_busy_timeout_de_15_segundos(cfg):
     engine = make_engine(cfg.db_path)
     try:
@@ -368,8 +383,7 @@ def test_busy_timeout_de_15_segundos(cfg):
 def test_laco_de_ia_espera_a_primeira_leitura_da_config(sf, cfg, monkeypatch):
     """A primeira volta da IA usa a config do banco, nunca a do `.env`."""
     rodou = threading.Event()
-    monkeypatch.setattr(worker_mod, "process_pending",
-                        lambda *_a, **_kw: rodou.set() or 0)
+    monkeypatch.setattr(worker_mod, "process_pending", lambda *_a, **_kw: rodou.set() or 0)
     worker = _worker(sf, cfg, ia_separada=True)
     laco = LacoIA(worker, stop_event=worker.stop_event, intervalo_s=0.01)
     laco.start()
@@ -400,8 +414,7 @@ def test_irma_ja_avisou_com_reserva_concorrente_nao_deixa_linha_provisoria(sf):
         ids = (anuncio.id, analise.id, nacional.id, local.id)
 
     def carrega(s, busca_id):
-        return (s.get(Listing, ids[0]), s.get(Analysis, ids[1]),
-                s.get(Search, busca_id))
+        return (s.get(Listing, ids[0]), s.get(Analysis, ids[1]), s.get(Search, busca_id))
 
     aquece = [sf(), sf()]
     for sessao in aquece:
@@ -411,8 +424,7 @@ def test_irma_ja_avisou_com_reserva_concorrente_nao_deixa_linha_provisoria(sf):
 
     primeira = sf()
     lst, ana, bus = carrega(primeira, ids[2])
-    enqueue_alert(primeira, lst, ana, reason="price_drop", search=bus,
-                  realert=True)
+    enqueue_alert(primeira, lst, ana, reason="price_drop", search=bus, realert=True)
     primeira.flush()  # a nacional realertada segura a trava de escrita
 
     erros: list[BaseException] = []

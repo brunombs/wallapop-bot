@@ -3,6 +3,7 @@
 Ausência vira None, nunca 0: 'não sei o total' e 'total zero' são estados
 diferentes e o painel precisa distinguir (ADR 0024 da OLX).
 """
+
 from __future__ import annotations
 
 import base64
@@ -26,8 +27,9 @@ def _next_page_params(token: str | None) -> dict:
 
 
 def remaining_documents(token: str | None) -> int | None:
-    valor = (((_next_page_params(token).get("pointers")) or {})
-             .get("ORGANIC") or {}).get("remaining_documents")
+    valor = (((_next_page_params(token).get("pointers")) or {}).get("ORGANIC") or {}).get(
+        "remaining_documents"
+    )
     return int(valor) if isinstance(valor, (int, float)) else None
 
 

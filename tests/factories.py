@@ -1,4 +1,5 @@
 """Fabricas de objetos validos para os testes."""
+
 import itertools
 from datetime import timedelta
 
@@ -16,8 +17,8 @@ def make_search(session, **kw) -> Search:
         # com `is_shippable`: a busca padrao exige envio, como toda busca de
         # eletronico (`Search.exige_envio` e lido daqui)
         api_params='{"keywords": "iphone 13 pro", "source": "search_box", '
-                   '"latitude": "40.4168", "longitude": "-3.7038", '
-                   '"is_shippable": "true"}',
+        '"latitude": "40.4168", "longitude": "-3.7038", '
+        '"is_shippable": "true"}',
         chat_id="-100200300",
         baseline_done=True,
     )
@@ -48,9 +49,9 @@ def make_listing(session, search=None, **kw) -> Listing:
     return listing
 
 
-def make_comparaveis(session, search, precos,
-                     variante="iphone_13_pro_128",
-                     profile_key="iphone") -> None:
+def make_comparaveis(
+    session, search, precos, variante="iphone_13_pro_128", profile_key="iphone"
+) -> None:
     """Comparaveis DE VERDADE (anuncio + analise concluida) para a mediana.
 
     Sem eles o scorer real devolve `score=None` e alerta nenhum sai: a
@@ -59,10 +60,18 @@ def make_comparaveis(session, search, precos,
     """
     for i, preco in enumerate(precos):
         quando = utcnow() - timedelta(days=i + 1)
-        comp = make_listing(session, search, price=preco, first_seen_at=quando,
-                            last_seen_at=quando)
-        session.add(Analysis(listing_id=comp.id, trigger="new", status="done",
-                             profile_key=profile_key, is_product=True,
-                             variant_key=variante, condition="bom",
-                             confidence=1.0, score_version=SCORE_VERSION))
+        comp = make_listing(session, search, price=preco, first_seen_at=quando, last_seen_at=quando)
+        session.add(
+            Analysis(
+                listing_id=comp.id,
+                trigger="new",
+                status="done",
+                profile_key=profile_key,
+                is_product=True,
+                variant_key=variante,
+                condition="bom",
+                confidence=1.0,
+                score_version=SCORE_VERSION,
+            )
+        )
     session.flush()

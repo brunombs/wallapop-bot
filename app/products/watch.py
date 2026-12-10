@@ -34,6 +34,7 @@ quebra de linha e o marcador de lista contam como pausa aqui (ver
 O catálogo, os cortes, as regexes e os pesos abaixo vêm do brief da tarefa
 (T1.10) e estão preservados como foram escritos, porque eles são a fonte.
 """
+
 from __future__ import annotations
 
 import re
@@ -58,10 +59,10 @@ _SERIES: dict[int, tuple[int, tuple[int, ...], tuple[str, ...]]] = {
 # Ultra: sempre 49mm titânio cellular, uma configuração por geração.
 _ULTRA: dict[int, int] = {1: 2022, 2: 2023, 3: 2025}
 
-_SERIES_MIN = 10                         # Series 9 e anteriores ficam fora
-_GERACAO_MAX_CONHECIDA = max(_SERIES)    # Series acima: aceita por regra (anual)
+_SERIES_MIN = 10  # Series 9 e anteriores ficam fora
+_GERACAO_MAX_CONHECIDA = max(_SERIES)  # Series acima: aceita por regra (anual)
 _ULTRA_MAX_CONHECIDO = max(_ULTRA)
-_CAIXA_BASE = 42                         # a menor e a mais barata
+_CAIXA_BASE = 42  # a menor e a mais barata
 _MATERIAL_BASE = "aluminio"
 # Geração acima da conhecida herda este ano e a configuração da última conhecida.
 _ANO_FUTURO = 2027
@@ -442,8 +443,15 @@ _RUIDO_APOS_NUMERO = (
 #   o numeral aceita um dígito só, leva a lista de unidades de ruído e é lido
 #   sobre o texto COM as pausas de frase preservadas.
 _ORDINAIS_ULTRA = {
-    "primera": 1, "segunda": 2, "tercera": 3, "cuarta": 4, "quinta": 5,
-    "sexta": 6, "septima": 7, "octava": 8, "novena": 9,
+    "primera": 1,
+    "segunda": 2,
+    "tercera": 3,
+    "cuarta": 4,
+    "quinta": 5,
+    "sexta": 6,
+    "septima": 7,
+    "octava": 8,
+    "novena": 9,
 }
 # Do mais longo para o mais curto: a alternância do `re` para no primeiro que
 # casar, e "i" antes de "ii" leria "Ultra III" como Ultra 1.
@@ -497,9 +505,7 @@ def _eco_caixa_rx(model_key: str, caixa: int) -> re.Pattern[str]:
     provado é `_caixa_provada`, porque um anúncio pode nomear dois.
     """
     eco = "|".join(_eco_alternativas(model_key))
-    return re.compile(
-        rf"\b{caixa}\s*mm\b|\b(?:{eco})\s*{caixa}\b{_RUIDO_APOS_NUMERO}"
-    )
+    return re.compile(rf"\b{caixa}\s*mm\b|\b(?:{eco})\s*{caixa}\b{_RUIDO_APOS_NUMERO}")
 
 
 def _caixa_provada(model_key: str, caixa: int, texto: str) -> bool:
@@ -580,8 +586,7 @@ _SE_NO_TEXTO_RX = re.compile(r"\bwatch\s*se\b")
 # "Apple Watch 46 mm" sem geracao (09/12/2026): a caixa de 46 mm so existe do
 # Series 10 em diante (S10, S11 e S12), entao ela e prova de "Series 10 ou mais
 # novo". Assume a mais barata, que e a regua do perfil.
-_GERACAO_DA_CAIXA_46 = min(g for g, (_ano, caixas, _mat) in _SERIES.items()
-                           if 46 in caixas)
+_GERACAO_DA_CAIXA_46 = min(g for g, (_ano, caixas, _mat) in _SERIES.items() if 46 in caixas)
 _CAIXA_46_RX = re.compile(r"\b46\s*mm\b")
 _OUTRA_CAIXA_RX = re.compile(r"\b(?:38|40|41|42|44|45|49)\s*mm\b")
 # "correa de 46 mm" fala da pulseira/capa, nao da caixa do relogio.
@@ -591,8 +596,11 @@ _PULSEIRA_ANTES_RX = re.compile(r"(?:correa|pulsera|funda|protector|cristal)\b[^
 def _so_caixa_46(texto: str) -> bool:
     """O texto (ja pausado) cita 46 mm e nenhuma outra caixa nem pulseira?"""
     m = _CAIXA_46_RX.search(texto)
-    return (bool(m) and not _OUTRA_CAIXA_RX.search(texto)
-            and not _PULSEIRA_ANTES_RX.search(texto[:m.start()]))
+    return (
+        bool(m)
+        and not _OUTRA_CAIXA_RX.search(texto)
+        and not _PULSEIRA_ANTES_RX.search(texto[: m.start()])
+    )
 
 
 def _modelo_do_texto(linha, texto: str) -> tuple[str, int | None] | None:
@@ -610,7 +618,8 @@ def _modelo_do_texto(linha, texto: str) -> tuple[str, int | None] | None:
     if nome == "se" or _SE_NO_TEXTO_RX.search(texto):
         return None
     series = {
-        int(g) for g in _SERIES_NO_TEXTO_RX.findall(texto)
+        int(g)
+        for g in _SERIES_NO_TEXTO_RX.findall(texto)
         if 1 <= int(g) <= _GERACAO_MAX_CONHECIDA + 1
     }
     ultra = bool(_LINHA_ULTRA_RX.search(texto))
@@ -646,7 +655,7 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
         eff["linha"], eff["geracao"] = inferido
         ev["geracao_do_texto"] = True
         model = _normalize_model(*inferido)
-        if model is None:   # o texto nomeia um Series 9 ou anterior
+        if model is None:  # o texto nomeia um Series 9 ou anterior
             return eff, ev
 
     # A GERAÇÃO DO ULTRA vem do texto quando o texto a nomeia, e vem ANTES do
@@ -687,9 +696,7 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
             ev["model"] = "text"
         elif rx.search(weak):
             ev["model"] = "props"
-        elif _e_ultra(model) and (
-            _LINHA_ULTRA_RX.search(strong) or _LINHA_ULTRA_RX.search(weak)
-        ):
+        elif _e_ultra(model) and (_LINHA_ULTRA_RX.search(strong) or _LINHA_ULTRA_RX.search(weak)):
             # Só a LINHA ecoa, e o texto não nomeia geração nenhuma. Cai para o
             # Ultra 1, que é o nome comercial do aparelho de 2022 e a variante
             # mais barata da linha: o pior caso, que é a régua deste perfil.
@@ -700,16 +707,17 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
             # A IA disse uma geracao e o vendedor escreveu OUTRA, uma so
             # ("Series 11" lido como 10): vale o texto, como o titulo vence a
             # IA no iPhone. Sem modelo unico no texto, fica sem chave.
-            inferido = (None if _e_ultra(model)
-                        else _modelo_do_texto(eff.get("linha"), strong_pausado))
+            inferido = (
+                None if _e_ultra(model) else _modelo_do_texto(eff.get("linha"), strong_pausado)
+            )
             if inferido is None:
-                eff["linha"] = None   # sem eco não há chave: fica sem comparável
+                eff["linha"] = None  # sem eco não há chave: fica sem comparável
                 ev["model"] = "none"
                 return eff, ev
             eff["linha"], eff["geracao"] = inferido
             ev["model"] = "text"
             ev["geracao_do_texto"] = True
-            if _normalize_model(*inferido) is None:   # Series 9 ou anterior
+            if _normalize_model(*inferido) is None:  # Series 9 ou anterior
                 return eff, ev
     if ev.get("model") == "props":
         ev["confidence_cap"] = 0.4
@@ -717,18 +725,22 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     model = _normalize_model(eff.get("linha"), eff.get("geracao")) or model
     # So quando a geracao veio da PROPRIA caixa (texto sem numero de Series):
     # "Series 10 46mm" com a IA sem caixa segue na regra de sempre.
-    if (eff.get("geracao") == _GERACAO_DA_CAIXA_46 and ev.get("geracao_do_texto")
-            and not _SERIES_NO_TEXTO_RX.search(strong_pausado)
-            and _so_caixa_46(strong_pausado) and data.get("caixa_mm") is None):
-        eff["caixa_mm"] = 46   # a caixa que deu a geracao tambem e a variante
+    if (
+        eff.get("geracao") == _GERACAO_DA_CAIXA_46
+        and ev.get("geracao_do_texto")
+        and not _SERIES_NO_TEXTO_RX.search(strong_pausado)
+        and _so_caixa_46(strong_pausado)
+        and data.get("caixa_mm") is None
+    ):
+        eff["caixa_mm"] = 46  # a caixa que deu a geracao tambem e a variante
         ev["geracao_pela_caixa"] = True
     caixa = _to_int(data.get("caixa_mm"))
     if caixa is not None and not _caixa_provada(model, caixa, tudo):
-        eff["caixa_mm"] = None   # _build_keys assume a caixa base
+        eff["caixa_mm"] = None  # _build_keys assume a caixa base
         ev["caixa_mm"] = "none"
     material = _texto(data.get("material"))
     if material in _ECO_MATERIAL and not _ECO_MATERIAL[material].search(tudo):
-        eff["material"] = None   # _build_keys assume o alumínio
+        eff["material"] = None  # _build_keys assume o alumínio
         ev["material"] = "none"
     # Celular custa mais caro que GPS, então ele é o que a IA tem incentivo a
     # inventar e o campo estruturado a errar.
@@ -741,7 +753,7 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
     # anúncio a celular só porque o texto cita a palavra é o erro caro (mediana
     # mais alta, desconto aparente, alerta falso).
     if _celular_negado(tudo):
-        eff["cellular"] = False   # declaração do vendedor, não suposição
+        eff["cellular"] = False  # declaração do vendedor, não suposição
         ev["cellular"] = "negado"
     elif data.get("cellular") and not _tem_celular(tudo):
         eff["cellular"] = None
@@ -763,23 +775,19 @@ def _corroborate(data: dict, strong: str, weak: str) -> tuple[dict, dict]:
 # constante.
 _TITULO_FORA_RX = re.compile(
     r"\bwatch\s*se\b"
-    r"|\bseries\s*[1-9]\b(?!\d)"          # series 1..9
+    r"|\bseries\s*[1-9]\b(?!\d)"  # series 1..9
     r"|\bwatch\s*(?:serie\s*)?[1-9]\b(?!\d)"
 )
 # Modelo DENTRO do escopo nomeado no título. Se aparecer, o anúncio segue o
 # caminho normal mesmo que também cite um antigo ("Series 10, cambio por 8").
-_TITULO_DENTRO_RX = re.compile(
-    r"\bseries\s*1[0-9]\b|\bultra\b|\bserie\s*1[0-9]\b"
-)
+_TITULO_DENTRO_RX = re.compile(r"\bseries\s*1[0-9]\b|\bultra\b|\bserie\s*1[0-9]\b")
 
 
 # Palavra do produto no titulo (sem acento, minusculo), com os erros comuns
 # medidos em producao ("wach", "wacth", "whatch", "warch", "swach") e o titulo
 # que so traz a linha ("Ultra 2", "Series 10"). Ver `palavra_do_produto` em
 # base.py.
-_PALAVRA_RX = re.compile(
-    r"w[ha]*[rtc]+h|wacth|swach|\breloj\b|\bultra\b|\bseries?\s*\d"
-)
+_PALAVRA_RX = re.compile(r"w[ha]*[rtc]+h|wacth|swach|\breloj\b|\bultra\b|\bseries?\s*\d")
 
 
 def _out_of_scope(titulo: str | None) -> bool:
@@ -890,9 +898,7 @@ _text_flags_compartilhados = senales_es.construir_text_flags(_FLAGS)
 # lugares.
 _SINAIS_WATCH: tuple[tuple[str, re.Pattern[str], bool], ...] = tuple(
     (nome, re.compile(padrao), guarda)
-    for nome, padrao, guarda in (
-        ("sin_correa", r"sin\s*correa", False),
-    )
+    for nome, padrao, guarda in (("sin_correa", r"sin\s*correa", False),)
 )
 
 
@@ -945,7 +951,7 @@ PROFILE = ProductProfile(
     extra_fields=_EXTRA_FIELDS,
     build_keys=_build_keys,
     unknown_spec=_unknown_spec,  # sem isto uma linha nova sumiria calada (ADR 0018)
-    denied_spec=_denied_spec,    # sem isto a recusa em bloco mata o lote (ADR 0019)
+    denied_spec=_denied_spec,  # sem isto a recusa em bloco mata o lote (ADR 0019)
     grave_defect_rx=_GRAVE_RX,
     text_flags=_text_flags,
     score_penalty=_score_penalty,
@@ -960,8 +966,7 @@ PROFILE = ProductProfile(
     # produto barato.
     ref_price_floor_eur=60,
     example_url=(
-        "https://es.wallapop.com/search?keywords=apple%20watch%20series%2010"
-        "&min_sale_price=150"
+        "https://es.wallapop.com/search?keywords=apple%20watch%20series%2010&min_sale_price=150"
     ),
 )
 

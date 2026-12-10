@@ -1,4 +1,5 @@
 """Telegram: renderizacao dos alertas, fila persistida no banco, remetente e /status."""
+
 from __future__ import annotations
 
 import html
@@ -68,14 +69,18 @@ FALHAS_PERMANENTES_DE_CHAT = (
 )
 
 
-def _log_notification_transition(notification_id: int, status: str,
-                                 seller_result: str | None,
-                                 telegram_message_id: int | None) -> None:
+def _log_notification_transition(
+    notification_id: int, status: str, seller_result: str | None, telegram_message_id: int | None
+) -> None:
     """Registra somente os identificadores operacionais de uma transicao."""
     log.info(
         "notification transition notification_id=%s status=%s "
         "seller_result=%s telegram_message_id=%s",
-        notification_id, status, seller_result, telegram_message_id)
+        notification_id,
+        status,
+        seller_result,
+        telegram_message_id,
+    )
 
 
 def _falha_e_do_topico(erro: str | None) -> bool:
@@ -94,10 +99,11 @@ def _api(http, token: str, method: str, payload: dict, *, strict=False) -> dict:
         if strict:
             raise ValueError("resposta ilegivel do Telegram") from None
         return {"ok": False, "description": f"HTTP {resp.status_code}"}
-    if strict and (not isinstance(data, dict)
-                   or not isinstance(data.get("ok"), bool)
-                   or (data.get("parameters") is not None
-                       and not isinstance(data["parameters"], dict))):
+    if strict and (
+        not isinstance(data, dict)
+        or not isinstance(data.get("ok"), bool)
+        or (data.get("parameters") is not None and not isinstance(data["parameters"], dict))
+    ):
         raise ValueError("resposta ilegivel do Telegram")
     return data
 
@@ -181,8 +187,12 @@ def _com_topico(payload: dict, topico) -> dict:
 
 def send_test(token: str, chat_id: str, http=None) -> tuple[bool, str]:
     http = http or httpx.Client(timeout=30)
-    data = _api(http, token, "sendMessage", {
-        "chat_id": chat_id, "text": "Teste do bot Wallapop: funcionou."})
+    data = _api(
+        http,
+        token,
+        "sendMessage",
+        {"chat_id": chat_id, "text": "Teste do bot Wallapop: funcionou."},
+    )
     if data.get("ok"):
         return True, "mensagem enviada"
     return False, str(data.get("description") or "falha desconhecida")
@@ -211,16 +221,14 @@ def _emoji(score: int | None) -> str:
 DESCONTO_SUSPEITO = 0.40
 
 
-def linha_da_traseira(search: Search, listing: Listing,
-                      analysis: Analysis) -> str | None:
+def linha_da_traseira(search: Search, listing: Listing, analysis: Analysis) -> str | None:
     """iPhone com a traseira trincada: o teto que vale para ele.
 
     Substitui o "Pedir X EUR para chegar ao teto" (06/12/2026): o dono achou
     a conta dispensavel. O que muda a decisao e saber que, com o defeito, ele
     paga menos.
     """
-    if search.teto_eur is None or not traseira_trincada(search, listing,
-                                                        analysis):
+    if search.teto_eur is None or not traseira_trincada(search, listing, analysis):
         return None
     teto, _margem = teto_e_margem(search, listing, analysis)
     return f"⚠️ Traseira trincada: seu teto cai para {teto:.0f}€"
@@ -241,9 +249,9 @@ def _linha_da_ficha(analysis: Analysis) -> str | None:
     return " · ".join(partes) or None
 
 
-def linha_do_vendedor(seller: Seller | None,
-                      agora: datetime | None = None,
-                      quando: datetime | None = None) -> str:
+def linha_do_vendedor(
+    seller: Seller | None, agora: datetime | None = None, quando: datetime | None = None
+) -> str:
     """A linha do vendedor; nunca omite que a consulta ficou inconclusiva.
 
     `quando` e o dia do anuncio, em que o veredito e medido (o mesmo da porta
@@ -256,16 +264,17 @@ def linha_do_vendedor(seller: Seller | None,
             return "⚠️ Vendedor: conta não existe mais"
         if seller is not None and seller.situacao == "ok":
             if seller.registrado_em is not None:
-                return (f"Vendedor: conta criada em {seller.registrado_em:%d/%m/%Y}, "
-                        "vendas indisponíveis")
+                return (
+                    f"Vendedor: conta criada em {seller.registrado_em:%d/%m/%Y}, "
+                    "vendas indisponíveis"
+                )
             return "Vendedor: informações incompletas"
         return "Vendedor: não foi possível consultar"
     partes = []
     if veredito == SUSPEITO:
         idade = idade_em_dias(seller.registrado_em, agora)
         dias = max(0, int(idade))
-        ha_quanto = ("hoje" if dias == 0
-                     else f"ha {dias} dia{'s' if dias > 1 else ''}")
+        ha_quanto = "hoje" if dias == 0 else f"ha {dias} dia{'s' if dias > 1 else ''}"
         partes.append(f"conta criada {ha_quanto} ({seller.registrado_em:%d/%m/%Y})")
         # abaixo de 7 dias a conta e suspeita mesmo com vendas
         if seller.vendas == 0:
@@ -300,8 +309,13 @@ def _linhas_das_regras(score: int | None, regras: Avaliacao) -> list[str]:
 
 # Estado lido pela IA, em portugues. `unknown` e vazio nao aparecem: nao dizem
 # nada a quem le. `pecas` e `defeito_grave` nem chegam a avisar.
-ESTADOS = {"novo": "novo", "excelente": "como novo", "bom": "bom estado",
-           "regular": "estado regular", "defeito_leve": "defeito leve"}
+ESTADOS = {
+    "novo": "novo",
+    "excelente": "como novo",
+    "bom": "bom estado",
+    "regular": "estado regular",
+    "defeito_leve": "defeito leve",
+}
 
 # Ate quanto o anuncio e "da regiao": da para ver pessoalmente (07/12/2026,
 # o dono mora longe da capital; fora disso todo aviso tem envio, e a distancia nao
@@ -314,8 +328,9 @@ def _linha_do_modelo(listing: Listing, analysis: Analysis) -> str | None:
     from app.products import get_profile
 
     partes = []
-    chave = (analysis.variant_key if analysis.ref_kind == "exact"
-             else analysis.fallback_key) or analysis.variant_key
+    chave = (
+        analysis.variant_key if analysis.ref_kind == "exact" else analysis.fallback_key
+    ) or analysis.variant_key
     if chave:
         rotulo = get_profile(analysis.profile_key).label(chave)
         # O titulo ja dizendo o modelo inteiro, repetir e ruido.
@@ -337,15 +352,20 @@ def _linha_de_mercado(listing: Listing, analysis: Analysis) -> str:
         return linha
     pct = round(analysis.discount_pct * 100)
     lado = "abaixo" if pct >= 0 else "acima"
-    return (f"{linha} · {abs(pct)}% {lado} da mediana "
-            f"({analysis.ref_price:.0f}€)")
+    return f"{linha} · {abs(pct)}% {lado} da mediana ({analysis.ref_price:.0f}€)"
 
 
-def render_alert(listing: Listing, analysis: Analysis, reason: str,
-                 search: Search, prev_price: float | None = None,
-                 realert: bool = False, seller: Seller | None = None,
-                 seller_error_kind: str | None = None,
-                 origem: tuple[float, float] | None = None) -> str:
+def render_alert(
+    listing: Listing,
+    analysis: Analysis,
+    reason: str,
+    search: Search,
+    prev_price: float | None = None,
+    realert: bool = False,
+    seller: Seller | None = None,
+    seller_error_kind: str | None = None,
+    origem: tuple[float, float] | None = None,
+) -> str:
     """O aviso enxuto (07/12/2026): so o que muda a decisao de comprar.
 
     Saiu o que todo aviso repetia ou nao dizia nada: envio, cidade, views,
@@ -361,8 +381,10 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
         # So quem JA recebeu o anuncio ve este cabecalho (T1.16).
         lines.append("🔻 PRECO CAIU")
     placar = "sem nota" if nota is None else f"{nota}/100"
-    lines.append(f"{_emoji(nota)} <b>{placar}</b> "
-                 f"<a href=\"{html.escape(listing.web_url, quote=True)}\">{title}</a>")
+    lines.append(
+        f"{_emoji(nota)} <b>{placar}</b> "
+        f'<a href="{html.escape(listing.web_url, quote=True)}">{title}</a>'
+    )
     lines.append(_linha_de_mercado(listing, analysis))
     modelo = _linha_do_modelo(listing, analysis)
     if modelo:
@@ -372,10 +394,8 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
     traseira = linha_da_traseira(search, listing, analysis)
     if traseira:
         lines.append(traseira)
-    if (analysis.discount_pct is not None
-            and analysis.discount_pct >= DESCONTO_SUSPEITO):
-        lines.append("⚠️ Muito abaixo do mercado: confira defeito escondido "
-                     "ou golpe antes de pagar")
+    if analysis.discount_pct is not None and analysis.discount_pct >= DESCONTO_SUSPEITO:
+        lines.append("⚠️ Muito abaixo do mercado: confira defeito escondido ou golpe antes de pagar")
     defects = [str(d) for d in (defeitos_extraidos(analysis) or [])]
     if defects:
         lines.append("Defeitos: " + html.escape("; ".join(defects)))
@@ -395,14 +415,15 @@ def render_alert(listing: Listing, analysis: Analysis, reason: str,
 def origem_do_dono(session) -> tuple[float, float] | None:
     """O centro regional salvo no painel, ou None: sem ele nao ha distancia."""
     try:
-        return (float(get_setting(session, "center_lat")),
-                float(get_setting(session, "center_lon")))
+        return (
+            float(get_setting(session, "center_lat")),
+            float(get_setting(session, "center_lon")),
+        )
     except (TypeError, ValueError):
         return None
 
 
-def _distancia_do_anuncio(listing: Listing,
-                          origem: tuple[float, float] | None) -> int | None:
+def _distancia_do_anuncio(listing: Listing, origem: tuple[float, float] | None) -> int | None:
     if origem is None:
         return None
     try:
@@ -415,12 +436,12 @@ def _distancia_do_anuncio(listing: Listing,
 
 # Estados em que a linha da irma ja avisou, ou ainda vai avisar. `failed` e
 # `filtered` nao chegaram ao dono e por isso nao seguram ninguem.
-_AVISO_VIVO = ("waiting_seller", "pending", "sending", "sent",
-               "delivery_unknown")
+_AVISO_VIVO = ("waiting_seller", "pending", "sending", "sent", "delivery_unknown")
 
 
-def _irma_ja_avisou(session, listing: Listing, search: Search,
-                    propria: Notification | None) -> bool:
+def _irma_ja_avisou(
+    session, listing: Listing, search: Search, propria: Notification | None
+) -> bool:
     """Outra busca da mesma familia (origem e locais) e dona deste anuncio?
 
     Dona e quem avisou por ULTIMO: ela segue realertando a queda de preco e as
@@ -431,13 +452,19 @@ def _irma_ja_avisou(session, listing: Listing, search: Search,
     linhas = session.execute(
         select(Notification, Search)
         .join(Search, Search.id == Notification.search_id)
-        .where(Notification.listing_id == listing.id,
-               Notification.status.in_(_AVISO_VIVO),
-               Search.id != search.id,
-               or_(Search.id == familia, Search.origem_id == familia))).all()
+        .where(
+            Notification.listing_id == listing.id,
+            Notification.status.in_(_AVISO_VIVO),
+            Search.id != search.id,
+            or_(Search.id == familia, Search.origem_id == familia),
+        )
+    ).all()
     for linha, irma in linhas:
-        if (propria is not None and propria.status in _AVISO_VIVO
-                and propria.created_at >= linha.created_at):
+        if (
+            propria is not None
+            and propria.status in _AVISO_VIVO
+            and propria.created_at >= linha.created_at
+        ):
             continue
         if irma.active and not irma.archived:
             return True
@@ -450,16 +477,27 @@ def _irma_ja_avisou(session, listing: Listing, search: Search,
 
 
 def _previous_price(session, listing_id: str) -> float | None:
-    rows = session.execute(
-        select(PricePoint.price)
-        .where(PricePoint.listing_id == listing_id)
-        .order_by(PricePoint.observed_at.desc(), PricePoint.id.desc())
-        .limit(2)).scalars().all()
+    rows = (
+        session.execute(
+            select(PricePoint.price)
+            .where(PricePoint.listing_id == listing_id)
+            .order_by(PricePoint.observed_at.desc(), PricePoint.id.desc())
+            .limit(2)
+        )
+        .scalars()
+        .all()
+    )
     return rows[1] if len(rows) == 2 else None
 
 
-def enqueue_alert(session, listing: Listing, analysis: Analysis,
-                  reason: str, search: Search, realert: bool = False) -> None:
+def enqueue_alert(
+    session,
+    listing: Listing,
+    analysis: Analysis,
+    reason: str,
+    search: Search,
+    realert: bool = False,
+) -> None:
     """Enfileira o alerta, reutilizando a linha do par (anuncio, busca) se ela
     ja existir (T1.16): o indice unico da migracao 007 exige que toda escrita
     aqui seja um upsert, nunca um insert cego, ou a segunda notificacao do
@@ -470,26 +508,36 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
         # Linha sem destino não tem como ser entregue: ela só entupiria a fila
         # e queimaria as tentativas por anúncio. Quando o chat for
         # configurado no painel, o próximo gatilho deste par enfileira normal.
-        log.info("Sem chat de destino p/ busca %s — alerta nao enfileirado",
-                 search.id)
+        log.info("Sem chat de destino p/ busca %s — alerta nao enfileirado", search.id)
         return
     prev = _previous_price(session, listing.id) if reason == "price_drop" else None
-    vendedor = (session.get(Seller, listing.seller_id)
-                if listing.seller_id else None)
+    vendedor = session.get(Seller, listing.seller_id) if listing.seller_id else None
     agora = utcnow()
-    fresco = (vendedor is not None
-              and vendedor.visto_em >= agora - timedelta(days=VALIDADE_DIAS))
-    pronto = fresco and (vendedor.situacao == "sumiu"
-                          or not precisa_das_vendas(vendedor.registrado_em, agora)
-                          or vendedor.vendas is not None)
+    fresco = vendedor is not None and vendedor.visto_em >= agora - timedelta(days=VALIDADE_DIAS)
+    pronto = fresco and (
+        vendedor.situacao == "sumiu"
+        or not precisa_das_vendas(vendedor.registrado_em, agora)
+        or vendedor.vendas is not None
+    )
     espera = bool(listing.seller_id) and not pronto
-    erro_vendedor = ("missing_id" if not listing.seller_id else
-                     "not_found" if fresco and vendedor.situacao == "sumiu" else None)
+    erro_vendedor = (
+        "missing_id"
+        if not listing.seller_id
+        else "not_found"
+        if fresco and vendedor.situacao == "sumiu"
+        else None
+    )
     # Os `return` antecipados (irma ja avisou) vem ANTES da reserva abaixo:
     # depois dela, sair cedo deixaria a linha provisoria do par gravada.
-    existing = session.execute(select(Notification).where(
-        Notification.listing_id == listing.id,
-        Notification.search_id == search.id)).scalars().first()
+    existing = (
+        session.execute(
+            select(Notification).where(
+                Notification.listing_id == listing.id, Notification.search_id == search.id
+            )
+        )
+        .scalars()
+        .first()
+    )
     # Aqui, e nao nos quatro chamadores: e o ponto unico por onde todo alerta
     # passa.
     if _irma_ja_avisou(session, listing, search, existing):
@@ -505,10 +553,17 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
         log.info("Vendedor sumiu; alerta de %s nao enfileirado", listing.id)
         registrar_silencio(session, listing, search, analysis, MOTIVO_CONTA_APAGADA)
         return
-    text = render_alert(listing, analysis, reason, search,
-                        prev_price=prev, realert=realert, seller=vendedor,
-                        seller_error_kind=erro_vendedor,
-                        origem=origem_do_dono(session))
+    text = render_alert(
+        listing,
+        analysis,
+        reason,
+        search,
+        prev_price=prev,
+        realert=realert,
+        seller=vendedor,
+        seller_error_kind=erro_vendedor,
+        origem=origem_do_dono(session),
+    )
     # Reserva a linha do par ANTES de decidir (onda 9). Com a IA e a varredura
     # em threads separadas, as duas podem enfileirar o mesmo par juntas: ler
     # primeiro deixava as duas verem "nao existe", e o INSERT da segunda
@@ -518,19 +573,31 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     # a encontra. O status provisorio nunca e visto: daqui ate o fim da funcao
     # nao ha `return` com a linha reservada, e ela sai preenchida.
     session.flush()
-    reservada = session.execute(
-        sqlite_insert(Notification.__table__)
-        .values(listing_id=listing.id, search_id=search.id, chat_id=chat_id,
-                reason=reason, text=text, status="filtered")
-        .on_conflict_do_nothing(
-            index_elements=["listing_id", "search_id"])).rowcount == 1
-    existing = session.execute(
-        select(Notification).where(
-            Notification.listing_id == listing.id,
-            Notification.search_id == search.id)
-        .execution_options(populate_existing=True)).scalars().first()
-    if not reservada and existing.status in (
-            "waiting_seller", "sending", "delivery_unknown"):
+    reservada = (
+        session.execute(
+            sqlite_insert(Notification.__table__)
+            .values(
+                listing_id=listing.id,
+                search_id=search.id,
+                chat_id=chat_id,
+                reason=reason,
+                text=text,
+                status="filtered",
+            )
+            .on_conflict_do_nothing(index_elements=["listing_id", "search_id"])
+        ).rowcount
+        == 1
+    )
+    existing = (
+        session.execute(
+            select(Notification)
+            .where(Notification.listing_id == listing.id, Notification.search_id == search.id)
+            .execution_options(populate_existing=True)
+        )
+        .scalars()
+        .first()
+    )
+    if not reservada and existing.status in ("waiting_seller", "sending", "delivery_unknown"):
         # Repontuar o mesmo anuncio nao pode reiniciar seu prazo de espera.
         # Uma entrega reservada ou ambigua tambem nunca volta para a fila aqui.
         return
@@ -542,8 +609,7 @@ def enqueue_alert(session, listing: Listing, analysis: Analysis,
     existing.text = text
     existing.photo_url = listing.image_url
     regras = avaliar(search, listing, analysis)
-    existing.score = (analysis.score if regras is None
-                      else regras.nota(analysis.score))
+    existing.score = analysis.score if regras is None else regras.nota(analysis.score)
     existing.price_at = listing.price
     existing.status = "waiting_seller" if espera else "pending"
     existing.created_at = agora
@@ -571,25 +637,27 @@ def notify_ops(session, text: str, rotina: bool = False) -> bool:
     chat = get_setting(session, "error_chat_id")
     if not chat:
         return False
-    topico = _topico_de_setting(
-        session, "rotina_topic_id" if rotina else "error_topic_id")
-    session.add(Notification(chat_id=chat, topic_id=topico, reason="ops",
-                             text=html.escape(text)[:3900]))
+    topico = _topico_de_setting(session, "rotina_topic_id" if rotina else "error_topic_id")
+    session.add(
+        Notification(chat_id=chat, topic_id=topico, reason="ops", text=html.escape(text)[:3900])
+    )
     return True
 
 
 def build_status_text(session, quotas: list[dict]) -> str:
-    searches = session.execute(select(Search).where(
-        Search.archived.is_(False))).scalars().all()
-    backlog = session.execute(select(func.count()).select_from(Analysis).where(
-        Analysis.status == "pending")).scalar()
+    searches = session.execute(select(Search).where(Search.archived.is_(False))).scalars().all()
+    backlog = session.execute(
+        select(func.count()).select_from(Analysis).where(Analysis.status == "pending")
+    ).scalar()
     lines = ["<b>Status do bot Wallapop</b>"]
     for search in searches:
         state = "ativa" if search.active else "pausada"
-        last = (search.last_incremental_at.strftime("%d/%m %H:%M")
-                if search.last_incremental_at else "nunca")
-        lines.append(f"- {html.escape(search.name)}: {state}, "
-                     f"ultima varredura {last} UTC")
+        last = (
+            search.last_incremental_at.strftime("%d/%m %H:%M")
+            if search.last_incremental_at
+            else "nunca"
+        )
+        lines.append(f"- {html.escape(search.name)}: {state}, ultima varredura {last} UTC")
     lines.append(f"Fila de IA: {backlog} pendentes")
     for quota in quotas:
         lines.append(f"- {quota['model']}: {quota['used']}/{quota['rpd']} hoje")
@@ -600,8 +668,9 @@ def build_status_text(session, quotas: list[dict]) -> str:
     if freio["critico"]:
         freio_txt += " (critico)"
     lines.append(freio_txt)
-    recusas = session.execute(select(func.count()).select_from(Analysis).where(
-        Analysis.is_product.is_(False))).scalar()
+    recusas = session.execute(
+        select(func.count()).select_from(Analysis).where(Analysis.is_product.is_(False))
+    ).scalar()
     lines.append(f"Recusas da IA: {recusas}")
     return "\n".join(lines)
 
@@ -621,13 +690,15 @@ class NotificationPayload:
 
 def recover_interrupted_deliveries(sf) -> int:
     with sf() as s:
-        rows = s.execute(select(Notification).where(
-            Notification.status == "sending")).scalars().all()
+        rows = (
+            s.execute(select(Notification).where(Notification.status == "sending")).scalars().all()
+        )
         for row in rows:
             row.status = "delivery_unknown"
             row.error = "processo reiniciado durante o envio"
-        transitions = [(row.id, row.status, row.seller_error_kind,
-                        row.telegram_message_id) for row in rows]
+        transitions = [
+            (row.id, row.status, row.seller_error_kind, row.telegram_message_id) for row in rows
+        ]
         s.commit()
         for transition in transitions:
             _log_notification_transition(*transition)
@@ -672,15 +743,22 @@ class TelegramSender(threading.Thread):
             token = get_setting(s, "telegram_token")
             if not token:
                 return 0
-            ids = s.execute(
-                select(Notification.id)
-                .where(Notification.status == "pending")
-                # Quem ja falhou vai para o fim: linha envenenada nao segura o
-                # alerta novo.
-                .order_by(Notification.attempts,
-                          Notification.score.desc().nullslast(),
-                          Notification.created_at)
-                .limit(5)).scalars().all()
+            ids = (
+                s.execute(
+                    select(Notification.id)
+                    .where(Notification.status == "pending")
+                    # Quem ja falhou vai para o fim: linha envenenada nao segura o
+                    # alerta novo.
+                    .order_by(
+                        Notification.attempts,
+                        Notification.score.desc().nullslast(),
+                        Notification.created_at,
+                    )
+                    .limit(5)
+                )
+                .scalars()
+                .all()
+            )
         sent = 0
         for notification_id in ids:
             self._bater()
@@ -715,8 +793,10 @@ class TelegramSender(threading.Thread):
                                 self._alarme_de_topico(s, row)
                             elif _falha_e_permanente_de_chat(erro):
                                 row.status = "failed"
-                            elif (data.get("error_code") in _CODIGOS_DE_RECUSA
-                                  and row.attempts >= MAX_TENTATIVAS_RECUSADAS):
+                            elif (
+                                data.get("error_code") in _CODIGOS_DE_RECUSA
+                                and row.attempts >= MAX_TENTATIVAS_RECUSADAS
+                            ):
                                 # Pedido que o Telegram recusa (400/403): esperar
                                 # nao conserta. Sem teto a linha voltava a cada
                                 # volta e, com score alto, segurava o alerta novo.
@@ -724,13 +804,19 @@ class TelegramSender(threading.Thread):
                                 if row.reason != "ops":
                                     # Linha de ops sem aviso, para nao fazer laco.
                                     notify_ops(
-                                        s, f"Telegram recusou "
+                                        s,
+                                        f"Telegram recusou "
                                         f"{MAX_TENTATIVAS_RECUSADAS} vezes o "
-                                        f"alerta {row.id} ({erro}); desisti dele.")
+                                        f"alerta {row.id} ({erro}); desisti dele.",
+                                    )
                             else:
                                 row.status = "pending"
-                        transition = (row.id, row.status, row.seller_error_kind,
-                                      row.telegram_message_id)
+                        transition = (
+                            row.id,
+                            row.status,
+                            row.seller_error_kind,
+                            row.telegram_message_id,
+                        )
                         s.commit()
                         _log_notification_transition(*transition)
                     if retry_after:
@@ -750,8 +836,7 @@ class TelegramSender(threading.Thread):
                 return None
             row.status = "sending"
             payload = NotificationPayload.from_row(row)
-            transition = (row.id, row.status, row.seller_error_kind,
-                          row.telegram_message_id)
+            transition = (row.id, row.status, row.seller_error_kind, row.telegram_message_id)
             s.commit()
             _log_notification_transition(*transition)
             return payload
@@ -763,8 +848,7 @@ class TelegramSender(threading.Thread):
             row.telegram_message_id = message_id
             row.sent_at = utcnow()
             row.error = None
-            transition = (row.id, row.status, row.seller_error_kind,
-                          row.telegram_message_id)
+            transition = (row.id, row.status, row.seller_error_kind, row.telegram_message_id)
             s.commit()
             _log_notification_transition(*transition)
 
@@ -782,31 +866,45 @@ class TelegramSender(threading.Thread):
                 self._sleep(delay)
         return False
 
-    def _persist_transport_failure(self, notification_id: int, status: str,
-                                   exc: Exception) -> None:
+    def _persist_transport_failure(self, notification_id: int, status: str, exc: Exception) -> None:
         with self._sf() as s:
             row = s.get(Notification, notification_id)
             row.status = status
             row.attempts += 1
             row.error = str(exc)
-            transition = (row.id, row.status, row.seller_error_kind,
-                          row.telegram_message_id)
+            transition = (row.id, row.status, row.seller_error_kind, row.telegram_message_id)
             s.commit()
             _log_notification_transition(*transition)
 
     def _send(self, token: str, notification: NotificationPayload) -> dict:
         if notification.photo_url:
-            data = _api(self._http, token, "sendPhoto", _com_topico({
-                "chat_id": notification.chat_id,
-                "photo": notification.photo_url,
-                "caption": notification.text,
-                "parse_mode": "HTML"}, notification.topic_id), strict=True)
+            data = _api(
+                self._http,
+                token,
+                "sendPhoto",
+                _com_topico(
+                    {
+                        "chat_id": notification.chat_id,
+                        "photo": notification.photo_url,
+                        "caption": notification.text,
+                        "parse_mode": "HTML",
+                    },
+                    notification.topic_id,
+                ),
+                strict=True,
+            )
             if data.get("ok") or (data.get("parameters") or {}).get("retry_after"):
                 return data
-        return _api(self._http, token, "sendMessage", _com_topico({
-            "chat_id": notification.chat_id,
-            "text": notification.text,
-            "parse_mode": "HTML"}, notification.topic_id), strict=True)
+        return _api(
+            self._http,
+            token,
+            "sendMessage",
+            _com_topico(
+                {"chat_id": notification.chat_id, "text": notification.text, "parse_mode": "HTML"},
+                notification.topic_id,
+            ),
+            strict=True,
+        )
 
     def _alarme_de_topico(self, session, notification: Notification) -> None:
         """Avisa ops que um tópico ficou mudo — uma vez por dia, por destino.
@@ -821,23 +919,27 @@ class TelegramSender(threading.Thread):
         """
         chat_ops = get_setting(session, "error_chat_id")
         topico_ops = _topico_de_setting(session, "error_topic_id")
-        if (str(notification.chat_id) == str(chat_ops)
-                and notification.topic_id == topico_ops):
+        if str(notification.chat_id) == str(chat_ops) and notification.topic_id == topico_ops:
             # O alarme não cabe dentro do que quebrou: enfileirá-lo aqui só
             # produziria outra linha falhada. Log é o que sobra.
-            log.error("O proprio topico de alarmes (%s/%s) nao aceita mensagem",
-                      chat_ops, topico_ops)
+            log.error(
+                "O proprio topico de alarmes (%s/%s) nao aceita mensagem", chat_ops, topico_ops
+            )
             return
         chave = f"alarme_topico:{notification.chat_id}:{notification.topic_id}"
         if get_setting(session, chave) == today_madrid():
             return
         set_setting(session, chave, today_madrid())
-        notify_ops(session, (
-            f"O topico {notification.topic_id} do chat {notification.chat_id} "
-            f"nao aceita mensagem (fechado ou apagado): os alertas que iam "
-            f"para la estao sendo descartados. As outras buscas do mesmo grupo "
-            f"seguem normais. Reabra o topico no Telegram, ou aponte a busca "
-            f"para outro no painel."))
+        notify_ops(
+            session,
+            (
+                f"O topico {notification.topic_id} do chat {notification.chat_id} "
+                f"nao aceita mensagem (fechado ou apagado): os alertas que iam "
+                f"para la estao sendo descartados. As outras buscas do mesmo grupo "
+                f"seguem normais. Reabra o topico no Telegram, ou aponte a busca "
+                f"para outro no painel."
+            ),
+        )
 
 
 class CommandPoller(threading.Thread):
@@ -861,9 +963,12 @@ class CommandPoller(threading.Thread):
             offset = get_setting(s, "tg_offset", "0")
         if not token:
             return
-        data = _api(self._http, token, "getUpdates", {
-            "offset": int(offset) + 1, "timeout": 25,
-            "allowed_updates": ["message"]})
+        data = _api(
+            self._http,
+            token,
+            "getUpdates",
+            {"offset": int(offset) + 1, "timeout": 25, "allowed_updates": ["message"]},
+        )
         if not data.get("ok"):
             return
         updates = data.get("result") or []
@@ -880,8 +985,13 @@ class CommandPoller(threading.Thread):
                 # General chega sem `message_thread_id`, e aí a raiz é o certo.
                 topic_id = message.get("message_thread_id")
                 if text.startswith("/status") and chat_id:
-                    s.add(Notification(chat_id=chat_id, topic_id=topic_id,
-                                       reason="ops",
-                                       text=build_status_text(s, self._quotas_fn())))
+                    s.add(
+                        Notification(
+                            chat_id=chat_id,
+                            topic_id=topic_id,
+                            reason="ops",
+                            text=build_status_text(s, self._quotas_fn()),
+                        )
+                    )
             set_setting(s, "tg_offset", str(updates[-1]["update_id"]))
             s.commit()

@@ -27,24 +27,33 @@ def test_baseline_salva_tudo_sem_notificar(sf, cfg):
 def test_baseline_sensor_enfileira_so_elegiveis_sem_notificar(sf, cfg):
     with sf() as s:
         search_id = make_search(
-            s, baseline_done=False, notify_enabled=False,
+            s,
+            baseline_done=False,
+            notify_enabled=False,
         ).id
         s.commit()
 
     run_baseline(
         sf,
-        FakeWallapopClient(pages=[[
-            item("com-envio", shipping=True),
-            item("sem-envio", shipping=False),
-            item("desconhecido", shipping=None),
-        ]]),
+        FakeWallapopClient(
+            pages=[
+                [
+                    item("com-envio", shipping=True),
+                    item("sem-envio", shipping=False),
+                    item("desconhecido", shipping=None),
+                ]
+            ]
+        ),
         search_id,
         cfg,
     )
 
     with sf() as s:
         assert {row.id for row in s.query(Listing).all()} == {
-            "com-envio", "sem-envio", "desconhecido"}
+            "com-envio",
+            "sem-envio",
+            "desconhecido",
+        }
         assert [a.listing_id for a in s.query(Analysis).all()] == ["com-envio"]
         assert s.query(Notification).count() == 0
 
@@ -52,8 +61,11 @@ def test_baseline_sensor_enfileira_so_elegiveis_sem_notificar(sf, cfg):
 def test_notify_backlog_processa_e_alerta_o_acervo_da_propria_busca(sf, cfg):
     with sf() as s:
         search_id = make_search(
-            s, baseline_done=False, notify_enabled=True,
-            notify_backlog=True, profile_key="iphone",
+            s,
+            baseline_done=False,
+            notify_enabled=True,
+            notify_backlog=True,
+            profile_key="iphone",
         ).id
         s.commit()
 
@@ -67,7 +79,9 @@ def test_notify_backlog_processa_e_alerta_o_acervo_da_propria_busca(sf, cfg):
         s.commit()
 
     process_pending(
-        sf, FakePool([[extraido("acervo")]]), cfg,
+        sf,
+        FakePool([[extraido("acervo")]]),
+        cfg,
         pontuar=nota_fixa(95),
     )
 
@@ -79,8 +93,7 @@ def test_notify_backlog_processa_e_alerta_o_acervo_da_propria_busca(sf, cfg):
         assert notification.reason == "new"
 
 
-def test_notify_backlog_avisa_a_propria_busca_mesmo_com_analise_de_outra(
-        sf, cfg):
+def test_notify_backlog_avisa_a_propria_busca_mesmo_com_analise_de_outra(sf, cfg):
     """Acervo ja retratado por OUTRA busca nao pode silenciar o backlog desta.
 
     `has_analysis` corretamente evita reanalisar, mas sem `notificar_vinculo_novo`
@@ -90,37 +103,48 @@ def test_notify_backlog_avisa_a_propria_busca_mesmo_com_analise_de_outra(
     """
     with sf() as s:
         alerta_id = make_search(
-            s, name="alerta", baseline_done=True, notify_enabled=True,
+            s,
+            name="alerta",
+            baseline_done=True,
+            notify_enabled=True,
             profile_key="iphone",
         ).id
         backlog_id = make_search(
-            s, name="backlog", baseline_done=False, notify_enabled=True,
-            notify_backlog=True, profile_key="iphone",
+            s,
+            name="backlog",
+            baseline_done=False,
+            notify_enabled=True,
+            notify_backlog=True,
+            profile_key="iphone",
         ).id
         s.commit()
 
     run_incremental(
-        sf, FakeWallapopClient(pages=[[item("compartilhado", shipping=True)]]),
-        alerta_id, cfg,
+        sf,
+        FakeWallapopClient(pages=[[item("compartilhado", shipping=True)]]),
+        alerta_id,
+        cfg,
     )
     with sf() as s:
         s.get(Listing, "compartilhado").detail_fetched = True
         s.commit()
     process_pending(
-        sf, FakePool([[extraido("compartilhado")]]), cfg,
+        sf,
+        FakePool([[extraido("compartilhado")]]),
+        cfg,
         pontuar=nota_fixa(95),
     )
 
     run_baseline(
-        sf, FakeWallapopClient(pages=[[item("compartilhado", shipping=True)]]),
-        backlog_id, cfg,
+        sf,
+        FakeWallapopClient(pages=[[item("compartilhado", shipping=True)]]),
+        backlog_id,
+        cfg,
     )
 
     with sf() as s:
-        assert s.query(Analysis).filter_by(
-            listing_id="compartilhado").count() == 1
-        notification = s.query(Notification).filter_by(
-            search_id=backlog_id).one()
+        assert s.query(Analysis).filter_by(listing_id="compartilhado").count() == 1
+        notification = s.query(Notification).filter_by(search_id=backlog_id).one()
         assert notification.reason == "new"
 
 
@@ -131,36 +155,35 @@ def test_notify_backlog_monta_vinculo_depois_de_consultar_vendedor(sf, cfg):
 
     with sf() as s:
         primeira = make_search(s)
-        listing = make_listing(
-            s, primeira, id="compartilhado", seller_id="v1")
-        s.add(Analysis(
-            listing_id=listing.id, trigger="new", status="done", score=90))
+        listing = make_listing(s, primeira, id="compartilhado", seller_id="v1")
+        s.add(Analysis(listing_id=listing.id, trigger="new", status="done", score=90))
         # trava desligada: o teste e da linha do vendedor no alerta, nao da
         # trava (que nasce ligada e calaria a conta nova sem vendas)
         backlog_id = make_search(
-            s, baseline_done=False, notify_backlog=True,
-            bloquear_vendedor_suspeito=False).id
+            s, baseline_done=False, notify_backlog=True, bloquear_vendedor_suspeito=False
+        ).id
         s.commit()
 
     # 10 dias: na faixa em que as vendas sao consultadas (7 a 30)
     registrado = int((utcnow() - timedelta(days=10)).timestamp() * 1000)
     client = FakeWallapopClient(
         pages=[[item("compartilhado", user_id="v1")]],
-        sellers={"v1": {"id": "v1", "registrado_em_ms": registrado,
-                         "tipo": "normal", "raw": {}}},
-        seller_stats={"v1": {"vendas": 0, "avaliacoes": 0,
-                             "denuncias": 0, "nota": 0.0, "raw": {}}})
+        sellers={"v1": {"id": "v1", "registrado_em_ms": registrado, "tipo": "normal", "raw": {}}},
+        seller_stats={"v1": {"vendas": 0, "avaliacoes": 0, "denuncias": 0, "nota": 0.0, "raw": {}}},
+    )
 
     run_baseline(sf, client, backlog_id, cfg)
 
     with sf() as s:
         assert s.query(Notification).one().status == "waiting_seller"
     from app.fila_vendedores import processar_fila_vendedores
+
     processar_fila_vendedores(sf, client)
 
     with sf() as s:
-        alerta = s.query(Notification).filter_by(
-            listing_id="compartilhado", search_id=backlog_id).one()
+        alerta = (
+            s.query(Notification).filter_by(listing_id="compartilhado", search_id=backlog_id).one()
+        )
         assert "conta criada ha" in alerta.text
         assert "nenhuma venda" in alerta.text
 
@@ -172,11 +195,9 @@ def test_baseline_termina_sem_tocar_endpoint_de_vendedor_bloqueado(sf, cfg):
             raise WallapopBlocked("HTTP 429")
 
     with sf() as s:
-        search_id = make_search(
-            s, baseline_done=False, notify_backlog=True).id
+        search_id = make_search(s, baseline_done=False, notify_backlog=True).id
         s.commit()
-    paginas = [[item("n1", user_id="v1"), item("n2", user_id="v2")],
-               [item("fim", user_id="v3")]]
+    paginas = [[item("n1", user_id="v1"), item("n2", user_id="v2")], [item("fim", user_id="v3")]]
 
     client = _BloqueiaPrimeiro(pages=paginas)
     run_baseline(sf, client, search_id, cfg)
@@ -191,10 +212,16 @@ def test_baseline_termina_sem_tocar_endpoint_de_vendedor_bloqueado(sf, cfg):
 def test_baseline_sensor_enfileira_elegivel_ja_persistido_por_alerta(sf, cfg):
     with sf() as s:
         alerta_id = make_search(
-            s, name="alerta", baseline_done=False, notify_enabled=True,
+            s,
+            name="alerta",
+            baseline_done=False,
+            notify_enabled=True,
         ).id
         sensor_id = make_search(
-            s, name="sensor", baseline_done=False, notify_enabled=False,
+            s,
+            name="sensor",
+            baseline_done=False,
+            notify_enabled=False,
         ).id
         s.commit()
     pagina = [[item("compartilhado", shipping=True)]]
@@ -204,26 +231,27 @@ def test_baseline_sensor_enfileira_elegivel_ja_persistido_por_alerta(sf, cfg):
 
     with sf() as s:
         analises = s.query(Analysis).filter_by(listing_id="compartilhado").all()
-        assert [(a.trigger, a.status) for a in analises] == [
-            ("sensor_baseline", "pending")]
+        assert [(a.trigger, a.status) for a in analises] == [("sensor_baseline", "pending")]
         assert s.query(Notification).count() == 0
 
 
 def test_baseline_sensor_marca_transicao_de_envio_como_sensor(sf, cfg):
     with sf() as s:
         alerta_id = make_search(
-            s, name="alerta", baseline_done=False, notify_enabled=True,
+            s,
+            name="alerta",
+            baseline_done=False,
+            notify_enabled=True,
         ).id
         sensor_id = make_search(
-            s, name="sensor", baseline_done=False, notify_enabled=False,
+            s,
+            name="sensor",
+            baseline_done=False,
+            notify_enabled=False,
         ).id
         s.commit()
-    run_baseline(
-        sf, FakeWallapopClient(pages=[[item("alvo", shipping=False)]]),
-        alerta_id, cfg)
-    run_baseline(
-        sf, FakeWallapopClient(pages=[[item("alvo", shipping=True)]]),
-        sensor_id, cfg)
+    run_baseline(sf, FakeWallapopClient(pages=[[item("alvo", shipping=False)]]), alerta_id, cfg)
+    run_baseline(sf, FakeWallapopClient(pages=[[item("alvo", shipping=True)]]), sensor_id, cfg)
     with sf() as s:
         assert s.query(Analysis).one().trigger == "sensor_baseline"
 
@@ -231,10 +259,16 @@ def test_baseline_sensor_marca_transicao_de_envio_como_sensor(sf, cfg):
 def test_baseline_sensor_marca_ressurreicao_como_sensor(sf, cfg):
     with sf() as s:
         alerta_id = make_search(
-            s, name="alerta", baseline_done=False, notify_enabled=True,
+            s,
+            name="alerta",
+            baseline_done=False,
+            notify_enabled=True,
         ).id
         sensor_id = make_search(
-            s, name="sensor", baseline_done=False, notify_enabled=False,
+            s,
+            name="sensor",
+            baseline_done=False,
+            notify_enabled=False,
         ).id
         s.commit()
     pagina = [[item("alvo", shipping=True)]]
@@ -250,11 +284,17 @@ def test_baseline_sensor_marca_ressurreicao_como_sensor(sf, cfg):
 def test_analise_da_baseline_sensor_nao_alerta_busca_ja_vinculada(sf, cfg):
     with sf() as s:
         alerta_id = make_search(
-            s, name="alerta", profile_key="iphone", baseline_done=False,
+            s,
+            name="alerta",
+            profile_key="iphone",
+            baseline_done=False,
             notify_enabled=True,
         ).id
         sensor_id = make_search(
-            s, name="sensor", profile_key="iphone", baseline_done=False,
+            s,
+            name="sensor",
+            profile_key="iphone",
+            baseline_done=False,
             notify_enabled=False,
         ).id
         s.commit()
@@ -266,7 +306,9 @@ def test_analise_da_baseline_sensor_nao_alerta_busca_ja_vinculada(sf, cfg):
         s.commit()
 
     process_pending(
-        sf, FakePool([[extraido("compartilhado")]]), cfg,
+        sf,
+        FakePool([[extraido("compartilhado")]]),
+        cfg,
         pontuar=nota_fixa(95),
     )
 
@@ -279,11 +321,17 @@ def test_analise_da_baseline_sensor_nao_alerta_busca_ja_vinculada(sf, cfg):
 def test_sensor_processado_antes_nao_alerta_baseline_de_alerta_posterior(sf, cfg):
     with sf() as s:
         sensor_id = make_search(
-            s, name="sensor", profile_key="iphone", baseline_done=False,
+            s,
+            name="sensor",
+            profile_key="iphone",
+            baseline_done=False,
             notify_enabled=False,
         ).id
         alerta_id = make_search(
-            s, name="alerta", profile_key="iphone", baseline_done=False,
+            s,
+            name="alerta",
+            profile_key="iphone",
+            baseline_done=False,
             notify_enabled=True,
         ).id
         s.commit()
@@ -295,7 +343,9 @@ def test_sensor_processado_antes_nao_alerta_baseline_de_alerta_posterior(sf, cfg
         s.commit()
 
     process_pending(
-        sf, FakePool([[extraido("compartilhado")]]), cfg,
+        sf,
+        FakePool([[extraido("compartilhado")]]),
+        cfg,
         pontuar=nota_fixa(95),
     )
 
@@ -307,7 +357,10 @@ def test_sensor_processado_antes_nao_alerta_baseline_de_alerta_posterior(sf, cfg
 def test_vinculo_de_alerta_posterior_usa_analise_do_sensor_ao_repontuar(sf, cfg):
     with sf() as s:
         sensor_id = make_search(
-            s, name="sensor", profile_key="iphone", baseline_done=False,
+            s,
+            name="sensor",
+            profile_key="iphone",
+            baseline_done=False,
             notify_enabled=False,
         ).id
         s.commit()
@@ -317,21 +370,27 @@ def test_vinculo_de_alerta_posterior_usa_analise_do_sensor_ao_repontuar(sf, cfg)
         s.get(Listing, "compartilhado").detail_fetched = True
         s.commit()
     process_pending(
-        sf, FakePool([[extraido("compartilhado")]]), cfg,
+        sf,
+        FakePool([[extraido("compartilhado")]]),
+        cfg,
         pontuar=nota_fixa(None),
     )
     with sf() as s:
         analysis = s.query(Analysis).filter_by(listing_id="compartilhado").one()
         analysis.ref_kind = "none"
         alerta_id = make_search(
-            s, name="alerta posterior", profile_key="iphone",
-            baseline_done=True, notify_enabled=True,
+            s,
+            name="alerta posterior",
+            profile_key="iphone",
+            baseline_done=True,
+            notify_enabled=True,
         ).id
         s.commit()
 
     run_incremental(sf, FakeWallapopClient(pages=pagina), alerta_id, cfg)
     repontuar_pendentes(
-        sf, cfg,
+        sf,
+        cfg,
         pontuar=nota_fixa(95),
     )
 
@@ -360,15 +419,11 @@ def test_baseline_de_alerta_nao_enfileira_quando_envio_vira_true(sf, cfg):
         search_id = make_search(s, baseline_done=False, notify_enabled=True).id
         s.commit()
 
-    run_baseline(
-        sf, FakeWallapopClient(pages=[[item("alvo", shipping=False)]]),
-        search_id, cfg)
+    run_baseline(sf, FakeWallapopClient(pages=[[item("alvo", shipping=False)]]), search_id, cfg)
     with sf() as s:
         s.get(Listing, "alvo").status = "gone"
         s.commit()
-    run_baseline(
-        sf, FakeWallapopClient(pages=[[item("alvo", shipping=True)]]),
-        search_id, cfg)
+    run_baseline(sf, FakeWallapopClient(pages=[[item("alvo", shipping=True)]]), search_id, cfg)
 
     with sf() as s:
         assert s.get(Listing, "alvo").shipping is True
@@ -391,8 +446,7 @@ def test_upsert_registra_mudanca_de_preco_e_reaparecimento(sf):
         search = make_search(s)
         upsert_listing(s, search, item("z1", price=300.0))
         s.commit()
-        listing, created, prev, vinculo_novo = upsert_listing(
-            s, search, item("z1", price=250.0))
+        listing, created, prev, vinculo_novo = upsert_listing(s, search, item("z1", price=250.0))
         assert (created, prev, vinculo_novo) == (False, 300.0, False)
         assert listing.price == 250.0
         listing.status = "gone"
@@ -408,8 +462,7 @@ def test_upsert_detecta_queda_de_um_centavo(sf):
         search = make_search(s)
         upsert_listing(s, search, item("c1", price=250.0))
         s.commit()
-        listing, created, prev, _vinculo = upsert_listing(
-            s, search, item("c1", price=249.99))
+        listing, created, prev, _vinculo = upsert_listing(s, search, item("c1", price=249.99))
         assert (created, prev) == (False, 250.0)
         assert listing.price == 249.99
         s.commit()
@@ -435,8 +488,7 @@ def test_baseline_truncada_nao_se_declara_pronta(sf, cfg):
         search_id = make_search(s, baseline_done=False).id
         s.commit()
     paginas = [[item("a")], [item("b")]]
-    result = run_baseline(sf, FakeWallapopClient(pages=paginas), search_id,
-                          uma_pagina)
+    result = run_baseline(sf, FakeWallapopClient(pages=paginas), search_id, uma_pagina)
     assert result.completed is False
     with sf() as s:
         busca = s.get(Search, search_id)
@@ -464,6 +516,7 @@ def test_baseline_retoma_do_cursor_e_so_ai_fecha(sf, cfg):
 
 # --- a trava do envio e da BUSCA, nao global (migracao 018) ------------------
 
+
 class TestExigeEnvio:
     """Busca de carro precisa analisar anuncio SEM envio.
 
@@ -480,8 +533,7 @@ class TestExigeEnvio:
 
         with sf() as s:
             busca = make_search(s)  # exige_envio=True por padrao
-            listing = make_listing(s, busca, title="iPhone 13 mini 128GB",
-                                   shipping=False)
+            listing = make_listing(s, busca, title="iPhone 13 mini 128GB", shipping=False)
             assert enfileirar_analise(s, listing, "new") is None
 
     def test_busca_que_dispensa_envio_analisa_o_anuncio(self, sf):
@@ -491,8 +543,7 @@ class TestExigeEnvio:
         with sf() as s:
             busca = make_search(s, profile_key="generico")
             busca.exige_envio = False
-            listing = make_listing(s, busca, title="BMW Serie 1 118d 2017",
-                                   shipping=False)
+            listing = make_listing(s, busca, title="BMW Serie 1 118d 2017", shipping=False)
             analysis = enfileirar_analise(s, listing, "new")
             assert analysis is not None
             assert analysis.status == "pending"
@@ -511,8 +562,7 @@ class TestExigeEnvio:
             exigente = make_search(s, name="exigente")
             permissiva = make_search(s, name="permissiva", profile_key="generico")
             permissiva.exige_envio = False
-            listing = make_listing(s, exigente, title="BMW Serie 1 118d 2017",
-                                   shipping=False)
+            listing = make_listing(s, exigente, title="BMW Serie 1 118d 2017", shipping=False)
             s.add(ListingSearch(listing_id=listing.id, search_id=permissiva.id))
             s.flush()
             assert enfileirar_analise(s, listing, "new") is not None
@@ -523,6 +573,5 @@ class TestExigeEnvio:
 
         with sf() as s:
             busca = make_search(s)
-            listing = make_listing(s, busca, title="iPhone 13 mini 128GB",
-                                   shipping=True)
+            listing = make_listing(s, busca, title="iPhone 13 mini 128GB", shipping=True)
             assert enfileirar_analise(s, listing, "new") is not None

@@ -1,4 +1,5 @@
 """Um alerta so por anuncio entre a busca nacional e a local, e a distancia."""
+
 import json
 
 from app.ai.analyze import PriceDropWork, finish_price_drops
@@ -109,8 +110,7 @@ def test_quem_avisou_por_ultimo_fica_dono(sf):
         assert antiga.status == "sent"
         enqueue_alert(s, anuncio, analise, "price_drop", local, realert=True)
         s.flush()
-        assert s.query(Notification).filter_by(
-            search_id=local.id).one().price_at == 300.0
+        assert s.query(Notification).filter_by(search_id=local.id).one().price_at == 300.0
 
 
 def test_queda_de_preco_realerta_so_pela_dona(sf, cfg):
@@ -123,9 +123,7 @@ def test_queda_de_preco_realerta_so_pela_dona(sf, cfg):
         anuncio.price = 300.0
         local_id = local.id
         s.commit()
-    finish_price_drops(sf, cfg,
-                       [PriceDropWork(anuncio_id, 500.0)],
-                       pontuar=nota_fixa(90))
+    finish_price_drops(sf, cfg, [PriceDropWork(anuncio_id, 500.0)], pontuar=nota_fixa(90))
     with sf() as s:
         linhas = s.query(Notification).all()
         assert [(n.search_id, n.price_at) for n in linhas] == [(local_id, 300.0)]
@@ -133,12 +131,12 @@ def test_queda_de_preco_realerta_so_pela_dona(sf, cfg):
 
 # ------------------------------------------------------------------ distancia
 
+
 def test_varredura_guarda_coordenada_de_qualquer_anuncio(sf, cfg):
     with sf() as s:
         search_id = make_search(s).id
         s.commit()
-    run_incremental(sf, FakeWallapopClient(pages=[[item("a", coordenadas=ARROYO)]]),
-                    search_id, cfg)
+    run_incremental(sf, FakeWallapopClient(pages=[[item("a", coordenadas=ARROYO)]]), search_id, cfg)
     with sf() as s:
         anuncio = s.get(Listing, "a")
         assert json.loads(anuncio.attrs) == ARROYO
@@ -153,8 +151,9 @@ def test_anuncio_ja_conhecido_ganha_a_coordenada_quando_reaparece(sf, cfg):
         anuncio_id = make_listing(s, busca).id
         search_id = busca.id
         s.commit()
-    run_incremental(sf, FakeWallapopClient(
-        pages=[[item(anuncio_id, coordenadas=ARROYO)]]), search_id, cfg)
+    run_incremental(
+        sf, FakeWallapopClient(pages=[[item(anuncio_id, coordenadas=ARROYO)]]), search_id, cfg
+    )
     with sf() as s:
         assert json.loads(s.get(Listing, anuncio_id).attrs) == ARROYO
 
@@ -177,8 +176,7 @@ def test_distancia_sobrevive_a_espera_pelo_vendedor(sf):
         set_setting(s, "center_lat", str(CACERES[0]))
         set_setting(s, "center_lon", str(CACERES[1]))
         busca = make_search(s)
-        anuncio = make_listing(s, busca, attrs=json.dumps(ARROYO),
-                               seller_id="u1")
+        anuncio = make_listing(s, busca, attrs=json.dumps(ARROYO), seller_id="u1")
         analise = _analysis(anuncio, status="done")
         s.add(analise)
         enqueue_alert(s, anuncio, analise, "new", busca)
@@ -187,9 +185,13 @@ def test_distancia_sobrevive_a_espera_pelo_vendedor(sf):
         assert linha.status == "waiting_seller"
         prazo = linha.seller_deadline_at
         s.commit()
-    processar_fila_vendedores(sf, FakeWallapopClient(sellers={"u1": {
-        "registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}}),
-        agora=prazo)
+    processar_fila_vendedores(
+        sf,
+        FakeWallapopClient(
+            sellers={"u1": {"registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}}
+        ),
+        agora=prazo,
+    )
     with sf() as s:
         linha = s.query(Notification).one()
         assert linha.status == "pending"
@@ -202,5 +204,4 @@ def test_alerta_sem_coordenada_ou_sem_centro_nao_inventa_distancia(sf):
         com = make_listing(s, busca, attrs=json.dumps(ARROYO))
         sem = make_listing(s, busca)
         assert "km" not in render_alert(com, _analysis(com), "new", busca)
-        assert "km" not in render_alert(
-            sem, _analysis(sem), "new", busca, origem=CACERES)
+        assert "km" not in render_alert(sem, _analysis(sem), "new", busca, origem=CACERES)

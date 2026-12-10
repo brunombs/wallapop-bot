@@ -13,6 +13,7 @@ vendedor), conferido a mao:
 
 Padrao novo ou falso positivo novo entra como linha aqui.
 """
+
 import json
 from pathlib import Path
 
@@ -26,9 +27,13 @@ from app.products.rayban import veto_de_oculos
 from app.teclado import falha_de_teclado
 from app.tela import problema_de_tela
 
-CASOS = [json.loads(linha) for linha in
-         (Path(__file__).parent / "fixtures" / "anuncios_reais.jsonl")
-         .read_text(encoding="utf-8").splitlines() if linha.strip()]
+CASOS = [
+    json.loads(linha)
+    for linha in (Path(__file__).parent / "fixtures" / "anuncios_reais.jsonl")
+    .read_text(encoding="utf-8")
+    .splitlines()
+    if linha.strip()
+]
 
 TRAVAS = {
     "lixo": motivo_de_lixo,
@@ -46,14 +51,16 @@ def _sinais(caso) -> set[str]:
     if perfil.text_flags is None:
         return set()
     texto = texto_forte(caso["titulo"], caso["descricao"]).lower()
-    return {f for f in perfil.text_flags(texto)
-            if not f.startswith("lente_") or f in ("lente_rayada", "lente_rota")}
+    return {
+        f
+        for f in perfil.text_flags(texto)
+        if not f.startswith("lente_") or f in ("lente_rayada", "lente_rota")
+    }
 
 
 @pytest.mark.parametrize(
-    "caso", CASOS,
-    ids=[f"{n:02d}-{c['perfil']}-{c['titulo'][:40]}"
-         for n, c in enumerate(CASOS, 1)])
+    "caso", CASOS, ids=[f"{n:02d}-{c['perfil']}-{c['titulo'][:40]}" for n, c in enumerate(CASOS, 1)]
+)
 def test_travas_no_anuncio_real(caso):
     divergencias = caso.get("divergencias", {})
     assert set(caso["dispara"]) <= set(TRAVAS)
@@ -72,11 +79,12 @@ def test_travas_no_anuncio_real(caso):
         errado.append(f"sinais: devolveu {sorted(sinais)}")
 
     assert not errado, (
-        "trava mudou (se o conserto foi de proposito, apague a divergencia): "
-        + "; ".join(errado))
+        "trava mudou (se o conserto foi de proposito, apague a divergencia): " + "; ".join(errado)
+    )
 
     if "modelo" in caso:
         perfil = get_profile(caso["perfil"])
         efetivo, _ = perfil.corroborate(
-            {}, texto_forte(caso["titulo"], caso["descricao"]).lower(), "")
+            {}, texto_forte(caso["titulo"], caso["descricao"]).lower(), ""
+        )
         assert perfil.build_keys(efetivo)[1] == caso["modelo"]

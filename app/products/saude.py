@@ -4,6 +4,7 @@ E o que sobrou da aba Perfis (saiu em 24/11/2026: perfil novo e codigo, com
 teste). As tabelas `custom_profiles` e `profile_overrides` continuam no banco,
 vazias e sem leitor.
 """
+
 from __future__ import annotations
 
 from sqlalchemy import and_, case, func, or_, select
@@ -52,11 +53,13 @@ def saude(db: Session) -> dict[str, dict]:
     corrente (`app.ai.score.SCORE_VERSION`): e o unico numero que muda
     sozinho, caindo conforme o acervo e reavaliado.
     """
-    coletados = dict(db.execute(
-        select(Search.profile_key, func.count(func.distinct(ListingSearch.listing_id)))
-        .join(ListingSearch, ListingSearch.search_id == Search.id)
-        .group_by(Search.profile_key)
-    ).all())
+    coletados = dict(
+        db.execute(
+            select(Search.profile_key, func.count(func.distinct(ListingSearch.listing_id)))
+            .join(ListingSearch, ListingSearch.search_id == Search.id)
+            .group_by(Search.profile_key)
+        ).all()
+    )
 
     def _contagem(condicao):
         return func.count(func.distinct(case((condicao, Analysis.listing_id), else_=None)))
@@ -65,24 +68,35 @@ def saude(db: Session) -> dict[str, dict]:
         select(
             Analysis.profile_key,
             _contagem(Analysis.status == "done"),
-            _contagem(or_(Analysis.variant_key.is_not(None),
-                          Analysis.fallback_key.is_not(None))),
+            _contagem(or_(Analysis.variant_key.is_not(None), Analysis.fallback_key.is_not(None))),
             _contagem(Analysis.ref_price.is_not(None)),
-            _contagem(and_(Analysis.score_version.is_not(None),
-                          Analysis.score_version != SCORE_VERSION)),
+            _contagem(
+                and_(Analysis.score_version.is_not(None), Analysis.score_version != SCORE_VERSION)
+            ),
             _contagem(Analysis.verdict == VEREDITO_SEM_PALAVRA),
         ).group_by(Analysis.profile_key)
     ).all()
 
     saida: dict[str, dict] = {}
     for chave, quantos in coletados.items():
-        saida[chave] = {"coletados": quantos, "analisados": 0, "com_chave": 0,
-                        "com_referencia": 0, "repontuando": 0}
-    for (chave, analisados, com_chave, com_referencia, repontuando,
-         sem_palavra) in linhas:
-        item = saida.setdefault(chave, {"coletados": 0, "analisados": 0,
-                                        "com_chave": 0, "com_referencia": 0,
-                                        "repontuando": 0})
+        saida[chave] = {
+            "coletados": quantos,
+            "analisados": 0,
+            "com_chave": 0,
+            "com_referencia": 0,
+            "repontuando": 0,
+        }
+    for chave, analisados, com_chave, com_referencia, repontuando, sem_palavra in linhas:
+        item = saida.setdefault(
+            chave,
+            {
+                "coletados": 0,
+                "analisados": 0,
+                "com_chave": 0,
+                "com_referencia": 0,
+                "repontuando": 0,
+            },
+        )
         # cortados pelo titulo sem a palavra do produto, sem detalhe nem IA
         item["sem_palavra"] = sem_palavra
         item["analisados"] = analisados

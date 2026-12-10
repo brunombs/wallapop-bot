@@ -2,6 +2,7 @@
 
 Frases tiradas de anuncios reais da producao.
 """
+
 import pytest
 
 from app.ai.portao import (
@@ -112,43 +113,65 @@ def test_livre(texto):
     assert bloqueio(texto) is None
 
 
-@pytest.mark.parametrize("titulo,chave,esperado", [
-    ("iPhone 14 Pro Max 256GB Negro", "iphone_15_pro_max_256", True),
-    ("iPhone XS Pro Max color negro", "iphone_12_pro_max_128", True),
-    ("iPhone 16 Pro Max", "iphone_18_pro_max_256", True),
-    ("Iphone15 pro max 256", "iphone_15_pro_max_256", False),
-    ("iPhone 15 Pro Max 256GB", "iphone_15_pro_max_256", False),
-    ("Apple Pro Max azul 256", "iphone_15_pro_max_256", False),
-    ("iPhone 15 Pro Max", None, False),
-])
+@pytest.mark.parametrize(
+    "titulo,chave,esperado",
+    [
+        ("iPhone 14 Pro Max 256GB Negro", "iphone_15_pro_max_256", True),
+        ("iPhone XS Pro Max color negro", "iphone_12_pro_max_128", True),
+        ("iPhone 16 Pro Max", "iphone_18_pro_max_256", True),
+        ("Iphone15 pro max 256", "iphone_15_pro_max_256", False),
+        ("iPhone 15 Pro Max 256GB", "iphone_15_pro_max_256", False),
+        ("Apple Pro Max azul 256", "iphone_15_pro_max_256", False),
+        ("iPhone 15 Pro Max", None, False),
+    ],
+)
 def test_titulo_contradiz_modelo(titulo, chave, esperado):
     assert titulo_contradiz_modelo(titulo, chave) is esperado
 
 
-def _cenario(titulo="iPhone 15 Pro Max", descricao="", perfil="iphone",
-             variantes="iphone_15_pro_max*", chave="iphone_15_pro_max_256",
-             preco=450, teto=500):
-    search = Search(name="alvo", url="u", api_params="{}", min_score=70,
-                    teto_eur=teto, margem_pct=10,
-                    variantes_permitidas=variantes, profile_key=perfil)
-    listing = Listing(id="x1", title=titulo, description=descricao,
-                      price=preco)
-    analysis = Analysis(listing_id="x1", trigger="new", score=80,
-                        profile_key=perfil, variant_key=chave,
-                        discount_pct=0.2)
+def _cenario(
+    titulo="iPhone 15 Pro Max",
+    descricao="",
+    perfil="iphone",
+    variantes="iphone_15_pro_max*",
+    chave="iphone_15_pro_max_256",
+    preco=450,
+    teto=500,
+):
+    search = Search(
+        name="alvo",
+        url="u",
+        api_params="{}",
+        min_score=70,
+        teto_eur=teto,
+        margem_pct=10,
+        variantes_permitidas=variantes,
+        profile_key=perfil,
+    )
+    listing = Listing(id="x1", title=titulo, description=descricao, price=preco)
+    analysis = Analysis(
+        listing_id="x1",
+        trigger="new",
+        score=80,
+        profile_key=perfil,
+        variant_key=chave,
+        discount_pct=0.2,
+    )
     return search, listing, analysis
 
 
 # Regra do dono (06/12/2026 tarde): "pago 550 num perfeito; com a traseira
 # trincada, 500". Teto 500 com traseira vira 450, e a margem de 10% vira 5%.
-@pytest.mark.parametrize("preco,esperado", [
-    (450, (True, MOTIVO_TRASEIRA_ABAIXO)),
-    (470, (True, MOTIVO_TRASEIRA_BANDA)),
-    (480, (False, MOTIVO_TRASEIRA_ACIMA)),
-])
+@pytest.mark.parametrize(
+    "preco,esperado",
+    [
+        (450, (True, MOTIVO_TRASEIRA_ABAIXO)),
+        (470, (True, MOTIVO_TRASEIRA_BANDA)),
+        (480, (False, MOTIVO_TRASEIRA_ACIMA)),
+    ],
+)
 def test_traseira_trincada_baixa_o_teto_do_iphone(preco, esperado):
-    cenario = _cenario(descricao="Defectos: cristal trasero agrietado",
-                       preco=preco)
+    cenario = _cenario(descricao="Defectos: cristal trasero agrietado", preco=preco)
     assert explica_alvo(*cenario) == esperado
 
 
@@ -162,51 +185,54 @@ def test_traseira_trincada_sem_teto_ainda_cala():
 
 
 def test_vidro_sem_dizer_o_lado_cala_porque_pode_ser_a_tela():
-    assert explica_alvo(*_cenario(descricao="- cristal roto")) == (
-        False, MOTIVO_VIDRO)
+    assert explica_alvo(*_cenario(descricao="- cristal roto")) == (False, MOTIVO_VIDRO)
     assert vidro_sem_lado("cristal trasero roto") is None
 
 
-@pytest.mark.parametrize("descricao", [
-    "- El x5 de la camara no funciona - Se vende sin caja",
-    "⚠️ Detalle: la cámara frontal (selfie) muestra un tono violeta notable",
-    "El modulo de la camara delantera se a estopeado asi que no le trabaja el "
-    "(Face ID)",
-    "NO funciona Face ID NO funciona el flash",
-    "- cámara frontal no funciona pero si desbloquea movil face",
-    "La cámara presenta problemas de enfoque y parpadeo al usar los aumentos",
-    "tiene el cristal de una de las lentes de la cámara roto",
-    "iPhone 13 Pro 128GB verde - sin Face ID",
-])
+@pytest.mark.parametrize(
+    "descricao",
+    [
+        "- El x5 de la camara no funciona - Se vende sin caja",
+        "⚠️ Detalle: la cámara frontal (selfie) muestra un tono violeta notable",
+        "El modulo de la camara delantera se a estopeado asi que no le trabaja el (Face ID)",
+        "NO funciona Face ID NO funciona el flash",
+        "- cámara frontal no funciona pero si desbloquea movil face",
+        "La cámara presenta problemas de enfoque y parpadeo al usar los aumentos",
+        "tiene el cristal de una de las lentes de la cámara roto",
+        "iPhone 13 Pro 128GB verde - sin Face ID",
+    ],
+)
 def test_portao_cala_face_id_ou_camera_com_defeito(descricao):
-    assert explica_alvo(*_cenario(descricao=descricao)) == (
-        False, MOTIVO_CAMERA)
+    assert explica_alvo(*_cenario(descricao=descricao)) == (False, MOTIVO_CAMERA)
 
 
-@pytest.mark.parametrize("texto", [
-    "Face ID, cámaras y sonido funcionando perfectamente",
-    "Cámaras, Face ID, altavoces y botones funcionando perfectamente",
-    "lo que se ve roto es el protector no las cámaras",
-    "protector de cámara roto",
-    "- Módulo de cámaras trasero con acabado en negro",
-    "Funda con marco de cámara en tono rosado",
-    "Sistema de triple cámara trasera",
-    "la cámara no tiene ningún golpe ni rotura",
-    "las cámaras funcionan y la tapa trasera rota",
-])
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "Face ID, cámaras y sonido funcionando perfectamente",
+        "Cámaras, Face ID, altavoces y botones funcionando perfectamente",
+        "lo que se ve roto es el protector no las cámaras",
+        "protector de cámara roto",
+        "- Módulo de cámaras trasero con acabado en negro",
+        "Funda con marco de cámara en tono rosado",
+        "Sistema de triple cámara trasera",
+        "la cámara no tiene ningún golpe ni rotura",
+        "las cámaras funcionan y la tapa trasera rota",
+    ],
+)
 def test_camera_e_face_id_bons_passam(texto):
     assert camera_ou_face_id(texto) is None
 
 
 def test_traseira_trincada_fora_do_iphone_segue_a_regra_antiga():
-    cenario = _cenario(descricao="- parte trasera rota", perfil="ipad",
-                       variantes="", chave="ipad_air")
+    cenario = _cenario(
+        descricao="- parte trasera rota", perfil="ipad", variantes="", chave="ipad_air"
+    )
     assert explica_alvo(*cenario)[0] is True
 
 
 def test_portao_cala_bloqueio():
-    assert explica_alvo(*_cenario(descricao="icloud bloqueado")) == (
-        False, MOTIVO_BLOQUEIO)
+    assert explica_alvo(*_cenario(descricao="icloud bloqueado")) == (False, MOTIVO_BLOQUEIO)
 
 
 def test_portao_cala_modelo_do_titulo_diferente():
@@ -236,10 +262,13 @@ def test_iphone_caro_a_menos_da_metade_da_mediana_e_golpe():
     assert explica_alvo(*cenario) == (False, MOTIVO_GOLPE)
 
 
-@pytest.mark.parametrize("mediana,desconto", [
-    (1098, 0.36),   # 17 Pro Max a 700: barato, mas nao a metade
-    (200, 0.50),    # iPhone barato: 100 EUR num 12 Pro pode ser pressa
-])
+@pytest.mark.parametrize(
+    "mediana,desconto",
+    [
+        (1098, 0.36),  # 17 Pro Max a 700: barato, mas nao a metade
+        (200, 0.50),  # iPhone barato: 100 EUR num 12 Pro pode ser pressa
+    ],
+)
 def test_desconto_comum_ou_iphone_barato_nao_e_golpe(mediana, desconto):
     cenario = _com_mediana(_cenario(preco=450), mediana, desconto)
     assert explica_alvo(*cenario)[0] is True
@@ -247,26 +276,32 @@ def test_desconto_comum_ou_iphone_barato_nao_e_golpe(mediana, desconto):
 
 def test_traseira_trincada_explica_o_preco_baixo():
     cenario = _com_mediana(
-        _cenario(descricao="iPhone 15 Pro Max con la PARTE TRASERA ROTA",
-                 preco=280), 560, 0.50)
+        _cenario(descricao="iPhone 15 Pro Max con la PARTE TRASERA ROTA", preco=280), 560, 0.50
+    )
     assert explica_alvo(*cenario) == (True, MOTIVO_TRASEIRA_ABAIXO)
 
 
 # 10/12/2026, anuncios reais do corpus
-@pytest.mark.parametrize("texto,calar", [
-    ("Le falla la camara delantera", True),
-    ("la cámara trasera falla", True),
-    ("no le falla la camara", False),
-    ("Falla el altavoz", False),
-])
+@pytest.mark.parametrize(
+    "texto,calar",
+    [
+        ("Le falla la camara delantera", True),
+        ("la cámara trasera falla", True),
+        ("no le falla la camara", False),
+        ("Falla el altavoz", False),
+    ],
+)
 def test_verbo_antes_da_peca_na_camera(texto, calar):
     assert bool(camera_ou_face_id(texto)) is calar
 
 
-@pytest.mark.parametrize("texto,calar", [
-    ("libre de fábrica y sin ningún tipo de bloqueo de iCloud, listo", False),
-    ("tiene bloqueo de iCloud", True),
-    ("no tiene ningún tipo de bloqueo de icloud", False),
-])
+@pytest.mark.parametrize(
+    "texto,calar",
+    [
+        ("libre de fábrica y sin ningún tipo de bloqueo de iCloud, listo", False),
+        ("tiene bloqueo de iCloud", True),
+        ("no tiene ningún tipo de bloqueo de icloud", False),
+    ],
+)
 def test_ningun_tipo_de_bloqueo_nao_e_bloqueado(texto, calar):
     assert bool(bloqueio(texto)) is calar

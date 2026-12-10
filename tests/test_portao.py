@@ -73,22 +73,34 @@ class TestCasaVariante:
         from scripts.arranque_alvos import ALVOS
 
         filtro = next(alvo[6] for alvo in ALVOS if alvo[0] == "PS5 Slim")
-        com_leitor = PROFILE.build_keys({
-            "marca": "Sony", "modelo": "PlayStation 5 Slim",
-            "variante": "1TB con lector",
-        })
-        sem_leitor = PROFILE.build_keys({
-            "marca": "Sony", "modelo": "PlayStation 5 Slim",
-            "variante": "1TB sin lector",
-        })
-        digital = PROFILE.build_keys({
-            "marca": "Sony", "modelo": "PlayStation 5 Slim Digital",
-            "variante": "1TB",
-        })
-        ps5_original = PROFILE.build_keys({
-            "marca": "Sony", "modelo": "PlayStation 5",
-            "variante": "1TB con lector",
-        })
+        com_leitor = PROFILE.build_keys(
+            {
+                "marca": "Sony",
+                "modelo": "PlayStation 5 Slim",
+                "variante": "1TB con lector",
+            }
+        )
+        sem_leitor = PROFILE.build_keys(
+            {
+                "marca": "Sony",
+                "modelo": "PlayStation 5 Slim",
+                "variante": "1TB sin lector",
+            }
+        )
+        digital = PROFILE.build_keys(
+            {
+                "marca": "Sony",
+                "modelo": "PlayStation 5 Slim Digital",
+                "variante": "1TB",
+            }
+        )
+        ps5_original = PROFILE.build_keys(
+            {
+                "marca": "Sony",
+                "modelo": "PlayStation 5",
+                "variante": "1TB con lector",
+            }
+        )
 
         assert casa_variante(filtro, com_leitor[0], com_leitor[1]) is True
         assert casa_variante(filtro, sem_leitor[0], sem_leitor[1]) is False
@@ -96,14 +108,20 @@ class TestCasaVariante:
         assert casa_variante(filtro, ps5_original[0], ps5_original[1]) is False
 
 
-def _cenario(preco, score, teto=None, margem=25, variantes="",
-             min_score=70, variant_key="iphone_12_pro_128"):
-    search = Search(name="alvo", url="u", api_params="{}", min_score=min_score,
-                    teto_eur=teto, margem_pct=margem,
-                    variantes_permitidas=variantes)
+def _cenario(
+    preco, score, teto=None, margem=25, variantes="", min_score=70, variant_key="iphone_12_pro_128"
+):
+    search = Search(
+        name="alvo",
+        url="u",
+        api_params="{}",
+        min_score=min_score,
+        teto_eur=teto,
+        margem_pct=margem,
+        variantes_permitidas=variantes,
+    )
     listing = Listing(id="x1", title="t", price=preco)
-    analysis = Analysis(listing_id="x1", trigger="new", score=score,
-                        variant_key=variant_key)
+    analysis = Analysis(listing_id="x1", trigger="new", score=score, variant_key=variant_key)
     return search, listing, analysis
 
 
@@ -133,8 +151,7 @@ class TestOsSeisPassos:
     def test_na_banda_sem_mediana_avisa_sem_nota(self):
         """Regra do dono (07/12/2026): Watch Ultra 1 a 230 EUR, teto 200, sem
         mediana. Calava; "dava para pedir os 200". Chega com "sem nota"."""
-        assert explica_alvo(*_cenario(400, None, teto=350)) == (
-            True, MOTIVO_BANDA_SEM_NOTA)
+        assert explica_alvo(*_cenario(400, None, teto=350)) == (True, MOTIVO_BANDA_SEM_NOTA)
 
     def test_no_limite_exato_da_banda_ainda_e_banda(self):
         assert no_alvo(*_cenario(437.50, 85, teto=350)) is True
@@ -154,8 +171,9 @@ class TestOsSeisPassos:
         assert motivo == MOTIVO_SUCATA
 
     def test_variante_fora_da_lista_cala_antes_de_tudo(self):
-        cenario = _cenario(50, 99, teto=120, variantes="iphone_12_pro*",
-                           variant_key="iphone_17_pro_max_256")
+        cenario = _cenario(
+            50, 99, teto=120, variantes="iphone_12_pro*", variant_key="iphone_17_pro_max_256"
+        )
         ok, motivo = explica_alvo(*cenario)
         assert ok is False
         assert motivo == MOTIVO_FORA_DA_VARIANTE
@@ -175,16 +193,28 @@ class TestOsSeisPassos:
                     assert no_alvo(*c) is explica_alvo(*c)[0]
 
 
-
 # --- a banda de negociacao nao pode punir quem esta barato -------------------
+
 
 def _cenario_banda(preco, score, desconto, teto=150.0, margem=25, min_score=70):
     """Como `_cenario`, mas com `discount_pct`, que e o que a banda passou a ler."""
-    search = Search(name="alvo", url="u", api_params="{}", min_score=min_score,
-                    teto_eur=teto, margem_pct=margem, variantes_permitidas="")
+    search = Search(
+        name="alvo",
+        url="u",
+        api_params="{}",
+        min_score=min_score,
+        teto_eur=teto,
+        margem_pct=margem,
+        variantes_permitidas="",
+    )
     listing = Listing(id="x1", title="t", price=preco)
-    analysis = Analysis(listing_id="x1", trigger="new", score=score,
-                        discount_pct=desconto, variant_key="watch_series_10")
+    analysis = Analysis(
+        listing_id="x1",
+        trigger="new",
+        score=score,
+        discount_pct=desconto,
+        variant_key="watch_series_10",
+    )
     return search, listing, analysis
 
 

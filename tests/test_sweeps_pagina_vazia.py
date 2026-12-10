@@ -3,6 +3,7 @@
 Medido ao vivo em 26/11/2026 (raio de 60 km: paginas com 2, 1, 0 e 1 itens).
 Fim de varredura e a falta de `next_page`, nunca a pagina vazia.
 """
+
 from app.models import Listing, Search
 from app.sweeps import run_baseline, run_full_sweep, run_incremental
 from tests.factories import make_search
@@ -26,8 +27,7 @@ def test_baseline_atravessa_pagina_vazia(sf, cfg):
 
 def test_varredura_completa_nao_mata_o_que_vem_depois_da_pagina_vazia(sf, cfg):
     search_id = _busca(sf, baseline_done=False)
-    run_baseline(sf, FakeWallapopClient(pages=[[item("a"), item("b")]]),
-                 search_id, cfg)
+    run_baseline(sf, FakeWallapopClient(pages=[[item("a"), item("b")]]), search_id, cfg)
     client = FakeWallapopClient(pages=[[item("a")], [], [item("b")]])
     result = run_full_sweep(sf, client, search_id, cfg)
     assert result.gone == 0

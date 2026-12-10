@@ -15,6 +15,7 @@ Tres destinos para um chip, e a diferenca entre eles e o que o painel mostra:
 A regua de defeito e POR PERFIL de proposito: tela trincada ("pantalla rota")
 CONDENA um MacBook, ao contrario do iPhone, onde e oportunidade de revenda.
 """
+
 import subprocess
 import sys
 from pathlib import Path
@@ -84,9 +85,7 @@ class TestRegistro:
 
     def test_importar_o_pacote_basta_para_registrar(self):
         codigo = "import app.products as p; print(p.get_profile('macbook').key)"
-        r = subprocess.run(
-            [sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True
-        )
+        r = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == "macbook"
 
@@ -264,12 +263,15 @@ class TestPolegadaNaChave:
     def test_polegada_absurda_cai_na_base_em_vez_de_virar_chave(self):
         """Valor impossivel e dado errado, nao configuracao rara — a mesma
         politica do `_snap_storage` do iPhone."""
-        assert build_variant_key("pro", "m1_pro", 16, 512,
-                                 screen_inches=99)[0] == "pro_m1_pro_14pol_16_512"
+        assert (
+            build_variant_key("pro", "m1_pro", 16, 512, screen_inches=99)[0]
+            == "pro_m1_pro_14pol_16_512"
+        )
 
     def test_rotulo_humano_mostra_a_polegada(self):
-        assert variant_label("pro_m1_pro_14pol_16_512") == \
-            'MacBook Pro M1 Pro (2021) 14" 16GB/512GB'
+        assert (
+            variant_label("pro_m1_pro_14pol_16_512") == 'MacBook Pro M1 Pro (2021) 14" 16GB/512GB'
+        )
 
 
 class TestLabel:
@@ -339,12 +341,21 @@ class TestCorroboracaoDeSpecs:
 
     def test_config_legitima_passa_intacta(self):
         for data, strong, esperado in [
-            ({"family": "air", "chip": "m1", "ram_gb": 16, "ssd_gb": 512},
-             "macbook air m1 16gb 512gb", "air_m1_13pol_16_512"),
-            ({"family": "pro", "chip": "m3_max", "ram_gb": 36, "ssd_gb": 1024},
-             "macbook pro m3 max 36gb 1tb", "pro_m3_max_14pol_36_1024"),
-            ({"family": "pro", "chip": "m3_pro", "ram_gb": 18, "ssd_gb": 512},
-             "macbook pro m3 pro 18gb 512gb", "pro_m3_pro_14pol_18_512"),
+            (
+                {"family": "air", "chip": "m1", "ram_gb": 16, "ssd_gb": 512},
+                "macbook air m1 16gb 512gb",
+                "air_m1_13pol_16_512",
+            ),
+            (
+                {"family": "pro", "chip": "m3_max", "ram_gb": 36, "ssd_gb": 1024},
+                "macbook pro m3 max 36gb 1tb",
+                "pro_m3_max_14pol_36_1024",
+            ),
+            (
+                {"family": "pro", "chip": "m3_pro", "ram_gb": 18, "ssd_gb": 512},
+                "macbook pro m3 pro 18gb 512gb",
+                "pro_m3_pro_14pol_18_512",
+            ),
         ]:
             assert _chave(data, strong)[0] == esperado
 
@@ -355,7 +366,7 @@ class TestCorroboracaoDeSpecs:
             {"family": "pro", "chip": "m1_pro", "ram_gb": 16, "ssd_gb": 512},
             "macbook pro m1 16gb 512gb",
         )
-        assert chave == "pro_m1_13pol_16_512", "M1 comum no Pro so teve 13\""
+        assert chave == "pro_m1_13pol_16_512", 'M1 comum no Pro so teve 13"'
 
     def test_familia_pro_sem_eco_vira_air(self):
         chave, ev = _chave(
@@ -387,7 +398,8 @@ class TestCorroboracaoDeSpecs:
         eco.
         """
         eff, ev = _corroborate(
-            {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": ssd}, strong, "")
+            {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": ssd}, strong, ""
+        )
         assert eff["ssd_gb"] is None
         assert ev["ssd_gb"] == "none"
         assert _build_variant(eff)[0] == "air_m1_13pol_8_256"  # a base, nao o preco
@@ -402,8 +414,7 @@ class TestCorroboracaoDeSpecs:
         ],
     )
     def test_o_eco_legitimo_de_ssd_continua_valendo(self, strong):
-        chave, _ev = _chave(
-            {"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": 512}, strong)
+        chave, _ev = _chave({"family": "air", "chip": "m1", "ram_gb": 8, "ssd_gb": 512}, strong)
         assert chave == "air_m1_13pol_8_512"
 
 
@@ -601,9 +612,7 @@ class TestForaDeEscopoPeloTitulo:
         # "blanco" com M1 no titulo e cor, nao o MacBook de policarbonato.
         assert _out_of_scope(titulo) is False
 
-    @pytest.mark.parametrize(
-        "titulo", ["macbook air", "portatil apple", "MacBook con cargador"]
-    )
+    @pytest.mark.parametrize("titulo", ["macbook air", "portatil apple", "MacBook con cargador"])
     def test_titulo_sem_sinal_segue_o_caminho_normal(self, titulo):
         # Na duvida, gasta: e mais barato que perder o negocio.
         assert _out_of_scope(titulo) is False
@@ -643,8 +652,7 @@ class TestForaDeEscopoPeloTitulo:
         cenario do ADR 0022. Sem chip nao ha chave, e o Air Intel nunca entra
         na mediana do M1.
         """
-        eff, ev = _corroborate(
-            {"family": "air", "chip": "m1"}, "macbook air 13 2020", "m1")
+        eff, ev = _corroborate({"family": "air", "chip": "m1"}, "macbook air 13 2020", "m1")
         assert eff["chip"] is None
         assert ev["chip_refutado"] == "m1"
         assert _build_variant(eff)[0] is None
@@ -774,9 +782,7 @@ class TestAvisoSobreviveNoPayloadEfetivo:
         assert _unknown_spec(eff) is None
 
     def test_familia_fora_do_catalogo_continua_avisando(self):
-        eff, _ev = _corroborate(
-            {"family": "ultrabook", "chip": "m1"}, "macbook ultrabook m1", ""
-        )
+        eff, _ev = _corroborate({"family": "ultrabook", "chip": "m1"}, "macbook ultrabook m1", "")
         assert _unknown_spec(eff) == "familia ultrabook"
 
     @pytest.mark.parametrize(

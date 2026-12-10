@@ -31,6 +31,7 @@ O que este modulo NAO resolve, e nao ha como resolver com estes dados:
 golpista que COMPRA uma conta antiga passa limpo. A regra mede idade e
 historico, nunca intencao.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -59,8 +60,7 @@ MOTIVO_TEM_HISTORICO = "vendedor com vendas concluidas"
 MOTIVO_CONTA_ESTABELECIDA = "conta com mais de 30 dias"
 
 
-def idade_em_dias(registrado_em: datetime | None,
-                  agora: datetime) -> float | None:
+def idade_em_dias(registrado_em: datetime | None, agora: datetime) -> float | None:
     """Ha quantos dias a conta existe. None quando nao se sabe."""
     if registrado_em is None:
         return None
@@ -83,8 +83,7 @@ def data_do_anuncio(listing) -> datetime | None:
     return listing.posted_at or listing.first_seen_at
 
 
-def precisa_das_vendas(registrado_em: datetime | None,
-                       agora: datetime) -> bool:
+def precisa_das_vendas(registrado_em: datetime | None, agora: datetime) -> bool:
     """Vale gastar a requisicao do /stats para este vendedor?
 
     So entre 7 e 30 dias, onde as vendas decidem. Abaixo de 7 a conta ja e
@@ -97,8 +96,7 @@ def precisa_das_vendas(registrado_em: datetime | None,
     qualquer jeito, e as vendas nao o mudariam.
     """
     idade = idade_em_dias(registrado_em, agora)
-    return (idade is not None
-            and DIAS_DE_CONTA_NOVISSIMA <= idade < DIAS_DE_CONTA_NOVA)
+    return idade is not None and DIAS_DE_CONTA_NOVISSIMA <= idade < DIAS_DE_CONTA_NOVA
 
 
 def avalia_vendedor(seller, quando: datetime) -> tuple[str, str]:

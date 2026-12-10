@@ -1,4 +1,5 @@
 """Tela de Sistema: Telegram, IA e backup."""
+
 from __future__ import annotations
 
 import re
@@ -92,25 +93,27 @@ def _ctx_perfis(request: Request, s, cfg) -> dict:
 
 def _ctx_silencio(request: Request, s, cfg) -> dict:
     fora_catalogo, sem_chave = _fora_do_catalogo_e_sem_chave(s)
-    return {"recusas": _recusas(s), "fora_catalogo": fora_catalogo,
-            "sem_chave": sem_chave}
+    return {"recusas": _recusas(s), "fora_catalogo": fora_catalogo, "sem_chave": sem_chave}
 
 
 def _ctx_banco(request: Request, s, cfg) -> dict:
     origem_bruta = origens(s, request.app.state.cfg)
-    origem_ia = {campo: ROTULOS_ORIGEM[valor]
-                 for campo, valor in origem_bruta.items()}
-    espaco_cfg = [{"rotulo": rotulo, "valor": getattr(cfg, campo),
-                   "origem": origem_ia[campo], "bruto": origem_bruta[campo],
-                   "env": ENV_DE_CAMPO[campo]}
-                  for campo, rotulo in CAMPOS_ESPACO.items()]
+    origem_ia = {campo: ROTULOS_ORIGEM[valor] for campo, valor in origem_bruta.items()}
+    espaco_cfg = [
+        {
+            "rotulo": rotulo,
+            "valor": getattr(cfg, campo),
+            "origem": origem_ia[campo],
+            "bruto": origem_bruta[campo],
+            "env": ENV_DE_CAMPO[campo],
+        }
+        for campo, rotulo in CAMPOS_ESPACO.items()
+    ]
     backups = sorted(Path(cfg.backup_dir).glob("wallapop-*.db"), reverse=True)
-    return {"banco": espaco.retrato(s, cfg), "espaco_cfg": espaco_cfg,
-            "backups": backups}
+    return {"banco": espaco.retrato(s, cfg), "espaco_cfg": espaco_cfg, "backups": backups}
 
 
-_CONTEXTOS_PESADAS = {"perfis": _ctx_perfis, "silencio": _ctx_silencio,
-                      "banco": _ctx_banco}
+_CONTEXTOS_PESADAS = {"perfis": _ctx_perfis, "silencio": _ctx_silencio, "banco": _ctx_banco}
 
 
 @router.get("/system/secao/{nome}")
@@ -125,10 +128,13 @@ def secao_sob_demanda(request: Request, nome: str, fragmento: int = 0):
         contexto = montar(request, s, cfg)
     if fragmento:
         return templates.TemplateResponse(
-            request=request, name=f"_sis_{nome}.html", context=contexto)
+            request=request, name=f"_sis_{nome}.html", context=contexto
+        )
     return templates.TemplateResponse(
-        request=request, name="sistema_secao.html",
-        context={**contexto, "nome": nome, "titulo": TITULOS_PESADAS[nome]})
+        request=request,
+        name="sistema_secao.html",
+        context={**contexto, "nome": nome, "titulo": TITULOS_PESADAS[nome]},
+    )
 
 
 @router.get("/system")
@@ -138,31 +144,43 @@ def system_page(request: Request, msg: str = ""):
     with _sf(request)() as s:
         cfg = config_efetiva(s, request.app.state.cfg)
         origem_bruta = origens(s, request.app.state.cfg)
-        origem_ia = {campo: ROTULOS_ORIGEM[valor]
-                    for campo, valor in origem_bruta.items()}
+        origem_ia = {campo: ROTULOS_ORIGEM[valor] for campo, valor in origem_bruta.items()}
         buscas = _por_busca(s, agora, _incrementais_vazias(request))
         fila = _fila_status(s)
         freio = limites.estado_freio(s)
-        failed = s.execute(select(func.count()).select_from(Analysis)
-                           .where(Analysis.status == "failed")).scalar()
-        ops = s.execute(select(Notification)
-                        .where(Notification.reason == "ops")
-                        .order_by(Notification.created_at.desc())
-                        .limit(20)).scalars().all()
-        uncertain_notifications = s.execute(
-            select(Notification)
-            .where(Notification.status == "delivery_unknown")
-            .order_by(Notification.created_at)
-        ).scalars().all()
+        failed = s.execute(
+            select(func.count()).select_from(Analysis).where(Analysis.status == "failed")
+        ).scalar()
+        ops = (
+            s.execute(
+                select(Notification)
+                .where(Notification.reason == "ops")
+                .order_by(Notification.created_at.desc())
+                .limit(20)
+            )
+            .scalars()
+            .all()
+        )
+        uncertain_notifications = (
+            s.execute(
+                select(Notification)
+                .where(Notification.status == "delivery_unknown")
+                .order_by(Notification.created_at)
+            )
+            .scalars()
+            .all()
+        )
         waiting_seller_count = s.execute(
-            select(func.count()).select_from(Notification)
+            select(func.count())
+            .select_from(Notification)
             .where(Notification.status == "waiting_seller")
         ).scalar()
         pending_oldest_seconds = (
             max(0, int((agora - fila["tg_mais_velha"]).total_seconds()))
-            if fila["tg_mais_velha"] is not None else None)
-        seller_limit = limites.teto_configurado(
-            s, limites.CHAVE_VENDEDORES_DIA)
+            if fila["tg_mais_velha"] is not None
+            else None
+        )
+        seller_limit = limites.teto_configurado(s, limites.CHAVE_VENDEDORES_DIA)
         seller_usage = 0
         if seller_limit > 0:
             seller_limit = limites.teto(s, limites.CHAVE_VENDEDORES_DIA)
@@ -174,7 +192,8 @@ def system_page(request: Request, msg: str = ""):
             valor = get_setting(s, campo)
             telegram[campo] = {
                 "valor": valor,
-                "origem": ROTULOS_ORIGEM["painel" if valor.strip() else None]}
+                "origem": ROTULOS_ORIGEM["painel" if valor.strip() else None],
+            }
         quotas, erro_cadeia = _cotas_das_cadeias(s, cfg)
     worker = request.app.state.worker
     heartbeat_idade_s = None
@@ -182,27 +201,39 @@ def system_page(request: Request, msg: str = ""):
     if batida is not None:
         heartbeat_idade_s = int((agora - batida).total_seconds())
     return templates.TemplateResponse(
-        request=request, name="system.html",
-        context={"msg": msg, "saude": saude,
-                 "com_problema": {d["secao"] for d in saude["detalhes"]},
-                 "worker_vivo": bool(worker is not None and worker.is_alive()),
-                 "worker_ausente": worker is None,
-                 "heartbeat_idade_s": heartbeat_idade_s,
-                 "buscas": buscas, "fila": fila, "freio": freio,
-                 "failed": failed, "ops": ops,
-                 "uncertain_notifications": uncertain_notifications,
-                 "unknown_count": len(uncertain_notifications),
-                 "waiting_seller_count": waiting_seller_count,
-                 "pending_oldest_seconds": pending_oldest_seconds,
-                 "seller_usage": seller_usage, "seller_limit": seller_limit,
-                 "seller_reserved": limites.VENDEDORES_RESERVA_ALERTAS,
-                 "quotas": quotas, "erro_cadeia": erro_cadeia,
-                 "telegram": telegram, "cfg": cfg, "origem_ia": origem_ia,
-                 "origem_bruta": origem_bruta, "pesadas": TITULOS_PESADAS})
+        request=request,
+        name="system.html",
+        context={
+            "msg": msg,
+            "saude": saude,
+            "com_problema": {d["secao"] for d in saude["detalhes"]},
+            "worker_vivo": bool(worker is not None and worker.is_alive()),
+            "worker_ausente": worker is None,
+            "heartbeat_idade_s": heartbeat_idade_s,
+            "buscas": buscas,
+            "fila": fila,
+            "freio": freio,
+            "failed": failed,
+            "ops": ops,
+            "uncertain_notifications": uncertain_notifications,
+            "unknown_count": len(uncertain_notifications),
+            "waiting_seller_count": waiting_seller_count,
+            "pending_oldest_seconds": pending_oldest_seconds,
+            "seller_usage": seller_usage,
+            "seller_limit": seller_limit,
+            "seller_reserved": limites.VENDEDORES_RESERVA_ALERTAS,
+            "quotas": quotas,
+            "erro_cadeia": erro_cadeia,
+            "telegram": telegram,
+            "cfg": cfg,
+            "origem_ia": origem_ia,
+            "origem_bruta": origem_bruta,
+            "pesadas": TITULOS_PESADAS,
+        },
+    )
 
 
-def _intocado(form: dict[str, str], campo: str, valor: str,
-              normalizar=lambda v: v.strip()) -> bool:
+def _intocado(form: dict[str, str], campo: str, valor: str, normalizar=lambda v: v.strip()) -> bool:
     """O dono nao mexeu no campo: o valor enviado e o que a pagina mostrou.
 
     Caso real (23/11/2026): uma aba aberta havia horas regravou os topicos de
@@ -216,8 +247,7 @@ def _intocado(form: dict[str, str], campo: str, valor: str,
 
 
 def _lista_do_que_salvou(rotulos: list[str]) -> str:
-    return ", ".join(rotulos[:-1]) + " e " + rotulos[-1] if len(rotulos) > 1 \
-        else rotulos[0]
+    return ", ".join(rotulos[:-1]) + " e " + rotulos[-1] if len(rotulos) > 1 else rotulos[0]
 
 
 @router.post("/system/telegram")
@@ -238,8 +268,9 @@ def save_telegram(request: Request, form: dict = Depends(_formulario)):
             salvos.append(rotulo)
         s.commit()
     if not salvos:
-        return _redirect("/system", "Nada mudou no Telegram: nenhum campo "
-                                    "desta secao foi alterado.")
+        return _redirect(
+            "/system", "Nada mudou no Telegram: nenhum campo desta secao foi alterado."
+        )
     return _redirect("/system", f"Salvo no Telegram: {_lista_do_que_salvou(salvos)}.")
 
 
@@ -257,12 +288,15 @@ def test_telegram(request: Request, chat_id: str = Form("")):
 
 
 @router.post("/system/ia")
-def save_ia(request: Request, gemini_api_key: str | None = Form(None),
-            limpar_gemini_api_key: bool = Form(False),
-            gemini_analyze_models: str | None = Form(None),
-            center_lat: str | None = Form(None),
-            center_lon: str | None = Form(None),
-            form: dict = Depends(_formulario)):
+def save_ia(
+    request: Request,
+    gemini_api_key: str | None = Form(None),
+    limpar_gemini_api_key: bool = Form(False),
+    gemini_analyze_models: str | None = Form(None),
+    center_lat: str | None = Form(None),
+    center_lon: str | None = Form(None),
+    form: dict = Depends(_formulario),
+):
     from app.ai.providers import parse_chain
     from app.config_dinamica import valores_no_banco
 
@@ -273,8 +307,7 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
     }
     # campo ausente no POST e "sem mudanca", nunca "apague": um formulario
     # parcial nao pode zerar o que o dono salvou noutra tela
-    enviados = {campo: bruto.strip() for campo, bruto in enviados.items()
-                if bruto is not None}
+    enviados = {campo: bruto.strip() for campo, bruto in enviados.items() if bruto is not None}
     # A caixa da cadeia aceita um modelo por linha; grava no formato de
     # sempre, separado por virgula e sem espacos.
     for campo in ("gemini_analyze_models",):
@@ -284,26 +317,28 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
     # desatualizada nao regrava valor velho, e um campo torto de outra secao
     # nao trava o Salvar desta
     enviados = {
-        campo: valor for campo, valor in enviados.items()
-        if not _intocado(form, campo, valor,
-                         _cadeia_normalizada if campo.endswith("_models")
-                         else (lambda v: v.strip()))}
+        campo: valor
+        for campo, valor in enviados.items()
+        if not _intocado(
+            form,
+            campo,
+            valor,
+            _cadeia_normalizada if campo.endswith("_models") else (lambda v: v.strip()),
+        )
+    }
     try:
         for campo in ("gemini_analyze_models",):
             if enviados.get(campo):
                 parse_chain(enviados[campo])
         if enviados.get("center_lat"):
-            _numero(enviados["center_lat"], float, "a latitude do centro",
-                    minimo=-90, maximo=90)
+            _numero(enviados["center_lat"], float, "a latitude do centro", minimo=-90, maximo=90)
         if enviados.get("center_lon"):
-            _numero(enviados["center_lon"], float, "a longitude do centro",
-                    minimo=-180, maximo=180)
+            _numero(enviados["center_lon"], float, "a longitude do centro", minimo=-180, maximo=180)
     except ValueError as exc:
         return _redirect("/system", f"Erro: {exc}")
     # segredo em branco nunca sobrescreve o que ja esta salvo (mesmo padrao do
     # token do Telegram); so o checkbox dedicado apaga de proposito
-    for campo, bruto, limpar in (("gemini_api_key", gemini_api_key,
-                                  limpar_gemini_api_key),):
+    for campo, bruto, limpar in (("gemini_api_key", gemini_api_key, limpar_gemini_api_key),):
         if limpar:
             enviados[campo] = ""
         elif (bruto or "").strip() and not _intocado(form, campo, bruto.strip()):
@@ -322,18 +357,22 @@ def save_ia(request: Request, gemini_api_key: str | None = Form(None),
                 continue  # nada salvo aqui: nao ha o que apagar
             valores[campo] = bruto
         if not valores:
-            return _redirect("/system", "Nada mudou na configuracao de IA: "
-                                        "nenhum campo desta secao foi alterado.")
+            return _redirect(
+                "/system",
+                "Nada mudou na configuracao de IA: nenhum campo desta secao foi alterado.",
+            )
         set_settings(s, valores)
-    salvos = [ROTULOS_IA[campo] + (" (apagada)" if not valores[campo] else "")
-              for campo in ROTULOS_IA if campo in valores]
+    salvos = [
+        ROTULOS_IA[campo] + (" (apagada)" if not valores[campo] else "")
+        for campo in ROTULOS_IA
+        if campo in valores
+    ]
     return _redirect("/system", f"Salvo na IA: {_lista_do_que_salvou(salvos)}.")
 
 
 def _cadeia_normalizada(texto: str) -> str:
     """Cadeia como o banco guarda: `a:1:2,b:3:4`, sem espacos nem linhas."""
-    return ",".join(parte.strip() for parte in re.split(r"[,\n]", texto)
-                    if parte.strip())
+    return ",".join(parte.strip() for parte in re.split(r"[,\n]", texto) if parte.strip())
 
 
 @router.post("/system/ia/test")
@@ -354,34 +393,36 @@ def test_ia(request: Request):
     ultimo = getattr(request.app.state, "ia_test_last", 0.0) or 0.0
     if agora - ultimo < IA_TEST_COOLDOWN_S:
         faltam = int(IA_TEST_COOLDOWN_S - (agora - ultimo)) + 1
-        return _redirect("/system", f"Espere {faltam}s para testar de novo "
-                                    f"(cada teste gasta cota dos modelos).")
+        return _redirect(
+            "/system", f"Espere {faltam}s para testar de novo (cada teste gasta cota dos modelos)."
+        )
     pool_fn = request.app.state.ia_pool_fn or (
-        lambda: pool_efetivo(_sf(request), request.app.state.cfg))
+        lambda: pool_efetivo(_sf(request), request.app.state.cfg)
+    )
     pool = pool_fn()
     chain = pool.chain_analyze
     if not chain:
-        return _redirect(
-            "/system", "Configure a chave do Gemini antes de testar.")
+        return _redirect("/system", "Configure a chave do Gemini antes de testar.")
     request.app.state.ia_test_last = agora
     try:
         _dados, modelo = pool.complete_json(
             chain,
             "Responda apenas com um objeto JSON, nada mais.",
-            'Responda com o JSON exato: {"ok": true}')
+            'Responda com o JSON exato: {"ok": true}',
+        )
     except AllProvidersExhausted as exc:
         falhas = exc.falhas_de_provedor
         if falhas:
             # chave invalida cai aqui: o 401 rotaciona a cadeia igual a um 5xx
             # e chegava como "acabou a cota", que manda o dono esperar amanha
             # por um problema que ele resolve agora
-            detalhe = ", ".join(f"{modelo} ({motivo})"
-                                for modelo, motivo in falhas.items())
-            return _redirect("/system", f"Teste falhou: o provedor recusou a "
-                                        f"chamada, confira a chave. {detalhe}")
+            detalhe = ", ".join(f"{modelo} ({motivo})" for modelo, motivo in falhas.items())
+            return _redirect(
+                "/system", f"Teste falhou: o provedor recusou a chamada, confira a chave. {detalhe}"
+            )
         return _redirect(
-            "/system",
-            "Teste falhou: a cota de hoje acabou em todos os provedores configurados.")
+            "/system", "Teste falhou: a cota de hoje acabou em todos os provedores configurados."
+        )
     except MalformedResponse as exc:
         return _redirect("/system", f"Teste falhou: resposta invalida de {exc.model}.")
     return _redirect("/system", f"Teste OK: {modelo} respondeu.")

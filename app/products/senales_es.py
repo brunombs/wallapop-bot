@@ -26,6 +26,7 @@ do prompt: a IA só enxerga os primeiros 700 caracteres, e o "ojo: no enciende"
 costuma estar depois disso. Sendo código puro, ela ainda roda de novo em cada
 rescore de graça (ADR 0001 da OLX).
 """
+
 from __future__ import annotations
 
 import re
@@ -33,12 +34,16 @@ from collections.abc import Callable, Sequence
 
 # "nunca se ha mojado" / "nunca se a mojado" e elogio (10/12/2026). Lookbehinds
 # so colados, para nao apagar "no enciende, se mojo".
-_NUNCA = (r"(?<!nunca\sse\sa\s)(?<!nunca\sse\sha\s)(?<!nunca\sha\s)"
-          r"(?<!jam[áa]s\sse\sha\s)(?<!jam[áa]s\sha\s)")
+_NUNCA = (
+    r"(?<!nunca\sse\sa\s)(?<!nunca\sse\sha\s)(?<!nunca\sha\s)"
+    r"(?<!jam[áa]s\sse\sha\s)(?<!jam[áa]s\sha\s)"
+)
 # "nunca se mojo" (sem "ha") continua sinal: test_watch fixa essa escolha.
 # "la linterna, que no enciende" e a lanterna, nao o aparelho (10/12/2026).
-_NAO_LINTERNA = (r"(?<!linterna\s)(?<!linterna,\s)(?<!linterna\sque\s)"
-                 r"(?<!linterna,\sque\s)(?<!flash\s)(?<!flash\sque\s)")
+_NAO_LINTERNA = (
+    r"(?<!linterna\s)(?<!linterna,\s)(?<!linterna\sque\s)"
+    r"(?<!linterna,\sque\s)(?<!flash\s)(?<!flash\sque\s)"
+)
 
 # O que ZERA um produto Apple (score 0, fora da base de referência). Lista curta
 # e deliberada: tudo o mais vira DESCONTO, porque na revenda o defeito
@@ -99,25 +104,36 @@ JANELA_NEGACAO = 25
 # A ordem é a de leitura no painel e é estável de propósito.
 SINAIS: dict[str, tuple[tuple[re.Pattern[str], bool], ...]] = {
     "icloud_bloqueado": (
-        (re.compile(
-            r"icloud\s*(bloquead|con\s*cuenta)"
-            r"|cuenta\s*(del\s*)?(due[ñn]o\s*)?anterior"
-            r"|no\s*(tengo|s[ée])\s*la\s*contrase[ñn]a"
-        ), False),
+        (
+            re.compile(
+                r"icloud\s*(bloquead|con\s*cuenta)"
+                r"|cuenta\s*(del\s*)?(due[ñn]o\s*)?anterior"
+                r"|no\s*(tengo|s[ée])\s*la\s*contrase[ñn]a"
+            ),
+            False,
+        ),
         # "sin bloqueo de activacion" e argumento de venda: aqui com guarda.
         (re.compile(r"bloqueo\s*de\s*activaci[óo]n"), True),
     ),
     "imei_bloqueado": (
-        (re.compile(
-            r"imei\s*(bloquead|reportad|sucio)|con\s*informe"
-            r"|(?:imei|m[óo]vil|tel[ée]fono|iphone|equipo)\s+(?:est[áa]\s+|fue\s+|ha\s+sido\s+)?reportad[oa]"
-            r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|\brobad|sustra[íi]d"
-            r"|solo\s*(funciona\s*)?(con\s*)?sim\s*(extranjer|de\s*fuera|american)"
-        ), True),
+        (
+            re.compile(
+                r"imei\s*(bloquead|reportad|sucio)|con\s*informe"
+                r"|(?:imei|m[óo]vil|tel[ée]fono|iphone|equipo)\s+(?:est[áa]\s+|fue\s+|ha\s+sido\s+)?reportad[oa]"
+                r"|bloquead[oa]\s*(por\s*)?(la\s*)?operadora|\brobad|sustra[íi]d"
+                r"|solo\s*(funciona\s*)?(con\s*)?sim\s*(extranjer|de\s*fuera|american)"
+            ),
+            True,
+        ),
     ),
     "no_enciende": (
-        (re.compile(_NAO_LINTERNA + r"no\s*(enciende|arranca|da\s*imagen)"
-                    r"|sin\s*imagen"), False),
+        (
+            re.compile(
+                _NAO_LINTERNA + r"no\s*(enciende|arranca|da\s*imagen)"
+                r"|sin\s*imagen"
+            ),
+            False,
+        ),
     ),
     "piezas": ((re.compile(r"(para|solo)\s*piezas|despiece"), False),),
     "mojado": (
@@ -134,52 +150,68 @@ SINAIS: dict[str, tuple[tuple[re.Pattern[str], bool], ...]] = {
         # sinal e teria o dano por água apagado justamente no anúncio que mais
         # o declara. Ligá-la seria recalibrar a TABELA, com efeito nos quatro
         # perfis, e não é o que esta tarefa faz.
-        (re.compile(
-            _NUNCA + r"(?:se\s*moj(?:[óo]|aron)|mojad)"
-            r"|oxidad|da[ñn]o\s*por\s*agua"
-            r"|se\s*cay(?:[óo]|eron)\s*al\s*agua"
-        ), False),
+        (
+            re.compile(
+                _NUNCA + r"(?:se\s*moj(?:[óo]|aron)|mojad)"
+                r"|oxidad|da[ñn]o\s*por\s*agua"
+                r"|se\s*cay(?:[óo]|eron)\s*al\s*agua"
+            ),
+            False,
+        ),
     ),
     "face_id_inoperante": (
-        (re.compile(
-            r"face\s*id\s*(no\s*(funciona|va|reconoce)|estropead|desactivad|roto"
-            r"|con\s*(fallo|problema))|sin\s*face\s*id"
-        ), False),
+        (
+            re.compile(
+                r"face\s*id\s*(no\s*(funciona|va|reconoce)|estropead|desactivad|roto"
+                r"|con\s*(fallo|problema))|sin\s*face\s*id"
+            ),
+            False,
+        ),
     ),
     "pantalla_cambiada": (
-        (re.compile(
-            r"pantalla\s*(cambiad|no\s*original|gen[ée]ric|de\s*copia|compatible)"
-            r"|pieza\s*desconocida|incell"
-        ), True),
+        (
+            re.compile(
+                r"pantalla\s*(cambiad|no\s*original|gen[ée]ric|de\s*copia|compatible)"
+                r"|pieza\s*desconocida|incell"
+            ),
+            True,
+        ),
         # Segundo padrão da MESMA flag, sem guarda: aqui o defeito É a negação.
         # "sin true tone" é o sintoma clássico de tela não original, e a guarda
         # o apagaria. Já "true tone" sozinho é argumento de venda e não conta.
         (re.compile(r"(sin|no\s*tiene|no\s*funciona\s*el)\s*true\s*tone"), False),
     ),
     "pantalla_rota": (
-        (re.compile(
-            r"(pantalla|cristal\s*frontal)\s*(rot|rajad|agrietad|estallad)"
-            r"|grieta\s*en\s*la\s*pantalla"
-        ), True),
+        (
+            re.compile(
+                r"(pantalla|cristal\s*frontal)\s*(rot|rajad|agrietad|estallad)"
+                r"|grieta\s*en\s*la\s*pantalla"
+            ),
+            True,
+        ),
     ),
     "trasera_rota": (
-        (re.compile(
-            r"(cristal\s*)?traser[oa]\s*(rot|rajad|agrietad)|tapa\s*(rot|rajad|agrietad)"
-            # "la parte de atras que el cristal lo tiene algo agrietado"
-            # (10/12/2026): lado dito por extenso, sem a palavra "trasera"
-            r"|parte\s*(?:de\s*)?(?:atr[áa]s|detr[áa]s)"
-            r"(?:(?!pantalla|\bpero\b|\baunque\b)[^.\n]){0,40}?(?:rot[oa]|rajad|agrietad)"
-        ), True),
+        (
+            re.compile(
+                r"(cristal\s*)?traser[oa]\s*(rot|rajad|agrietad)|tapa\s*(rot|rajad|agrietad)"
+                # "la parte de atras que el cristal lo tiene algo agrietado"
+                # (10/12/2026): lado dito por extenso, sem a palavra "trasera"
+                r"|parte\s*(?:de\s*)?(?:atr[áa]s|detr[áa]s)"
+                r"(?:(?!pantalla|\bpero\b|\baunque\b)[^.\n]){0,40}?(?:rot[oa]|rajad|agrietad)"
+            ),
+            True,
+        ),
     ),
     "camara_o_audio": (
-        (re.compile(
-            r"c[áa]mara\s*(borros|no\s*funciona|estropead|con\s*(fallo|problema))"
-            r"|micr[óo]fono\s*no|altavoz\s*(bajo|no)|auricular\s*no"
-        ), False),
+        (
+            re.compile(
+                r"c[áa]mara\s*(borros|no\s*funciona|estropead|con\s*(fallo|problema))"
+                r"|micr[óo]fono\s*no|altavoz\s*(bajo|no)|auricular\s*no"
+            ),
+            False,
+        ),
     ),
-    "bateria_cambiada": (
-        (re.compile(r"bater[íi]a\s*(cambiad|no\s*original|gen[ée]ric)"), True),
-    ),
+    "bateria_cambiada": ((re.compile(r"bater[íi]a\s*(cambiad|no\s*original|gen[ée]ric)"), True),),
     # Bateria GASTA, que é outra coisa da trocada: nasceu no perfil do Watch,
     # como sinal próprio dele, e MUDOU para cá quando o Ray-Ban Meta passou a
     # precisar dela. É a regra deste módulo em ação (o sinal muda de casa em vez
@@ -189,15 +221,21 @@ SINAIS: dict[str, tuple[tuple[re.Pattern[str], bool], ...]] = {
     # Fica de fora do iPhone de propósito: lá existe `battery_health_pct`, um
     # número, e ele é melhor que qualquer regex.
     "bateria_degradada": (
-        (re.compile(
-            r"bater[íi]a\s*(degradad|agotad|para\s*cambiar|mal)"
-            r"|salud\s*(de\s*)?bater[íi]a\s*(baja|al\s*[0-7]\d\s*%)"
-        ), True),
+        (
+            re.compile(
+                r"bater[íi]a\s*(degradad|agotad|para\s*cambiar|mal)"
+                r"|salud\s*(de\s*)?bater[íi]a\s*(baja|al\s*[0-7]\d\s*%)"
+            ),
+            True,
+        ),
     ),
     "precintado_o_garantia": (
-        (re.compile(
-            r"precintad|sin\s*abrir|applecare|garant[íi]a\s*(apple|de\s*\d|hasta)|factura"
-        ), True),
+        (
+            re.compile(
+                r"precintad|sin\s*abrir|applecare|garant[íi]a\s*(apple|de\s*\d|hasta)|factura"
+            ),
+            True,
+        ),
     ),
 }
 
@@ -215,7 +253,8 @@ LADOS_DO_TRINCO = ("pantalla_rota", "trasera_rota")
 # "el cristal de una camara un poco roto": e a lente, nao a tela (10/12/2026).
 _VIDRO_DE_CAMERA = re.compile(
     r"(?:cristal|vidrio)\s+(?:de\s+)?(?:la\s+|una\s+|las\s+|el\s+)?"
-    r"(?:c[áa]maras?|lentes?|objetivos?)\b[^.\n]{0,25}?(?:rot[oa]|rajad|agrietad)")
+    r"(?:c[áa]maras?|lentes?|objetivos?)\b[^.\n]{0,25}?(?:rot[oa]|rajad|agrietad)"
+)
 
 
 def afirmado(rx: re.Pattern[str], texto: str, guarda: bool) -> bool:
@@ -223,8 +262,10 @@ def afirmado(rx: re.Pattern[str], texto: str, guarda: bool) -> bool:
     for m in rx.finditer(texto):
         if not guarda:
             return True
-        if not (NEGACAO_RX.search(texto[max(0, m.start() - JANELA_NEGACAO) : m.start()])
-                or NI_COLADO_RX.search(texto[max(0, m.start() - 25) : m.start()])):
+        if not (
+            NEGACAO_RX.search(texto[max(0, m.start() - JANELA_NEGACAO) : m.start()])
+            or NI_COLADO_RX.search(texto[max(0, m.start() - 25) : m.start()])
+        ):
             return True
     return False
 

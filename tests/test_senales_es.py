@@ -22,8 +22,7 @@ class TestRobadYBloqueo(unittest.TestCase):
                 self.assertIsNone(GRAVE_RX.search(texto.lower()))
 
     def test_sin_bloqueo_de_activacion_nao_e_icloud(self):
-        for texto in ("Sin bloqueo de activación",
-                      "no tendrá bloqueo de activación"):
+        for texto in ("Sin bloqueo de activación", "no tendrá bloqueo de activación"):
             with self.subTest(texto=texto):
                 self.assertNotIn("icloud_bloqueado", _text_flags(texto.lower()))
         # O GRAVE_RX so tem a guarda do "sin" (sem janela de negacao).
@@ -61,8 +60,9 @@ class TestCorpusReal10122026(unittest.TestCase):
         self.assertIn("mojado", _text_flags("se ha mojado"))
 
     def test_cristal_de_atras_e_da_camera(self):
-        self.assertIn("trasera_rota", _text_flags(
-            "la parte de atrás que el cristal lo tiene algo agrietado"))
+        self.assertIn(
+            "trasera_rota", _text_flags("la parte de atrás que el cristal lo tiene algo agrietado")
+        )
         flags = _text_flags("el cristal de una cámara un poco roto")
         self.assertNotIn("pantalla_rota", flags)
         self.assertIn("pantalla_rota", _text_flags("cristal roto"))

@@ -18,6 +18,7 @@ A chave carrega a CONECTIVIDADE (wifi/cell) porque ela muda o preco; o tamanho
 de tela NAO entra, por decisao do planejamento (risco aceito e registrado no
 modulo).
 """
+
 import subprocess
 import sys
 from pathlib import Path
@@ -82,9 +83,7 @@ class TestRegistro:
 
     def test_importar_o_pacote_basta_para_registrar(self):
         codigo = "import app.products as p; print(p.get_profile('ipad').key)"
-        r = subprocess.run(
-            [sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True
-        )
+        r = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == "ipad"
 
@@ -180,9 +179,7 @@ class TestCortePorLinha:
     def test_base_entra_da_decima_em_diante(self, dentro):
         assert _normalize_model(dentro) is not None
 
-    @pytest.mark.parametrize(
-        "fora", ["ipad_9", "iPad 9", "iPad 9a generacion", "ipad 8", "iPad 5"]
-    )
+    @pytest.mark.parametrize("fora", ["ipad_9", "iPad 9", "iPad 9a generacion", "ipad 8", "iPad 5"])
     def test_base_abaixo_da_decima_fica_fora(self, fora):
         assert _normalize_model(fora) is None
 
@@ -293,9 +290,7 @@ class TestChaves:
         assert assumed == ["conectividade"]
 
     def test_celular_negado_nao_e_suposicao(self):
-        vk, _, assumed = IPAD.build_keys(
-            {"model": "ipad_10", "storage_gb": 64, "cellular": False}
-        )
+        vk, _, assumed = IPAD.build_keys({"model": "ipad_10", "storage_gb": 64, "cellular": False})
         assert vk == "ipad_10_64_wifi"
         assert assumed == []
 
@@ -305,9 +300,7 @@ class TestChaves:
         assert assumed == ["capacidade", "conectividade"]
 
     def test_arredonda_para_o_degrau_real(self):
-        assert IPAD.build_keys({"model": "ipad_10", "storage_gb": 65})[0] == (
-            "ipad_10_64_wifi"
-        )
+        assert IPAD.build_keys({"model": "ipad_10", "storage_gb": 65})[0] == ("ipad_10_64_wifi")
         assert IPAD.build_keys({"model": "ipad_pro_m5", "storage_gb": 2000})[0] == (
             "ipad_pro_m5_2048_wifi"
         )
@@ -329,9 +322,7 @@ class TestChaves:
         assert vk == esperado
         assert "capacidade" in assumed
 
-    @pytest.mark.parametrize(
-        "modelo,gb", [("ipad_10", 64), ("ipad_10", 256), ("ipad_air_5", 256)]
-    )
+    @pytest.mark.parametrize("modelo,gb", [("ipad_10", 64), ("ipad_10", 256), ("ipad_air_5", 256)])
     def test_capacidade_que_existe_passa_intacta(self, modelo, gb):
         vk, _, assumed = IPAD.build_keys({"model": modelo, "storage_gb": gb})
         assert vk == f"{modelo}_{gb}_wifi"
@@ -339,9 +330,7 @@ class TestChaves:
 
     def test_acima_da_base_nunca_e_rebaixado(self):
         # So o lado de BAIXO e decidivel sem tabela nova.
-        assert IPAD.build_keys({"model": "ipad_10", "storage_gb": 1024})[0] == (
-            "ipad_10_1024_wifi"
-        )
+        assert IPAD.build_keys({"model": "ipad_10", "storage_gb": 1024})[0] == ("ipad_10_1024_wifi")
 
     @pytest.mark.parametrize("fora", ["ipad_9", "iPad Air 4", "iPad mini 6", "iPad Pro 2018"])
     def test_modelo_fora_do_corte_nao_gera_chave(self, fora):
@@ -352,8 +341,17 @@ class TestChaves:
 
     @pytest.mark.parametrize(
         "modelo",
-        ["ipad_10", "ipad_11", "ipad_12", "ipad_air_5", "ipad_air_9", "ipad_pro_m1",
-         "ipad_pro_m7", "ipad_mini_7", "ipad_mini_9"],
+        [
+            "ipad_10",
+            "ipad_11",
+            "ipad_12",
+            "ipad_air_5",
+            "ipad_air_9",
+            "ipad_pro_m1",
+            "ipad_pro_m7",
+            "ipad_mini_7",
+            "ipad_mini_9",
+        ],
     )
     def test_nenhuma_chave_nasce_com_capacidade_nula(self, modelo):
         # Linha do catalogo que ficasse sem nenhum modelo conhecido produziria
@@ -443,24 +441,18 @@ class TestCorroboracao:
         assert assumed == ["capacidade", "conectividade"]
 
     def test_storage_com_eco_passa(self):
-        eff, ev = _corroborate(
-            {"model": "ipad_air_5", "storage_gb": 256}, "ipad air m1 256gb", ""
-        )
+        eff, ev = _corroborate({"model": "ipad_air_5", "storage_gb": 256}, "ipad air m1 256gb", "")
         assert eff.get("storage_gb") == 256
         assert ev.get("storage_gb") is None
 
     def test_eco_em_tera(self):
-        eff, _ = _corroborate(
-            {"model": "ipad_pro_m4", "storage_gb": 2048}, "ipad pro m4 2tb", ""
-        )
+        eff, _ = _corroborate({"model": "ipad_pro_m4", "storage_gb": 2048}, "ipad pro m4 2tb", "")
         assert eff.get("storage_gb") == 2048
 
     def test_tera_arredondado_pelo_llm_tambem_prova(self):
         # A IA escreve 2000 para "2TB"; o eco tem que ser procurado no degrau
         # CANONICO, senao 2000 // 1024 da 1 e a busca vira "1 tb".
-        eff, _ = _corroborate(
-            {"model": "ipad_pro_m4", "storage_gb": 2000}, "ipad pro m4 2tb", ""
-        )
+        eff, _ = _corroborate({"model": "ipad_pro_m4", "storage_gb": 2000}, "ipad pro m4 2tb", "")
         assert IPAD.build_keys(eff)[0] == "ipad_pro_m4_2048_wifi"
 
     @pytest.mark.parametrize(
@@ -571,8 +563,15 @@ class TestForaDeEscopoPeloTitulo:
 class TestSilencioDoEscopo:
     @pytest.mark.parametrize(
         "antigo",
-        ["ipad 9", "iPad 9a generacion", "iPad Air 4", "iPad Air 2", "iPad mini 6",
-         "iPad Pro 2018", "iPad Pro 12.9 A12X"],
+        [
+            "ipad 9",
+            "iPad 9a generacion",
+            "iPad Air 4",
+            "iPad Air 2",
+            "iPad mini 6",
+            "iPad Pro 2018",
+            "iPad Pro 12.9 A12X",
+        ],
     )
     def test_ipad_antigo_sai_calado(self, antigo):
         assert _unknown_spec({"model": antigo}) is None
@@ -601,8 +600,13 @@ class TestSilencioDoEscopo:
 class TestFrase:
     def test_afirma_o_catalogo_com_o_ano(self):
         frase = _frase_modelos_reais()
-        for pedaco in ("iPad 10 (2022)", "iPad 11 (2025)", "iPad Air 6 M2 (2024)",
-                       "iPad Pro M4 (2024)", "iPad mini 7 (2024)"):
+        for pedaco in (
+            "iPad 10 (2022)",
+            "iPad 11 (2025)",
+            "iPad Air 6 M2 (2024)",
+            "iPad Pro M4 (2024)",
+            "iPad mini 7 (2024)",
+        ):
             assert pedaco in frase, pedaco
 
     def test_nao_afirma_modelo_fora_do_corte(self):
@@ -692,8 +696,11 @@ class TestRecusaContraditoria:
         assert _denied_spec(data) is None
 
     def test_anuncio_aceito_nunca_e_contradicao(self):
-        data = {"is_target": True, "model": "ipad_pro_m5",
-                "inconsistencies": ["el ipad pro m5 no existe"]}
+        data = {
+            "is_target": True,
+            "model": "ipad_pro_m5",
+            "inconsistencies": ["el ipad pro m5 no existe"],
+        }
         assert _denied_spec(data) is None
 
     def test_perfil_expoe_a_funcao(self):
@@ -761,8 +768,16 @@ class TestSinais:
 
     @pytest.mark.parametrize(
         "matador",
-        ["icloud bloqueado", "no enciende", "para piezas", "mojado", "replica",
-         "solo la caja", "solo cambio", "imei reportado"],
+        [
+            "icloud bloqueado",
+            "no enciende",
+            "para piezas",
+            "mojado",
+            "replica",
+            "solo la caja",
+            "solo cambio",
+            "imei reportado",
+        ],
     )
     def test_o_que_zera(self, matador):
         assert _GRAVE_RX.search(matador), matador
@@ -792,8 +807,11 @@ class TestPesos:
 
     def test_tabela_completa(self):
         assert set(_PESOS) == {
-            "pantalla_rota", "pantalla_cambiada", "camara_o_audio",
-            "bateria_cambiada", "precintado_o_garantia",
+            "pantalla_rota",
+            "pantalla_cambiada",
+            "camara_o_audio",
+            "bateria_cambiada",
+            "precintado_o_garantia",
         }
 
     def test_a_tela_do_ipad_doi_mais_que_a_do_iphone(self):

@@ -17,8 +17,9 @@ from tests.fakes import FakePool, FakeWallapopClient, detail, item
 
 
 def _search(**kw):
-    defaults = dict(name="s", url="u", api_params="{}", chat_id="-1",
-                    baseline_done=True, interval_minutes=5)
+    defaults = dict(
+        name="s", url="u", api_params="{}", chat_id="-1", baseline_done=True, interval_minutes=5
+    )
     defaults.update(kw)
     return Search(**defaults)
 
@@ -53,8 +54,10 @@ def test_completa_que_atravessou_a_meia_noite_nao_dispara_de_novo(sf, cfg):
     volta completa sairia no mesmo dia, no pior momento possivel.
     """
     madrid_8h = datetime(2026, 7, 20, 8, 0, tzinfo=MADRID)
-    atravessou = _search(last_full_sweep_at=datetime(2026, 7, 19, 23, 40),
-                         full_sweep_done_at=datetime(2026, 7, 20, 0, 20))
+    atravessou = _search(
+        last_full_sweep_at=datetime(2026, 7, 19, 23, 40),
+        full_sweep_done_at=datetime(2026, 7, 20, 0, 20),
+    )
     assert full_sweep_due(atravessou, madrid_8h, 7) is False
 
 
@@ -82,12 +85,12 @@ def test_backup_pre_migracao_nao_entra_na_retencao_diaria(cfg, sf):
 
     assert pre_migracao.exists()
     assert set(backup_dir.glob("wallapop-*.db")) == {
-        diarios_antigos[-1], atual,
+        diarios_antigos[-1],
+        atual,
     }
 
 
-def test_run_backup_preserva_anterior_e_retencao_se_copia_falha(
-        cfg, sf, monkeypatch):
+def test_run_backup_preserva_anterior_e_retencao_se_copia_falha(cfg, sf, monkeypatch):
     import app.worker as worker_mod
 
     backup_dir = Path(cfg.backup_dir)
@@ -105,8 +108,7 @@ def test_run_backup_preserva_anterior_e_retencao_se_copia_falha(
         def close(self):
             pass
 
-    monkeypatch.setattr(
-        worker_mod.sqlite3, "connect", lambda _path: _ConexaoQueFalha())
+    monkeypatch.setattr(worker_mod.sqlite3, "connect", lambda _path: _ConexaoQueFalha())
 
     with pytest.raises(OSError, match="disco cheio"):
         run_backup(cfg.db_path, cfg.backup_dir, keep=1)
@@ -116,8 +118,7 @@ def test_run_backup_preserva_anterior_e_retencao_se_copia_falha(
     assert not list(backup_dir.glob(".*.tmp"))
 
 
-def test_run_backup_verifica_temporario_antes_de_trocar_e_podar(
-        cfg, sf, monkeypatch):
+def test_run_backup_verifica_temporario_antes_de_trocar_e_podar(cfg, sf, monkeypatch):
     import app.worker as worker_mod
 
     backup_dir = Path(cfg.backup_dir)
@@ -152,8 +153,7 @@ def test_run_backup_verifica_temporario_antes_de_trocar_e_podar(
         def close(self):
             pass
 
-    monkeypatch.setattr(
-        worker_mod.sqlite3, "connect", lambda path: _Conexao(path))
+    monkeypatch.setattr(worker_mod.sqlite3, "connect", lambda path: _Conexao(path))
     replace_real = os.replace
 
     def _replace_depois_da_verificacao(origem, alvo):
@@ -179,12 +179,16 @@ def test_run_backup_verifica_temporario_antes_de_trocar_e_podar(
 
 def _worker(sf, cfg, client=None, pool=None, gate_de=None, **cfg_over):
     from dataclasses import replace
+
     fake_time = [1000.0]
-    worker = Worker(sf, replace(cfg, full_sweep_hour=0, **cfg_over),
-                    client=client or FakeWallapopClient(pages=[[]]),
-                    pool=pool or FakePool([]),
-                    clock=lambda: fake_time[0],
-                    gate=gate_de(fake_time) if gate_de else None)
+    worker = Worker(
+        sf,
+        replace(cfg, full_sweep_hour=0, **cfg_over),
+        client=client or FakeWallapopClient(pages=[[]]),
+        pool=pool or FakePool([]),
+        clock=lambda: fake_time[0],
+        gate=gate_de(fake_time) if gate_de else None,
+    )
     return worker, fake_time
 
 
@@ -213,13 +217,12 @@ def test_fila_de_ia_roda_antes_da_coleta(sf, cfg, monkeypatch):
             return super().search_page(params, next_page)
 
     monkeypatch.setattr(
-        worker_mod, "process_pending",
-        lambda *_args, **_kwargs: eventos.append("ia") or 0)
+        worker_mod, "process_pending", lambda *_args, **_kwargs: eventos.append("ia") or 0
+    )
     with sf() as s:
         make_search(s, baseline_done=False)
         s.commit()
-    worker, _t = _worker(
-        sf, cfg, client=_ClienteComEventos(pages=[[item("a")]]))
+    worker, _t = _worker(sf, cfg, client=_ClienteComEventos(pages=[[item("a")]]))
 
     worker.loop_once()
 
@@ -227,17 +230,22 @@ def test_fila_de_ia_roda_antes_da_coleta(sf, cfg, monkeypatch):
 
 
 @pytest.mark.parametrize("api_params_invalido", ["{", "[]"])
-def test_api_params_invalido_isola_so_a_busca_defeituosa(
-        sf, cfg, api_params_invalido):
+def test_api_params_invalido_isola_so_a_busca_defeituosa(sf, cfg, api_params_invalido):
     """JSON quebrado ou JSON que nao e objeto nao pode abortar outra busca."""
     with sf() as s:
         make_search(
-            s, name="defeituosa", api_params=api_params_invalido,
-            interval_minutes=0, full_sweep_done_at=utcnow(),
+            s,
+            name="defeituosa",
+            api_params=api_params_invalido,
+            interval_minutes=0,
+            full_sweep_done_at=utcnow(),
         )
         valida = make_search(
-            s, name="valida", api_params='{"keywords": "valida"}',
-            interval_minutes=0, full_sweep_done_at=utcnow(),
+            s,
+            name="valida",
+            api_params='{"keywords": "valida"}',
+            interval_minutes=0,
+            full_sweep_done_at=utcnow(),
         )
         s.commit()
         valida_id = valida.id
@@ -247,8 +255,7 @@ def test_api_params_invalido_isola_so_a_busca_defeituosa(
 
     worker.loop_once()
 
-    assert [call["params"]["keywords"] for call in client.search_calls] == [
-        "valida"]
+    assert [call["params"]["keywords"] for call in client.search_calls] == ["valida"]
     with sf() as s:
         assert s.get(Search, valida_id).last_incremental_at is not None
 
@@ -312,15 +319,29 @@ def test_ciclo_acorda_a_espera_por_comparaveis(sf, cfg):
     with sf() as s:
         # Varreduras em dia: a completa do fake (vazia) marcaria o alvo `gone`,
         # e anuncio que sumiu nao avisa.
-        search = make_search(s, profile_key="iphone", min_score=70,
-                             last_incremental_at=utcnow(),
-                             full_sweep_done_at=utcnow())
+        search = make_search(
+            s,
+            profile_key="iphone",
+            min_score=70,
+            last_incremental_at=utcnow(),
+            full_sweep_done_at=utcnow(),
+        )
         alvo = make_listing(s, search, price=320.0)
         alvo_id = alvo.id
-        s.add(Analysis(listing_id=alvo_id, trigger="new", status="done",
-                       profile_key="iphone", is_product=True, score=None,
-                       ref_kind="none", extracted=PAYLOAD_IPHONE,
-                       variant_key="iphone_13_pro_128", confidence=1.0))
+        s.add(
+            Analysis(
+                listing_id=alvo_id,
+                trigger="new",
+                status="done",
+                profile_key="iphone",
+                is_product=True,
+                score=None,
+                ref_kind="none",
+                extracted=PAYLOAD_IPHONE,
+                variant_key="iphone_13_pro_128",
+                confidence=1.0,
+            )
+        )
         make_comparaveis(s, search, [380.0, 400.0, 400.0, 420.0, 400.0])
         s.commit()
 
@@ -341,24 +362,35 @@ def test_feedback_humano_nao_altera_score_nem_decisao_do_worker(sf, cfg):
 
     with sf() as s:
         search = make_search(
-            s, profile_key="iphone", min_score=70,
-            last_incremental_at=utcnow(), full_sweep_done_at=utcnow(),
+            s,
+            profile_key="iphone",
+            min_score=70,
+            last_incremental_at=utcnow(),
+            full_sweep_done_at=utcnow(),
         )
         ids = []
         for veredito in (None, "ruim"):
             listing = make_listing(s, search, price=320.0)
             ids.append(listing.id)
-            s.add(Analysis(
-                listing_id=listing.id, trigger="new", status="done",
-                profile_key="iphone", is_product=True, score=None,
-                ref_kind="none", extracted=PAYLOAD_IPHONE,
-                variant_key="iphone_13_pro_128", confidence=1.0,
-                human_verdict=veredito,
-                human_note="nao compraria" if veredito else None,
-                evaluated_at=utcnow() if veredito else None,
-                evaluation_score=65 if veredito else None,
-                evaluation_min_score=70 if veredito else None,
-            ))
+            s.add(
+                Analysis(
+                    listing_id=listing.id,
+                    trigger="new",
+                    status="done",
+                    profile_key="iphone",
+                    is_product=True,
+                    score=None,
+                    ref_kind="none",
+                    extracted=PAYLOAD_IPHONE,
+                    variant_key="iphone_13_pro_128",
+                    confidence=1.0,
+                    human_verdict=veredito,
+                    human_note="nao compraria" if veredito else None,
+                    evaluated_at=utcnow() if veredito else None,
+                    evaluation_score=65 if veredito else None,
+                    evaluation_min_score=70 if veredito else None,
+                )
+            )
         make_comparaveis(s, search, [380.0, 400.0, 400.0, 420.0, 400.0])
         s.commit()
 
@@ -368,16 +400,14 @@ def test_feedback_humano_nao_altera_score_nem_decisao_do_worker(sf, cfg):
     with sf() as s:
         analyses = s.query(Analysis).filter(Analysis.listing_id.in_(ids)).all()
         assert {analysis.score for analysis in analyses} == {84}
-        assert s.query(Notification).filter(
-            Notification.listing_id.in_(ids)).count() == 2
+        assert s.query(Notification).filter(Notification.listing_id.in_(ids)).count() == 2
         avaliada = next(a for a in analyses if a.human_verdict == "ruim")
         assert avaliada.evaluation_score == 65
         assert avaliada.evaluation_min_score == 70
 
 
 def _duas_buscas(s):
-    azarada = make_search(s, name="azarada",
-                          api_params='{"keywords": "azarada"}')
+    azarada = make_search(s, name="azarada", api_params='{"keywords": "azarada"}')
     outra = make_search(s, name="outra", api_params='{"keywords": "outra"}')
     return azarada.id, outra.id
 
@@ -440,8 +470,7 @@ def test_alerta_imediato_nao_repete_enquanto_todas_seguem_bloqueadas(sf, cfg):
         assert s.query(Notification).filter_by(reason="ops").count() == 1
     # Simula reinicio do container durante o mesmo episodio. O fator do
     # autofreio fica salvo no banco e deve continuar sendo a deduplicacao.
-    worker, fake_time = _worker(
-        sf, cfg, client=client, block_alert_minutes=30)
+    worker, fake_time = _worker(sf, cfg, client=client, block_alert_minutes=30)
     fake_time[0] += 30 * 60
     worker.loop_once()
     with sf() as s:
@@ -454,6 +483,7 @@ def test_alerta_imediato_nao_repete_enquanto_todas_seguem_bloqueadas(sf, cfg):
 
 def test_bloqueio_corta_o_autofreio_uma_vez_por_ciclo(sf, cfg):
     from app import limites
+
     with sf() as s:
         _duas_buscas(s)
         s.commit()
@@ -469,6 +499,7 @@ def test_bloqueio_corta_o_autofreio_uma_vez_por_ciclo(sf, cfg):
 
 def test_teto_de_paginas_esgotado_pula_as_varreduras(sf, cfg):
     from app import limites
+
     with sf() as s:
         make_search(s)
         limites.registrar_consumo(s, paginas=100000)
@@ -511,6 +542,7 @@ def test_aviso_de_cota_sem_canal_loga_uma_vez_so(sf, cfg, caplog):
 
 def test_consumo_do_ciclo_e_contabilizado(sf, cfg):
     from app import limites
+
     with sf() as s:
         make_search(s, baseline_done=False)
         s.commit()
@@ -545,8 +577,7 @@ def test_feed_mudo_avisa_uma_vez_por_episodio(sf, cfg, monkeypatch):
         assert s.query(Notification).filter_by(reason="ops").count() == 1
 
 
-def test_busca_com_config_invalida_nao_desarma_o_detector_de_feed_mudo(
-        sf, cfg, monkeypatch):
+def test_busca_com_config_invalida_nao_desarma_o_detector_de_feed_mudo(sf, cfg, monkeypatch):
     """Uma busca com `api_params` quebrado (isolada pelo COL-004) nao pode, de
     quebra, silenciar o detector de feed mudo das buscas VALIDAS: ela nunca
     passa por `_registra_incremental`, entao ficaria presa em zero para
@@ -559,8 +590,7 @@ def test_busca_com_config_invalida_nao_desarma_o_detector_de_feed_mudo(
         set_setting(s, "error_chat_id", "-9")
         make_search(s, interval_minutes=0, full_sweep_done_at=agora)
         make_search(s, interval_minutes=0, full_sweep_done_at=agora)
-        make_search(s, interval_minutes=0, full_sweep_done_at=agora,
-                    api_params="{")
+        make_search(s, interval_minutes=0, full_sweep_done_at=agora, api_params="{")
         s.commit()
     client = FakeWallapopClient(pages=[[]])
     worker, _t = _worker(sf, cfg, client=client)
@@ -581,8 +611,7 @@ def test_uma_busca_com_itens_desarma_o_detector_de_feed_mudo(sf, cfg):
 
     class _SoUmaTrazItens(FakeWallapopClient):
         def search_page(self, params, next_page=None):
-            self.pages = [[item("visto")]] if params.get("keywords") == "cheia" \
-                else [[]]
+            self.pages = [[item("visto")]] if params.get("keywords") == "cheia" else [[]]
             return super().search_page(params, next_page)
 
     worker, _t = _worker(sf, cfg, client=_SoUmaTrazItens())
@@ -595,11 +624,13 @@ def test_uma_busca_com_itens_desarma_o_detector_de_feed_mudo(sf, cfg):
 def test_incremental_due_ganha_ruido_por_busca_e_ciclo(sf, cfg):
     """O jitter tira as buscas do alinhamento sem mudar o intervalo medio."""
     from app import limites
+
     agora = datetime(2026, 8, 7, 12, 30)
     vencidas = 0
     for search_id in range(1, 60):
-        busca = _search(id=search_id, interval_minutes=10,
-                        last_incremental_at=agora - timedelta(minutes=10))
+        busca = _search(
+            id=search_id, interval_minutes=10, last_incremental_at=agora - timedelta(minutes=10)
+        )
         ruido = limites.ruido_do_intervalo(search_id, agora)
         # a due-ness segue exatamente o ruido daquela busca naquele ciclo
         assert incremental_due(busca, agora) is (ruido <= 0)
@@ -609,6 +640,7 @@ def test_incremental_due_ganha_ruido_por_busca_e_ciclo(sf, cfg):
 
 def test_backlog_alerta_uma_vez_por_dia(sf, cfg):
     from app.ai.providers import AllProvidersExhausted
+
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
         search = make_search(s)
@@ -629,9 +661,9 @@ def test_backlog_de_ia_avisa_como_rotina(sf, cfg, monkeypatch):
     """Cota esgotada e o dia a dia do free tier, e a propria mensagem diz
     "nada se perde, processo quando renovar": e relatorio, nao alarme."""
     import app.worker as worker_mod
+
     avisos = []
-    monkeypatch.setattr(worker_mod, "notify_ops",
-                        lambda s, t, rotina=False: avisos.append(rotina))
+    monkeypatch.setattr(worker_mod, "notify_ops", lambda s, t, rotina=False: avisos.append(rotina))
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
         search = make_search(s)
@@ -654,20 +686,27 @@ def test_backup_diario_uma_vez(sf, cfg):
     worker.loop_once()
     worker.loop_once()
     from pathlib import Path
+
     assert len(list(Path(cfg.backup_dir).glob("wallapop-*.db"))) == 1
 
 
 def test_pool_de_ia_reconstruido_so_quando_a_assinatura_muda(sf, cfg):
     from app.settings_store import set_settings
+
     construidos = []
 
     def _fabrica(cfg_efetiva, _sf):
         construidos.append(cfg_efetiva)
         return FakePool([])
 
-    worker = Worker(sf, cfg, client=FakeWallapopClient(pages=[[]]),
-                    pool=FakePool([]), pool_factory=_fabrica,
-                    clock=lambda: 1000.0)
+    worker = Worker(
+        sf,
+        cfg,
+        client=FakeWallapopClient(pages=[[]]),
+        pool=FakePool([]),
+        pool_factory=_fabrica,
+        clock=lambda: 1000.0,
+    )
     inicial = worker.pool
     worker.loop_once()
     assert worker.pool is inicial and construidos == []  # banco vazio: nada muda
@@ -685,6 +724,7 @@ def test_pool_de_ia_reconstruido_so_quando_a_assinatura_muda(sf, cfg):
 
 def test_config_efetiva_do_banco_vale_no_ciclo(sf, cfg):
     from app.settings_store import set_settings
+
     with sf() as s:
         set_settings(s, {"poda_payload_dias": "3"})
     worker, _t = _worker(sf, cfg, poda_payload_dias=7)
@@ -696,6 +736,7 @@ def test_watchdog_stale():
     from datetime import timedelta
 
     from app.worker import watchdog_stale
+
     now = utcnow()
     assert watchdog_stale(None, now) is False
     assert watchdog_stale(now - timedelta(seconds=599), now) is False
@@ -706,6 +747,7 @@ def test_watchdog_encerra_processo_quando_travado(sf, cfg):
     from datetime import timedelta
 
     from app.worker import Watchdog
+
     worker, _t = _worker(sf, cfg)
     exits = []
     dog = Watchdog(worker, exit_fn=lambda: exits.append(1))
@@ -727,8 +769,7 @@ def test_watchdog_nao_mata_ao_voltar_de_sleep(sf, cfg, monkeypatch):
     worker, _t = _worker(sf, cfg)
     worker.last_loop_at = relogio[0]
     exits = []
-    dog = worker_mod.Watchdog(
-        worker, exit_fn=lambda: exits.append(1), check_every_s=60.0)
+    dog = worker_mod.Watchdog(worker, exit_fn=lambda: exits.append(1), check_every_s=60.0)
 
     dog.check()
     relogio[0] += timedelta(seconds=601)  # processo inteiro ficou suspenso
@@ -740,8 +781,7 @@ def test_watchdog_nao_mata_ao_voltar_de_sleep(sf, cfg, monkeypatch):
     assert exits == [1]
 
 
-def test_watchdog_gap_exatamente_no_limite_nao_recebe_perdao(
-        sf, cfg, monkeypatch):
+def test_watchdog_gap_exatamente_no_limite_nao_recebe_perdao(sf, cfg, monkeypatch):
     import app.worker as worker_mod
 
     relogio = [utcnow()]
@@ -749,8 +789,7 @@ def test_watchdog_gap_exatamente_no_limite_nao_recebe_perdao(
     worker, _t = _worker(sf, cfg)
     worker.last_loop_at = relogio[0]
     exits = []
-    dog = worker_mod.Watchdog(
-        worker, exit_fn=lambda: exits.append(1), check_every_s=60.0)
+    dog = worker_mod.Watchdog(worker, exit_fn=lambda: exits.append(1), check_every_s=60.0)
 
     dog.check()
     relogio[0] += timedelta(seconds=180)
@@ -760,8 +799,7 @@ def test_watchdog_gap_exatamente_no_limite_nao_recebe_perdao(
     assert exits == [1]
 
 
-def test_watchdog_ainda_mata_travamento_real_com_checks_regulares(
-        sf, cfg, monkeypatch):
+def test_watchdog_ainda_mata_travamento_real_com_checks_regulares(sf, cfg, monkeypatch):
     import app.worker as worker_mod
 
     relogio = [utcnow()]
@@ -769,8 +807,7 @@ def test_watchdog_ainda_mata_travamento_real_com_checks_regulares(
     worker, _t = _worker(sf, cfg)
     worker.last_loop_at = relogio[0]
     exits = []
-    dog = worker_mod.Watchdog(
-        worker, exit_fn=lambda: exits.append(1), check_every_s=60.0)
+    dog = worker_mod.Watchdog(worker, exit_fn=lambda: exits.append(1), check_every_s=60.0)
 
     dog.check()
     for _ in range(10):
@@ -784,6 +821,7 @@ def test_watchdog_cobre_travamento_antes_do_primeiro_loop(sf, cfg):
     from datetime import timedelta
 
     from app.worker import Watchdog
+
     worker, _t = _worker(sf, cfg)
     exits = []
     dog = Watchdog(worker, exit_fn=lambda: exits.append(1))
@@ -830,8 +868,7 @@ def test_heartbeat_durante_varreduras(sf, cfg):
     assert len(calls) >= 3
 
 
-def test_watchdog_nao_mata_busca_que_progride_entre_detalhes(
-        sf, cfg, monkeypatch):
+def test_watchdog_nao_mata_busca_que_progride_entre_detalhes(sf, cfg, monkeypatch):
     """Dois detalhes lentos somam mais de 600 s, mas cada um progride antes
     do limiar e precisa renovar o heartbeat para o watchdog nao matar o ciclo.
     """
@@ -869,8 +906,7 @@ def test_watchdog_nao_mata_busca_que_progride_entre_detalhes(
     assert exits == []
 
 
-def test_watchdog_nao_mata_fila_ia_que_progride_entre_anuncios(
-        sf, cfg, monkeypatch):
+def test_watchdog_nao_mata_fila_ia_que_progride_entre_anuncios(sf, cfg, monkeypatch):
     """Dois anuncios lentos somam mais de 600 s, mas cada um progride antes
     do limiar e precisa renovar o heartbeat dentro de `process_pending`.
     """
@@ -885,16 +921,31 @@ def test_watchdog_nao_mata_fila_ia_que_progride_entre_anuncios(
         ids = []
         for _ in range(2):
             listing = make_listing(s, search, detail_fetched=True)
-            s.add(Analysis(listing_id=listing.id, trigger="new",
-                           price_at=listing.price, profile_key="iphone"))
+            s.add(
+                Analysis(
+                    listing_id=listing.id,
+                    trigger="new",
+                    price_at=listing.price,
+                    profile_key="iphone",
+                )
+            )
             ids.append(listing.id)
         s.commit()
 
-    pool = FakePool([[
-        {"id": listing_id, "is_target": True, "confidence": 0.9,
-         "model": "iphone 13 pro", "storage": 128}
-        for listing_id in ids
-    ]])
+    pool = FakePool(
+        [
+            [
+                {
+                    "id": listing_id,
+                    "is_target": True,
+                    "confidence": 0.9,
+                    "model": "iphone 13 pro",
+                    "storage": 128,
+                }
+                for listing_id in ids
+            ]
+        ]
+    )
     worker, _t = _worker(sf, cfg, pool=pool)
     exits = []
     dog = worker_mod.Watchdog(worker, exit_fn=lambda: exits.append(1))
@@ -919,9 +970,9 @@ def test_watchdog_nao_mata_fila_ia_que_progride_entre_anuncios(
 def test_busca_que_nem_varreu_nao_ganha_o_nivel_zero_de_graca(sf, cfg):
     """Perdao so por varredura limpa, nunca por ciclo em que ela nao venceu."""
     with sf() as s:
-        busca = make_search(s, interval_minutes=600,
-                            last_incremental_at=utcnow(),
-                            full_sweep_done_at=utcnow())
+        busca = make_search(
+            s, interval_minutes=600, last_incremental_at=utcnow(), full_sweep_done_at=utcnow()
+        )
         busca.block_level = 2
         busca.blocked_until = utcnow() - timedelta(seconds=1)
         s.commit()
@@ -979,12 +1030,14 @@ def test_uso_de_vendedores_avisa_em_oitenta_e_cem_sem_repetir(sf, cfg):
         assert "Vendedores" in textos[1] and "100%" in textos[1]
 
 
-@pytest.mark.parametrize("tipo,quantidade", [
-    ("detalhes", 2000),
-    ("vendedores", 1200),
-])
-def test_uso_que_salta_direto_a_cem_avisa_oitenta_e_cem(
-        sf, cfg, tipo, quantidade):
+@pytest.mark.parametrize(
+    "tipo,quantidade",
+    [
+        ("detalhes", 2000),
+        ("vendedores", 1200),
+    ],
+)
+def test_uso_que_salta_direto_a_cem_avisa_oitenta_e_cem(sf, cfg, tipo, quantidade):
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
         limites_mod.registrar_consumo(s, **{tipo: quantidade})
@@ -1010,8 +1063,8 @@ def test_balde_de_vendedor_nao_estoura_com_stats_da_conta_nova(sf, cfg):
     client = FakeWallapopClient(
         pages=[[item("novo", user_id="v1")]],
         details={"novo": detail("novo")},
-        sellers={"v1": {"id": "v1", "registrado_em_ms": registrado,
-                         "tipo": "normal", "raw": {}}})
+        sellers={"v1": {"id": "v1", "registrado_em_ms": registrado, "tipo": "normal", "raw": {}}},
+    )
 
     _worker(sf, cfg, client=client)[0].loop_once()
 
@@ -1034,8 +1087,10 @@ def test_worker_libera_vendedor_antes_da_primeira_pagina(sf, cfg):
                 observed.append(s.get(Notification, nid).status)
             return super().search_page(params, next_page)
 
-    client = OrderedClient(pages=[[]], sellers={"seller-1": {
-        "registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}})
+    client = OrderedClient(
+        pages=[[]],
+        sellers={"seller-1": {"registrado_em_ms": 1_500_000_000_000, "tipo": "normal", "raw": {}}},
+    )
     _worker(sf, cfg, client=client)[0].loop_once()
     assert observed and all(status == "pending" for status in observed)
     assert client.seller_calls == ["seller-1"]
@@ -1070,8 +1125,9 @@ def test_worker_backfill_um_por_120_segundos_com_debito(sf, cfg):
     with sf() as s:
         search = make_search(s, active=False)
         for index in range(3):
-            make_listing(s, search, seller_id=f"h{index}",
-                         first_seen_at=now + timedelta(seconds=index))
+            make_listing(
+                s, search, seller_id=f"h{index}", first_seen_at=now + timedelta(seconds=index)
+            )
         s.commit()
     client = FakeWallapopClient()
     worker, clock = _worker(sf, cfg, client=client)
@@ -1128,9 +1184,11 @@ def test_worker_nao_morre_se_leitura_da_agenda_falha(sf, cfg, monkeypatch):
 
 def _zera_o_gasto(sf):
     with sf() as s:
-        for chave in (limites_mod.CHAVE_GASTO_PAGINAS_DIA,
-                      limites_mod.CHAVE_GASTO_PAGINAS_HORA,
-                      limites_mod.CHAVE_GASTO_DETALHES_DIA):
+        for chave in (
+            limites_mod.CHAVE_GASTO_PAGINAS_DIA,
+            limites_mod.CHAVE_GASTO_PAGINAS_HORA,
+            limites_mod.CHAVE_GASTO_DETALHES_DIA,
+        ):
             set_setting(s, chave, "")
         s.commit()
 
@@ -1157,7 +1215,7 @@ def test_teto_esgotado_avisa_uma_vez_e_rearma_quando_a_janela_abre(sf, cfg):
         assert len(ops) == 1  # uma vez por episodio, nao um por ciclo de 5 s
         assert "teto" in ops[0].text.lower()
     _zera_o_gasto(sf)
-    worker.loop_once()          # janela abriu: volta a varrer e rearma o aviso
+    worker.loop_once()  # janela abriu: volta a varrer e rearma o aviso
     assert client.search_calls != []
     with sf() as s:
         limites_mod.registrar_consumo(s, paginas=100000)
@@ -1200,7 +1258,8 @@ def test_completa_cede_a_vez_quando_o_teto_esta_no_fim(sf, cfg, monkeypatch):
         _duas_buscas(s)
         sobra = limites_mod.reserva_para_incrementais([5, 5], agora) + 2
         limites_mod.registrar_consumo(
-            s, paginas=limites_mod.teto(s, limites_mod.CHAVE_PAGINAS_HORA) - sobra)
+            s, paginas=limites_mod.teto(s, limites_mod.CHAVE_PAGINAS_HORA) - sobra
+        )
         s.commit()
     client = FakeWallapopClient(pages=[[item("a1")]])
     worker, _t = _worker(sf, cfg, client=client)
@@ -1234,15 +1293,12 @@ def test_completa_nao_come_a_reserva_da_hora(sf, cfg, monkeypatch):
 def test_baselines_dividem_as_paginas_disponiveis(sf, cfg):
     """Uma baseline funda nao pode gastar as paginas da busca seguinte."""
     with sf() as s:
-        make_search(s, name="larga", baseline_done=False,
-                    api_params='{"keywords": "larga"}')
-        make_search(s, name="estreita", baseline_done=False,
-                    api_params='{"keywords": "estreita"}')
+        make_search(s, name="larga", baseline_done=False, api_params='{"keywords": "larga"}')
+        make_search(s, name="estreita", baseline_done=False, api_params='{"keywords": "estreita"}')
         teto = limites_mod.teto(s, limites_mod.CHAVE_PAGINAS_HORA)
         limites_mod.registrar_consumo(s, paginas=teto - 2)
         s.commit()
-    client = FakeWallapopClient(
-        pages=[[item("a")], [item("b")], [item("c")]])
+    client = FakeWallapopClient(pages=[[item("a")], [item("b")], [item("c")]])
     worker, _t = _worker(sf, cfg, client=client, max_pages=100)
 
     worker._run_sweeps()
@@ -1255,13 +1311,11 @@ def test_primeira_busca_gira_entre_ciclos_com_uma_pagina_livre(sf, cfg):
     """Saldo minimo nao pode favorecer para sempre o menor id."""
     with sf() as s:
         for nome in ("a", "b", "c"):
-            make_search(s, name=nome, baseline_done=False,
-                        api_params=f'{{"keywords": "{nome}"}}')
+            make_search(s, name=nome, baseline_done=False, api_params=f'{{"keywords": "{nome}"}}')
         teto = limites_mod.teto(s, limites_mod.CHAVE_PAGINAS_HORA)
         limites_mod.registrar_consumo(s, paginas=teto - 1)
         s.commit()
-    client = FakeWallapopClient(
-        pages=[[item("p0")], [item("p1")], [item("p2")]])
+    client = FakeWallapopClient(pages=[[item("p0")], [item("p1")], [item("p2")]])
     worker, _t = _worker(sf, cfg, client=client, max_pages=100)
 
     worker._run_sweeps()
@@ -1280,10 +1334,12 @@ def test_buscas_identicas_compartilham_a_pagina_no_mesmo_ciclo(sf, cfg):
     """Dois consumidores da mesma coleta nao duplicam a chamada externa."""
     mesmos_params = '{"keywords": "macbook m1"}'
     with sf() as s:
-        primeiro = make_search(s, name="sensor", baseline_done=False,
-                               notify_enabled=False, api_params=mesmos_params)
-        segundo = make_search(s, name="alerta", baseline_done=False,
-                              notify_enabled=True, api_params=mesmos_params)
+        primeiro = make_search(
+            s, name="sensor", baseline_done=False, notify_enabled=False, api_params=mesmos_params
+        )
+        segundo = make_search(
+            s, name="alerta", baseline_done=False, notify_enabled=True, api_params=mesmos_params
+        )
         ids = (primeiro.id, segundo.id)
         s.commit()
     client = FakeWallapopClient(pages=[[item("mac")]])
@@ -1300,6 +1356,7 @@ def test_gasto_e_debitado_pagina_a_pagina(sf, cfg):
     """Debito no fim do ciclo some no os._exit(1) do watchdog, e um kill loop
     faria o bot regastar o teto inteiro a cada restart, que e o oposto do que
     o anti-ban quer."""
+
     class _EspiaSobra(FakeWallapopClient):
         def __init__(self, sf_, **kw):
             super().__init__(**kw)
@@ -1323,8 +1380,7 @@ def test_gasto_e_debitado_pagina_a_pagina(sf, cfg):
     assert client.sobras == [teto - 1, teto - 2, teto - 3]
 
 
-def test_watchdog_nao_mata_repontuacao_que_progride_entre_analises(
-        sf, cfg, monkeypatch):
+def test_watchdog_nao_mata_repontuacao_que_progride_entre_analises(sf, cfg, monkeypatch):
     """Regressao do ciclo de reinicios de 11/2026: a repontuacao rodava sem
     heartbeat, e duas analises lentas somadas passavam dos 600 s."""
     import json
@@ -1339,12 +1395,24 @@ def test_watchdog_nao_mata_repontuacao_que_progride_entre_analises(
         search = make_search(s, profile_key="iphone")
         for _ in range(2):
             listing = make_listing(s, search)
-            s.add(Analysis(
-                listing_id=listing.id, trigger="new", status="done",
-                profile_key="iphone", is_product=True, ref_kind="none",
-                extracted=json.dumps({"is_target": True, "confidence": 1.0,
-                                      "model": "iphone 13 pro",
-                                      "storage_gb": 128})))
+            s.add(
+                Analysis(
+                    listing_id=listing.id,
+                    trigger="new",
+                    status="done",
+                    profile_key="iphone",
+                    is_product=True,
+                    ref_kind="none",
+                    extracted=json.dumps(
+                        {
+                            "is_target": True,
+                            "confidence": 1.0,
+                            "model": "iphone 13 pro",
+                            "storage_gb": 128,
+                        }
+                    ),
+                )
+            )
         s.commit()
 
     worker, _t = _worker(sf, cfg)
@@ -1415,14 +1483,16 @@ def test_ciclo_rapido_nao_gera_log_de_etapa(sf, cfg, caplog, monkeypatch):
 
 def _gate_no_relogio(fake_time):
     """Fila de 3 s fixos que dorme no MESMO relogio falso do worker."""
+
     def _dorme(segundos):
         fake_time[0] += segundos
-    return limites_mod.RequestGate(3.0, 3.0, clock=lambda: fake_time[0],
-                                   sleep=_dorme, ruido=lambda a, _b: a)
+
+    return limites_mod.RequestGate(
+        3.0, 3.0, clock=lambda: fake_time[0], sleep=_dorme, ruido=lambda a, _b: a
+    )
 
 
-def test_pausas_da_fila_nao_contam_como_etapa_lenta(sf, cfg, caplog,
-                                                     monkeypatch):
+def test_pausas_da_fila_nao_contam_como_etapa_lenta(sf, cfg, caplog, monkeypatch):
     """Regressao 24/11/2026: as varreduras levavam 30-50 s quase so de pausa
     anti-ban (2-4 s entre requisicoes) e enchiam o log de "etapa lenta". Aqui:
     15 requisicoes, 42 s de pausa e 7,5 s de trabalho de verdade."""
@@ -1432,6 +1502,7 @@ def test_pausas_da_fila_nao_contam_como_etapa_lenta(sf, cfg, caplog,
         for _ in range(15):
             worker._gate.wait()
             fake_time[0] += 0.5
+
     monkeypatch.setattr(worker, "_run_sweeps", _varredura_com_pausas)
 
     with caplog.at_level(logging.INFO, logger="app.worker"):
@@ -1440,8 +1511,7 @@ def test_pausas_da_fila_nao_contam_como_etapa_lenta(sf, cfg, caplog,
     assert not [r for r in caplog.records if "etapa lenta" in r.getMessage()]
 
 
-def test_trabalho_lento_entre_pausas_ainda_aparece_no_log(sf, cfg, caplog,
-                                                          monkeypatch):
+def test_trabalho_lento_entre_pausas_ainda_aparece_no_log(sf, cfg, caplog, monkeypatch):
     """Descontar a fila nao pode esconder a etapa lenta de verdade: 35 s de
     trabalho travado somados a 7,5 s de pausa, e o log diz quanto foi pausa."""
     worker, fake_time = _worker(sf, cfg, gate_de=_gate_no_relogio)
@@ -1451,6 +1521,7 @@ def test_trabalho_lento_entre_pausas_ainda_aparece_no_log(sf, cfg, caplog,
             worker._gate.wait()
             fake_time[0] += 0.5
         fake_time[0] += 35.0
+
     monkeypatch.setattr(worker, "_run_sweeps", _varredura_lenta)
 
     with caplog.at_level(logging.INFO, logger="app.worker"):
@@ -1469,6 +1540,7 @@ def test_completa_nao_encosta_na_reserva_de_detalhes(sf, cfg):
     UTC e o anuncio novo da noite ficou sem detalhe. As paginas ja tinham
     reserva; os detalhes passam a ter tambem."""
     from types import SimpleNamespace
+
     worker, _t = _worker(sf, cfg)
     contado = SimpleNamespace(paginas=0, detalhes=0)
     poucos = limites_mod.DETALHES_RESERVADOS_PARA_INCREMENTAIS - 1
@@ -1477,5 +1549,4 @@ def test_completa_nao_encosta_na_reserva_de_detalhes(sf, cfg):
     incremental = worker._cfg_da_vez(1000, poucos, contado)
 
     assert completa.detail_budget_per_cycle == 0
-    assert incremental.detail_budget_per_cycle == min(
-        cfg.detail_budget_per_cycle, poucos)
+    assert incremental.detail_budget_per_cycle == min(cfg.detail_budget_per_cycle, poucos)

@@ -5,6 +5,7 @@ politica: quem esta pronto para ser analisado, em que ordem, em lotes de que
 tamanho, e o que acontece com o resultado (nota, portao e notificacao por busca
 vinculada).
 """
+
 from __future__ import annotations
 
 import logging
@@ -87,8 +88,7 @@ def perfis_com_fila(session, base) -> list[str | None]:
     return list(session.execute(coluna.distinct()).scalars().all())
 
 
-def fila_por_perfil(session, base, ordenacao, limite: int,
-                    lote: int = 1) -> list[Analysis]:
+def fila_por_perfil(session, base, ordenacao, limite: int, lote: int = 1) -> list[Analysis]:
     """Ate `limite` analises de `base`, repartidas entre os perfis que tem fila.
 
     A fila era por data e nada mais, o que era justo por acidente enquanto havia
@@ -108,8 +108,7 @@ def fila_por_perfil(session, base, ordenacao, limite: int,
 
     perfis = perfis_com_fila(session, base)
     if len(perfis) <= 1:
-        return list(session.execute(
-            base.order_by(*ordenacao).limit(limite)).scalars().all())
+        return list(session.execute(base.order_by(*ordenacao).limit(limite)).scalars().all())
 
     _volta += 1
     ordem = sorted(perfis, key=lambda k: (k is None, k or ""))
@@ -123,8 +122,8 @@ def fila_por_perfil(session, base, ordenacao, limite: int,
     vistas: set[int] = set()
     for chave in ordem:
         for analysis in session.execute(
-                _do_perfil(base, chave).order_by(*ordenacao)
-                .limit(cota)).scalars():
+            _do_perfil(base, chave).order_by(*ordenacao).limit(cota)
+        ).scalars():
             escolhidas.append(analysis)
             vistas.add(analysis.id)
 
@@ -133,9 +132,11 @@ def fila_por_perfil(session, base, ordenacao, limite: int,
     # anuncio esperando, que e o oposto do que ele existe para fazer.
     sobra = limite - len(escolhidas)
     if sobra > 0:
-        escolhidas.extend(session.execute(
-            base.where(Analysis.id.not_in(vistas))
-            .order_by(*ordenacao).limit(sobra)).scalars())
+        escolhidas.extend(
+            session.execute(
+                base.where(Analysis.id.not_in(vistas)).order_by(*ordenacao).limit(sobra)
+            ).scalars()
+        )
 
     # `cota` arredonda para CIMA quando o limite e menor que o numero de perfis
     # (o `max(1, ...)`), entao a soma pode passar do teto. O corte aqui e o que
@@ -143,8 +144,7 @@ def fila_por_perfil(session, base, ordenacao, limite: int,
     return escolhidas[:limite]
 
 
-def _fila_em_lotes_cheios(session, base, ordenacao, limite: int,
-                          lote: int) -> list[Analysis]:
+def _fila_em_lotes_cheios(session, base, ordenacao, limite: int, lote: int) -> list[Analysis]:
     """A mesma justica entre perfis, so que contada em CHAMADAS, nao anuncios.
 
     Dividir `limite` anuncios entre os perfis dava lote de 3 quando havia tres
@@ -157,8 +157,7 @@ def _fila_em_lotes_cheios(session, base, ordenacao, limite: int,
     """
     global _volta
     chamadas = max(1, -(-limite // lote))
-    ordem = sorted(perfis_com_fila(session, base),
-                   key=lambda k: (k is None, k or ""))
+    ordem = sorted(perfis_com_fila(session, base), key=lambda k: (k is None, k or ""))
     if not ordem:
         return []
     _volta += 1
@@ -175,8 +174,7 @@ def _fila_em_lotes_cheios(session, base, ordenacao, limite: int,
             consulta = _do_perfil(base, chave)
             if vistas:
                 consulta = consulta.where(Analysis.id.not_in(vistas))
-            pegou = list(session.execute(
-                consulta.order_by(*ordenacao).limit(lote)).scalars())
+            pegou = list(session.execute(consulta.order_by(*ordenacao).limit(lote)).scalars())
             if not pegou:
                 continue
             escolhidas.extend(pegou)
@@ -198,11 +196,13 @@ def envio_dispensado_em_sql():
     sai da fila e nunca alerta — que e exatamente o defeito que a migracao 018
     existiu para matar, so que um passo adiante no funil.
     """
-    return (select(1).select_from(ListingSearch)
-            .join(Search, Search.id == ListingSearch.search_id)
-            .where(ListingSearch.listing_id == Listing.id,
-                   ~Search.exige_envio)
-            .exists())
+    return (
+        select(1)
+        .select_from(ListingSearch)
+        .join(Search, Search.id == ListingSearch.search_id)
+        .where(ListingSearch.listing_id == Listing.id, ~Search.exige_envio)
+        .exists()
+    )
 
 
 def _fila_pendente():
@@ -218,26 +218,38 @@ def _fila_pendente():
     por uma trava e barrados pela outra, sem erro e sem log.
     """
     limite_de_espera = utcnow() - timedelta(minutes=ESPERA_POR_DETALHE_MIN)
-    return (select(Analysis)
-            .join(Listing, Listing.id == Analysis.listing_id)
-            .where(Analysis.status == "pending",
-                   or_(Listing.shipping.is_(True), envio_dispensado_em_sql()),
-                   Listing.discarded.is_(False), Listing.status != "gone",
-                   or_(Listing.detail_fetched.is_(True),
-                       Analysis.created_at <= limite_de_espera)))
+    return (
+        select(Analysis)
+        .join(Listing, Listing.id == Analysis.listing_id)
+        .where(
+            Analysis.status == "pending",
+            or_(Listing.shipping.is_(True), envio_dispensado_em_sql()),
+            Listing.discarded.is_(False),
+            Listing.status != "gone",
+            or_(Listing.detail_fetched.is_(True), Analysis.created_at <= limite_de_espera),
+        )
+    )
 
 
 def buscas_vinculadas(session, listing_id: str) -> list[Search]:
     """Buscas vivas que cobrem o anuncio, na ordem em que foram criadas."""
-    return list(session.execute(
-        select(Search).join(ListingSearch, ListingSearch.search_id == Search.id)
-        .where(ListingSearch.listing_id == listing_id,
-               Search.active.is_(True), Search.archived.is_(False))
-        .order_by(Search.created_at, Search.id)).scalars().all())
+    return list(
+        session.execute(
+            select(Search)
+            .join(ListingSearch, ListingSearch.search_id == Search.id)
+            .where(
+                ListingSearch.listing_id == listing_id,
+                Search.active.is_(True),
+                Search.archived.is_(False),
+            )
+            .order_by(Search.created_at, Search.id)
+        )
+        .scalars()
+        .all()
+    )
 
 
-def _analise_pode_notificar_busca(session, analysis: Analysis,
-                                  search: Search) -> bool:
+def _analise_pode_notificar_busca(session, analysis: Analysis, search: Search) -> bool:
     """Baseline sensor nunca converte outro acervo de baseline em alerta."""
     if analysis.trigger != "sensor_baseline":
         return True
@@ -274,8 +286,7 @@ def _vendedor_liberado(session, listing: Listing, search: Search) -> bool:
     return avalia_vendedor(vendedor, quando)[0] != SUSPEITO
 
 
-def motivo_do_silencio(session, listing: Listing, search: Search,
-                       analysis: Analysis) -> str | None:
+def motivo_do_silencio(session, listing: Listing, search: Search, analysis: Analysis) -> str | None:
     """Por que o par (anuncio, busca) NAO alerta; `None` = pode alertar.
 
     Fonte unica do motivo: `should_notify` e so `motivo_do_silencio is None`.
@@ -332,30 +343,40 @@ def motivo_do_silencio(session, listing: Listing, search: Search,
 
     if not resolve_route(session, search)[0]:
         return MOTIVO_SEM_DESTINO
-    pending = session.execute(select(Notification.id).where(
-        Notification.listing_id == listing.id,
-        Notification.search_id == search.id,
-        Notification.status == "pending")).first()
+    pending = session.execute(
+        select(Notification.id).where(
+            Notification.listing_id == listing.id,
+            Notification.search_id == search.id,
+            Notification.status == "pending",
+        )
+    ).first()
     if pending is not None:
         return MOTIVO_JA_NA_FILA
-    sent_prices = session.execute(select(Notification.price_at).where(
-        Notification.listing_id == listing.id,
-        Notification.search_id == search.id,
-        Notification.status == "sent")).scalars().all()
+    sent_prices = (
+        session.execute(
+            select(Notification.price_at).where(
+                Notification.listing_id == listing.id,
+                Notification.search_id == search.id,
+                Notification.status == "sent",
+            )
+        )
+        .scalars()
+        .all()
+    )
     for price in sent_prices:
         if price is not None and abs(price - listing.price) < 0.01:
             return MOTIVO_MESMO_PRECO
     return None
 
 
-def should_notify(session, listing: Listing, search: Search,
-                  analysis: Analysis) -> bool:
+def should_notify(session, listing: Listing, search: Search, analysis: Analysis) -> bool:
     """True quando `motivo_do_silencio` nao acha motivo para calar."""
     return motivo_do_silencio(session, listing, search, analysis) is None
 
 
-def _price_drop_action(status: str | None, drop_pct: float, realert_pct: float,
-                       discarded_manual: bool) -> str:
+def _price_drop_action(
+    status: str | None, drop_pct: float, realert_pct: float, discarded_manual: bool
+) -> str:
     """O que fazer com a linha de Notification do par (anuncio, busca) quando
     o preco cai. Porte de reaberturas.py:_price_drop_action da OLX (T1.16).
 
@@ -386,8 +407,7 @@ def _price_drop_action(status: str | None, drop_pct: float, realert_pct: float,
     return "skip"
 
 
-def _queda_do_par(notif: Notification | None, listing: Listing,
-                  drop_global: float) -> float:
+def _queda_do_par(notif: Notification | None, listing: Listing, drop_global: float) -> float:
     """Quanto o preco caiu DESDE O ULTIMO ENVIO daquele par (anuncio, busca).
 
     A regua tinha de ser essa e nao era: medida contra o preco imediatamente
@@ -415,17 +435,27 @@ class PriceDropWork:
 
 
 def _ultima_concluida(session, listing_id):
-    return session.execute(
-        select(Analysis).where(Analysis.listing_id == listing_id,
-                               Analysis.status == "done")
-        .order_by(Analysis.id.desc()).limit(1)).scalars().first()
+    return (
+        session.execute(
+            select(Analysis)
+            .where(Analysis.listing_id == listing_id, Analysis.status == "done")
+            .order_by(Analysis.id.desc())
+            .limit(1)
+        )
+        .scalars()
+        .first()
+    )
 
 
-def prepare_price_drop(session, cfg: Config, listing: Listing,
-                       previous_price: float | None) -> PriceDropWork | None:
+def prepare_price_drop(
+    session, cfg: Config, listing: Listing, previous_price: float | None
+) -> PriceDropWork | None:
     """Registra trabalho sem rede; sem retrato, a coleta pode pedir extracao."""
-    if (not previous_price or listing.price >= previous_price
-            or _ultima_concluida(session, listing.id) is None):
+    if (
+        not previous_price
+        or listing.price >= previous_price
+        or _ultima_concluida(session, listing.id) is None
+    ):
         return None
     return PriceDropWork(listing.id, previous_price)
 
@@ -436,12 +466,21 @@ def _candidaturas_da_queda(session, listing, analysis, previous_price):
     for search in buscas_vinculadas(session, listing.id):
         if not search.notify_enabled:  # sensor nunca realerta (T1.15)
             continue
-        notif = session.execute(select(Notification).where(
-            Notification.listing_id == listing.id,
-            Notification.search_id == search.id)).scalars().first()
-        action = _price_drop_action(notif.status if notif else None,
-                                    _queda_do_par(notif, listing, drop_pct),
-                                    search.price_drop_pct, listing.discarded)
+        notif = (
+            session.execute(
+                select(Notification).where(
+                    Notification.listing_id == listing.id, Notification.search_id == search.id
+                )
+            )
+            .scalars()
+            .first()
+        )
+        action = _price_drop_action(
+            notif.status if notif else None,
+            _queda_do_par(notif, listing, drop_pct),
+            search.price_drop_pct,
+            listing.discarded,
+        )
         if action == "skip":
             continue
         motivo = motivo_do_silencio(session, listing, search, analysis)
@@ -456,19 +495,18 @@ def _repontuar_queda(sf, cfg, work, pontuar):
     with sf() as s:
         listing = s.get(Listing, work.listing_id)
         analysis = _ultima_concluida(s, work.listing_id)
-        if (listing is None or analysis is None
-                or listing.price >= work.previous_price):
+        if listing is None or analysis is None or listing.price >= work.previous_price:
             return None
         pontuar(s, cfg, listing, analysis)
-        candidatos = _candidaturas_da_queda(
-            s, listing, analysis, work.previous_price)
+        candidatos = _candidaturas_da_queda(s, listing, analysis, work.previous_price)
         analysis_id = analysis.id
         s.commit()
         return analysis_id if candidatos else None
 
 
-def finish_price_drops(sf, cfg: Config, works: list[PriceDropWork],
-                       *, enqueue=None, pontuar=None) -> int:
+def finish_price_drops(
+    sf, cfg: Config, works: list[PriceDropWork], *, enqueue=None, pontuar=None
+) -> int:
     """Repontua, fecha a sessao e reavalia cada par antes de avisar."""
     if enqueue is None:
         from app.telegram import enqueue_alert as enqueue
@@ -487,21 +525,32 @@ def finish_price_drops(sf, cfg: Config, works: list[PriceDropWork],
         with sf() as s:
             listing = s.get(Listing, work.listing_id)
             analysis = _ultima_concluida(s, work.listing_id)
-            if (listing is None or analysis is None or analysis.id != analysis_id
-                    or listing.price >= work.previous_price):
+            if (
+                listing is None
+                or analysis is None
+                or analysis.id != analysis_id
+                or listing.price >= work.previous_price
+            ):
                 continue
             for search_id, action in _candidaturas_da_queda(
-                    s, listing, analysis, work.previous_price):
-                enqueue(s, listing, analysis,
-                        reason=("new" if action == "enqueue" else "price_drop"),
-                        search=s.get(Search, search_id), realert=action == "realert")
+                s, listing, analysis, work.previous_price
+            ):
+                enqueue(
+                    s,
+                    listing,
+                    analysis,
+                    reason=("new" if action == "enqueue" else "price_drop"),
+                    search=s.get(Search, search_id),
+                    realert=action == "realert",
+                )
                 count += 1
             s.commit()
     return count
 
 
-def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
-                      enqueue=None, pontuar=None) -> int | None:
+def handle_price_drop(
+    session, cfg: Config, listing: Listing, prev_price: float, enqueue=None, pontuar=None
+) -> int | None:
     """Adaptador legado: persiste e fecha a coleta antes de repontuar.
 
     Chamadores que acumulam anuncios devem usar prepare/finish_price_drops.
@@ -516,8 +565,7 @@ def handle_price_drop(session, cfg: Config, listing: Listing, prev_price: float,
     return finish_price_drops(sf, cfg, [work], enqueue=enqueue, pontuar=pontuar)
 
 
-def notificar_vinculo_novo(sf, listing_id: str, search_id: int,
-                           enqueue=None) -> bool:
+def notificar_vinculo_novo(sf, listing_id: str, search_id: int, enqueue=None) -> bool:
     """Aplica uma busca nova ao retrato existente, sem repetir a extracao.
 
     A extracao e por anuncio e ja aconteceu na busca que o viu primeiro.
@@ -567,9 +615,15 @@ def reavaliar_anuncio(sf, listing_id: str, enqueue=None) -> int:
         for search in buscas_vinculadas(session, listing_id):
             if not _analise_pode_notificar_busca(session, analysis, search):
                 continue
-            ja = session.execute(select(Notification.status).where(
-                Notification.listing_id == listing_id,
-                Notification.search_id == search.id)).scalars().first()
+            ja = (
+                session.execute(
+                    select(Notification.status).where(
+                        Notification.listing_id == listing_id, Notification.search_id == search.id
+                    )
+                )
+                .scalars()
+                .first()
+            )
             if ja not in (None, "filtered", "failed"):
                 continue
             motivo = motivo_do_silencio(session, listing, search, analysis)
@@ -591,11 +645,16 @@ def veredito_em_sql(analise):
     repeticao que ja estava nela). Recebe a entidade (ou um `aliased`) para
     poder ser usada numa subconsulta sobre a propria tabela.
     """
-    return or_(analise.status == "done",
-               and_(analise.status == "skipped",
-                    or_(analise.is_product.is_(False),
-                        analise.verdict.in_((VEREDITO_FORA_DO_ESCOPO,
-                                             VEREDITO_SEM_PALAVRA)))))
+    return or_(
+        analise.status == "done",
+        and_(
+            analise.status == "skipped",
+            or_(
+                analise.is_product.is_(False),
+                analise.verdict.in_((VEREDITO_FORA_DO_ESCOPO, VEREDITO_SEM_PALAVRA)),
+            ),
+        ),
+    )
 
 
 MOTIVO_REPETICAO = "pulado: anuncio ja tinha veredito"
@@ -611,15 +670,21 @@ def _fechar_repeticoes(session, heartbeat=None) -> int:
     `VEREDITO_TITULO_NOVO` e passa.
     """
     anterior = aliased(Analysis)
-    pendentes = session.execute(
-        select(Analysis).where(
-            Analysis.status == "pending",
-            or_(Analysis.verdict.is_(None),
-                Analysis.verdict != VEREDITO_TITULO_NOVO),
-            exists().where(anterior.listing_id == Analysis.listing_id,
-                           anterior.id != Analysis.id,
-                           veredito_em_sql(anterior)))
-    ).scalars().all()
+    pendentes = (
+        session.execute(
+            select(Analysis).where(
+                Analysis.status == "pending",
+                or_(Analysis.verdict.is_(None), Analysis.verdict != VEREDITO_TITULO_NOVO),
+                exists().where(
+                    anterior.listing_id == Analysis.listing_id,
+                    anterior.id != Analysis.id,
+                    veredito_em_sql(anterior),
+                ),
+            )
+        )
+        .scalars()
+        .all()
+    )
     for analysis in pendentes:
         if heartbeat is not None:
             heartbeat()
@@ -631,11 +696,18 @@ def _fechar_repeticoes(session, heartbeat=None) -> int:
 
 def _fechar_sem_ia(session, motivo: str, heartbeat=None) -> int:
     """Anuncio descartado ou fora do ar sai da fila sem gastar requisicao."""
-    pendentes = session.execute(
-        select(Analysis).join(Listing, Listing.id == Analysis.listing_id)
-        .where(Analysis.status == "pending",
-               or_(Listing.discarded.is_(True), Listing.status == "gone"))
-    ).scalars().all()
+    pendentes = (
+        session.execute(
+            select(Analysis)
+            .join(Listing, Listing.id == Analysis.listing_id)
+            .where(
+                Analysis.status == "pending",
+                or_(Listing.discarded.is_(True), Listing.status == "gone"),
+            )
+        )
+        .scalars()
+        .all()
+    )
     for analysis in pendentes:
         if heartbeat is not None:
             heartbeat()
@@ -654,17 +726,15 @@ def _lotes(analises: list[Analysis], tamanho: int) -> list[list[str]]:
     """
     por_perfil: dict[str | None, list[str]] = {}
     for analysis in analises:
-        por_perfil.setdefault(analysis.profile_key, []).append(
-            analysis.listing_id)
+        por_perfil.setdefault(analysis.profile_key, []).append(analysis.listing_id)
     lotes: list[list[str]] = []
     for ids in por_perfil.values():
         for inicio in range(0, len(ids), max(1, tamanho)):
-            lotes.append(ids[inicio:inicio + tamanho])
+            lotes.append(ids[inicio : inicio + tamanho])
     return lotes
 
 
-def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar,
-              heartbeat=None) -> None:
+def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar, heartbeat=None) -> None:
     """Pontua e notifica o que o lote acabou de extrair."""
     ids = sorted(set(ids))
     for analysis_id in ids:
@@ -685,10 +755,17 @@ def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar,
     tamanho = max(1, cfg.ai_batch_size)
     for inicio in range(0, len(ids), tamanho):
         with sf() as s:
-            analises = s.execute(
-                select(Analysis).where(Analysis.id.in_(ids[inicio:inicio + tamanho]),
-                                       Analysis.status == "done")
-                .order_by(Analysis.id)).scalars().all()
+            analises = (
+                s.execute(
+                    select(Analysis)
+                    .where(
+                        Analysis.id.in_(ids[inicio : inicio + tamanho]), Analysis.status == "done"
+                    )
+                    .order_by(Analysis.id)
+                )
+                .scalars()
+                .all()
+            )
             for analysis in analises:
                 if heartbeat is not None:
                     heartbeat()
@@ -700,19 +777,18 @@ def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar,
                         continue
                     motivo = motivo_do_silencio(s, listing, search, analysis)
                     if motivo is None:
-                        reason = ("new" if analysis.trigger == "sensor_baseline"
-                                  else analysis.trigger)
-                        enqueue(s, listing, analysis, reason=reason,
-                                search=search)
+                        reason = (
+                            "new" if analysis.trigger == "sensor_baseline" else analysis.trigger
+                        )
+                        enqueue(s, listing, analysis, reason=reason, search=search)
                     else:
-                        registrar_silencio(s, listing, search, analysis,
-                                           motivo)
+                        registrar_silencio(s, listing, search, analysis, motivo)
             s.commit()
 
 
-def repontuar_pendentes(sf, cfg: Config,
-                        limite: int = REPONTUACAO_POR_CICLO, enqueue=None,
-                        pontuar=None, heartbeat=None) -> int:
+def repontuar_pendentes(
+    sf, cfg: Config, limite: int = REPONTUACAO_POR_CICLO, enqueue=None, pontuar=None, heartbeat=None
+) -> int:
     """Acorda a "espera por comparaveis" quando a base cresce (T1.22, F7).
 
     `compute_reference` promete que a analise sem amostra suficiente ESPERA
@@ -751,20 +827,27 @@ def repontuar_pendentes(sf, cfg: Config,
         ramos = (
             (Analysis.score_version.is_(None),),
             (Analysis.score_version < SCORE_VERSION,),
-            (Analysis.score_version == SCORE_VERSION,
-             Analysis.score.is_(None),
-             Analysis.ref_kind.in_(("none", "carona")),
-             or_(Analysis.scored_at.is_(None), Analysis.scored_at < cutoff)),
+            (
+                Analysis.score_version == SCORE_VERSION,
+                Analysis.score.is_(None),
+                Analysis.ref_kind.in_(("none", "carona")),
+                or_(Analysis.scored_at.is_(None), Analysis.scored_at < cutoff),
+            ),
         )
         ids = []
         for condicoes in ramos:
             if len(ids) >= limite:
                 break
-            ids += s.execute(
-                select(Analysis.id)
-                .where(Analysis.status == "done", *condicoes)
-                .order_by(Analysis.scored_at, Analysis.id)
-                .limit(limite - len(ids))).scalars().all()
+            ids += (
+                s.execute(
+                    select(Analysis.id)
+                    .where(Analysis.status == "done", *condicoes)
+                    .order_by(Analysis.scored_at, Analysis.id)
+                    .limit(limite - len(ids))
+                )
+                .scalars()
+                .all()
+            )
     if not ids:
         return 0
     # O MESMO funil da extracao: pontua e so entao notifica. Uma nota que nasce
@@ -775,8 +858,9 @@ def repontuar_pendentes(sf, cfg: Config,
     return len(ids)
 
 
-def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
-                    pontuar=None, heartbeat=None) -> int:
+def process_pending(
+    sf, pool, cfg: Config, limit: int = 10, enqueue=None, pontuar=None, heartbeat=None
+) -> int:
     """Um ciclo da fila de IA. `limit` e o teto de ANUNCIOS, arredondado para
     cima em lotes inteiros (`cfg.ai_batch_size`): o que o ciclo paga e
     `ceil(limit / lote)` requisicoes, cada uma com um lote cheio quando ha fila.
@@ -789,33 +873,34 @@ def process_pending(sf, pool, cfg: Config, limit: int = 10, enqueue=None,
     if pontuar is None:
         pontuar = score_analysis
     with sf() as s:
-        feitos = _fechar_sem_ia(
-            s, "pulado: anuncio descartado ou fora do ar", heartbeat=heartbeat)
+        feitos = _fechar_sem_ia(s, "pulado: anuncio descartado ou fora do ar", heartbeat=heartbeat)
         feitos += _fechar_repeticoes(s, heartbeat=heartbeat)
         escolhidas = fila_por_perfil(
-            s, _fila_pendente(),
+            s,
+            _fila_pendente(),
             # Mais recente primeiro: oferta boa some em minutos, e o anuncio
             # novo nao pode esperar atras de um acumulado (22/11/2026: 1.910
             # pendentes antigos na frente de tudo). Quem ja falhou vai para o
             # fim, como antes.
             [Analysis.attempts, Analysis.created_at.desc(), Analysis.id.desc()],
-            limit, lote=max(1, cfg.ai_batch_size))
+            limit,
+            lote=max(1, cfg.ai_batch_size),
+        )
         # Guarda os IDs exatos escolhidos antes da extracao. Reconsultar por
         # anuncio depois incluiria analises irmas ja concluidas fora do limite.
-        lotes = [(ids, [a.id for a in escolhidas if a.listing_id in ids])
-                 for ids in _lotes(escolhidas, cfg.ai_batch_size)]
+        lotes = [
+            (ids, [a.id for a in escolhidas if a.listing_id in ids])
+            for ids in _lotes(escolhidas, cfg.ai_batch_size)
+        ]
         s.commit()
     for ids, analysis_ids in lotes:
         with sf() as s:
-            anuncios = [lst for lst in (s.get(Listing, i) for i in ids)
-                        if lst is not None]
+            anuncios = [lst for lst in (s.get(Listing, i) for i in ids) if lst is not None]
         try:
-            feitos += extract_batch(
-                sf, pool, cfg, anuncios, heartbeat=heartbeat)
+            feitos += extract_batch(sf, pool, cfg, anuncios, heartbeat=heartbeat)
         except AllProvidersExhausted:
             # Ninguem atendeu: a fila fica intacta, sem tentativa queimada, e o
             # proximo ciclo remonta o mesmo lote quando a cota renovar.
             break
-        _resolver(sf, cfg, analysis_ids, enqueue, pontuar,
-                  heartbeat=heartbeat)
+        _resolver(sf, cfg, analysis_ids, enqueue, pontuar, heartbeat=heartbeat)
     return feitos

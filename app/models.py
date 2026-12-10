@@ -1,4 +1,5 @@
 """Tabelas. Filas persistidas: Analysis(status=pending) e Notification(status=pending)."""
+
 from __future__ import annotations
 
 import json
@@ -87,8 +88,8 @@ class Search(Base):
     origem_id: Mapped[int | None] = mapped_column(default=None)
     # Conjunto de regras do dono para o anuncio (`app/preferencias.py`): vetos e
     # pontos por fato, km rodados e distancia. Vazio = sem regras.
-    regras: Mapped[str] = mapped_column(String(30), default="",
-                                        server_default="")
+    regras: Mapped[str] = mapped_column(String(30), default="", server_default="")
+
     # A trava do envio e da BUSCA, e nao global (migracao 018): para carro ela
     # e absurda, nenhum carro tem envio. Desde a migracao 022 ela nao e mais
     # coluna: e lida do filtro `is_shippable=true` dos parametros, que vem da
@@ -110,8 +111,7 @@ class Search(Base):
     @exige_envio.inplace.expression
     @classmethod
     def _exige_envio_expression(cls):
-        return func.coalesce(
-            func.json_extract(cls.api_params, "$.is_shippable"), "") == "true"
+        return func.coalesce(func.json_extract(cls.api_params, "$.is_shippable"), "") == "true"
 
     # Cala o anuncio de vendedor SUSPEITO (a regra mora em
     # `app.ai.vendedor.avalia_vendedor`). Padrao True desde 24/11/2026
@@ -214,10 +214,12 @@ Index("ix_listings_model_key", Listing.model_key)
 Index("ix_listings_status_first_seen", Listing.status, Listing.first_seen_at)
 # A lista de Anuncios ordena por data (revisao 035).
 Index("ix_listings_first_seen", Listing.first_seen_at)
-Index("ix_listings_raw_pendente", Listing.first_seen_at,
-      sqlite_where=text("raw IS NOT NULL"))
-Index("ix_listings_detail_raw_pendente", Listing.detail_fetched_at,
-      sqlite_where=text("detail_raw IS NOT NULL"))
+Index("ix_listings_raw_pendente", Listing.first_seen_at, sqlite_where=text("raw IS NOT NULL"))
+Index(
+    "ix_listings_detail_raw_pendente",
+    Listing.detail_fetched_at,
+    sqlite_where=text("detail_raw IS NOT NULL"),
+)
 
 
 class Seller(Base):
@@ -297,10 +299,8 @@ class ListingSearch(Base):
 
     __tablename__ = "listing_searches"
 
-    listing_id: Mapped[str] = mapped_column(ForeignKey("listings.id"),
-                                            primary_key=True)
-    search_id: Mapped[int] = mapped_column(ForeignKey("searches.id"),
-                                           primary_key=True)
+    listing_id: Mapped[str] = mapped_column(ForeignKey("listings.id"), primary_key=True)
+    search_id: Mapped[int] = mapped_column(ForeignKey("searches.id"), primary_key=True)
     first_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
     # True quando o par nasceu enquanto a busca lia o acervo inicial. Esse
@@ -393,15 +393,20 @@ class Analysis(Base):
 Index("ix_analyses_status", Analysis.status)
 # A fila da repontuacao (`repontuar_pendentes`). Comeca por `status` para o
 # SQLite escolhe-lo mesmo sem ANALYZE (revisao 033).
-Index("ix_analyses_repontuacao", Analysis.status, Analysis.score_version,
-      Analysis.score, Analysis.ref_kind, Analysis.scored_at)
+Index(
+    "ix_analyses_repontuacao",
+    Analysis.status,
+    Analysis.score_version,
+    Analysis.score,
+    Analysis.ref_kind,
+    Analysis.scored_at,
+)
 # A ultima analise de cada anuncio (`_ULTIMA_ANALISE`, app/ai/score.py). Sem
 # ele a regua lia a tabela inteira por comparavel (revisao 021).
 Index("ix_analyses_listing_id", Analysis.listing_id, Analysis.id)
 # A nota da ultima analise CONCLUIDA de cada anuncio na lista de Anuncios.
 # Sem o `status` no meio o SQLite preferia `ix_analyses_status` (revisao 035).
-Index("ix_analyses_listing_status_id", Analysis.listing_id, Analysis.status,
-      Analysis.id)
+Index("ix_analyses_listing_status_id", Analysis.listing_id, Analysis.status, Analysis.id)
 # As duas chaves sao o agrupamento da mediana: sem indice, cada anuncio
 # analisado varre a tabela inteira duas vezes para achar os comparaveis dele.
 Index("ix_analyses_variant_key", Analysis.variant_key)
@@ -414,8 +419,7 @@ class Notification(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     listing_id: Mapped[str | None] = mapped_column(ForeignKey("listings.id"), default=None)
     # nulo nas linhas anteriores a N:N (e nos avisos de ops, que nao tem busca)
-    search_id: Mapped[int | None] = mapped_column(ForeignKey("searches.id"),
-                                                  default=None)
+    search_id: Mapped[int | None] = mapped_column(ForeignKey("searches.id"), default=None)
     chat_id: Mapped[str]
     # SNAPSHOT do tópico no instante do enfileiramento, pela mesma razão do
     # `chat_id` ao lado: mudar o tópico no painel não pode reescrever o
@@ -457,8 +461,9 @@ Index("ix_notifications_status", Notification.status)
 # de preco possivel sem duplicar mensagem. NULL e distinto em toda comparacao
 # no SQLite, entao as linhas antigas (sem search_id) e os avisos de ops (sem
 # anuncio) nunca colidem entre si.
-Index("ix_notifications_listing_search", Notification.listing_id,
-     Notification.search_id, unique=True)
+Index(
+    "ix_notifications_listing_search", Notification.listing_id, Notification.search_id, unique=True
+)
 
 
 class Silencio(Base):
@@ -467,6 +472,7 @@ class Silencio(Base):
     Uma linha por par (anuncio, busca), por upsert (`app/silencios.py`). So
     a faixa de preco que interessa entra; o resto do acervo nao deixa rastro.
     """
+
     __tablename__ = "silencios"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -505,6 +511,7 @@ class AiUso(Base):
     no banco nem no log dizia por que. Tambem soma os tokens, porque o recurso
     escasso do nivel gratuito sao as requisicoes, nao os tokens.
     """
+
     __tablename__ = "ai_uso"
 
     dia: Mapped[str] = mapped_column(primary_key=True)  # dia_da_cota
@@ -535,6 +542,7 @@ class SegundaOlhada(Base):
     `analysis_id` sem FK de proposito: a purga apaga os satelites de `listings`
     em qualquer ordem.
     """
+
     __tablename__ = "segunda_olhada"
 
     id: Mapped[int] = mapped_column(primary_key=True)

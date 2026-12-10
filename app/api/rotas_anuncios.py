@@ -1,4 +1,5 @@
 """Tela de Anuncios: lista, detalhe e descarte."""
+
 from __future__ import annotations
 
 import json
@@ -23,8 +24,7 @@ from app.telegram import defeitos_extraidos
 router = APIRouter()
 
 
-def price_svg(points: list[tuple[datetime, float]],
-              width: int = 600, height: int = 140) -> str:
+def price_svg(points: list[tuple[datetime, float]], width: int = 600, height: int = 140) -> str:
     if len(points) < 2:
         return ""
     prices = [price for _dt, price in points]
@@ -39,15 +39,20 @@ def price_svg(points: list[tuple[datetime, float]],
         coords.append((x, y, price))
     pontos = " ".join(f"{x:.0f},{y:.0f}" for x, y, _p in coords)
     # bolinha em cada observacao e o preco escrito na primeira e na ultima
-    bolinhas = "".join(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="3.5" fill="currentColor"/>'
-                       for x, y, _p in coords)
+    bolinhas = "".join(
+        f'<circle cx="{x:.0f}" cy="{y:.0f}" r="3.5" fill="currentColor"/>' for x, y, _p in coords
+    )
     (x0, y0, p0), (x1, y1, p1) = coords[0], coords[-1]
-    rotulos = (f'<text x="{x0:.0f}" y="{y0 - 8:.0f}" font-size="12">{p0:.0f}€</text>'
-               f'<text x="{x1:.0f}" y="{y1 - 8:.0f}" font-size="12" '
-               f'text-anchor="end">{p1:.0f}€</text>')
-    return (f'<svg class="chart" viewBox="0 0 {width} {height}" '
-            f'width="100%" height="{height}">'
-            f'<polyline points="{pontos}"/>{bolinhas}{rotulos}</svg>')
+    rotulos = (
+        f'<text x="{x0:.0f}" y="{y0 - 8:.0f}" font-size="12">{p0:.0f}€</text>'
+        f'<text x="{x1:.0f}" y="{y1 - 8:.0f}" font-size="12" '
+        f'text-anchor="end">{p1:.0f}€</text>'
+    )
+    return (
+        f'<svg class="chart" viewBox="0 0 {width} {height}" '
+        f'width="100%" height="{height}">'
+        f'<polyline points="{pontos}"/>{bolinhas}{rotulos}</svg>'
+    )
 
 
 # Periodos do filtro de data (dias); 0 = todos. O primeiro e o padrao.
@@ -60,55 +65,88 @@ def _ultima_nota(corr):
     """Nota da ultima analise CONCLUIDA do anuncio `corr` (subconsulta
     correlacionada; usa `ix_analyses_listing_status_id`)."""
     a = Analysis.__table__.alias()
-    return (select(a.c.score)
-            .where(a.c.listing_id == corr, a.c.status == "done")
-            .order_by(a.c.id.desc()).limit(1).scalar_subquery())
+    return (
+        select(a.c.score)
+        .where(a.c.listing_id == corr, a.c.status == "done")
+        .order_by(a.c.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
 
 
-def consulta_de_anuncios(*, search_id: int = 0, status: str = "",
-                         min_score: int = 0, q: str = "", dias: int = 7,
-                         pagina: int = 0):
+def consulta_de_anuncios(
+    *,
+    search_id: int = 0,
+    status: str = "",
+    min_score: int = 0,
+    q: str = "",
+    dias: int = 7,
+    pagina: int = 0,
+):
     """A consulta da lista, sem executar (o teste de plano usa esta).
 
     So colunas (nunca a entidade: `raw` e `detail_raw` pesam ~8 KB por linha),
     e o LIMIT acontece ANTES das subconsultas de nota e de queda, que por isso
     rodam em no maximo 51 linhas.
     """
-    inner = select(Listing.id, Listing.title, Listing.price, Listing.image_url,
-                   Listing.reserved, Listing.discarded, Listing.city,
-                   Listing.status, Listing.first_seen_at)
+    inner = select(
+        Listing.id,
+        Listing.title,
+        Listing.price,
+        Listing.image_url,
+        Listing.reserved,
+        Listing.discarded,
+        Listing.city,
+        Listing.status,
+        Listing.first_seen_at,
+    )
     if dias:
-        inner = inner.where(
-            Listing.first_seen_at >= utcnow() - timedelta(days=dias))
+        inner = inner.where(Listing.first_seen_at >= utcnow() - timedelta(days=dias))
     if search_id:
         # EXISTS pela PK de listing_searches: o anuncio pode estar em varias
         # buscas e a linha nao se duplica.
-        inner = inner.where(exists().where(
-            ListingSearch.listing_id == Listing.id,
-            ListingSearch.search_id == search_id))
+        inner = inner.where(
+            exists().where(
+                ListingSearch.listing_id == Listing.id, ListingSearch.search_id == search_id
+            )
+        )
     if status:
         inner = inner.where(Listing.status == status)
     if q:
         inner = inner.where(Listing.title.icontains(q, autoescape=True))
     if min_score:
         inner = inner.where(_ultima_nota(Listing.id) >= min_score)
-    pg = (inner.order_by(Listing.first_seen_at.desc())
-          .limit(POR_PAGINA + 1).offset(pagina * POR_PAGINA).subquery("pg"))
+    pg = (
+        inner.order_by(Listing.first_seen_at.desc())
+        .limit(POR_PAGINA + 1)
+        .offset(pagina * POR_PAGINA)
+        .subquery("pg")
+    )
     pp = PricePoint.__table__.alias("pp")
-    return (select(pg, _ultima_nota(pg.c.id).label("score"),
-                   exists(select(1).where(pp.c.listing_id == pg.c.id)
-                          .limit(1).offset(1)).label("queda"))
-            .order_by(pg.c.first_seen_at.desc()))
+    return select(
+        pg,
+        _ultima_nota(pg.c.id).label("score"),
+        exists(select(1).where(pp.c.listing_id == pg.c.id).limit(1).offset(1)).label("queda"),
+    ).order_by(pg.c.first_seen_at.desc())
 
 
-def pagina_de_anuncios(session, *, search_id: int = 0, status: str = "",
-                       min_score: int = 0, q: str = "", dias: int = 7,
-                       pagina: int = 0):
+def pagina_de_anuncios(
+    session,
+    *,
+    search_id: int = 0,
+    status: str = "",
+    min_score: int = 0,
+    q: str = "",
+    dias: int = 7,
+    pagina: int = 0,
+):
     """Uma pagina da lista: `(linhas, tem_proxima)`. Sem COUNT: a 51a linha so
     diz se existe proxima pagina."""
-    linhas = session.execute(consulta_de_anuncios(
-        search_id=search_id, status=status, min_score=min_score, q=q,
-        dias=dias, pagina=pagina)).all()
+    linhas = session.execute(
+        consulta_de_anuncios(
+            search_id=search_id, status=status, min_score=min_score, q=q, dias=dias, pagina=pagina
+        )
+    ).all()
     return linhas[:POR_PAGINA], len(linhas) > POR_PAGINA
 
 
@@ -127,16 +165,22 @@ def _url_da_lista(filtros: dict, **troca) -> str:
     """`/listings?...` com os filtros atuais, trocando o que for passado.
     Vazio e zero ficam de fora (padrao), menos `dias`, que tem 0 = todos."""
     dados = {**filtros, **troca}
-    partes = {k: v for k, v in dados.items()
-              if k != "dias" and v not in ("", 0, None)}
+    partes = {k: v for k, v in dados.items() if k != "dias" and v not in ("", 0, None)}
     partes["dias"] = dados["dias"]
     return "/listings?" + urlencode(partes)
 
 
 @router.get("/listings")
-def listings_page(request: Request, msg: str = "", search_id: str = "",
-                  status: str = "", min_score: str = "", q: str = "",
-                  dias: str = "", pagina: str = ""):
+def listings_page(
+    request: Request,
+    msg: str = "",
+    search_id: str = "",
+    status: str = "",
+    min_score: str = "",
+    q: str = "",
+    dias: str = "",
+    pagina: str = "",
+):
     search_id = _inteiro(search_id, 0)
     min_score = _inteiro(min_score, 0, maximo=100)
     status = status if status in ("active", "gone") else ""
@@ -145,28 +189,49 @@ def listings_page(request: Request, msg: str = "", search_id: str = "",
     pagina = _inteiro(pagina, 0, maximo=_PAGINA_MAXIMA)
     with _sf(request)() as s:
         searches = s.execute(
-            select(Search.id, Search.name).where(Search.archived.is_(False))
-            .order_by(Search.created_at)).all()
+            select(Search.id, Search.name)
+            .where(Search.archived.is_(False))
+            .order_by(Search.created_at)
+        ).all()
         rows, tem_proxima = pagina_de_anuncios(
-            s, search_id=search_id, status=status, min_score=min_score, q=q,
-            dias=dias, pagina=pagina)
-    filtros = {"search_id": search_id, "status": status,
-               "min_score": min_score, "q": q, "dias": dias}
+            s,
+            search_id=search_id,
+            status=status,
+            min_score=min_score,
+            q=q,
+            dias=dias,
+            pagina=pagina,
+        )
+    filtros = {
+        "search_id": search_id,
+        "status": status,
+        "min_score": min_score,
+        "q": q,
+        "dias": dias,
+    }
     return templates.TemplateResponse(
-        request=request, name="listings.html",
-        context={"msg": msg, "rows": rows, "searches": searches,
-                 "periodos": PERIODOS, "dias": dias, "pagina": pagina,
-                 "search_id": search_id, "status": status,
-                 "min_score": min_score, "q": q,
-                 "tem_proxima": tem_proxima,
-                 "filtrado": bool(search_id or status or min_score or q),
-                 "url_anterior": (_url_da_lista(filtros, pagina=pagina - 1)
-                                  if pagina else ""),
-                 "url_proxima": (_url_da_lista(filtros, pagina=pagina + 1)
-                                 if tem_proxima else ""),
-                 "url_limpar": _url_da_lista(
-                     {"search_id": 0, "status": "", "min_score": 0, "q": "",
-                      "dias": dias})})
+        request=request,
+        name="listings.html",
+        context={
+            "msg": msg,
+            "rows": rows,
+            "searches": searches,
+            "periodos": PERIODOS,
+            "dias": dias,
+            "pagina": pagina,
+            "search_id": search_id,
+            "status": status,
+            "min_score": min_score,
+            "q": q,
+            "tem_proxima": tem_proxima,
+            "filtrado": bool(search_id or status or min_score or q),
+            "url_anterior": (_url_da_lista(filtros, pagina=pagina - 1) if pagina else ""),
+            "url_proxima": (_url_da_lista(filtros, pagina=pagina + 1) if tem_proxima else ""),
+            "url_limpar": _url_da_lista(
+                {"search_id": 0, "status": "", "min_score": 0, "q": "", "dias": dias}
+            ),
+        },
+    )
 
 
 def _volta_para(request: Request) -> str:
@@ -183,35 +248,54 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
         listing = s.get(Listing, listing_id)
         if listing is None:
             return _redirect("/listings", "Anuncio nao encontrado.")
-        analyses = s.execute(
-            select(Analysis).where(Analysis.listing_id == listing_id)
-            .order_by(Analysis.created_at.desc(), Analysis.id.desc())
-        ).scalars().all()
+        analyses = (
+            s.execute(
+                select(Analysis)
+                .where(Analysis.listing_id == listing_id)
+                .order_by(Analysis.created_at.desc(), Analysis.id.desc())
+            )
+            .scalars()
+            .all()
+        )
         points = s.execute(
             select(PricePoint.observed_at, PricePoint.price)
             .where(PricePoint.listing_id == listing_id)
-            .order_by(PricePoint.observed_at, PricePoint.id)).all()
-        searches = s.execute(
-            select(Search.name)
-            .join(ListingSearch, ListingSearch.search_id == Search.id)
-            .where(ListingSearch.listing_id == listing_id)
-            .order_by(Search.created_at, Search.id)).scalars().all()
+            .order_by(PricePoint.observed_at, PricePoint.id)
+        ).all()
+        searches = (
+            s.execute(
+                select(Search.name)
+                .join(ListingSearch, ListingSearch.search_id == Search.id)
+                .where(ListingSearch.listing_id == listing_id)
+                .order_by(Search.created_at, Search.id)
+            )
+            .scalars()
+            .all()
+        )
     chart = price_svg([(p.observed_at, p.price) for p in points])
     try:
         attrs = json.loads(listing.attrs or "{}")
     except ValueError:
         attrs = {}
-    analyses_view = [{"a": a, "defects": defeitos_extraidos(a)}
-                     for a in analyses]
+    analyses_view = [{"a": a, "defects": defeitos_extraidos(a)} for a in analyses]
     # a nota que vale e a da ultima analise concluida; as outras ficam recolhidas
     atual = next((v for v in analyses_view if v["a"].status == "done"), None)
     anteriores = [v for v in analyses_view if v is not atual]
     return templates.TemplateResponse(
-        request=request, name="listing.html",
-        context={"msg": msg, "l": listing, "attrs": attrs, "searches": searches,
-                 "atual": atual, "anteriores": anteriores,
-                 "chart": chart, "n_precos": len(points),
-                 "voltar": _volta_para(request)})
+        request=request,
+        name="listing.html",
+        context={
+            "msg": msg,
+            "l": listing,
+            "attrs": attrs,
+            "searches": searches,
+            "atual": atual,
+            "anteriores": anteriores,
+            "chart": chart,
+            "n_precos": len(points),
+            "voltar": _volta_para(request),
+        },
+    )
 
 
 @router.post("/listings/{listing_id}/discard")
@@ -221,9 +305,10 @@ def discard_listing(request: Request, listing_id: str):
         if listing is None:
             return _redirect("/listings", "Anuncio nao encontrado.")
         listing.discarded = True
-        s.execute(delete(Notification).where(
-            Notification.listing_id == listing_id,
-            Notification.status == "pending"))
+        s.execute(
+            delete(Notification).where(
+                Notification.listing_id == listing_id, Notification.status == "pending"
+            )
+        )
         s.commit()
-    return _redirect(f"/listings/{listing_id}",
-                     "Anuncio descartado, nao sera mais notificado.")
+    return _redirect(f"/listings/{listing_id}", "Anuncio descartado, nao sera mais notificado.")

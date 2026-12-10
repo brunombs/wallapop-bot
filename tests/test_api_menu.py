@@ -1,4 +1,5 @@
 """Menu do painel (onda 1 do frontend novo): abas, saude e contagem de Revisar."""
+
 import re
 from datetime import timedelta
 from types import SimpleNamespace
@@ -27,10 +28,18 @@ def _resumo(app):
 
 
 def _notif(s, search, listing, *, status="sent", dias=0, comentario=None):
-    n = Notification(listing_id=listing.id, search_id=search.id, chat_id="1",
-                     reason="new", text="x", status=status, price_at=1.0,
-                     score=80, comentario=comentario,
-                     sent_at=utcnow() - timedelta(days=dias))
+    n = Notification(
+        listing_id=listing.id,
+        search_id=search.id,
+        chat_id="1",
+        reason="new",
+        text="x",
+        status=status,
+        price_at=1.0,
+        score=80,
+        comentario=comentario,
+        sent_at=utcnow() - timedelta(days=dias),
+    )
     s.add(n)
     s.flush()
     return n
@@ -57,19 +66,30 @@ def test_menu_tem_as_quatro_abas_e_nada_de_fonte_externa(web):
     client, _app = web
     html = client.get("/searches").text
     nav = _nav(html)
-    for href, rotulo in (("/searches", "Buscas"), ("/listings", "Anúncios"),
-                         ("/enviados", "Revisar"), ("/system", "Sistema")):
+    for href, rotulo in (
+        ("/searches", "Buscas"),
+        ("/listings", "Anúncios"),
+        ("/enviados", "Revisar"),
+        ("/system", "Sistema"),
+    ):
         assert f'href="{href}"' in nav and rotulo in nav
     assert nav.count("<a ") == 4
     assert "fonts.googleapis" not in html and "fonts.gstatic" not in html
     assert 'href="#conteudo"' in html and 'id="conteudo"' in html
 
 
-@pytest.mark.parametrize("rota,href", [
-    ("/searches", "/searches"), ("/listings", "/listings"),
-    ("/enviados", "/enviados"), ("/calados", "/enviados"),
-    ("/revisao", "/enviados"), ("/system", "/system"),
-    ("/status", "/system")])
+@pytest.mark.parametrize(
+    "rota,href",
+    [
+        ("/searches", "/searches"),
+        ("/listings", "/listings"),
+        ("/enviados", "/enviados"),
+        ("/calados", "/enviados"),
+        ("/revisao", "/enviados"),
+        ("/system", "/system"),
+        ("/status", "/system"),
+    ],
+)
 def test_aba_ativa_por_rota(web, rota, href):
     client, _app = web
     nav = _nav(client.get(rota).text)
@@ -79,10 +99,9 @@ def test_aba_ativa_por_rota(web, rota, href):
 
 def test_subnav_de_revisar_e_sistema_sem_link_de_status(web):
     client, _app = web
-    for rota, aba in (("/enviados", "Enviados"), ("/calados", "Calados"),
-                      ("/revisao", "Resumo")):
+    for rota, aba in (("/enviados", "Enviados"), ("/calados", "Calados"), ("/revisao", "Resumo")):
         t = client.get(rota).text
-        sub = t[t.index('<nav class="subnav"'):]
+        sub = t[t.index('<nav class="subnav"') :]
         assert re.search(rf'aria-current="page">{aba}</a>', sub)
     assert "Status detalhado" not in client.get("/system").text
 
@@ -102,7 +121,7 @@ def test_revisar_mostra_contagem_com_aria_label(web):
 def test_revisar_sem_pendencia_nao_mostra_numero(web):
     client, _app = web
     nav = _nav(client.get("/searches").text)
-    assert 'class="conta"' not in nav and "aria-label=\"Revisar" not in nav
+    assert 'class="conta"' not in nav and 'aria-label="Revisar' not in nav
 
 
 def test_ponto_de_saude_tem_texto_para_leitor_de_tela(web):
@@ -277,12 +296,12 @@ def test_sem_revisao_conta_so_enviados_sem_comentario_dos_ultimos_7_dias(web):
     _client, app = web
     with app.state.sf() as s:
         b = make_search(s)
-        _notif(s, b, make_listing(s, b), dias=0)                  # conta
-        _notif(s, b, make_listing(s, b), dias=6)                  # conta
-        _notif(s, b, make_listing(s, b), dias=8)                  # velho
-        _notif(s, b, make_listing(s, b), comentario="ok")         # comentado
-        _notif(s, b, make_listing(s, b), status="pending")        # nao enviado
-        _notif(s, b, make_listing(s, b), status="failed")         # falhou
+        _notif(s, b, make_listing(s, b), dias=0)  # conta
+        _notif(s, b, make_listing(s, b), dias=6)  # conta
+        _notif(s, b, make_listing(s, b), dias=8)  # velho
+        _notif(s, b, make_listing(s, b), comentario="ok")  # comentado
+        _notif(s, b, make_listing(s, b), status="pending")  # nao enviado
+        _notif(s, b, make_listing(s, b), status="failed")  # falhou
         s.commit()
         assert menu._sem_revisao(s, utcnow()) == 2
     assert _resumo(app)["sem_revisao"] == 2

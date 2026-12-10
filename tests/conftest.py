@@ -51,5 +51,5 @@ def _sem_rede_nas_fotos(monkeypatch):
     """Nenhum teste sai para a rede: o cliente das fotos responde 404."""
     monkeypatch.setattr(
         "app.fotos.cliente_padrao",
-        lambda: httpx.Client(transport=httpx.MockTransport(
-            lambda req: httpx.Response(404))))
+        lambda: httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(404))),
+    )

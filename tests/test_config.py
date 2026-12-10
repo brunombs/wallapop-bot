@@ -56,8 +56,13 @@ def test_cadeias_padrao_nao_citam_modelo_que_nao_existe():
 
     # 23/11/2026: o 2.5 Flash respondia 404, e o 3.5 e o 3.7 Flash sao
     # redirecionados pelo Google para o 3.6 e o 3.8 (mesma cota duas vezes)
-    mortos = ("gemini-3-flash:", "gemma-4-26b-it:", "gemini-2.5-flash:",
-              "gemini-3.5-flash:", "gemini-3.7-flash:")
+    mortos = (
+        "gemini-3-flash:",
+        "gemma-4-26b-it:",
+        "gemini-2.5-flash:",
+        "gemini-3.5-flash:",
+        "gemini-3.7-flash:",
+    )
     cadeias = f"{Config.gemini_analyze_models},"
     for nome in mortos:
         assert nome not in cadeias, f"{nome} nao existe na API do Gemini"

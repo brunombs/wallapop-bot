@@ -1,4 +1,5 @@
 """Configuracao efetiva: o que esta no banco sobrepoe o que veio do .env."""
+
 import os
 from dataclasses import replace
 from unittest import mock
@@ -17,16 +18,15 @@ from app.settings_store import set_settings
 
 
 def test_banco_vence_env(sf, cfg):
-    base = replace(cfg, gemini_api_key="do-env", retencao_dias=120,
-                   center_lat="40.4168")
+    base = replace(cfg, gemini_api_key="do-env", retencao_dias=120, center_lat="40.4168")
     with sf() as s:
-        set_settings(s, {"gemini_api_key": "do-painel",
-                         "retencao_dias": "150",
-                         "center_lat": "41.3874"})
+        set_settings(
+            s, {"gemini_api_key": "do-painel", "retencao_dias": "150", "center_lat": "41.3874"}
+        )
     with sf() as s:
         efetiva = config_efetiva(s, base)
     assert efetiva.gemini_api_key == "do-painel"
-    assert efetiva.retencao_dias == 150         # convertido para int
+    assert efetiva.retencao_dias == 150  # convertido para int
     assert efetiva.center_lat == "41.3874"
     # campo de infraestrutura nao entra no banco e continua como estava
     assert efetiva.db_path == base.db_path
@@ -50,11 +50,10 @@ def test_valor_em_branco_no_banco_nao_apaga_o_env(sf, cfg):
 def test_valor_invalido_no_banco_cai_para_env_com_aviso(sf, cfg, caplog):
     base = replace(cfg, retencao_dias=120, gemini_api_key="do-env")
     with sf() as s:
-        set_settings(s, {"retencao_dias": "muitos",
-                         "gemini_api_key": "do-painel"})
+        set_settings(s, {"retencao_dias": "muitos", "gemini_api_key": "do-painel"})
     with sf() as s, caplog.at_level("WARNING"):
         efetiva = config_efetiva(s, base)
-    assert efetiva.retencao_dias == 120              # caiu para o env
+    assert efetiva.retencao_dias == 120  # caiu para o env
     # o campo torto nao derruba os outros
     assert efetiva.gemini_api_key == "do-painel"
     assert any("retencao_dias" in rec.getMessage() for rec in caplog.records)
@@ -74,7 +73,7 @@ def test_origens_devolve_painel_env_e_padrao(sf, cfg):
 def test_origens_marca_none_quando_ninguem_definiu(sf, cfg):
     with mock.patch.dict(os.environ, {}, clear=True), sf() as s:
         marcas = origens(s, cfg)
-    assert marcas["gemini_api_key"] is None   # Config nasce com string vazia
+    assert marcas["gemini_api_key"] is None  # Config nasce com string vazia
 
 
 def test_set_settings_grava_todas_as_chaves_num_commit_so(sf):
@@ -94,8 +93,7 @@ def test_valores_no_banco_faz_uma_consulta_so(sf):
         set_settings(s, {"gemini_api_key": "k", "center_lat": "m"})
     consultas = []
     with sf() as s:
-        event.listen(s.get_bind(), "before_cursor_execute",
-                     lambda *a: consultas.append(a[2]))
+        event.listen(s.get_bind(), "before_cursor_execute", lambda *a: consultas.append(a[2]))
         lidos = valores_no_banco(s)
     assert lidos == {"gemini_api_key": "k", "center_lat": "m"}
     assert len(consultas) == 1

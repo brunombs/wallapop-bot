@@ -9,6 +9,7 @@ acervo inteiro nunca custa cota, e melhorar a curva corrige o historico de graca
 Porte de `app/ai/score.py` da OLX, com precos em euros e as adaptacoes de
 esquema anotadas em cada funcao.
 """
+
 from __future__ import annotations
 
 import logging
@@ -31,14 +32,14 @@ logger = logging.getLogger(__name__)
 # Bumpe quando mudar a curva ou as regras: e o seletor do backlog de
 # repontuacao. Comeca do 1 porque a numeracao e LOCAL deste bot; a da OLX
 # chegou a 16 carregando a historia dela, que aqui nao existe.
-SCORE_VERSION = 8   # 4 -> 5: `unknown` e as classes saudaveis passam a
-                    # formar UMA amostra so (ver `_reference_conditions`)
-                    # 5 -> 6: iPhone sem modelo da IA herda o do titulo
-                    # (3.983 analises `ambiguous` re-derivadas)
-                    # 6 -> 7: robad/probado, capacidade conflitante mantem o
-                    # modelo, Watch 46 mm, tela trocada na Apple
-                    # 7 -> 8: linterna, "nunca se ha mojado", "ni pantalla rota",
-                    # vidro da camera e traseira por extenso (10/12/2026)
+SCORE_VERSION = 8  # 4 -> 5: `unknown` e as classes saudaveis passam a
+# formar UMA amostra so (ver `_reference_conditions`)
+# 5 -> 6: iPhone sem modelo da IA herda o do titulo
+# (3.983 analises `ambiguous` re-derivadas)
+# 6 -> 7: robad/probado, capacidade conflitante mantem o
+# modelo, Watch 46 mm, tela trocada na Apple
+# 7 -> 8: linterna, "nunca se ha mojado", "ni pantalla rota",
+# vidro da camera e traseira por extenso (10/12/2026)
 
 # Duas curvas de desconto -> score base, escolhidas pela QUALIDADE DA EVIDENCIA
 # (ADR 0008 da OLX). A historia em tres atos:
@@ -57,16 +58,30 @@ SCORE_VERSION = 8   # 4 -> 5: `unknown` e as classes saudaveis passam a
 # recalibra-los sem dado deste mercado: o eixo e o DESCONTO RELATIVO contra a
 # propria mediana, que nao muda de significado ao trocar de moeda ou de pais.
 _BELL_ANCHORS = [
-    (-0.15, 18), (0.0, 42), (0.10, 66), (0.18, 82), (0.28, 90),
-    (0.35, 74), (0.42, 52), (0.55, 22), (1.0, 8),
+    (-0.15, 18),
+    (0.0, 42),
+    (0.10, 66),
+    (0.18, 82),
+    (0.28, 90),
+    (0.35, 74),
+    (0.42, 52),
+    (0.55, 22),
+    (1.0, 8),
 ]
 # Evidencia forte: mesma subida, queda bem mais tardia e suave. A 39% da ~84
 # (alerta); a 55% da ~63 (nao alerta, mas visivel no topo do painel); a 80% da
 # ~32 (desconto absurdo segue suspeito mesmo corroborado, porque golpista
 # tambem escreve spec no titulo).
 _BELL_ANCHORS_TRUSTED = [
-    (-0.15, 18), (0.0, 42), (0.10, 66), (0.18, 82), (0.28, 90),
-    (0.45, 80), (0.60, 55), (0.80, 32), (1.0, 20),
+    (-0.15, 18),
+    (0.0, 42),
+    (0.10, 66),
+    (0.18, 82),
+    (0.28, 90),
+    (0.45, 80),
+    (0.60, 55),
+    (0.80, 32),
+    (1.0, 20),
 ]
 
 
@@ -172,16 +187,21 @@ def trimmed_median(prices: list[float], trim_ratio: float = 0.1) -> float | None
 # anuncio da base, que e o certo.
 _ULTIMA_ANALISE = (
     select(func.max(Analysis.id))
-    .where(Analysis.listing_id == Listing.id,
-           Analysis.is_product.is_not(None))
+    .where(Analysis.listing_id == Listing.id, Analysis.is_product.is_not(None))
     .correlate(Listing)
     .scalar_subquery()
 )
 
 
-def reference_prices(session: Session, cfg: Config, key: str, key_col,
-                     exclude_listing_id: str, profile_key: str,
-                     conditions: str | tuple[str, ...]) -> list[float]:
+def reference_prices(
+    session: Session,
+    cfg: Config,
+    key: str,
+    key_col,
+    exclude_listing_id: str,
+    profile_key: str,
+    conditions: str | tuple[str, ...],
+) -> list[float]:
     """Os precos comparaveis de uma chave, em euros.
 
     SEM filtro por busca, e essa e a decisao que a associacao N:N destravou: o
@@ -193,46 +213,50 @@ def reference_prices(session: Session, cfg: Config, key: str, key_col,
     piso = get_profile(profile_key).ref_price_floor_eur
     if isinstance(conditions, str):
         conditions = (conditions,)
-    rows = session.execute(
-        select(Listing.price)
-        .join(Analysis, Analysis.listing_id == Listing.id)
-        .where(
-            key_col == key,
-            Analysis.id == _ULTIMA_ANALISE,
-            # So compara com anuncios do MESMO produto. Hoje e quase redundante
-            # (as chaves de cada perfil nao colidem), mas isso e CONVENCAO DE
-            # NOME, nao regra: um perfil futuro que gerasse "air_5_64" (iPad
-            # Air?) misturaria a mediana de tablet com a de notebook em
-            # silencio, sem erro e sem log. Aqui a separacao vira regra.
-            Analysis.profile_key == profile_key,
-            Analysis.is_product.is_(True),
-            # Condicao e parte do contrato da referencia, nao uma penalidade
-            # tardia no score. Isso impede que aparelhos baratos com defeito
-            # derrubem a mediana de um aparelho saudavel (e vice-versa).
-            Analysis.condition.in_(conditions),
-            Analysis.condition.not_in(EXCLUDED_CONDITIONS),
-            Listing.price.is_not(None),
-            Listing.price > piso,  # ignora "1 EUR"/preco simbolico, piso do PERFIL
-            Listing.first_seen_at > cutoff,
-            Listing.id != exclude_listing_id,
-            Listing.discarded.is_(False),
-            # Vendedor SUSPEITO fica fora da amostra (03/09/2026). O anuncio
-            # isca — PS5 a 200 EUR num mercado de 400 — nao e um comparavel
-            # barato, e um preco que nao existe: ninguem vai entregar aquilo.
-            # Enquanto ele contava, puxava a mediana para baixo e fazia o
-            # acervo honesto parecer caro, ou seja, calava desconto de verdade.
-            #
-            # A COBERTURA E PARCIAL de proposito, e isso e aceitavel: so tem
-            # vendedor conhecido quem passou pelo detalhe (4.717 de 34.964 em
-            # 03/09/2026). O filtro e MONOTONO — remove suspeito conhecido e
-            # nunca remove bom —, entao a amostra parcialmente filtrada e
-            # estritamente melhor que a de antes, e a cobertura cresce sozinha
-            # dentro da janela de `ref_window_days`.
-            ~select(Seller.id).where(
-                Seller.id == Listing.seller_id,
-                Seller.veredito == SUSPEITO).exists(),
+    rows = (
+        session.execute(
+            select(Listing.price)
+            .join(Analysis, Analysis.listing_id == Listing.id)
+            .where(
+                key_col == key,
+                Analysis.id == _ULTIMA_ANALISE,
+                # So compara com anuncios do MESMO produto. Hoje e quase redundante
+                # (as chaves de cada perfil nao colidem), mas isso e CONVENCAO DE
+                # NOME, nao regra: um perfil futuro que gerasse "air_5_64" (iPad
+                # Air?) misturaria a mediana de tablet com a de notebook em
+                # silencio, sem erro e sem log. Aqui a separacao vira regra.
+                Analysis.profile_key == profile_key,
+                Analysis.is_product.is_(True),
+                # Condicao e parte do contrato da referencia, nao uma penalidade
+                # tardia no score. Isso impede que aparelhos baratos com defeito
+                # derrubem a mediana de um aparelho saudavel (e vice-versa).
+                Analysis.condition.in_(conditions),
+                Analysis.condition.not_in(EXCLUDED_CONDITIONS),
+                Listing.price.is_not(None),
+                Listing.price > piso,  # ignora "1 EUR"/preco simbolico, piso do PERFIL
+                Listing.first_seen_at > cutoff,
+                Listing.id != exclude_listing_id,
+                Listing.discarded.is_(False),
+                # Vendedor SUSPEITO fica fora da amostra (03/09/2026). O anuncio
+                # isca — PS5 a 200 EUR num mercado de 400 — nao e um comparavel
+                # barato, e um preco que nao existe: ninguem vai entregar aquilo.
+                # Enquanto ele contava, puxava a mediana para baixo e fazia o
+                # acervo honesto parecer caro, ou seja, calava desconto de verdade.
+                #
+                # A COBERTURA E PARCIAL de proposito, e isso e aceitavel: so tem
+                # vendedor conhecido quem passou pelo detalhe (4.717 de 34.964 em
+                # 03/09/2026). O filtro e MONOTONO — remove suspeito conhecido e
+                # nunca remove bom —, entao a amostra parcialmente filtrada e
+                # estritamente melhor que a de antes, e a cobertura cresce sozinha
+                # dentro da janela de `ref_window_days`.
+                ~select(Seller.id)
+                .where(Seller.id == Listing.seller_id, Seller.veredito == SUSPEITO)
+                .exists(),
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return list(rows)
 
 
@@ -321,8 +345,7 @@ COVERAGE_WINDOW_DAYS = 30
 COVERAGE_MIN_ADS = 50
 
 
-def is_covered(session: Session, cfg: Config, profile_key: str, key: str,
-               key_col) -> bool:
+def is_covered(session: Session, cfg: Config, profile_key: str, key: str, key_col) -> bool:
     """A variante recebe anuncios de forma continua, ou so caiu de paraquedas?
 
     Propriedade da VARIANTE, nao do anuncio: nao exclui o anuncio em avaliacao
@@ -355,8 +378,7 @@ def is_covered(session: Session, cfg: Config, profile_key: str, key: str,
     return dias >= COVERAGE_MIN_DAYS or total >= COVERAGE_MIN_ADS
 
 
-def compute_reference(session: Session, cfg: Config, listing: Listing,
-                      analysis: Analysis) -> None:
+def compute_reference(session: Session, cfg: Config, listing: Listing, analysis: Analysis) -> None:
     """Preenche ref_price/ref_count/ref_kind com fallback hierarquico.
 
     `ref_kind` distingue duas ausencias que parecem iguais e nao sao:
@@ -383,9 +405,15 @@ def compute_reference(session: Session, cfg: Config, listing: Listing,
     conditions = _reference_conditions(analysis.condition)
 
     if analysis.variant_key:
-        prices = reference_prices(session, cfg, analysis.variant_key,
-                                  Analysis.variant_key, analysis.listing_id,
-                                  analysis.profile_key, conditions)
+        prices = reference_prices(
+            session,
+            cfg,
+            analysis.variant_key,
+            Analysis.variant_key,
+            analysis.listing_id,
+            analysis.profile_key,
+            conditions,
+        )
         # Grava o parcial mesmo abaixo do minimo: e o "2 de 5" que o painel
         # mostra na espera. Quem exibe mediana ja se protege pelo `ref_price`,
         # que continua None enquanto nao houver amostra.
@@ -397,9 +425,15 @@ def compute_reference(session: Session, cfg: Config, listing: Listing,
     # Se existe variant_key, cair para fallback removeria capacidade/config e
     # mediria, por exemplo, 128 GB contra 512 GB.
     if analysis.fallback_key and not analysis.variant_key:
-        prices = reference_prices(session, cfg, analysis.fallback_key,
-                                  Analysis.fallback_key, analysis.listing_id,
-                                  analysis.profile_key, conditions)
+        prices = reference_prices(
+            session,
+            cfg,
+            analysis.fallback_key,
+            Analysis.fallback_key,
+            analysis.listing_id,
+            analysis.profile_key,
+            conditions,
+        )
         analysis.ref_count = max(analysis.ref_count or 0, len(prices))
         if len(prices) >= cfg.ref_min_samples:
             analysis.ref_count = len(prices)
@@ -412,13 +446,15 @@ def compute_reference(session: Session, cfg: Config, listing: Listing,
     if analysis.variant_key:
         # A chave grossa tambem nao prova COBERTURA da fina: fluxo constante de
         # 512 GB nao significa que os comparaveis de 128 GB vao chegar.
-        coberta = is_covered(session, cfg, analysis.profile_key,
-                             analysis.variant_key, Analysis.variant_key)
+        coberta = is_covered(
+            session, cfg, analysis.profile_key, analysis.variant_key, Analysis.variant_key
+        )
     else:
         coberta = bool(
             analysis.fallback_key
-            and is_covered(session, cfg, analysis.profile_key,
-                           analysis.fallback_key, Analysis.fallback_key)
+            and is_covered(
+                session, cfg, analysis.profile_key, analysis.fallback_key, Analysis.fallback_key
+            )
         )
     if not coberta:
         analysis.ref_kind = "carona"
@@ -479,8 +515,7 @@ def compute_pre_score(analysis: Analysis, listing: Listing) -> None:
     analysis.score = int(round(max(0.0, min(100.0, score))))
 
 
-def score_analysis(session: Session, cfg: Config, listing: Listing,
-                   analysis: Analysis) -> None:
+def score_analysis(session: Session, cfg: Config, listing: Listing, analysis: Analysis) -> None:
     """Etapa 2 de um anuncio ja extraido. PURA: sem rede, sem IA, deterministica.
 
     E essa pureza que torna a repontuacao gratuita: mudar a politica de nota
@@ -513,9 +548,9 @@ def score_analysis(session: Session, cfg: Config, listing: Listing,
     # todo produto cuja variante quase nunca e declarada (Ray-Ban Meta, Apple
     # Watch, PS5). Esse anuncio tem comparaveis na chave grossa, e
     # `compute_reference` ja sabe usa-los.
-    if (
-        analysis.variant_key is None and analysis.fallback_key is None
-    ) or get_profile(analysis.profile_key).is_ambiguous(analysis.variant_key):
+    if (analysis.variant_key is None and analysis.fallback_key is None) or get_profile(
+        analysis.profile_key
+    ).is_ambiguous(analysis.variant_key):
         analysis.ref_kind = "ambiguous"
         analysis.ref_price = None
         analysis.ref_count = 0
@@ -536,8 +571,7 @@ def score_analysis(session: Session, cfg: Config, listing: Listing,
     analysis.scored_at = utcnow()
 
 
-def rescore(session: Session, cfg: Config, listing: Listing,
-            analysis: Analysis) -> None:
+def rescore(session: Session, cfg: Config, listing: Listing, analysis: Analysis) -> None:
     """Recalcula a nota sobre a extracao ja feita: a regra de hoje nos dados de
     ontem. Nunca gasta cota, porque a derivacao e a nota sao puras.
 

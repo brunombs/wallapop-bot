@@ -13,12 +13,22 @@ def test_wal_mode(sf):
 
 def test_roundtrip_search_listing(sf):
     with sf() as s:
-        search = Search(name="iphone 13 pro", url="https://es.wallapop.com/search?keywords=x",
-                        api_params='{"keywords": "x"}', chat_id="-100123")
+        search = Search(
+            name="iphone 13 pro",
+            url="https://es.wallapop.com/search?keywords=x",
+            api_params='{"keywords": "x"}',
+            chat_id="-100123",
+        )
         s.add(search)
         s.flush()
-        s.add(Listing(id="abc123", title="iPhone 13 Pro",
-                      price=250.0, web_url="https://es.wallapop.com/item/slug"))
+        s.add(
+            Listing(
+                id="abc123",
+                title="iPhone 13 Pro",
+                price=250.0,
+                web_url="https://es.wallapop.com/item/slug",
+            )
+        )
         s.flush()
         s.add(ListingSearch(listing_id="abc123", search_id=search.id))
         s.commit()

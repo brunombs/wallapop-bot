@@ -1,4 +1,5 @@
 """Uma foto reduzida por alerta, em ARQUIVO ao lado do banco (nunca no banco)."""
+
 import logging
 import os
 import time
@@ -17,9 +18,9 @@ log = logging.getLogger(__name__)
 
 PASTA = "fotos"
 HOST_DO_CDN = "cdn.wallapop.com"
-MAX_BYTES = 400_000          # W640 medido: 41-214 KB; acima disso e resposta estranha
+MAX_BYTES = 400_000  # W640 medido: 41-214 KB; acima disso e resposta estranha
 TIMEOUT_S = 8
-JANELA_DE_DOWNLOAD_H = 48    # alerta mais velho que isso nao baixa mais
+JANELA_DE_DOWNLOAD_H = 48  # alerta mais velho que isso nao baixa mais
 DIAS_DE_FOTO = 60
 POR_VOLTA = 2
 CHAVE_ULTIMA_LIMPEZA = "fotos_ultima_limpeza"
@@ -55,8 +56,9 @@ def uso_em_disco(cfg) -> tuple[int, int]:
 
 def cliente_padrao() -> httpx.Client:
     # ponto unico de criacao (o conftest troca por um sem rede)
-    return httpx.Client(timeout=TIMEOUT_S, follow_redirects=False,
-                        headers={"User-Agent": "Mozilla/5.0"})
+    return httpx.Client(
+        timeout=TIMEOUT_S, follow_redirects=False, headers={"User-Agent": "Mozilla/5.0"}
+    )
 
 
 def _baixar(http, url, destino: Path) -> bool:
@@ -91,16 +93,18 @@ def baixar_pendentes(sf, cfg, http, limite: int = POR_VOLTA, agora=None) -> int:
     agora = agora or utcnow()
     with sf() as s:
         linhas = s.execute(
-            select(Notification.id, Notification.photo_url).where(
+            select(Notification.id, Notification.photo_url)
+            .where(
                 Notification.status == "sent",
                 Notification.reason != "ops",
                 Notification.photo_url.is_not(None),
                 Notification.foto_status.is_(None),
                 Notification.sent_at >= agora - timedelta(hours=JANELA_DE_DOWNLOAD_H),
-            ).order_by(Notification.sent_at.desc()).limit(limite)
+            )
+            .order_by(Notification.sent_at.desc())
+            .limit(limite)
         ).all()
-    resultados = [(nid, _baixar(http, url, caminho_da_foto(cfg, nid)))
-                  for nid, url in linhas]
+    resultados = [(nid, _baixar(http, url, caminho_da_foto(cfg, nid))) for nid, url in linhas]
     if not resultados:
         return 0
     with sf() as s:
@@ -118,10 +122,17 @@ def limpar_fotos(sf, cfg, agora=None) -> int:
     with sf() as s:
         if espaco.em_repouso(s, CHAVE_ULTIMA_LIMPEZA, 24):
             return 0
-        velhas = s.execute(select(Notification).where(
-            Notification.foto_status == "ok",
-            Notification.sent_at < agora - timedelta(days=DIAS_DE_FOTO),
-            Notification.comentario.is_(None))).scalars().all()
+        velhas = (
+            s.execute(
+                select(Notification).where(
+                    Notification.foto_status == "ok",
+                    Notification.sent_at < agora - timedelta(days=DIAS_DE_FOTO),
+                    Notification.comentario.is_(None),
+                )
+            )
+            .scalars()
+            .all()
+        )
         total = 0
         for n in velhas:
             try:
@@ -131,8 +142,11 @@ def limpar_fotos(sf, cfg, agora=None) -> int:
             n.foto_status = "apagada"
             total += 1
         s.flush()
-        com_foto = set(s.execute(select(Notification.id).where(
-            Notification.foto_status == "ok")).scalars().all())
+        com_foto = set(
+            s.execute(select(Notification.id).where(Notification.foto_status == "ok"))
+            .scalars()
+            .all()
+        )
         pasta = pasta_de_fotos(cfg)
         if pasta.is_dir():
             for arq in list(pasta.glob("*.jpg")):

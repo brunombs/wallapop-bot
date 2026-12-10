@@ -1,4 +1,5 @@
 """Configuracoes editaveis em runtime (dashboard): token do Telegram, chat de erros, offsets."""
+
 from __future__ import annotations
 
 from sqlalchemy.orm import Session

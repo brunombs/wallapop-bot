@@ -12,6 +12,7 @@ Vale para o titulo e a descricao INTEIRA, em qualquer perfil. Complementa a
 
 Modulo PURO: o portao depende dele.
 """
+
 from __future__ import annotations
 
 import re
@@ -50,7 +51,8 @@ _REGRAS = (
 # vendedor quer em troca (10/12/2026).
 _VENDE_OU_TROCA = re.compile(
     r"\b(?:cambio\s+o\s+vendo|vendo\s+o\s+cambio|vendo\s*/\s*cambio"
-    r"|cambio\s*/\s*vendo|acepto\s+cambios?)\b")
+    r"|cambio\s*/\s*vendo|acepto\s+cambios?)\b"
+)
 
 # So no TITULO (06/12/2026): o titulo e o resumo do vendedor, e "para reparar"
 # ou "averiado" ali e o estado do aparelho, nao um detalhe ("ideal para reparar
@@ -59,18 +61,19 @@ _TITULO_ESTRAGADO = re.compile(
     r"\bpara\s+(?:reparar|arreglar)\b|\baveriad[oa]s?\b|\bda[ñn]ad[oa]s?\b"
     # O plural vale igual: e como se escreve de um par de oculos ("Ray-Ban Meta
     # Gen2 Wayfarer no funcionan", avisado em 30/11/2026).
-    r"|\bno\s+(?:funcionan?|encienden?|cargan?|va)\b")
+    r"|\bno\s+(?:funcionan?|encienden?|cargan?|va)\b"
+)
 
 # "caja dañada", "funda algo dañada": o estrago e do acessorio, nao do
 # aparelho (09/12/2026). So vale colado, sem virgula no meio: "dañado, con caja"
 # continua sendo o aparelho.
 _ACESSORIO_ANTES = re.compile(
-    r"\b(?:caja|funda|cargador|cable|correa|estuche|protector)\b[^,.;:!?()\n]{0,15}$")
+    r"\b(?:caja|funda|cargador|cable|correa|estuche|protector)\b[^,.;:!?()\n]{0,15}$"
+)
 
 # Replica, imitacao ou clone, so no TITULO (06/12/2026): na descricao "copia
 # de la factura" e documento, e "no es copia" e elogio.
-_TITULO_REPLICA = re.compile(
-    r"\b(?:r[ée]plica|imitaci[óo]n|clon(?:e|ico)?|copia|fake)\b")
+_TITULO_REPLICA = re.compile(r"\b(?:r[ée]plica|imitaci[óo]n|clon(?:e|ico)?|copia|fake)\b")
 
 # "No es para piezas", "sin caja vacia": a negacao logo antes inverte a frase.
 _NEGACAO = re.compile(r"\b(?:no|ni|nunca|sin|jam[áa]s|nada)\b[^.,;!?\n]{0,20}$")
@@ -80,25 +83,23 @@ def motivo_de_lixo(titulo: str | None, descricao: str | None) -> str | None:
     """Por que este anuncio nao interessa, ou None."""
     titulo_min = (titulo or "").lower()
     for achado in _TITULO_ESTRAGADO.finditer(titulo_min):
-        antes = titulo_min[max(0, achado.start() - 25):achado.start()]
-        if _ACESSORIO_ANTES.search(
-                titulo_min[max(0, achado.start() - 30):achado.start()]):
+        antes = titulo_min[max(0, achado.start() - 25) : achado.start()]
+        if _ACESSORIO_ANTES.search(titulo_min[max(0, achado.start() - 30) : achado.start()]):
             continue
         if not _NEGACAO.search(antes):
             return "titulo diz que esta estragado"
     for achado in _TITULO_REPLICA.finditer(titulo_min):
-        antes = titulo_min[max(0, achado.start() - 25):achado.start()]
+        antes = titulo_min[max(0, achado.start() - 25) : achado.start()]
         if not _NEGACAO.search(antes):
             return "replica ou imitacao"
-    vende = bool(_VENDE_OU_TROCA.search(
-        titulo_min + "\n" + (descricao or "").lower()))
+    vende = bool(_VENDE_OU_TROCA.search(titulo_min + "\n" + (descricao or "").lower()))
     for texto in (titulo, descricao):
         texto = (texto or "").lower()
         for motivo, regra in _REGRAS:
             if vende and motivo == "anuncio de quem quer comprar":
                 continue
             for achado in regra.finditer(texto):
-                antes = texto[max(0, achado.start() - 25):achado.start()]
+                antes = texto[max(0, achado.start() - 25) : achado.start()]
                 if not _NEGACAO.search(antes):
                     return motivo
     return None

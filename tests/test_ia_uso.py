@@ -6,6 +6,7 @@ recuo ... origem=constante padrao", sem o motivo. A `MalformedResponse` e o
 429 diario nem iam para o log. Sem o motivo, nao havia como decidir se o
 modelo devia sair da cadeia, ter mais tempo ou raciocinar menos.
 """
+
 import logging
 from dataclasses import replace
 
@@ -28,16 +29,14 @@ class _R:
 
 
 def _gem(text, fim="STOP", uso=None):
-    corpo = {"candidates": [{"content": {"parts": [{"text": text}]},
-                             "finishReason": fim}]}
+    corpo = {"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": fim}]}
     if uso is not None:
         corpo["usageMetadata"] = uso
     return _R(200, corpo)
 
 
 def _erro_google(status, mensagem):
-    corpo = {"error": {"code": status, "message": mensagem,
-                       "status": "UNAVAILABLE"}}
+    corpo = {"error": {"code": status, "message": mensagem, "status": "UNAVAILABLE"}}
     return _R(status, corpo, text=str(corpo))
 
 
@@ -55,22 +54,18 @@ class _Http:
 
 
 def _pool(cfg, sf, respostas, **over):
-    base = dict(gemini_api_key="SEGREDO123",
-                gemini_analyze_models="m1:9:0,m2:9:0")
+    base = dict(gemini_api_key="SEGREDO123", gemini_analyze_models="m1:9:0,m2:9:0")
     base.update(over)
-    return ProviderPool(replace(cfg, **base), sf, http=_Http(respostas),
-                        sleep=lambda _s: None)
+    return ProviderPool(replace(cfg, **base), sf, http=_Http(respostas), sleep=lambda _s: None)
 
 
 def _linhas(sf):
     with sf() as s:
-        return {(u.modelo, u.resultado): u
-                for u in s.execute(select(AiUso)).scalars()}
+        return {(u.modelo, u.resultado): u for u in s.execute(select(AiUso)).scalars()}
 
 
 def _falhas_logadas(caplog):
-    return [r.getMessage() for r in caplog.records
-            if r.getMessage().startswith("Falha de IA")]
+    return [r.getMessage() for r in caplog.records if r.getMessage().startswith("Falha de IA")]
 
 
 def test_timeout_vai_para_o_log_e_para_o_contador(cfg, sf, caplog):
@@ -87,9 +82,11 @@ def test_timeout_vai_para_o_log_e_para_o_contador(cfg, sf, caplog):
 
 
 def test_http_503_leva_a_mensagem_curta_do_google(cfg, sf, caplog):
-    pool = _pool(cfg, sf, [
-        _erro_google(503, "The model is overloaded. Please try again later."),
-        _gem('{"ok": 1}')])
+    pool = _pool(
+        cfg,
+        sf,
+        [_erro_google(503, "The model is overloaded. Please try again later."), _gem('{"ok": 1}')],
+    )
     with caplog.at_level(logging.WARNING, logger="app.ai.providers"):
         pool.complete_json(pool.chain_analyze, "s", "u")
     [linha] = _falhas_logadas(caplog)
@@ -99,8 +96,7 @@ def test_http_503_leva_a_mensagem_curta_do_google(cfg, sf, caplog):
 
 
 def test_resposta_cortada_loga_o_finish_reason(cfg, sf, caplog):
-    pool = _pool(cfg, sf, [_gem('{"a": ', fim="MAX_TOKENS"),
-                           _gem('{"ok": 1}')])
+    pool = _pool(cfg, sf, [_gem('{"a": ', fim="MAX_TOKENS"), _gem('{"ok": 1}')])
     with caplog.at_level(logging.WARNING, logger="app.ai.providers"):
         pool.complete_json(pool.chain_analyze, "s", "u")
     [linha] = _falhas_logadas(caplog)
@@ -117,8 +113,7 @@ def test_resposta_sem_json_loga_malformada_com_o_finish_reason(cfg, sf, caplog):
 
 
 def test_resposta_vazia_por_seguranca_loga_sem_texto(cfg, sf, caplog):
-    vazia = _R(200, {"candidates": [{"content": {"parts": []},
-                                     "finishReason": "SAFETY"}]})
+    vazia = _R(200, {"candidates": [{"content": {"parts": []}, "finishReason": "SAFETY"}]})
     pool = _pool(cfg, sf, [vazia, _gem('{"ok": 1}')])
     with caplog.at_level(logging.WARNING, logger="app.ai.providers"):
         pool.complete_json(pool.chain_analyze, "s", "u")
@@ -127,9 +122,14 @@ def test_resposta_vazia_por_seguranca_loga_sem_texto(cfg, sf, caplog):
 
 
 def test_cota_diaria_esgotada_no_provedor_vai_para_o_log(cfg, sf, caplog):
-    pool = _pool(cfg, sf, [
-        _R(429, text="Quota exceeded: GenerateRequestsPerDayPerProjectPerModel"),
-        _gem('{"ok": 1}')])
+    pool = _pool(
+        cfg,
+        sf,
+        [
+            _R(429, text="Quota exceeded: GenerateRequestsPerDayPerProjectPerModel"),
+            _gem('{"ok": 1}'),
+        ],
+    )
     with caplog.at_level(logging.WARNING, logger="app.ai.providers"):
         pool.complete_json(pool.chain_analyze, "s", "u")
     [linha] = _falhas_logadas(caplog)
@@ -146,9 +146,11 @@ def test_429_por_minuto_tem_motivo_proprio(cfg, sf, caplog):
 
 
 def test_chave_da_api_nunca_aparece_no_detalhe(cfg, sf, caplog):
-    pool = _pool(cfg, sf, [
-        _erro_google(400, "API key not valid: key=SEGREDO123 rejeitada"),
-        _gem('{"ok": 1}')])
+    pool = _pool(
+        cfg,
+        sf,
+        [_erro_google(400, "API key not valid: key=SEGREDO123 rejeitada"), _gem('{"ok": 1}')],
+    )
     with caplog.at_level(logging.WARNING, logger="app.ai.providers"):
         pool.complete_json(pool.chain_analyze, "s", "u")
     assert "SEGREDO123" not in caplog.text
@@ -156,16 +158,13 @@ def test_chave_da_api_nunca_aparece_no_detalhe(cfg, sf, caplog):
 
 
 def test_tokens_do_usage_metadata_sao_somados_por_dia(cfg, sf):
-    uso = {"promptTokenCount": 1000, "candidatesTokenCount": 50,
-           "thoughtsTokenCount": 200}
-    pool = _pool(cfg, sf, [_gem('{"ok": 1}', uso=uso),
-                           _gem('{"ok": 2}', uso=uso)])
+    uso = {"promptTokenCount": 1000, "candidatesTokenCount": 50, "thoughtsTokenCount": 200}
+    pool = _pool(cfg, sf, [_gem('{"ok": 1}', uso=uso), _gem('{"ok": 2}', uso=uso)])
     pool.complete_json(pool.chain_analyze, "s", "u")
     pool.complete_json(pool.chain_analyze, "s", "u")
     ok = _linhas(sf)[("m1", "ok")]
     assert ok.n == 2
-    assert (ok.tokens_entrada, ok.tokens_saida, ok.tokens_pensamento) == (
-        2000, 100, 400)
+    assert (ok.tokens_entrada, ok.tokens_saida, ok.tokens_pensamento) == (2000, 100, 400)
 
 
 def test_resposta_malformada_tambem_conta_os_tokens_gastos(cfg, sf):
@@ -187,8 +186,7 @@ def test_contador_quebrado_nao_derruba_a_chamada(cfg, sf, monkeypatch, caplog):
 
 
 def test_uso_de_ia_hoje_agrupa_por_modelo(cfg, sf):
-    pool = _pool(cfg, sf, [httpx.ReadTimeout("x"), _gem('{"ok": 1}'),
-                           _gem('{"ok": 1}')])
+    pool = _pool(cfg, sf, [httpx.ReadTimeout("x"), _gem('{"ok": 1}'), _gem('{"ok": 1}')])
     pool.complete_json(pool.chain_analyze, "s", "u")
     pool.complete_json(pool.chain_analyze, "s", "u", exclude={"m1"})
     with sf() as s:
@@ -206,16 +204,23 @@ def test_status_mostra_o_que_cada_modelo_rendeu_hoje(web):
 
     client, app = web
     with app.state.sf() as s:
-        set_settings(s, {"gemini_api_key": "k",
-                         "gemini_analyze_models": "modelo-x:20:12:high"})
+        set_settings(s, {"gemini_api_key": "k", "gemini_analyze_models": "modelo-x:20:12:high"})
     dia = dia_da_cota("gemini")
-    for resultado, detalhe in (("timeout", "rede: ReadTimeout"),
-                               ("timeout", "rede: ReadTimeout"),
-                               ("ok", None)):
-        _gravar_uso(app.state.sf, dia=dia, modelo="modelo-x", cadeia="analyze",
-                    resultado=resultado, segundos=19.0,
-                    uso={"entrada": 2500, "saida": 300, "pensamento": 1200},
-                    detalhe=detalhe)
+    for resultado, detalhe in (
+        ("timeout", "rede: ReadTimeout"),
+        ("timeout", "rede: ReadTimeout"),
+        ("ok", None),
+    ):
+        _gravar_uso(
+            app.state.sf,
+            dia=dia,
+            modelo="modelo-x",
+            cadeia="analyze",
+            resultado=resultado,
+            segundos=19.0,
+            uso={"entrada": 2500, "saida": 300, "pensamento": 1200},
+            detalhe=detalhe,
+        )
     page = client.get("/system")
     assert page.status_code == 200
     assert "1 ok" in page.text
@@ -231,8 +236,16 @@ def test_contador_guarda_o_tempo_maximo_de_quem_respondeu(cfg, sf):
 
     dia = dia_da_cota("gemini")
     for segundos in (4.0, 31.5, 8.0):
-        _gravar_uso(sf, dia=dia, modelo="m", cadeia="analyze",
-                    resultado="ok", segundos=segundos, uso=None, detalhe=None)
+        _gravar_uso(
+            sf,
+            dia=dia,
+            modelo="m",
+            cadeia="analyze",
+            resultado="ok",
+            segundos=segundos,
+            uso=None,
+            detalhe=None,
+        )
     with sf() as s:
         uso = uso_de_ia_hoje(s, {"m": "gemini"})["m"]
     assert uso["segundos_max_ok"] == 31.5

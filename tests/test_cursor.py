@@ -17,8 +17,9 @@ def test_decode_extrai_payload_sem_validar_assinatura():
 
 
 def test_remaining_documents_no_envelope_do_search_section():
-    tok = _token({"params": {"nextPageParams": {
-        "pointers": {"ORGANIC": {"remaining_documents": 6512}}}}})
+    tok = _token(
+        {"params": {"nextPageParams": {"pointers": {"ORGANIC": {"remaining_documents": 6512}}}}}
+    )
     assert cursor.remaining_documents(tok) == 6512
 
 

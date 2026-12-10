@@ -14,6 +14,7 @@ banco (`extracted`), e as colunas derivadas (chaves de variante, confianca,
 condicao) sao recomputadas por codigo deterministico, na extracao e de novo em
 cada repontuacao, de graca. O LLM propoe; o codigo confere.
 """
+
 from __future__ import annotations
 
 import json
@@ -127,7 +128,7 @@ def _cabeca_e_rabo(texto: str | None, limite: int) -> str:
     if len(limpo) <= limite:
         return limpo
     cabeca = limite * 5 // 7
-    return f"{limpo[:cabeca]} … {limpo[-(limite - cabeca):]}"
+    return f"{limpo[:cabeca]} … {limpo[-(limite - cabeca) :]}"
 
 
 def _tri(valor: bool | None) -> str:
@@ -178,11 +179,9 @@ def _ad_block(listing: Listing, limite_descricao: int = 700) -> str:
     auditar.
     """
     props = "; ".join(
-        f"{sanitize_for_prompt(str(chave), 60)}="
-        f"{sanitize_for_prompt(_valor_do_attr(valor), 120)}"
+        f"{sanitize_for_prompt(str(chave), 60)}={sanitize_for_prompt(_valor_do_attr(valor), 120)}"
         for chave, valor in _attrs(listing).items()
-        if chave not in _CAMPOS_DE_ESTADO + _CAMPOS_DE_COORDENADA
-        and _valor_do_attr(valor)
+        if chave not in _CAMPOS_DE_ESTADO + _CAMPOS_DE_COORDENADA and _valor_do_attr(valor)
     )
     desc = _cabeca_e_rabo(listing.description, limite_descricao)
     return (
@@ -195,8 +194,7 @@ def _ad_block(listing: Listing, limite_descricao: int = 700) -> str:
     )
 
 
-def chaves_conhecidas(session: Session, profile_key: str,
-                      limite: int = 40) -> list[str]:
+def chaves_conhecidas(session: Session, profile_key: str, limite: int = 40) -> list[str]:
     """As chaves que este perfil mais produziu, as mais usadas primeiro.
 
     Le os DOIS niveis, fina e grossa. So a fina nao serve: muito produto do
@@ -210,20 +208,26 @@ def chaves_conhecidas(session: Session, profile_key: str,
     chave, em vez de inventar outra. O teto de `limite` ja limita o custo em
     tokens.
     """
+
     def por_nivel(coluna):
-        return (select(coluna.label("chave"))
-                .where(Analysis.profile_key == profile_key, coluna.is_not(None)))
+        return select(coluna.label("chave")).where(
+            Analysis.profile_key == profile_key, coluna.is_not(None)
+        )
 
-    uniao = union_all(por_nivel(Analysis.variant_key),
-                      por_nivel(Analysis.fallback_key)).subquery()
-    return list(session.execute(
-        select(uniao.c.chave).group_by(uniao.c.chave)
-        .order_by(func.count().desc(), uniao.c.chave)
-        .limit(limite)).scalars().all())
+    uniao = union_all(por_nivel(Analysis.variant_key), por_nivel(Analysis.fallback_key)).subquery()
+    return list(
+        session.execute(
+            select(uniao.c.chave)
+            .group_by(uniao.c.chave)
+            .order_by(func.count().desc(), uniao.c.chave)
+            .limit(limite)
+        )
+        .scalars()
+        .all()
+    )
 
 
-def blocos_do_lote(profile: ProductProfile,
-                   listings: Sequence[Listing]) -> str:
+def blocos_do_lote(profile: ProductProfile, listings: Sequence[Listing]) -> str:
     """Os blocos da biblioteca do perfil que ESTE lote aciona, ou string vazia.
 
     O gatilho e testado contra os titulos, e so contra eles (ver `prompt_blocks`
@@ -238,15 +242,14 @@ def blocos_do_lote(profile: ProductProfile,
     """
     if not profile.prompt_blocks:
         return ""
-    titulos = "\n".join(sanitize_for_prompt(lst.title, 200) or ""
-                        for lst in listings).lower()
-    ativos = [texto for gatilho, texto in profile.prompt_blocks
-              if gatilho.search(titulos)]
+    titulos = "\n".join(sanitize_for_prompt(lst.title, 200) or "" for lst in listings).lower()
+    ativos = [texto for gatilho, texto in profile.prompt_blocks if gatilho.search(titulos)]
     return "\n" + "\n".join(ativos) + "\n" if ativos else ""
 
 
-def build_extraction_prompt(profile: ProductProfile, listings: list[Listing],
-                            chaves: Sequence[str] = ()) -> str:
+def build_extraction_prompt(
+    profile: ProductProfile, listings: list[Listing], chaves: Sequence[str] = ()
+) -> str:
     afirmacao = ""
     if chaves:
         # Cinto e suspensorio: a defesa PRINCIPAL contra injecao e a canonizacao
@@ -280,11 +283,11 @@ def build_extraction_prompt(profile: ProductProfile, listings: list[Listing],
         f"{afirmacao}\n"
         f"Anuncios:\n"
     )
-    return header + "\n".join(
-        _ad_block(lst, profile.limite_descricao) for lst in listings)
+    return header + "\n".join(_ad_block(lst, profile.limite_descricao) for lst in listings)
 
 
 # --- derivacao ---------------------------------------------------------------
+
 
 def payload(analysis: Analysis) -> dict:
     """O `extracted` como dicionario. Coluna torta ou vazia vira `{}`."""
@@ -345,8 +348,7 @@ def _para_inteiro(valor):
     return None if numero is None else int(numero)
 
 
-_ESCALARES = {"boolean": _para_bool, "number": _para_numero,
-              "integer": _para_inteiro}
+_ESCALARES = {"boolean": _para_bool, "number": _para_numero, "integer": _para_inteiro}
 
 
 def _normalizar_tipos(data: dict, profile: ProductProfile) -> dict:
@@ -399,10 +401,11 @@ def _normalizar_tipos(data: dict, profile: ProductProfile) -> dict:
             continue
         if isinstance(valor, (list, tuple)):
             itens = list(valor)
-            out[campo] = (itens[0]
-                          if len(itens) == 1
-                          and not isinstance(itens[0], (list, tuple, dict))
-                          else None)
+            out[campo] = (
+                itens[0]
+                if len(itens) == 1 and not isinstance(itens[0], (list, tuple, dict))
+                else None
+            )
             ajustados.append(campo)
         elif isinstance(valor, dict):
             out[campo] = None
@@ -417,8 +420,9 @@ def _normalizar_tipos(data: dict, profile: ProductProfile) -> dict:
                 if campo not in ajustados:
                     ajustados.append(campo)
     if ajustados:
-        logger.warning("Payload do LLM fora do tipo declarado em %s, normalizado",
-                       ", ".join(ajustados))
+        logger.warning(
+            "Payload do LLM fora do tipo declarado em %s, normalizado", ", ".join(ajustados)
+        )
     return out
 
 
@@ -462,8 +466,11 @@ def _reconciled_condition(data: dict, profile: ProductProfile) -> str:
         return condition
     joined = " | ".join(str(d).lower() for d in defects)
     grave_rx = profile.grave_defect_rx
-    if (grave_rx is not None and grave_rx.search(joined)
-            and condition not in ("pecas", "defeito_grave")):
+    if (
+        grave_rx is not None
+        and grave_rx.search(joined)
+        and condition not in ("pecas", "defeito_grave")
+    ):
         return "defeito_grave"
     if condition in ("novo", "excelente", "bom", "unknown"):
         return "defeito_leve"
@@ -491,8 +498,8 @@ def _weak_text(listing: Listing) -> str:
     nao mudaria nada e custaria uma segunda regua para manter em dia.
     """
     return " ".join(
-        _valor_do_attr(v) for k, v in _attrs(listing).items()
-        if k not in _CAMPOS_DE_COORDENADA).lower()
+        _valor_do_attr(v) for k, v in _attrs(listing).items() if k not in _CAMPOS_DE_COORDENADA
+    ).lower()
 
 
 # Recusa que nao declarou motivo. Literal e contavel de proposito: o silencio
@@ -520,15 +527,13 @@ def _refusal_reason(data: dict, profile: ProductProfile) -> str:
     negado = profile.denied_spec(data)
     if negado:
         return f"contradiz o catalogo: {negado}"
-    citadas = [str(x).strip() for x in (data.get("inconsistencies") or [])
-               if str(x).strip()]
+    citadas = [str(x).strip() for x in (data.get("inconsistencies") or []) if str(x).strip()]
     if citadas:
         return "; ".join(citadas)[:300]
     return SEM_MOTIVO_DECLARADO
 
 
-def derive(listing: Listing, analysis: Analysis,
-           profile: ProductProfile) -> None:
+def derive(listing: Listing, analysis: Analysis, profile: ProductProfile) -> None:
     """Recomputa as colunas derivadas a partir do payload bruto (`extracted`).
 
     Deterministica e sem IA: roda na extracao e de novo em cada repontuacao,
@@ -543,13 +548,11 @@ def derive(listing: Listing, analysis: Analysis,
         # que nao dizia por que. A instrumentacao do catalogo (`unknown_spec`,
         # adiante) fica tres andares abaixo de onde o anuncio de fato morre, e
         # este `return` estava na frente dela.
-        _guardar(analysis, {**data,
-                            "refused_reason": _refusal_reason(data, profile)})
+        _guardar(analysis, {**data, "refused_reason": _refusal_reason(data, profile)})
         return
 
     if profile.corroborate is not None:
-        effective, evidence = profile.corroborate(
-            data, _strong_text(listing), _weak_text(listing))
+        effective, evidence = profile.corroborate(data, _strong_text(listing), _weak_text(listing))
     else:
         effective, evidence = dict(data), {}
 
@@ -572,8 +575,11 @@ def derive(listing: Listing, analysis: Analysis,
     # conferido contra a MESMA regua do perfil, em vez de duplicar a lista do que
     # e grave em dois lugares que podem divergir.
     grave_rx = profile.grave_defect_rx
-    if (grave_rx is not None and condition not in ("pecas", "defeito_grave")
-            and any(grave_rx.search(f.replace("_", " ")) for f in flags)):
+    if (
+        grave_rx is not None
+        and condition not in ("pecas", "defeito_grave")
+        and any(grave_rx.search(f.replace("_", " ")) for f in flags)
+    ):
         condition = "defeito_grave"
     # Terceira porta: o MENU do Wallapop diz "lo ha dado todo" E o texto confirma.
     #
@@ -585,9 +591,11 @@ def derive(listing: Listing, analysis: Analysis,
     # produto. Sem isto, esse anuncio ficava "excelente" e ainda levava bonus.
     #
     # Quem decide GRAVE ou LEVE continua sendo a regua do perfil, na porta acima.
-    if (condition in ("novo", "excelente", "bom", "unknown")
-            and declarou_defeito(_attrs(listing))
-            and (flags or data.get("defects"))):
+    if (
+        condition in ("novo", "excelente", "bom", "unknown")
+        and declarou_defeito(_attrs(listing))
+        and (flags or data.get("defects"))
+    ):
         condition = "defeito_leve"
     analysis.condition = condition
 
@@ -613,21 +621,27 @@ def derive(listing: Listing, analysis: Analysis,
     # que a corroboracao existe para pegar), e a spec que o TEXTO declara e a IA
     # omitiu nao esta no bruto (e o painel conta como "nao declarado" um anuncio
     # que declarou).
-    unknown = (profile.unknown_spec(effective)
-               if variant is None and fallback is None else None)
+    unknown = profile.unknown_spec(effective) if variant is None and fallback is None else None
     if unknown:
-        logger.warning("Spec fora do catalogo no anuncio %s: %s",
-                       listing.id, unknown)
+        logger.warning("Spec fora do catalogo no anuncio %s: %s", listing.id, unknown)
     # REATRIBUI a coluna em vez de mutar o dict carregado: mutar o que veio do
     # JSON nao muda a coluna, e na repontuacao evidence/assumed sumiriam em
     # silencio enquanto o painel lia o estado velho.
-    _guardar(analysis, {**data, "evidence": evidence,
-                        "assumed": assumed or [], "unknown": unknown,
-                        "flags": flags})
+    _guardar(
+        analysis,
+        {
+            **data,
+            "evidence": evidence,
+            "assumed": assumed or [],
+            "unknown": unknown,
+            "flags": flags,
+        },
+    )
 
 
-def _apply_extraction(listing: Listing, analysis: Analysis,
-                      profile: ProductProfile, data: dict, model: str) -> None:
+def _apply_extraction(
+    listing: Listing, analysis: Analysis, profile: ProductProfile, data: dict, model: str
+) -> None:
     # Normaliza ANTES de ler `is_target`, e nao so dentro de `derive`: sem isto,
     # um `is_target: [false]` (a perna sem schema embrulhando a resposta) seria
     # lido como `bool([False])`, que e True, e o anuncio recusado entraria na
@@ -667,12 +681,10 @@ def _index_by_id(results, esperados: set[str]) -> dict[str, dict]:
             continue
         item_id = str(item_id)
         if item_id not in esperados:
-            logger.warning("LLM devolveu o id %s, que nao estava no lote, "
-                           "descartado", item_id)
+            logger.warning("LLM devolveu o id %s, que nao estava no lote, descartado", item_id)
             continue
         if item_id in by_id:
-            logger.warning("LLM devolveu o id %s duas vezes, a 2a ignorada",
-                           item_id)
+            logger.warning("LLM devolveu o id %s duas vezes, a 2a ignorada", item_id)
             continue
         by_id[item_id] = r
     return by_id
@@ -686,12 +698,16 @@ def _conta_tentativa(analysis: Analysis, motivo: str | None = None) -> None:
         analysis.status = "failed"
 
 
-def _pendentes_por_anuncio(session: Session,
-                           ids: list[str]) -> dict[str, Analysis]:
-    linhas = session.execute(
-        select(Analysis).where(Analysis.listing_id.in_(ids),
-                               Analysis.status == "pending")
-        .order_by(Analysis.id)).scalars().all()
+def _pendentes_por_anuncio(session: Session, ids: list[str]) -> dict[str, Analysis]:
+    linhas = (
+        session.execute(
+            select(Analysis)
+            .where(Analysis.listing_id.in_(ids), Analysis.status == "pending")
+            .order_by(Analysis.id)
+        )
+        .scalars()
+        .all()
+    )
     # A fila e por anuncio (uma pendente por vez), mas o `in_` nao promete isso:
     # o primeiro id vence, para o lote nunca analisar o mesmo anuncio duas vezes.
     por_anuncio: dict[str, Analysis] = {}
@@ -700,8 +716,7 @@ def _pendentes_por_anuncio(session: Session,
     return por_anuncio
 
 
-def extract_batch(sf, pool, cfg: Config, listings: list[Listing],
-                  heartbeat=None) -> int:
+def extract_batch(sf, pool, cfg: Config, listings: list[Listing], heartbeat=None) -> int:
     """Extrai os atributos de um lote de anuncios do MESMO perfil (1 chamada).
 
     Devolve quantos anuncios ficaram extraidos. Os anuncios chegam so como
@@ -713,12 +728,12 @@ def extract_batch(sf, pool, cfg: Config, listings: list[Listing],
     Isso e falha do pool (cota, rede ou HTTP), nao do anuncio; contar tentativa
     aqui envenenaria a fila a cada ciclo de um apagao longo.
     """
-    return _extrair(
-        sf, pool, cfg, [lst.id for lst in listings], heartbeat=heartbeat)
+    return _extrair(sf, pool, cfg, [lst.id for lst in listings], heartbeat=heartbeat)
 
 
-def _extrair(sf, pool, cfg: Config, ids: list[str],
-             pode_fatiar: bool = True, heartbeat=None) -> int:
+def _extrair(
+    sf, pool, cfg: Config, ids: list[str], pode_fatiar: bool = True, heartbeat=None
+) -> int:
     if not ids:
         return 0
     try:
@@ -751,49 +766,52 @@ def _extrair(sf, pool, cfg: Config, ids: list[str],
         # tres, e o que nao couber em quatro volta pela fila como qualquer outra
         # falha.
         meio = len(ids) // 2
-        logger.info("Resposta malformada com %d anuncios, fatiando em %d + %d",
-                    len(ids), meio, len(ids) - meio)
-        feitos = _extrair(
-            sf, pool, cfg, ids[:meio], pode_fatiar=False,
-            heartbeat=heartbeat)
+        logger.info(
+            "Resposta malformada com %d anuncios, fatiando em %d + %d",
+            len(ids),
+            meio,
+            len(ids) - meio,
+        )
+        feitos = _extrair(sf, pool, cfg, ids[:meio], pode_fatiar=False, heartbeat=heartbeat)
         try:
             return feitos + _extrair(
-                sf, pool, cfg, ids[meio:], pode_fatiar=False,
-                heartbeat=heartbeat)
+                sf, pool, cfg, ids[meio:], pode_fatiar=False, heartbeat=heartbeat
+            )
         except AllProvidersExhausted:
             # Nenhum modelo produziu resposta utilizavel para a segunda metade;
             # ela volta intacta pela fila, SEM tentativa contada. Deixar a
             # excecao subir faria quem chama tratar o lote inteiro como perdido
             # e devolveria a primeira metade, ja paga, para `pending`.
-            logger.info("Segunda metade do lote nao foi tentada; %d anuncios "
-                        "extraidos ficam salvos", feitos)
+            logger.info(
+                "Segunda metade do lote nao foi tentada; %d anuncios extraidos ficam salvos", feitos
+            )
             return feitos
 
 
 def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
     with sf() as s:
-        vivos = [lst for lst in (s.get(Listing, i) for i in ids)
-                 if lst is not None]
+        vivos = [lst for lst in (s.get(Listing, i) for i in ids) if lst is not None]
         analises = _pendentes_por_anuncio(s, [lst.id for lst in vivos])
         vivos = [lst for lst in vivos if lst.id in analises]
         if not vivos:
             return 0
         # O lote e de um perfil so (quem chama agrupa); o primeiro manda.
         profile = get_profile(analises[vivos[0].id].profile_key)
-        chaves = (chaves_conhecidas(s, profile.key)
-                  if profile.afirma_chaves_conhecidas else ())
+        chaves = chaves_conhecidas(s, profile.key) if profile.afirma_chaves_conhecidas else ()
         prompt = build_extraction_prompt(profile, vivos, chaves)
         # A retentativa nao volta ao modelo que acabou de falhar: e a mesma
         # regra do fluxo anterior, agora unida sobre o lote.
         exclude = {a.last_provider for a in analises.values() if a.last_provider}
         pedido = dict(
-            response_schema=extraction_schema(profile), rotulo=profile.key,
+            response_schema=extraction_schema(profile),
+            rotulo=profile.key,
             anuncios=len(vivos),
-            max_saida=_SAIDA_FIXA + _SAIDA_POR_ANUNCIO * len(vivos))
+            max_saida=_SAIDA_FIXA + _SAIDA_POR_ANUNCIO * len(vivos),
+        )
         try:
             results, model = pool.complete_json(
-                pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=exclude,
-                **pedido)
+                pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=exclude, **pedido
+            )
         except AllProvidersExhausted:
             if not exclude:
                 raise
@@ -804,8 +822,8 @@ def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
             # analisar.
             logger.info("exclude cobriu os modelos vivos; repetindo sem exclude")
             results, model = pool.complete_json(
-                pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=frozenset(),
-                **pedido)
+                pool.chain_analyze, _SYSTEM_PROMPT, prompt, exclude=frozenset(), **pedido
+            )
 
         if isinstance(results, dict):
             results = [results]
@@ -820,8 +838,12 @@ def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
             data = by_id.get(listing.id)
             if data is None:
                 _conta_tentativa(analysis, "omitido pelo modelo no lote")
-                logger.warning("LLM omitiu o anuncio %s (tentativa %d/%d)",
-                               listing.id, analysis.attempts, MAX_ATTEMPTS)
+                logger.warning(
+                    "LLM omitiu o anuncio %s (tentativa %d/%d)",
+                    listing.id,
+                    analysis.attempts,
+                    MAX_ATTEMPTS,
+                )
                 continue
             try:
                 # A IA recusou contradizendo o catalogo ("a gen 2 nao existe").
@@ -837,11 +859,15 @@ def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
                     logger.warning(
                         "IA negou %s, que esta no catalogo, ao recusar o anuncio "
                         "%s (tentativa %d), devolvido a fila",
-                        negado, listing.id, analysis.attempts)
+                        negado,
+                        listing.id,
+                        analysis.attempts,
+                    )
                     continue
                 if negado:
-                    logger.error("IA insistiu em negar %s no anuncio %s; recusa "
-                                 "mantida", negado, listing.id)
+                    logger.error(
+                        "IA insistiu em negar %s no anuncio %s; recusa mantida", negado, listing.id
+                    )
                 _apply_extraction(listing, analysis, profile, data, model)
             except Exception:  # noqa: BLE001
                 # O payload de UM anuncio pode quebrar a derivacao (o modelo
@@ -849,8 +875,9 @@ def _uma_chamada(sf, pool, cfg: Config, ids: list[str], heartbeat=None) -> int:
                 # subiria com a requisicao JA PAGA e derrubaria o lote inteiro. O
                 # pior seria o silencio depois: sem tentativa contada, a selecao
                 # deterministica remontaria o MESMO lote a cada ciclo.
-                logger.exception("Derivacao do anuncio %s quebrou; o resto do "
-                                 "lote segue", listing.id)
+                logger.exception(
+                    "Derivacao do anuncio %s quebrou; o resto do lote segue", listing.id
+                )
                 # Descarta o que ficou pela metade nesta linha (payload e data
                 # ja gravados antes de derivar) sem tocar no resto do lote: o
                 # `expire` faz o banco voltar a mandar nesta analise.

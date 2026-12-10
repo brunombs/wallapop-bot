@@ -1,5 +1,6 @@
 """Tela de Buscas, com os topicos do Telegram. As outras telas ficam em
 `rotas_*.py`."""
+
 from __future__ import annotations
 
 import json
@@ -51,8 +52,7 @@ def _client(request: Request):
     factory = request.app.state.client_factory
     if factory is not None:
         return factory()
-    return WallapopClient(request.app.state.cfg,
-                          gate=request.app.state.gate)
+    return WallapopClient(request.app.state.cfg, gate=request.app.state.gate)
 
 
 def _profile_key_valida(key: str) -> bool:
@@ -73,7 +73,7 @@ def _teto_do_form(valor: str) -> int | None:
     v = (valor or "").strip().replace(",", ".")
     if not v:
         return None
-    return max(int(float(v)), 0)   # ValueError sobe para quem chamou
+    return max(int(float(v)), 0)  # ValueError sobe para quem chamou
 
 
 JANELA_ALERTAS = timedelta(days=7)
@@ -88,10 +88,13 @@ def alertas_7_dias(session) -> dict[int, int]:
     desde = utcnow() - JANELA_ALERTAS
     linhas = session.execute(
         select(Notification.search_id, func.count())
-        .where(Notification.status == "sent",
-               Notification.sent_at >= desde,
-               Notification.search_id.is_not(None))
-        .group_by(Notification.search_id)).all()
+        .where(
+            Notification.status == "sent",
+            Notification.sent_at >= desde,
+            Notification.search_id.is_not(None),
+        )
+        .group_by(Notification.search_id)
+    ).all()
     return {busca: n for busca, n in linhas}
 
 
@@ -108,13 +111,13 @@ def _hora_de_madri(quando, agora=None) -> str:
     """'15:30' (hoje) ou '11/12 15:30', na hora de Madri."""
     local = _madri(quando)
     hoje = _madri(agora or utcnow())
-    return local.strftime("%H:%M" if local.date() == hoje.date()
-                          else "%d/%m %H:%M")
+    return local.strftime("%H:%M" if local.date() == hoje.date() else "%d/%m %H:%M")
 
 
 def _resumo_da_busca(search: Search) -> str:
-    return (f"até {search.teto_eur} €" if search.teto_eur is not None
-            else f"nota ≥ {search.min_score}")
+    return (
+        f"até {search.teto_eur} €" if search.teto_eur is not None else f"nota ≥ {search.min_score}"
+    )
 
 
 def dados_da_busca(session, search: Search, alertas: int = 0) -> dict:
@@ -134,8 +137,7 @@ def dados_da_busca(session, search: Search, alertas: int = 0) -> dict:
         estado, ponto = "bloqueada", "atencao"
         texto = f"bloqueada até {_hora_de_madri(search.blocked_until, agora)}"
     elif not search.baseline_done:
-        estado, ponto, texto, dica = ("baseline", "atencao",
-                                      "baseline em andamento", "baseline")
+        estado, ponto, texto, dica = ("baseline", "atencao", "baseline em andamento", "baseline")
     elif not search.notify_enabled:
         estado, ponto, texto, dica = "sensor", "sensor", "sensor", "sensor"
     else:
@@ -143,15 +145,17 @@ def dados_da_busca(session, search: Search, alertas: int = 0) -> dict:
     quando = search.last_incremental_at
     topico = search.telegram_topic_id
     return {
-        "id": search.id, "nome": search.name, "estado": estado,
-        "ponto": ponto, "texto": texto,
+        "id": search.id,
+        "nome": search.name,
+        "estado": estado,
+        "ponto": ponto,
+        "texto": texto,
         "cls": {"atencao": "atencao", "sensor": "sensor"}.get(ponto, ""),
         "dica": DICAS[dica] if dica else "",
         "sr": "alertando" if estado == "ativa" else "",
         "resumo": _resumo_da_busca(search),
         "alertas": alertas,
-        "alertas_texto": f"{alertas} {'alerta' if alertas == 1 else 'alertas'}"
-                         " · 7 dias",
+        "alertas_texto": f"{alertas} {'alerta' if alertas == 1 else 'alertas'} · 7 dias",
         "quando": ha(quando),
         "quando_titulo": _data_de_madri(quando) if quando else "",
         "pausada": not search.active,
@@ -163,24 +167,35 @@ def dados_da_busca(session, search: Search, alertas: int = 0) -> dict:
 @router.get("/searches")
 def searches_page(request: Request, msg: str = ""):
     with _sf(request)() as s:
-        searches = s.execute(select(Search).where(Search.archived.is_(False))
-                             .order_by(Search.created_at)).scalars().all()
-        arquivadas = s.execute(select(Search).where(Search.archived.is_(True))
-                               .order_by(Search.name)).scalars().all()
+        searches = (
+            s.execute(select(Search).where(Search.archived.is_(False)).order_by(Search.created_at))
+            .scalars()
+            .all()
+        )
+        arquivadas = (
+            s.execute(select(Search).where(Search.archived.is_(True)).order_by(Search.name))
+            .scalars()
+            .all()
+        )
         alertas = alertas_7_dias(s)
-        linhas = [{"s": x, "d": dados_da_busca(s, x, alertas.get(x.id, 0))}
-                  for x in searches]
+        linhas = [{"s": x, "d": dados_da_busca(s, x, alertas.get(x.id, 0))} for x in searches]
     # quem ja tem local viva (nao arquivada) nao ganha o botao de novo
     com_local = {x.origem_id for x in searches if x.origem_id is not None}
-    raios = {x.id: busca_local.raio_de(x.api_params)
-             for x in searches if x.origem_id is not None}
+    raios = {x.id: busca_local.raio_de(x.api_params) for x in searches if x.origem_id is not None}
     return templates.TemplateResponse(
-        request=request, name="searches.html",
-        context={"msg": msg, "linhas": linhas, "arquivadas": arquivadas,
-                 "perfis": all_profiles(),
-                 "com_local": com_local, "raios": raios,
-                 "raio_padrao": busca_local.RAIO_PADRAO_KM,
-                 "intervalo_local": busca_local.INTERVALO_PADRAO_MIN})
+        request=request,
+        name="searches.html",
+        context={
+            "msg": msg,
+            "linhas": linhas,
+            "arquivadas": arquivadas,
+            "perfis": all_profiles(),
+            "com_local": com_local,
+            "raios": raios,
+            "raio_padrao": busca_local.RAIO_PADRAO_KM,
+            "intervalo_local": busca_local.INTERVALO_PADRAO_MIN,
+        },
+    )
 
 
 def _busca_json(request: Request, search_id: int) -> dict | None:
@@ -189,8 +204,7 @@ def _busca_json(request: Request, search_id: int) -> dict | None:
         search = s.get(Search, search_id)
         if search is None:
             return None
-        return dados_da_busca(s, search,
-                              alertas_7_dias(s).get(search_id, 0))
+        return dados_da_busca(s, search, alertas_7_dias(s).get(search_id, 0))
 
 
 def _abrir_topico_da_busca(sf, search_id: int) -> int | None:
@@ -259,29 +273,35 @@ def _abrir_topico_da_busca(sf, search_id: int) -> int | None:
 
 
 @router.post("/searches")
-def create_search(request: Request, name: str = Form(...), url: str = Form(...),
-                  chat_id: str = Form(...), min_score: int = Form(70),
-                  interval_minutes: int = Form(5), price_drop_pct: int = Form(10),
-                  profile_key: str = Form(""),
-                  teto_eur: str = Form(""), margem_pct: int = Form(25),
-                  variantes_permitidas: str = Form(""),
-                  regras: str = Form(""),
-                  bloquear_vendedor_suspeito: bool = Form(False),
-                  sensor: bool = Form(False), notify_backlog: bool = Form(False),
-                  criar_local: bool = Form(False),
-                  raio_km: str = Form(str(busca_local.RAIO_PADRAO_KM))):
+def create_search(
+    request: Request,
+    name: str = Form(...),
+    url: str = Form(...),
+    chat_id: str = Form(...),
+    min_score: int = Form(70),
+    interval_minutes: int = Form(5),
+    price_drop_pct: int = Form(10),
+    profile_key: str = Form(""),
+    teto_eur: str = Form(""),
+    margem_pct: int = Form(25),
+    variantes_permitidas: str = Form(""),
+    regras: str = Form(""),
+    bloquear_vendedor_suspeito: bool = Form(False),
+    sensor: bool = Form(False),
+    notify_backlog: bool = Form(False),
+    criar_local: bool = Form(False),
+    raio_km: str = Form(str(busca_local.RAIO_PADRAO_KM)),
+):
     # Sem padrao de proposito: busca de iPhone que nasce "generica" e sem
     # variantes alerta qualquer modelo abaixo do teto (26/11/2026).
     if not profile_key:
-        return _redirect("/searches",
-                         "Escolha o tipo de produto. A busca nao foi criada.")
+        return _redirect("/searches", "Escolha o tipo de produto. A busca nao foi criada.")
     if not _profile_key_valida(profile_key):
         return _redirect("/searches", f"Tipo de produto desconhecido: {profile_key}")
     if regras and regras not in CONJUNTOS:
         return _redirect("/searches", f"Conjunto de regras desconhecido: {regras}")
     if not 0 <= margem_pct <= 100:
-        return _redirect("/searches",
-                         f"Margem invalida: {margem_pct} (use 0 a 100)")
+        return _redirect("/searches", f"Margem invalida: {margem_pct} (use 0 a 100)")
     try:
         teto = _teto_do_form(teto_eur)
     except ValueError:
@@ -296,57 +316,70 @@ def create_search(request: Request, name: str = Form(...), url: str = Form(...),
         cfg = config_efetiva(s, request.app.state.cfg)
     try:
         params = search_url_to_params(url, cfg=cfg)
-        items, _token = _client(request).search_page(
-            params_for_sweep(params, incremental=True))
+        items, _token = _client(request).search_page(params_for_sweep(params, incremental=True))
     except (ValueError, WallapopError) as exc:
         return _redirect("/searches", f"Erro: {exc}")
     with _sf(request)() as s:
-        busca = Search(name=name.strip(), url=url.strip(),
-                       api_params=json.dumps(params, ensure_ascii=False),
-                       chat_id=chat_id.strip(),
-                       min_score=min(max(min_score, 0), 100),
-                       interval_minutes=min(max(interval_minutes, 1), 525_600),
-                       price_drop_pct=price_drop_pct, profile_key=profile_key,
-                       teto_eur=teto, margem_pct=margem_pct,
-                       variantes_permitidas=variantes_permitidas.strip(),
-                       regras=regras,
-                       bloquear_vendedor_suspeito=bloquear_vendedor_suspeito,
-                       notify_enabled=not sensor, notify_backlog=notify_backlog)
+        busca = Search(
+            name=name.strip(),
+            url=url.strip(),
+            api_params=json.dumps(params, ensure_ascii=False),
+            chat_id=chat_id.strip(),
+            min_score=min(max(min_score, 0), 100),
+            interval_minutes=min(max(interval_minutes, 1), 525_600),
+            price_drop_pct=price_drop_pct,
+            profile_key=profile_key,
+            teto_eur=teto,
+            margem_pct=margem_pct,
+            variantes_permitidas=variantes_permitidas.strip(),
+            regras=regras,
+            bloquear_vendedor_suspeito=bloquear_vendedor_suspeito,
+            notify_enabled=not sensor,
+            notify_backlog=notify_backlog,
+        )
         s.add(busca)
         s.commit()
         search_id = busca.id
     # Fora da sessao: rede nunca dentro de transacao aberta.
     _abrir_topico_da_busca(_sf(request), search_id)
-    recado = (f"Busca criada, {len(items)} anuncios na primeira pagina. "
-              f"Baseline comeca no proximo ciclo.")
+    recado = (
+        f"Busca criada, {len(items)} anuncios na primeira pagina. Baseline comeca no proximo ciclo."
+    )
     if criar_local:
         # Mesma logica do botao "Criar versao local"; se a local falhar, a
         # principal continua criada e a mensagem diz o que faltou.
         ok, msg_local = _criar_local(
-            request, search_id, f"{name.strip()} · Cáceres", raio_km,
-            teto_eur, busca_local.INTERVALO_PADRAO_MIN)
-        recado += (" " + msg_local if ok else
-                   f" A versao local nao foi criada: {msg_local}")
+            request,
+            search_id,
+            f"{name.strip()} · Cáceres",
+            raio_km,
+            teto_eur,
+            busca_local.INTERVALO_PADRAO_MIN,
+        )
+        recado += " " + msg_local if ok else f" A versao local nao foi criada: {msg_local}"
     return _redirect("/searches", recado)
 
 
 @router.post("/searches/{search_id}/local")
 def create_local_search(
-        request: Request, search_id: int, name: str = Form(...),
-        raio_km: str = Form(str(busca_local.RAIO_PADRAO_KM)),
-        teto_eur: str = Form(""),
-        interval_minutes: int = Form(busca_local.INTERVALO_PADRAO_MIN)):
+    request: Request,
+    search_id: int,
+    name: str = Form(...),
+    raio_km: str = Form(str(busca_local.RAIO_PADRAO_KM)),
+    teto_eur: str = Form(""),
+    interval_minutes: int = Form(busca_local.INTERVALO_PADRAO_MIN),
+):
     """Cria a irma local de uma busca: mesmo produto, preso ao raio de casa.
 
     E um retrato: editar a origem depois nao muda a local.
     """
-    _ok, msg = _criar_local(request, search_id, name, raio_km, teto_eur,
-                            interval_minutes)
+    _ok, msg = _criar_local(request, search_id, name, raio_km, teto_eur, interval_minutes)
     return _redirect("/searches", msg)
 
 
-def _criar_local(request: Request, search_id: int, name: str, raio_km: str,
-                 teto_eur: str, interval_minutes: int) -> tuple[bool, str]:
+def _criar_local(
+    request: Request, search_id: int, name: str, raio_km: str, teto_eur: str, interval_minutes: int
+) -> tuple[bool, str]:
     """O miolo de "criar versao local": (deu certo?, mensagem).
 
     Compartilhado pelo botao da busca e pela caixa "Criar tambem a versao
@@ -366,13 +399,11 @@ def _criar_local(request: Request, search_id: int, name: str, raio_km: str,
             return False, recusa
         lat, lon = centro(config_efetiva(s, request.app.state.cfg))
         try:
-            params = busca_local.params_locais(
-                json.loads(origem.api_params), raio, lat, lon)
+            params = busca_local.params_locais(json.loads(origem.api_params), raio, lat, lon)
         except (ValueError, TypeError, AttributeError):
             return False, "Os parametros da busca de origem estao ilegiveis."
     try:
-        items, _token = _client(request).search_page(
-            params_for_sweep(params, incremental=True))
+        items, _token = _client(request).search_page(params_for_sweep(params, incremental=True))
     except (ValueError, WallapopError) as exc:
         return False, f"Erro: {exc}"
     with _sf(request)() as s:
@@ -382,25 +413,32 @@ def _criar_local(request: Request, search_id: int, name: str, raio_km: str,
         if recusa:
             return False, recusa
         local = Search(
-            origem_id=origem.id, name=name.strip(),
+            origem_id=origem.id,
+            name=name.strip(),
             url=busca_local.url_com_raio(origem.url, raio),
             api_params=json.dumps(params, ensure_ascii=False),
-            chat_id=origem.chat_id, min_score=origem.min_score,
+            chat_id=origem.chat_id,
+            min_score=origem.min_score,
             interval_minutes=min(max(interval_minutes, 1), 525_600),
             price_drop_pct=origem.price_drop_pct,
-            profile_key=origem.profile_key, teto_eur=teto,
+            profile_key=origem.profile_key,
+            teto_eur=teto,
             margem_pct=origem.margem_pct,
             variantes_permitidas=origem.variantes_permitidas,
             regras=origem.regras,
             bloquear_vendedor_suspeito=origem.bloquear_vendedor_suspeito,
             # perto de casa sao poucos anuncios: o que ja existe tambem avisa
-            notify_enabled=True, notify_backlog=True)
+            notify_enabled=True,
+            notify_backlog=True,
+        )
         s.add(local)
         s.commit()
         local_id = local.id
     _abrir_topico_da_busca(_sf(request), local_id)
-    return True, (f"Busca local criada ({raio} km), {len(items)} anuncios "
-                  f"de hoje na previa. Baseline comeca no proximo ciclo.")
+    return True, (
+        f"Busca local criada ({raio} km), {len(items)} anuncios "
+        f"de hoje na previa. Baseline comeca no proximo ciclo."
+    )
 
 
 def _recusa_da_local(session, origem: Search | None) -> str | None:
@@ -408,9 +446,13 @@ def _recusa_da_local(session, origem: Search | None) -> str | None:
         return "Busca nao encontrada."
     if origem.origem_id is not None:
         return "Esta busca ja e local."
-    existente = session.execute(select(Search.id).where(
-        Search.origem_id == origem.id,
-        Search.archived.is_(False))).scalars().first()
+    existente = (
+        session.execute(
+            select(Search.id).where(Search.origem_id == origem.id, Search.archived.is_(False))
+        )
+        .scalars()
+        .first()
+    )
     if existente is not None:
         return "Esta busca ja tem uma versao local."
     return None
@@ -426,16 +468,16 @@ def criar_topico_da_busca(request: Request, search_id: int):
     with sf() as s:
         search = s.get(Search, search_id)
         if search is not None and not search.notify_enabled:
-            return _redirect(
-                "/searches",
-                "Busca sensor nunca notifica, entao nao ganha topico.")
+            return _redirect("/searches", "Busca sensor nunca notifica, entao nao ganha topico.")
     topico = _abrir_topico_da_busca(sf, search_id)
     if topico:
         return _redirect("/searches", f"Topico {topico} criado no forum.")
-    return _redirect("/searches",
-                     "Nao deu para criar o topico: confira se o chat e um "
-                     "forum, se o token esta salvo e se o bot e administrador "
-                     "com o direito de gerenciar topicos.")
+    return _redirect(
+        "/searches",
+        "Nao deu para criar o topico: confira se o chat e um "
+        "forum, se o token esta salvo e se o bot e administrador "
+        "com o direito de gerenciar topicos.",
+    )
 
 
 @router.post("/searches/{search_id}/toggle")
@@ -443,14 +485,16 @@ def toggle_search(request: Request, search_id: int):
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
-            return _responder(request, "/searches", "Busca nao encontrada.",
-                              ok=False, status=404)
+            return _responder(request, "/searches", "Busca nao encontrada.", ok=False, status=404)
         search.active = not search.active
         s.commit()
         state = "retomada" if search.active else "pausada"
-    return _responder(request, "/searches", f"Busca {state}.",
-                      busca=_busca_json(request, search_id)
-                      if quer_json(request) else None)
+    return _responder(
+        request,
+        "/searches",
+        f"Busca {state}.",
+        busca=_busca_json(request, search_id) if quer_json(request) else None,
+    )
 
 
 @router.post("/searches/{search_id}/rebaseline")
@@ -493,20 +537,26 @@ def _topico_a_fechar(session, search: Search) -> tuple[str, int] | None:
     if not (chat and topico):
         return None
     reservados = [
-        (get_setting(session, "telegram_chat_id"),
-         _topico_de_setting(session, "telegram_topic_id")),
-        (get_setting(session, "error_chat_id"),
-         _topico_de_setting(session, "error_topic_id")),
-        (get_setting(session, "error_chat_id"),
-         _topico_de_setting(session, "rotina_topic_id")),
+        (
+            get_setting(session, "telegram_chat_id"),
+            _topico_de_setting(session, "telegram_topic_id"),
+        ),
+        (get_setting(session, "error_chat_id"), _topico_de_setting(session, "error_topic_id")),
+        (get_setting(session, "error_chat_id"), _topico_de_setting(session, "rotina_topic_id")),
     ]
     if any(str(chat) == str(c) and topico == t for c, t in reservados if t):
         return None
-    outras = session.execute(
-        select(Search).where(Search.id != search.id,
-                             Search.archived.is_(False),
-                             Search.telegram_topic_id == topico)
-    ).scalars().all()
+    outras = (
+        session.execute(
+            select(Search).where(
+                Search.id != search.id,
+                Search.archived.is_(False),
+                Search.telegram_topic_id == topico,
+            )
+        )
+        .scalars()
+        .all()
+    )
     for outra in outras:
         chat_da_outra, _ = resolve_route(session, outra)
         if str(chat_da_outra) == str(chat):
@@ -518,8 +568,7 @@ BUSCA_ARQUIVADA_ERRO = "busca arquivada"
 
 
 @router.post("/searches/{search_id}/archive")
-def archive_search(request: Request, search_id: int,
-                   topico: str = Form("arquivar")):
+def archive_search(request: Request, search_id: int, topico: str = Form("arquivar")):
     """Arquiva a busca e decide o destino do tópico dela.
 
     `topico`: "manter" | "arquivar" (padrão) | "apagar". A escolha é feita na
@@ -540,8 +589,7 @@ def archive_search(request: Request, search_id: int,
         # tópico fechado logo abaixo, cada linha viraria uma falha e um alarme.
         canceladas = s.execute(
             update(Notification)
-            .where(Notification.search_id == search_id,
-                   Notification.status == "pending")
+            .where(Notification.search_id == search_id, Notification.status == "pending")
             .values(status="failed", error=BUSCA_ARQUIVADA_ERRO)
         ).rowcount
         s.commit()
@@ -549,14 +597,12 @@ def archive_search(request: Request, search_id: int,
     encerrado = False
     if alvo and token:
         try:
-            encerrado = fechar_topico(token, alvo[0], alvo[1],
-                                      apagar=(topico == "apagar"))
+            encerrado = fechar_topico(token, alvo[0], alvo[1], apagar=(topico == "apagar"))
         except Exception:
             log.exception("Falha ao encerrar o topico %s", alvo)
     recado = f"Busca arquivada ({canceladas} alertas pendentes cancelados)."
     if encerrado:
-        recado += " Topico " + ("apagado." if topico == "apagar"
-                                else "arquivado no forum.")
+        recado += " Topico " + ("apagado." if topico == "apagar" else "arquivado no forum.")
     elif alvo:
         recado += " O topico nao pode ser encerrado (veja o log)."
     return _redirect("/searches", recado)
@@ -582,17 +628,25 @@ def restaurar_search(request: Request, search_id: int):
             if origem is None or origem.archived:
                 return _redirect(
                     "/searches",
-                    f"Nao deu para restaurar \"{search.name}\": a busca de "
-                    "origem esta arquivada. Restaure a origem primeiro.")
-            outra = s.execute(select(Search.id).where(
-                Search.origem_id == search.origem_id,
-                Search.archived.is_(False),
-                Search.id != search.id)).scalars().first()
+                    f'Nao deu para restaurar "{search.name}": a busca de '
+                    "origem esta arquivada. Restaure a origem primeiro.",
+                )
+            outra = (
+                s.execute(
+                    select(Search.id).where(
+                        Search.origem_id == search.origem_id,
+                        Search.archived.is_(False),
+                        Search.id != search.id,
+                    )
+                )
+                .scalars()
+                .first()
+            )
             if outra is not None:
                 return _redirect(
                     "/searches",
-                    f"Nao deu para restaurar \"{search.name}\": a origem ja "
-                    "tem outra versao local.")
+                    f'Nao deu para restaurar "{search.name}": a origem ja tem outra versao local.',
+                )
         search.archived = False
         search.active = False
         nome = search.name
@@ -601,7 +655,7 @@ def restaurar_search(request: Request, search_id: int):
             token = get_setting(s, "telegram_token")
             chat, _ = resolve_route(s, search)
         s.commit()
-    recado = f"Busca \"{nome}\" restaurada, pausada."
+    recado = f'Busca "{nome}" restaurada, pausada.'
     if topico and token and chat:
         # Depois do commit e fora da sessao: rede nunca dentro de transacao.
         try:
@@ -623,22 +677,24 @@ def restaurar_search(request: Request, search_id: int):
             try:
                 novo = _abrir_topico_da_busca(_sf(request), search_id)
             except Exception:
-                log.exception("Falha ao recriar o topico da busca %s",
-                              search_id)
+                log.exception("Falha ao recriar o topico da busca %s", search_id)
                 novo = None
-            recado += (" O topico tinha sido apagado no Telegram; um novo "
-                       "foi criado." if novo else
-                       " O topico tinha sido apagado no Telegram; crie um "
-                       "novo em Avancado > Criar topico.")
+            recado += (
+                " O topico tinha sido apagado no Telegram; um novo foi criado."
+                if novo
+                else " O topico tinha sido apagado no Telegram; crie um "
+                "novo em Avancado > Criar topico."
+            )
         else:
-            recado += (" Nao deu para reabrir o topico no Telegram (veja o "
-                       "log); a busca voltou assim mesmo.")
+            recado += (
+                " Nao deu para reabrir o topico no Telegram (veja o "
+                "log); a busca voltou assim mesmo."
+            )
     return _redirect("/searches", recado)
 
 
 @router.post("/searches/{search_id}/apagar")
-def apagar_search(request: Request, search_id: int,
-                  topico: str = Form("apagar")):
+def apagar_search(request: Request, search_id: int, topico: str = Form("apagar")):
     """Apaga a busca DE VEZ, com os dados que so ela usa (`app.apagar_busca`).
 
     Diferente de arquivar, nao tem volta. O topico segue as mesmas guardas de
@@ -673,17 +729,17 @@ def apagar_search(request: Request, search_id: int,
         if not token:
             break
         try:
-            encerrados += bool(fechar_topico(token, chat, top,
-                                             apagar=(topico == "apagar")))
+            encerrados += bool(fechar_topico(token, chat, top, apagar=(topico == "apagar")))
         except Exception:
             log.exception("Falha ao encerrar o topico %s", (chat, top))
-    recado = (f"Busca \"{nome}\" apagada"
-              + (f" (com {r.buscas - 1} versao local)" if r.buscas > 1 else "")
-              + f": {r.anuncios} anuncios, {r.analises} analises, "
-                f"{r.avisos} avisos e {r.vendedores} vendedores removidos.")
+    recado = (
+        f'Busca "{nome}" apagada'
+        + (f" (com {r.buscas - 1} versao local)" if r.buscas > 1 else "")
+        + f": {r.anuncios} anuncios, {r.analises} analises, "
+        f"{r.avisos} avisos e {r.vendedores} vendedores removidos."
+    )
     if encerrados:
-        recado += " Topico " + ("apagado." if topico == "apagar"
-                                else "arquivado no forum.")
+        recado += " Topico " + ("apagado." if topico == "apagar" else "arquivado no forum.")
     elif alvos:
         recado += " O topico nao pode ser encerrado (veja o log)."
     return _redirect("/searches", recado)
@@ -718,19 +774,25 @@ def _topico_do_formulario(bruto: str) -> int | None:
 
 
 @router.post("/searches/{search_id}/update")
-def update_search(request: Request, search_id: int, name: str = Form(...),
-                  chat_id: str = Form(...), min_score: int = Form(...),
-                  interval_minutes: int = Form(...),
-                  price_drop_pct: int = Form(...),
-                  profile_key: str = Form("generico"),
-                  teto_eur: str | None = Form(None),
-                  margem_pct: int | None = Form(None),
-                  variantes_permitidas: str | None = Form(None),
-                  regras: str | None = Form(None),
-                  bloquear_vendedor_suspeito: bool = Form(False),
-                  sensor: bool = Form(False), notify_backlog: bool = Form(False),
-                  telegram_topic_id: str = Form(""),
-                  raio_km: str | None = Form(None)):
+def update_search(
+    request: Request,
+    search_id: int,
+    name: str = Form(...),
+    chat_id: str = Form(...),
+    min_score: int = Form(...),
+    interval_minutes: int = Form(...),
+    price_drop_pct: int = Form(...),
+    profile_key: str = Form("generico"),
+    teto_eur: str | None = Form(None),
+    margem_pct: int | None = Form(None),
+    variantes_permitidas: str | None = Form(None),
+    regras: str | None = Form(None),
+    bloquear_vendedor_suspeito: bool = Form(False),
+    sensor: bool = Form(False),
+    notify_backlog: bool = Form(False),
+    telegram_topic_id: str = Form(""),
+    raio_km: str | None = Form(None),
+):
     def recusa(msg: str, status: int | None = None):
         return _responder(request, "/searches", msg, ok=False, status=status)
 
@@ -739,8 +801,9 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
     # dizendo uma coisa e o banco guardando outra. Entao, em JSON, o que esta
     # fora da faixa e RECUSADO com o motivo; sem JSON nada muda.
     if quer_json(request):
-        erro = _erro_estrito(name, min_score, interval_minutes,
-                             price_drop_pct, teto_eur, margem_pct)
+        erro = _erro_estrito(
+            name, min_score, interval_minutes, price_drop_pct, teto_eur, margem_pct
+        )
         if erro:
             return recusa(erro)
     if not _profile_key_valida(profile_key):
@@ -762,8 +825,11 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         search = s.get(Search, search_id)
         if search is None:
             return recusa("Busca nao encontrada.", status=404)
-        if (raio is not None and search.origem_id is not None
-                and busca_local.raio_de(search.api_params)):
+        if (
+            raio is not None
+            and search.origem_id is not None
+            and busca_local.raio_de(search.api_params)
+        ):
             _muda_o_raio(search, raio)
         era_sensor = not search.notify_enabled
         # O chat ANTIGO, lido antes de qualquer sobrescrita: e ele que decide
@@ -821,16 +887,23 @@ def update_search(request: Request, search_id: int, name: str = Form(...),
         _abrir_topico_da_busca(_sf(request), search_id)
     recado = "Busca atualizada."
     if trocou_de_chat:
-        recado += (" Chat trocado: o topico anterior nao vale no chat novo "
-                   "e foi limpo.")
-    return _responder(request, "/searches", recado,
-                      busca=_busca_json(request, search_id)
-                      if quer_json(request) else None)
+        recado += " Chat trocado: o topico anterior nao vale no chat novo e foi limpo."
+    return _responder(
+        request,
+        "/searches",
+        recado,
+        busca=_busca_json(request, search_id) if quer_json(request) else None,
+    )
 
 
-def _erro_estrito(name: str, min_score: int, interval_minutes: int,
-                  price_drop_pct: int, teto_eur: str | None,
-                  margem_pct: int | None) -> str | None:
+def _erro_estrito(
+    name: str,
+    min_score: int,
+    interval_minutes: int,
+    price_drop_pct: int,
+    teto_eur: str | None,
+    margem_pct: int | None,
+) -> str | None:
     """O primeiro campo fora da faixa, em frase curta (so no modo JSON)."""
     if not name.strip():
         return "o nome não pode ficar vazio"
@@ -872,8 +945,7 @@ def _muda_o_raio(search: Search, raio: int) -> None:
 
 
 @router.post("/system/notifications/{notification_id}/resolve")
-def resolve_uncertain_notification(request: Request, notification_id: int,
-                                   action: str = Form(...)):
+def resolve_uncertain_notification(request: Request, notification_id: int, action: str = Form(...)):
     if action not in {"mark_sent", "retry"}:
         raise HTTPException(status_code=400, detail="acao invalida")
     with _sf(request)() as s:
@@ -884,11 +956,13 @@ def resolve_uncertain_notification(request: Request, notification_id: int,
         row.error = f"resolvido manualmente: {action}"
         if action == "mark_sent":
             row.sent_at = row.sent_at or utcnow()
-        transition = (row.id, row.status, row.seller_error_kind,
-                      row.telegram_message_id)
+        transition = (row.id, row.status, row.seller_error_kind, row.telegram_message_id)
         s.commit()
-    log.info("notification transition notification_id=%s status=%s "
-             "seller_result=%s telegram_message_id=%s", *transition)
+    log.info(
+        "notification transition notification_id=%s status=%s "
+        "seller_result=%s telegram_message_id=%s",
+        *transition,
+    )
     return _redirect("/system", "Envio incerto atualizado.")
 
 

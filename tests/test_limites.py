@@ -1,4 +1,5 @@
 """Operacao anti-ban: autofreio, tetos, fila unica de requisicoes e jitter."""
+
 import threading
 from datetime import datetime, timedelta
 
@@ -212,11 +213,9 @@ def test_escala_de_bloqueio_por_busca():
 def test_bloqueio_da_busca_sobe_de_nivel_e_a_varredura_limpa_zera():
     busca = Search(name="s", url="u", api_params="{}")
     limites.bloquear_busca(busca, AGORA)
-    assert (busca.block_level, busca.blocked_until) == (
-        1, AGORA + timedelta(seconds=300))
+    assert (busca.block_level, busca.blocked_until) == (1, AGORA + timedelta(seconds=300))
     limites.bloquear_busca(busca, AGORA)
-    assert (busca.block_level, busca.blocked_until) == (
-        2, AGORA + timedelta(seconds=900))
+    assert (busca.block_level, busca.blocked_until) == (2, AGORA + timedelta(seconds=900))
     assert limites.busca_bloqueada(busca, AGORA) is True
     assert limites.busca_bloqueada(busca, AGORA + timedelta(seconds=901)) is False
     limites.liberar_busca(busca)
@@ -239,12 +238,12 @@ def test_ruido_do_intervalo_e_deterministico_e_cabe_em_vinte_porcento():
 def test_ruido_muda_entre_buscas_e_entre_horas():
     por_busca = {limites.ruido_do_intervalo(i, AGORA) for i in range(1, 20)}
     assert len(por_busca) > 10  # buscas nao disparam alinhadas
-    por_hora = {limites.ruido_do_intervalo(1, AGORA.replace(hour=h))
-                for h in range(24)}
+    por_hora = {limites.ruido_do_intervalo(1, AGORA.replace(hour=h)) for h in range(24)}
     assert len(por_hora) > 10
     # o ciclo e a hora: dentro dela o ruido nao se mexe
-    assert (limites.ruido_do_intervalo(1, AGORA)
-            == limites.ruido_do_intervalo(1, AGORA + timedelta(minutes=59)))
+    assert limites.ruido_do_intervalo(1, AGORA) == limites.ruido_do_intervalo(
+        1, AGORA + timedelta(minutes=59)
+    )
 
 
 # -------------------------------------------------- fila unica (gate)
@@ -266,8 +265,9 @@ class _Relogio:
 
 
 def _gate(relogio, minimo=2.0, maximo=4.0, ruido=min):
-    return limites.RequestGate(minimo, maximo, clock=relogio.monotonic,
-                               sleep=relogio.sleep, ruido=ruido)
+    return limites.RequestGate(
+        minimo, maximo, clock=relogio.monotonic, sleep=relogio.sleep, ruido=ruido
+    )
 
 
 def test_primeira_requisicao_nao_espera_e_a_seguinte_sim():
@@ -285,7 +285,7 @@ def test_espera_desconta_o_tempo_ja_passado():
     relogio = _Relogio()
     gate = _gate(relogio)
     gate.wait()
-    relogio.t += 1.5   # a requisicao demorou 1,5 s
+    relogio.t += 1.5  # a requisicao demorou 1,5 s
     gate.wait()
     assert relogio.dormidas == [0.5]
     relogio.t += 10.0  # demorou mais que o espacamento: nao dorme nada
@@ -345,7 +345,10 @@ def test_gate_serializa_worker_e_dashboard():
         gate.wait()
 
     gate = limites.RequestGate(
-        0.05, 0.05, clock=lambda: 0.0, sleep=_dorme,
+        0.05,
+        0.05,
+        clock=lambda: 0.0,
+        sleep=_dorme,
     )
     gate.wait()  # deixa todas as chamadas concorrentes precisando esperar
     threads = [threading.Thread(target=_espera_em_conjunto) for _ in range(4)]

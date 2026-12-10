@@ -1,4 +1,5 @@
 """Engine SQLite (WAL), sessoes e helpers de tempo."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime

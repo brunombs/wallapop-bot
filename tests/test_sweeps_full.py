@@ -18,14 +18,12 @@ def _setup(sf, cfg, baseline_items):
 
 def test_queda_de_preco_enfileira_reanalise(sf, cfg):
     search_id = _setup(sf, cfg, [item("a", price=300.0), item("b", price=300.0)])
-    client = FakeWallapopClient(
-        pages=[[item("a", price=240.0), item("b", price=295.0)]])
+    client = FakeWallapopClient(pages=[[item("a", price=240.0), item("b", price=295.0)]])
     result = run_full_sweep(sf, client, search_id, cfg)
     assert result.drops == 1  # queda de 20% sim, queda de 1.6% nao
     with sf() as s:
         pend = s.query(Analysis).filter_by(status="pending").all()
-        assert [(a.listing_id, a.trigger, a.price_at) for a in pend] == [
-            ("a", "price_drop", 240.0)]
+        assert [(a.listing_id, a.trigger, a.price_at) for a in pend] == [("a", "price_drop", 240.0)]
 
 
 def test_sumidos_viram_gone_somente_com_varredura_completa(sf, cfg):
@@ -52,9 +50,9 @@ def test_varredura_truncada_nao_marca_gone(sf, cfg):
         assert s.get(Listing, "b").status == "active"
 
 
-def test_gone_espera_todas_as_buscas_que_vinculam_o_anuncio(
-        sf, cfg, monkeypatch):
+def test_gone_espera_todas_as_buscas_que_vinculam_o_anuncio(sf, cfg, monkeypatch):
     """Anuncio coberto por duas buscas so morre quando some das duas."""
+
     class _Relogio:
         agora = datetime(2099, 1, 1)
 
@@ -166,7 +164,7 @@ def test_retomada_continua_do_cursor_em_vez_de_recomecar(sf, cfg):
     assert result.completed is True
     with sf() as s:
         busca = s.get(Search, search_id)
-        assert busca.full_sweep_cursor is None       # completou: cursor limpo
+        assert busca.full_sweep_cursor is None  # completou: cursor limpo
         assert busca.last_full_sweep_at is not None  # e so agora carimba
 
 
@@ -181,8 +179,7 @@ def test_retomada_nao_mata_o_que_a_primeira_parte_ja_tinha_visto(sf, cfg):
     paginas = [[item("a")], [item("b")]]
     uma_pagina = _menos_paginas(cfg, 1)
     run_full_sweep(sf, FakeWallapopClient(pages=paginas), search_id, uma_pagina)
-    result = run_full_sweep(sf, FakeWallapopClient(pages=paginas), search_id,
-                            uma_pagina)
+    result = run_full_sweep(sf, FakeWallapopClient(pages=paginas), search_id, uma_pagina)
     assert (result.completed, result.gone) == (True, 0)
     with sf() as s:
         assert s.get(Listing, "a").status == "active"
@@ -192,9 +189,9 @@ def test_retomada_nao_mata_o_que_a_primeira_parte_ja_tinha_visto(sf, cfg):
 def test_cursor_velho_demais_e_descartado(sf, cfg):
     search_id = _setup(sf, cfg, [item("a")])
     with sf() as s:
-        s.get(Search, search_id).full_sweep_cursor = json.dumps({
-            "token": "1", "paginas": 1,
-            "inicio": (utcnow() - timedelta(days=3)).isoformat()})
+        s.get(Search, search_id).full_sweep_cursor = json.dumps(
+            {"token": "1", "paginas": 1, "inicio": (utcnow() - timedelta(days=3)).isoformat()}
+        )
         s.commit()
     client = FakeWallapopClient(pages=[[item("a")]])
     result = run_full_sweep(sf, client, search_id, cfg)
@@ -204,8 +201,7 @@ def test_cursor_velho_demais_e_descartado(sf, cfg):
 
 def test_total_remoto_da_primeira_pagina_e_persistido(sf, cfg):
     search_id = _setup(sf, cfg, [item("a")])
-    client = FakeWallapopClient(pages=[[item("a")], [item("b")]],
-                                tokens=[token_de_cursor(6512)])
+    client = FakeWallapopClient(pages=[[item("a")], [item("b")]], tokens=[token_de_cursor(6512)])
     run_full_sweep(sf, client, search_id, cfg)
     with sf() as s:
         assert s.get(Search, search_id).total_remoto == 6512
@@ -223,8 +219,8 @@ def test_detalhe_com_mais_de_sete_dias_volta_ao_orcamento(sf, cfg):
         s.commit()
     client = FakeWallapopClient(
         pages=[[item("a", price=300.0), item("b", price=300.0)]],
-        details={"a": detail("a", views=99, favorites=7, price=280.0),
-                 "b": detail("b")})
+        details={"a": detail("a", views=99, favorites=7, price=280.0), "b": detail("b")},
+    )
     run_full_sweep(sf, client, search_id, cfg)
     assert client.detail_calls == ["a"]  # o de 2 dias nao custa requisicao
     with sf() as s:
@@ -242,8 +238,9 @@ def test_redetalhe_nao_rouba_o_orcamento_do_anuncio_novo(sf, cfg):
         velho.detail_fetched = True
         velho.detail_fetched_at = utcnow() - timedelta(days=30)
         s.commit()
-    client = FakeWallapopClient(pages=[[item("a"), item("novo")]],
-                                details={"a": detail("a"), "novo": detail("novo")})
+    client = FakeWallapopClient(
+        pages=[[item("a"), item("novo")]], details={"a": detail("a"), "novo": detail("novo")}
+    )
     run_full_sweep(sf, client, search_id, um_detalhe)
     assert client.detail_calls == ["novo"]
 
@@ -259,8 +256,7 @@ def test_completa_nao_consulta_vendedor_mesmo_com_detalhe(sf, cfg):
     client = FakeWallapopClient(
         pages=[[item("n1", user_id="v1"), item("n2", user_id="v2")]],
         details={"n1": detail("n1"), "n2": detail("n2")},
-        sellers={"v1": {**perfil, "id": "v1"},
-                 "v2": {**perfil, "id": "v2"}},
+        sellers={"v1": {**perfil, "id": "v1"}, "v2": {**perfil, "id": "v2"}},
     )
 
     run_full_sweep(sf, client, search_id, um_detalhe)
@@ -272,10 +268,8 @@ def test_completa_nao_consulta_vendedor_mesmo_com_detalhe(sf, cfg):
 def test_completa_monta_alerta_de_vinculo_depois_do_vendedor(sf, cfg):
     with sf() as s:
         primeira = make_search(s)
-        listing = make_listing(
-            s, primeira, id="compartilhado", seller_id="v1")
-        s.add(Analysis(
-            listing_id=listing.id, trigger="new", status="done", score=90))
+        listing = make_listing(s, primeira, id="compartilhado", seller_id="v1")
+        s.add(Analysis(listing_id=listing.id, trigger="new", status="done", score=90))
         # trava desligada: o teste e da linha do vendedor no alerta, nao da
         # trava (que nasce ligada e calaria a conta nova sem vendas)
         segunda_id = make_search(s, bloquear_vendedor_suspeito=False).id
@@ -285,21 +279,22 @@ def test_completa_monta_alerta_de_vinculo_depois_do_vendedor(sf, cfg):
     registrado = int((utcnow() - timedelta(days=10)).timestamp() * 1000)
     client = FakeWallapopClient(
         pages=[[item("compartilhado", user_id="v1")]],
-        sellers={"v1": {"id": "v1", "registrado_em_ms": registrado,
-                         "tipo": "normal", "raw": {}}},
-        seller_stats={"v1": {"vendas": 0, "avaliacoes": 0,
-                             "denuncias": 0, "nota": 0.0, "raw": {}}})
+        sellers={"v1": {"id": "v1", "registrado_em_ms": registrado, "tipo": "normal", "raw": {}}},
+        seller_stats={"v1": {"vendas": 0, "avaliacoes": 0, "denuncias": 0, "nota": 0.0, "raw": {}}},
+    )
 
     run_full_sweep(sf, client, segunda_id, cfg)
 
     with sf() as s:
         assert s.query(Notification).one().status == "waiting_seller"
     from app.fila_vendedores import processar_fila_vendedores
+
     processar_fila_vendedores(sf, client)
 
     with sf() as s:
-        alerta = s.query(Notification).filter_by(
-            listing_id="compartilhado", search_id=segunda_id).one()
+        alerta = (
+            s.query(Notification).filter_by(listing_id="compartilhado", search_id=segunda_id).one()
+        )
         assert "conta criada ha" in alerta.text
         assert "nenhuma venda" in alerta.text
 
@@ -310,7 +305,8 @@ def test_heartbeat_bate_tambem_entre_os_detalhes(sf, cfg):
     search_id = _setup(sf, cfg, [item("a")])
     client = FakeWallapopClient(
         pages=[[item("a"), item("n1"), item("n2")]],
-        details={"n1": detail("n1"), "n2": detail("n2")})
+        details={"n1": detail("n1"), "n2": detail("n2")},
+    )
     batidas = []
     run_full_sweep(sf, client, search_id, cfg, heartbeat=lambda: batidas.append(1))
     assert client.detail_calls == ["n1", "n2"]
@@ -335,31 +331,45 @@ def test_queda_vista_so_no_detalhe_realerta(sf, cfg):
     ja com retrato) nunca chamava o handler.
     """
     with sf() as s:
-        search = make_search(s, price_drop_pct=10, min_score=70,
-                             baseline_done=False)
+        search = make_search(s, price_drop_pct=10, min_score=70, baseline_done=False)
         search_id = search.id
         s.commit()
-    run_baseline(sf, FakeWallapopClient(pages=[[item("alvo", price=400.0)]]),
-                 search_id, cfg)
+    run_baseline(sf, FakeWallapopClient(pages=[[item("alvo", price=400.0)]]), search_id, cfg)
     with sf() as s:
         search = s.get(Search, search_id)
         make_comparaveis(s, search, [380.0, 400.0, 400.0, 420.0, 400.0])
-        s.add(Analysis(listing_id="alvo", trigger="new", status="done",
-                       profile_key="iphone", is_product=True,
-                       variant_key="iphone_13_pro_128", condition="bom",
-                       confidence=1.0))
-        s.add(Notification(listing_id="alvo", search_id=search_id,
-                           chat_id=search.chat_id, reason="new",
-                           text="texto antigo", score=70, price_at=400.0,
-                           status="sent"))
+        s.add(
+            Analysis(
+                listing_id="alvo",
+                trigger="new",
+                status="done",
+                profile_key="iphone",
+                is_product=True,
+                variant_key="iphone_13_pro_128",
+                condition="bom",
+                confidence=1.0,
+            )
+        )
+        s.add(
+            Notification(
+                listing_id="alvo",
+                search_id=search_id,
+                chat_id=search.chat_id,
+                reason="new",
+                text="texto antigo",
+                score=70,
+                price_at=400.0,
+                status="sent",
+            )
+        )
         alvo = s.get(Listing, "alvo")
         alvo.detail_fetched = True
         alvo.detail_fetched_at = utcnow() - timedelta(days=8)
         s.commit()
 
     client = FakeWallapopClient(
-        pages=[[item("alvo", price=400.0)]],
-        details={"alvo": detail("alvo", price=320.0)})
+        pages=[[item("alvo", price=400.0)]], details={"alvo": detail("alvo", price=320.0)}
+    )
     result = run_full_sweep(sf, client, search_id, cfg)
 
     assert client.detail_calls == ["alvo"]
@@ -375,12 +385,13 @@ def test_cursor_vencido_avisa_ops(sf, cfg):
     """Reinicio silencioso e a busca grande relendo a cabeca para sempre: nunca
     carimba, nunca marca gone, e consome teto toda hora sem ninguem saber."""
     from app.settings_store import set_setting
+
     search_id = _setup(sf, cfg, [item("a")])
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
-        s.get(Search, search_id).full_sweep_cursor = json.dumps({
-            "token": "1", "paginas": 40,
-            "inicio": (utcnow() - timedelta(days=2)).isoformat()})
+        s.get(Search, search_id).full_sweep_cursor = json.dumps(
+            {"token": "1", "paginas": 40, "inicio": (utcnow() - timedelta(days=2)).isoformat()}
+        )
         s.commit()
     run_full_sweep(sf, FakeWallapopClient(pages=[[item("a")]]), search_id, cfg)
     with sf() as s:
@@ -402,21 +413,23 @@ def test_completa_bloqueio_no_detalhe_nao_perde_vinculo_nem_detalhe_baixado(sf, 
 
     with sf() as s:
         primeira = make_search(s)
-        listing = make_listing(
-            s, primeira, id="compartilhado", seller_id="v1")
-        s.add(Analysis(
-            listing_id=listing.id, trigger="new", status="done", score=90))
+        listing = make_listing(s, primeira, id="compartilhado", seller_id="v1")
+        s.add(Analysis(listing_id=listing.id, trigger="new", status="done", score=90))
         segunda = make_search(s, baseline_done=True)
         segunda_id = segunda.id
         s.commit()
 
     client = _BloqueiaNoSegundo(
-        pages=[[item("n1"), item("n2"),
-                item("compartilhado", user_id="v1")]],
-        details={"n1": detail("n1"), "n2": detail("n2")})
+        pages=[[item("n1"), item("n2"), item("compartilhado", user_id="v1")]],
+        details={"n1": detail("n1"), "n2": detail("n2")},
+    )
     with pytest.raises(WallapopBlocked):
         run_full_sweep(sf, client, segunda_id, cfg)
     with sf() as s:
-        assert s.query(Notification).filter_by(
-            listing_id="compartilhado", search_id=segunda_id).count() == 1
+        assert (
+            s.query(Notification)
+            .filter_by(listing_id="compartilhado", search_id=segunda_id)
+            .count()
+            == 1
+        )
         assert s.get(Listing, "n1").detail_fetched is True

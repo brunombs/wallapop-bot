@@ -6,6 +6,7 @@ enviados nos ultimos 7 dias ainda estao sem comentario (contagem da aba
 Revisar). Reusa as leituras do Status (`dados_saude`) e `limites.estado_freio`,
 sem duplicar regra. Cache de 15 s em `app.state`, para o menu nao pesar.
 """
+
 from __future__ import annotations
 
 import logging
@@ -42,11 +43,18 @@ def _sem_revisao(session, agora) -> int:
     Uma COUNT so; `ix_notifications_status` ja corta por `status = 'sent'`.
     """
     corte = agora - timedelta(days=DIAS_SEM_REVISAO)
-    return int(session.execute(
-        select(func.count()).select_from(Notification)
-        .where(Notification.status == "sent",
-               Notification.comentario.is_(None),
-               Notification.sent_at >= corte)).scalar() or 0)
+    return int(
+        session.execute(
+            select(func.count())
+            .select_from(Notification)
+            .where(
+                Notification.status == "sent",
+                Notification.comentario.is_(None),
+                Notification.sent_at >= corte,
+            )
+        ).scalar()
+        or 0
+    )
 
 
 def _calcular(request: Request) -> dict:
@@ -66,8 +74,7 @@ def _calcular(request: Request) -> dict:
     worker = app.state.worker
     _nome, batida = _batida_mais_velha(app)
     if batida is not None and watchdog_stale(batida, agora, BATIDA_PROBLEMA_S):
-        marcar("problema", "um laço do bot parou de bater (mais de 2 min)",
-               "filas-ia")
+        marcar("problema", "um laço do bot parou de bater (mais de 2 min)", "filas-ia")
     if worker is not None and not worker.is_alive():
         marcar("problema", "o worker não está vivo", "filas-ia")
 
@@ -76,33 +83,38 @@ def _calcular(request: Request) -> dict:
         freio = limites.estado_freio(s, agora)
         buscas = _por_busca(s, agora, {})
         sem_revisao = _sem_revisao(s, agora)
-        incertos = int(s.execute(
-            select(func.count()).select_from(Notification)
-            .where(Notification.status == "delivery_unknown")).scalar() or 0)
+        incertos = int(
+            s.execute(
+                select(func.count())
+                .select_from(Notification)
+                .where(Notification.status == "delivery_unknown")
+            ).scalar()
+            or 0
+        )
 
     if freio["critico"]:
         marcar("problema", "freio automático em nível crítico", "autofreio")
     elif freio["ativo"]:
         marcar("atencao", "freio automático ativo", "autofreio")
     if fila["ia_pendentes"] > FILA_IA_ALERTA:
-        marcar("atencao", f"fila de IA com {fila['ia_pendentes']} itens",
-               "filas-ia")
+        marcar("atencao", f"fila de IA com {fila['ia_pendentes']} itens", "filas-ia")
     if fila["tg_pendentes"] > FILA_TELEGRAM_ALERTA:
-        marcar("atencao", f"fila do Telegram com {fila['tg_pendentes']} itens",
-               "filas-ia")
+        marcar("atencao", f"fila do Telegram com {fila['tg_pendentes']} itens", "filas-ia")
     if incertos > 0:
-        marcar("atencao", f"{incertos} envio(s) com entrega incerta",
-               "envios-incertos")
+        marcar("atencao", f"{incertos} envio(s) com entrega incerta", "envios-incertos")
     bloqueadas = [b for b in buscas if b["ativa"] and b["bloqueada"]]
     if bloqueadas:
-        marcar("atencao", f"{len(bloqueadas)} busca(s) bloqueada(s) pelo Wallapop",
-               "buscas")
+        marcar("atencao", f"{len(bloqueadas)} busca(s) bloqueada(s) pelo Wallapop", "buscas")
 
     nivel = pior["nivel"]
     if nivel == "ok" and worker is None:
         nivel = "desconhecido"
-    return {"nivel": nivel, "problemas": problemas, "sem_revisao": sem_revisao,
-            "detalhes": detalhes}
+    return {
+        "nivel": nivel,
+        "problemas": problemas,
+        "sem_revisao": sem_revisao,
+        "detalhes": detalhes,
+    }
 
 
 def saude_agora(request: Request) -> dict:
@@ -112,8 +124,7 @@ def saude_agora(request: Request) -> dict:
         return _calcular(request)
     except Exception:
         log.exception("sistema: nao consegui ler a saude")
-        return {"nivel": "desconhecido", "problemas": [], "sem_revisao": 0,
-                "detalhes": []}
+        return {"nivel": "desconhecido", "problemas": [], "sem_revisao": 0, "detalhes": []}
 
 
 def invalidar_cache(request: Request) -> None:

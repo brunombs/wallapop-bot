@@ -24,6 +24,7 @@ NAO PREVE NADA. Nenhuma funcao daqui devolve "estoura em N dias": o painel
 deste projeto mostra numero medido com carimbo de hora, e previsao e a forma
 mais facil de um numero medido virar palpite sem ninguem notar.
 """
+
 from __future__ import annotations
 
 import logging
@@ -117,16 +118,19 @@ def tamanho_por_tabela(session: Session) -> list[dict]:
     (que e `os.stat`) continua valendo, e ele e quem manda no teto.
     """
     try:
-        linhas = session.execute(text(
-            "select name, sum(pgsize) as bytes from dbstat group by name"
-        )).all()
+        linhas = session.execute(
+            text("select name, sum(pgsize) as bytes from dbstat group by name")
+        ).all()
     except Exception:  # pragma: no cover - depende da compilacao do SQLite
         log.warning("dbstat indisponivel neste SQLite, quebra por tabela vazia")
         session.rollback()
         return []
-    tabelas = {t for t in session.execute(text(
-        "select name from sqlite_master where type='table' "
-        "and name not like 'sqlite_%'")).scalars()}
+    tabelas = {
+        t
+        for t in session.execute(
+            text("select name from sqlite_master where type='table' and name not like 'sqlite_%'")
+        ).scalars()
+    }
     saida = []
     for nome, quantos_bytes in linhas:
         if nome not in tabelas:
@@ -135,10 +139,10 @@ def tamanho_por_tabela(session: Session) -> list[dict]:
         # mas as aspas sao duplicadas mesmo assim: uma linha para tornar a
         # interpolacao segura por construcao em vez de segura por argumento.
         citado = '"' + nome.replace('"', '""') + '"'
-        total_linhas = session.execute(
-            text(f"select count(*) from {citado}")).scalar() or 0
-        saida.append({"tabela": nome, "bytes": int(quantos_bytes or 0),
-                      "linhas": int(total_linhas)})
+        total_linhas = session.execute(text(f"select count(*) from {citado}")).scalar() or 0
+        saida.append(
+            {"tabela": nome, "bytes": int(quantos_bytes or 0), "linhas": int(total_linhas)}
+        )
     saida.sort(key=lambda t: t["bytes"], reverse=True)
     return saida
 

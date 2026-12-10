@@ -1,4 +1,5 @@
 """App FastAPI: dashboard e inicio das threads de trabalho no lifespan."""
+
 from __future__ import annotations
 
 import logging
@@ -16,8 +17,7 @@ from app.limites import RequestGate
 from app.migrate import run_migrations
 
 
-def create_app(cfg: Config | None = None,
-               start_threads: bool | None = None) -> FastAPI:
+def create_app(cfg: Config | None = None, start_threads: bool | None = None) -> FastAPI:
     cfg = cfg or load_config()
     logging.basicConfig(level=cfg.log_level)
     # O httpx registra a URL completa em INFO. Isso inclui o token do Telegram
@@ -48,19 +48,20 @@ def create_app(cfg: Config | None = None,
             pool = pool_efetivo(sf, cfg)
             # Onda 9: a IA tem laco proprio, e o worker fica so com o que fala
             # com o Wallapop (varreduras, vendedores) e com a manutencao.
-            worker = Worker(sf, cfg, client, pool, stop_event=stop,
-                            gate=app.state.gate, ia_separada=True)
+            worker = Worker(
+                sf, cfg, client, pool, stop_event=stop, gate=app.state.gate, ia_separada=True
+            )
             laco_ia = LacoIA(worker, stop_event=stop)
             sender = TelegramSender(sf, stop_event=stop)
             # `worker.pool` e nao `pool`: o worker recompoe o pool quando as
             # chaves mudam no painel, e o status do Telegram tem que falar da
             # cadeia em uso, nao da que subiu com o processo
-            poller = CommandPoller(sf, quotas_fn=lambda: worker.pool.quotas_today(),
-                                   stop_event=stop)
+            poller = CommandPoller(
+                sf, quotas_fn=lambda: worker.pool.quotas_today(), stop_event=stop
+            )
             # O remetente tambem: parado, o bot coleta e nao avisa ninguem. O
             # poller fica de fora (so responde /status).
-            watchdog = Watchdog(worker, stop_event=stop,
-                                outros=[laco_ia, sender])
+            watchdog = Watchdog(worker, stop_event=stop, outros=[laco_ia, sender])
             app.state.worker = worker
             app.state.laco_ia = laco_ia
             threads = [worker, laco_ia, sender, poller, watchdog]
@@ -89,8 +90,7 @@ def create_app(cfg: Config | None = None,
 
     from app.api import rotas_anuncios, rotas_revisao, rotas_sistema, rotas_status, routes
 
-    for tela in (routes, rotas_anuncios, rotas_status, rotas_sistema,
-                 rotas_revisao):
+    for tela in (routes, rotas_anuncios, rotas_status, rotas_sistema, rotas_revisao):
         app.include_router(tela.router)
     static_dir = Path(__file__).parent / "static"
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")

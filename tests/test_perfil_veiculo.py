@@ -1,4 +1,5 @@
 """Perfil de veiculo sobre casos reais da busca 18."""
+
 from dataclasses import replace
 from itertools import product
 
@@ -39,15 +40,24 @@ def _perfil():
 
 # As chaves que o perfil do banco produzia antes de virar codigo: mudar uma
 # delas separa o acervo ja coletado dos comparaveis novos.
-@pytest.mark.parametrize("dados, esperado", [
-    ({"marca": "BMW", "modelo": "Serie 1 F20", "variante": "118i 2018 gris"},
-     ("veiculo_bmw_serie_1_118i_2018", "veiculo_bmw_serie_1")),
-    ({"marca": "BMW", "modelo": "serie1", "variante": "116 d 5 puertas 2013"},
-     ("veiculo_bmw_serie_1_116d_2013_5", "veiculo_bmw_serie_1")),
-    ({"marca": "Yamaha", "modelo": "MT 07", "variante": "2015"},
-     ("veiculo_yamaha_mt_07_2015", "veiculo_yamaha_mt_07")),
-    ({"modelo": "serie 1"}, (None, "veiculo_serie_1")),
-])
+@pytest.mark.parametrize(
+    "dados, esperado",
+    [
+        (
+            {"marca": "BMW", "modelo": "Serie 1 F20", "variante": "118i 2018 gris"},
+            ("veiculo_bmw_serie_1_118i_2018", "veiculo_bmw_serie_1"),
+        ),
+        (
+            {"marca": "BMW", "modelo": "serie1", "variante": "116 d 5 puertas 2013"},
+            ("veiculo_bmw_serie_1_116d_2013_5", "veiculo_bmw_serie_1"),
+        ),
+        (
+            {"marca": "Yamaha", "modelo": "MT 07", "variante": "2015"},
+            ("veiculo_yamaha_mt_07_2015", "veiculo_yamaha_mt_07"),
+        ),
+        ({"modelo": "serie 1"}, (None, "veiculo_serie_1")),
+    ],
+)
 def test_chaves_do_acervo_nao_mudam(dados, esperado):
     assert _perfil().build_keys(dados)[:2] == esperado
 
@@ -76,12 +86,8 @@ def test_prompt_proprio_substitui_a_recusa_de_veiculo_do_generico():
 
 def test_duas_grafias_do_mesmo_bmw_convergem_em_motor_e_ano():
     perfil = _perfil()
-    primeira = perfil.build_keys(
-        {"marca": "BMW", "modelo": "Serie 1", "variante": "118i 2018"}
-    )
-    segunda = perfil.build_keys(
-        {"marca": "BMW", "modelo": "Serie 1", "variante": "2018 118i"}
-    )
+    primeira = perfil.build_keys({"marca": "BMW", "modelo": "Serie 1", "variante": "118i 2018"})
+    segunda = perfil.build_keys({"marca": "BMW", "modelo": "Serie 1", "variante": "2018 118i"})
 
     assert primeira == segunda
     assert primeira == (
@@ -95,8 +101,7 @@ def test_sinonimos_nao_repetem_tokens_ao_encontrar_frase_maior_ou_valor():
     perfil = _perfil()
     sinonimos = veiculo._SINONIMOS
     casos = {
-        (f"valor antes de {origem}", f"{destino} {origem}")
-        for origem, destino in sinonimos.items()
+        (f"valor antes de {origem}", f"{destino} {origem}") for origem, destino in sinonimos.items()
     }
     casos.update(
         (f"valor depois de {origem}", f"{origem} {destino}")
@@ -213,9 +218,7 @@ def test_piso_de_2000_exclui_a_peca_da_mediana(sf, cfg):
             None,
         )
 
-        aplicar_efetivos(
-            {"veiculo": replace(perfil, ref_price_floor_eur=10)}
-        )
+        aplicar_efetivos({"veiculo": replace(perfil, ref_price_floor_eur=10)})
         compute_reference(s, cfg, alvo, analise)
         assert (analise.ref_kind, analise.ref_count, analise.ref_price) == (
             "exact",

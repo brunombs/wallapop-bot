@@ -5,6 +5,7 @@ real da espinha da T1.4 mais o canon/motor da T1.5. O que se exercita aqui NAO e
 o mecanismo de montar chave (isso e `tests/test_motor.py`), e sim o VOCABULARIO
 espanhol deste perfil e a fiacao dele no `ProductProfile`.
 """
+
 import subprocess
 import sys
 from pathlib import Path
@@ -54,9 +55,7 @@ class TestRegistro:
         # so existiria para quem importasse `app.products.generico` na mao, e o
         # `get_profile` de qualquer consumidor levantaria KeyError.
         codigo = "import app.products as p; print(p.get_profile('nao_existe').key)"
-        r = subprocess.run(
-            [sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True
-        )
+        r = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == "generico"
 
@@ -91,15 +90,25 @@ class TestRegistro:
         # `type_attributes` do detalhe do Wallapop, que existem em toda
         # categoria (ao contrario da OLX, que nao tem conjunto comum).
         assert PROFILE.spec_props == (
-            "brand", "model", "storage_capacity", "color", "condition",
+            "brand",
+            "model",
+            "storage_capacity",
+            "color",
+            "condition",
         )
 
     def test_campos_extras_do_schema(self):
         assert set(PROFILE.extra_fields) == {
-            "marca", "modelo", "variante", "impacto_funcional",
+            "marca",
+            "modelo",
+            "variante",
+            "impacto_funcional",
         }
         assert PROFILE.extra_fields["impacto_funcional"]["enum"] == [
-            "nenhum", "estetico", "limita_uso", "nao_funciona",
+            "nenhum",
+            "estetico",
+            "limita_uso",
+            "nao_funciona",
         ]
 
     def test_sem_regua_de_escopo_por_titulo(self):
@@ -171,13 +180,10 @@ class TestCanonizacao:
     def test_a_mesma_coisa_escrita_de_dois_jeitos_converge(self):
         # Fragmentacao: duas grafias, duas chaves, cada uma com 3 anuncios,
         # nenhuma chega aos 5 minimos e as duas ficam mudas para sempre.
-        assert (
-            chaves(marca="Apple", modelo="iPad Air 5", variante="256gb nuevo")
-            == chaves(
-                marca="Apple",
-                modelo="iPad Air 5",
-                variante="256 GB seminuevo, envio incluido",
-            )
+        assert chaves(marca="Apple", modelo="iPad Air 5", variante="256gb nuevo") == chaves(
+            marca="Apple",
+            modelo="iPad Air 5",
+            variante="256 GB seminuevo, envio incluido",
         )
 
     @pytest.mark.parametrize(
@@ -322,9 +328,7 @@ class TestChavesDoPerfil:
         assert con != sin
 
     def test_gafas_ray_ban_meta_com_o_que_acompanha(self):
-        fina, grossa, _ = chaves(
-            modelo="gafas rayban meta", variante="con caja y factura"
-        )
+        fina, grossa, _ = chaves(modelo="gafas rayban meta", variante="con caja y factura")
         assert grossa == "gen_ray_ban_meta"
         # Anuncio com caja custa mais caro: uma regua propria de "con caja"
         # nasceria inflada e o produto nunca mais acusaria oportunidade.
@@ -351,9 +355,7 @@ class TestChavesDoPerfil:
         assert fina is None
 
     def test_label_legivel(self):
-        assert PROFILE.label("gen_apple_ipad_air_5_256gb_wifi") == (
-            "apple ipad air 5 256gb wifi"
-        )
+        assert PROFILE.label("gen_apple_ipad_air_5_256gb_wifi") == ("apple ipad air 5 256gb wifi")
         assert PROFILE.label(None) == "sem chave"
 
 
@@ -488,9 +490,7 @@ class TestSinaisDeTexto:
     def test_a_negacao_so_vale_perto_do_sinal(self):
         # Sem a janela, uma negacao no comeco do anuncio apagaria um defeito
         # declarado tres linhas depois.
-        flags = _text_flags(
-            "sin cargador. el altavoz izquierdo derecho no funciona"
-        )
+        flags = _text_flags("sin cargador. el altavoz izquierdo derecho no funciona")
         assert "no_funciona_algo" in flags
 
     def test_o_defeito_que_e_a_propria_negacao_nao_leva_guarda(self):
@@ -500,7 +500,8 @@ class TestSinaisDeTexto:
 
     def test_varios_sinais_de_uma_vez_em_ordem_estavel(self):
         assert _text_flags("pantalla rota y la bateria degradada") == [
-            "pantalla_rota", "bateria_degradada",
+            "pantalla_rota",
+            "bateria_degradada",
         ]
 
     def test_texto_vazio_ou_nulo(self):
@@ -533,9 +534,9 @@ class TestPontuacao:
         assert _score_penalty({"impacto_funcional": impacto}) == pontos
 
     def test_sinal_e_impacto_se_somam(self):
-        assert _score_penalty(
-            {"flags": ["pantalla_rota"], "impacto_funcional": "limita_uso"}
-        ) == -22
+        assert (
+            _score_penalty({"flags": ["pantalla_rota"], "impacto_funcional": "limita_uso"}) == -22
+        )
 
     def test_payload_vazio_nao_desconta(self):
         assert _score_penalty({}) == 0.0

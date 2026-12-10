@@ -1,4 +1,5 @@
 """Silencio: o que o portao calou perto do teto deixa rastro para revisao."""
+
 from datetime import timedelta
 
 import pytest
@@ -40,8 +41,15 @@ from tests.fakes import nota_fixa
 
 
 def _analise(listing, **kw):
-    dados = dict(status="done", profile_key="iphone", is_product=True, score=80,
-                 ref_kind="exact", extracted="{}", risk_flags="[]")
+    dados = dict(
+        status="done",
+        profile_key="iphone",
+        is_product=True,
+        score=80,
+        ref_kind="exact",
+        extracted="{}",
+        risk_flags="[]",
+    )
     dados.update(kw)
     return Analysis(listing_id=listing.id, trigger="new", **dados)
 
@@ -174,8 +182,15 @@ def _mexe_suspeito(s, search, listing, analysis):
     search.bloquear_vendedor_suspeito = True
     listing.posted_at = utcnow()
     listing.seller_id = "v1"
-    s.add(Seller(id="v1", situacao="ok", vendas=0, visto_em=utcnow(),
-                 registrado_em=utcnow() - timedelta(days=3)))
+    s.add(
+        Seller(
+            id="v1",
+            situacao="ok",
+            vendas=0,
+            visto_em=utcnow(),
+            registrado_em=utcnow() - timedelta(days=3),
+        )
+    )
 
 
 def _mexe_sem_rota(s, search, listing, analysis):
@@ -183,34 +198,53 @@ def _mexe_sem_rota(s, search, listing, analysis):
 
 
 def _mexe_pendente(s, search, listing, analysis):
-    s.add(Notification(listing_id=listing.id, search_id=search.id, chat_id="-1",
-                       reason="new", text="x", status="pending"))
+    s.add(
+        Notification(
+            listing_id=listing.id,
+            search_id=search.id,
+            chat_id="-1",
+            reason="new",
+            text="x",
+            status="pending",
+        )
+    )
 
 
 def _mexe_mesmo_preco(s, search, listing, analysis):
-    s.add(Notification(listing_id=listing.id, search_id=search.id, chat_id="-1",
-                       reason="new", text="x", status="sent",
-                       price_at=listing.price))
+    s.add(
+        Notification(
+            listing_id=listing.id,
+            search_id=search.id,
+            chat_id="-1",
+            reason="new",
+            text="x",
+            status="sent",
+            price_at=listing.price,
+        )
+    )
 
 
 def _nada(s, search, listing, analysis):
     pass
 
 
-@pytest.mark.parametrize("mexe,esperado", [
-    (_nada, None),
-    (_mexe_sem_envio, MOTIVO_SEM_ENVIO),
-    (_mexe_sensor, MOTIVO_SENSOR),
-    (_mexe_baseline, MOTIVO_ANTES_DA_BASELINE),
-    (_mexe_descartado, MOTIVO_DESCARTADO_NA_MAO),
-    (_mexe_reservado, MOTIVO_RESERVADO),
-    (_mexe_sumiu, MOTIVO_SUMIU),
-    (_mexe_variante, MOTIVO_FORA_DA_VARIANTE),
-    (_mexe_suspeito, MOTIVO_VENDEDOR_SUSPEITO),
-    (_mexe_sem_rota, MOTIVO_SEM_DESTINO),
-    (_mexe_pendente, MOTIVO_JA_NA_FILA),
-    (_mexe_mesmo_preco, MOTIVO_MESMO_PRECO),
-])
+@pytest.mark.parametrize(
+    "mexe,esperado",
+    [
+        (_nada, None),
+        (_mexe_sem_envio, MOTIVO_SEM_ENVIO),
+        (_mexe_sensor, MOTIVO_SENSOR),
+        (_mexe_baseline, MOTIVO_ANTES_DA_BASELINE),
+        (_mexe_descartado, MOTIVO_DESCARTADO_NA_MAO),
+        (_mexe_reservado, MOTIVO_RESERVADO),
+        (_mexe_sumiu, MOTIVO_SUMIU),
+        (_mexe_variante, MOTIVO_FORA_DA_VARIANTE),
+        (_mexe_suspeito, MOTIVO_VENDEDOR_SUSPEITO),
+        (_mexe_sem_rota, MOTIVO_SEM_DESTINO),
+        (_mexe_pendente, MOTIVO_JA_NA_FILA),
+        (_mexe_mesmo_preco, MOTIVO_MESMO_PRECO),
+    ],
+)
 def test_motivo_do_silencio_espelha_should_notify(sf, mexe, esperado):
     with sf() as s:
         search, listing, analysis = _cenario(s, 450.0)
@@ -226,8 +260,7 @@ def test_motivo_do_silencio_espelha_should_notify(sf, mexe, esperado):
 
 def test_vinculo_novo_calado_grava_e_commita(sf):
     with sf() as s:
-        search, listing, analysis = _cenario(
-            s, 450.0, variantes_permitidas="iphone_15*")
+        search, listing, analysis = _cenario(s, 450.0, variantes_permitidas="iphone_15*")
         analysis.variant_key = "iphone_11_64"
         lid, sid = listing.id, search.id
         s.commit()
@@ -242,17 +275,26 @@ def test_vinculo_novo_calado_grava_e_commita(sf):
 
 def test_repontuacao_grava_silencio_da_tela(sf, cfg):
     with sf() as s:
-        search = make_search(s, teto_eur=500.0, margem_pct=10.0,
-                             profile_key="iphone")
-        listing = make_listing(s, search, price=300.0,
-                               description="pantalla rota")
-        s.add(Analysis(listing_id=listing.id, trigger="new", status="done",
-                       profile_key="iphone", is_product=True, score=None,
-                       ref_kind="none", score_version=None, extracted="{}"))
+        search = make_search(s, teto_eur=500.0, margem_pct=10.0, profile_key="iphone")
+        listing = make_listing(s, search, price=300.0, description="pantalla rota")
+        s.add(
+            Analysis(
+                listing_id=listing.id,
+                trigger="new",
+                status="done",
+                profile_key="iphone",
+                is_product=True,
+                score=None,
+                ref_kind="none",
+                score_version=None,
+                extracted="{}",
+            )
+        )
         s.commit()
 
-    repontuar_pendentes(sf, cfg, pontuar=nota_fixa(80),
-                        enqueue=lambda *a, **k: pytest.fail("nao enfileira"))
+    repontuar_pendentes(
+        sf, cfg, pontuar=nota_fixa(80), enqueue=lambda *a, **k: pytest.fail("nao enfileira")
+    )
     (linha,) = _linhas(sf)
     assert linha.motivo == MOTIVO_TELA
 
@@ -275,10 +317,15 @@ def test_fila_de_vendedor_not_found_registra(sf):
     with sf() as s:
         search, listing, analysis = _cenario(s, 450.0)
         n = Notification(
-            listing_id=listing.id, search_id=search.id, chat_id="-1",
-            reason="new", text="x", status="waiting_seller",
+            listing_id=listing.id,
+            search_id=search.id,
+            chat_id="-1",
+            reason="new",
+            text="x",
+            status="waiting_seller",
             seller_deadline_at=utcnow() + timedelta(seconds=100),
-            seller_next_attempt_at=utcnow())
+            seller_next_attempt_at=utcnow(),
+        )
         s.add(n)
         s.commit()
         nid = n.id

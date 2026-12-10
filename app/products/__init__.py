@@ -17,6 +17,7 @@ A ORDEM dos imports é a do `<select>` de tipo de produto no formulário de busc
 e a dos agrupamentos da aba Modelos, então perfil novo entra no FIM. O
 último é o de veículo.
 """
+
 # isort: skip_file
 from app.products.base import (  # noqa: F401
     CONDITIONS,

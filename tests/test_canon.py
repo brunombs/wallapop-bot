@@ -5,6 +5,7 @@ seis perfis chegam nas tarefas seguintes e cada um traz o seu. O que este
 arquivo exercita e o MECANISMO, principalmente as duas COLISOES que custaram
 achado critico na OLX e que `cortar_com_prioridade` existe para evitar.
 """
+
 import re
 
 import pytest
@@ -21,11 +22,33 @@ from app.products.canon import (
 # Palavras que descrevem o ESTADO ou a VENDA, nao o produto. "con" e "sin"
 # NUNCA entram aqui: sao a diferenca entre "1tb con lector" e "1tb sin lector",
 # que e PS5 normal contra PS5 Digital, dois precos distintos.
-_RUIDO = frozenset({
-    "nuevo", "nueva", "usado", "usada", "seminuevo", "precintado", "original",
-    "impecable", "urgente", "barato", "acepto", "tarjeta", "envio", "modelo",
-    "version", "generacion", "de", "del", "la", "el", "los", "las", "y",
-})
+_RUIDO = frozenset(
+    {
+        "nuevo",
+        "nueva",
+        "usado",
+        "usada",
+        "seminuevo",
+        "precintado",
+        "original",
+        "impecable",
+        "urgente",
+        "barato",
+        "acepto",
+        "tarjeta",
+        "envio",
+        "modelo",
+        "version",
+        "generacion",
+        "de",
+        "del",
+        "la",
+        "el",
+        "los",
+        "las",
+        "y",
+    }
+)
 
 _SINONIMOS: dict[str, str] = {
     "ps5": "playstation_5",
@@ -168,9 +191,7 @@ class TestCanonizacao:
         # "1tb con lector" e "1tb sin lector" sao PS5 normal e PS5 Digital,
         # dois precos distintos. Se "con" e "sin" fossem tratados como ruido,
         # os dois consoles cairiam na mesma chave e na mesma mediana.
-        assert v.canon("1tb con lector", ordenar=True) != v.canon(
-            "1tb sin lector", ordenar=True
-        )
+        assert v.canon("1tb con lector", ordenar=True) != v.canon("1tb sin lector", ordenar=True)
 
     def test_vazio_devolve_vazio(self, v):
         assert v.canon(None) == ""
@@ -228,9 +249,7 @@ class TestCortarCauda:
     def test_corta_pela_cauda_da_lista(self):
         # Na chave FINA a configuracao e sempre a cauda, entao cortar do fim
         # descarta configuracao antes de tocar na chave grossa.
-        assert cortar_cauda(["gen", "apple", "ipad", "256gb", "wifi"], 18) == (
-            "gen_apple_ipad"
-        )
+        assert cortar_cauda(["gen", "apple", "ipad", "256gb", "wifi"], 18) == ("gen_apple_ipad")
 
     def test_nunca_esvazia_a_lista(self):
         assert cortar_cauda(["gen", "x"], 3) == "gen"
@@ -252,8 +271,14 @@ class TestCortarComPrioridade:
         # marca caiam todos na mesma chave grossa (mediana errada, alerta
         # falso).
         marca = [
-            "apple", "store", "oficial", "autorizado", "distribuidor", "premium",
-            "diamond", "elite",
+            "apple",
+            "store",
+            "oficial",
+            "autorizado",
+            "distribuidor",
+            "premium",
+            "diamond",
+            "elite",
         ]
         chaves = {
             cortar_com_prioridade("gen", marca, [modelo], 60)
@@ -303,8 +328,14 @@ class TestCortarComPrioridade:
 
     def test_a_chave_nunca_e_so_o_prefixo(self):
         marca = [
-            "apple", "store", "oficial", "autorizado", "distribuidor", "premium",
-            "diamond", "elite",
+            "apple",
+            "store",
+            "oficial",
+            "autorizado",
+            "distribuidor",
+            "premium",
+            "diamond",
+            "elite",
         ]
         chave = cortar_com_prioridade("gen", marca, ["x" * 200], 60)
         assert chave != "gen"

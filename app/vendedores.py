@@ -21,6 +21,7 @@ Tres compromissos, e nenhum deles e detalhe:
    4.717 anuncios com detalhe para 3.274 vendedores distintos). Consultar por
    anuncio pagaria varias vezes, em orcamento anti-ban, pela mesma resposta.
 """
+
 from __future__ import annotations
 
 import json
@@ -49,8 +50,7 @@ class SellerQuotaExhausted(WallapopError):
     """A chamada nao saiu porque a cota diaria de vendedores acabou."""
 
 
-EstadoVendedor = Literal["ready", "not_found", "temporary_failure",
-                        "quota_exhausted", "missing_id"]
+EstadoVendedor = Literal["ready", "not_found", "temporary_failure", "quota_exhausted", "missing_id"]
 
 
 @dataclass(frozen=True)
@@ -81,10 +81,15 @@ def _a_consultar(session, listing_ids: list[str], agora: datetime) -> list[str]:
     """
     if not listing_ids:
         return []
-    seller_ids = session.execute(
-        select(Listing.seller_id).where(
-            Listing.id.in_(listing_ids),
-            Listing.seller_id.is_not(None))).scalars().all()
+    seller_ids = (
+        session.execute(
+            select(Listing.seller_id).where(
+                Listing.id.in_(listing_ids), Listing.seller_id.is_not(None)
+            )
+        )
+        .scalars()
+        .all()
+    )
     pendentes: list[str] = []
     for seller_id in dict.fromkeys(seller_ids):  # ordem estavel, sem repeticao
         vendedor = session.get(Seller, seller_id)
@@ -93,8 +98,9 @@ def _a_consultar(session, listing_ids: list[str], agora: datetime) -> list[str]:
     return pendentes
 
 
-def _retrato(client, seller_id: str, agora: datetime,
-             retrato: dict | None = None) -> tuple[EstadoVendedor, dict | None]:
+def _retrato(
+    client, seller_id: str, agora: datetime, retrato: dict | None = None
+) -> tuple[EstadoVendedor, dict | None]:
     """Consulta o que falta e preserva o perfil se apenas stats falhar.
 
     Deixa `WallapopBlocked` SUBIR: e ela que aciona o freio anti-ban no worker
@@ -137,9 +143,13 @@ def _retrato(client, seller_id: str, agora: datetime,
         # e a regra devolve `desconhecido` em vez de acusar.
         log.warning("stats do vendedor %s falharam: %s", seller_id, exc)
         return "temporary_failure", retrato
-    retrato.update(vendas=stats.get("vendas"), avaliacoes=stats.get("avaliacoes"),
-                   denuncias=stats.get("denuncias"), nota=stats.get("nota"),
-                   stats_raw=stats.get("raw"))
+    retrato.update(
+        vendas=stats.get("vendas"),
+        avaliacoes=stats.get("avaliacoes"),
+        denuncias=stats.get("denuncias"),
+        nota=stats.get("nota"),
+        stats_raw=stats.get("raw"),
+    )
     return ("ready" if retrato["vendas"] is not None else "temporary_failure"), retrato
 
 
@@ -159,8 +169,10 @@ def _grava(session, seller_id: str, retrato: dict, agora: datetime) -> None:
     vendedor.avaliacoes = retrato.get("avaliacoes")
     vendedor.denuncias = retrato.get("denuncias")
     vendedor.nota = retrato.get("nota")
-    for coluna, payload in (("perfil_raw", retrato.get("perfil_raw")),
-                            ("stats_raw", retrato.get("stats_raw"))):
+    for coluna, payload in (
+        ("perfil_raw", retrato.get("perfil_raw")),
+        ("stats_raw", retrato.get("stats_raw")),
+    ):
         if payload is not None:
             setattr(vendedor, coluna, json.dumps(payload, ensure_ascii=False))
     # O veredito e materializado DEPOIS de todos os campos, e sai da mesma
@@ -169,9 +181,14 @@ def _grava(session, seller_id: str, retrato: dict, agora: datetime) -> None:
     vendedor.veredito = avalia_vendedor(vendedor, agora)[0]
 
 
-def consulta_vendedor(sf, client, seller_id: str | None, *,
-                      prioridade: Literal["alerta", "historico"],
-                      agora: datetime | None = None) -> ResultadoVendedor:
+def consulta_vendedor(
+    sf,
+    client,
+    seller_id: str | None,
+    *,
+    prioridade: Literal["alerta", "historico"],
+    agora: datetime | None = None,
+) -> ResultadoVendedor:
     """Consulta um vendedor, com cache e reserva para os alertas ao vivo.
 
     O cliente contado debita cada endpoint antes da rede. Aqui a prioridade
@@ -185,8 +202,7 @@ def consulta_vendedor(sf, client, seller_id: str | None, *,
     if agora is None:
         agora_cota = None
     else:
-        instante_cota = (agora if agora.tzinfo is not None
-                          else agora.replace(tzinfo=UTC))
+        instante_cota = agora if agora.tzinfo is not None else agora.replace(tzinfo=UTC)
         agora_cota = instante_cota.astimezone(MADRID)
     agora = agora or utcnow()
     visto_em = agora
@@ -196,14 +212,16 @@ def consulta_vendedor(sf, client, seller_id: str | None, *,
         if vendedor is not None and not _vencido(vendedor, agora):
             if vendedor.situacao == "sumiu":
                 return ResultadoVendedor("not_found", seller_id)
-            if (not precisa_das_vendas(vendedor.registrado_em, agora)
-                    or vendedor.vendas is not None):
+            if not precisa_das_vendas(vendedor.registrado_em, agora) or vendedor.vendas is not None:
                 return ResultadoVendedor("ready", seller_id)
             # Perfil fresco e incompleto: repetir apenas stats, sem renovar
             # a validade do perfil a cada tentativa malsucedida.
             visto_em = vendedor.visto_em
-            retrato = {"situacao": "ok", "registrado_em": vendedor.registrado_em,
-                       "tipo": vendedor.tipo}
+            retrato = {
+                "situacao": "ok",
+                "registrado_em": vendedor.registrado_em,
+                "tipo": vendedor.tipo,
+            }
         if prioridade == "historico":
             cabe = limites.resta_vendedores_historico(s, agora_cota) >= 2
         else:
@@ -218,8 +236,9 @@ def consulta_vendedor(sf, client, seller_id: str | None, *,
     return ResultadoVendedor(estado, seller_id)
 
 
-def atualiza_vendedores(sf, client, listing_ids: list[str], *,
-                        heartbeat=None, agora: datetime | None = None) -> int:
+def atualiza_vendedores(
+    sf, client, listing_ids: list[str], *, heartbeat=None, agora: datetime | None = None
+) -> int:
     """Consulta e grava os vendedores destes anuncios. Devolve quantos foram.
 
     `WallapopBlocked` sobe; qualquer outra falha e engolida, porque esta coleta
