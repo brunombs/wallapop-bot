@@ -9,9 +9,13 @@ import pytest
 from app.ai.portao import MOTIVO_BLOQUEIO, MOTIVO_TECLADO, explica_alvo
 from app.aparelho import bloqueio
 from app.models import Analysis, Listing, Search
-from app.products.macbook import (_corroborate, build_variant_key,
-                                  polegada_do_texto, polegadas_validas,
-                                  variant_label)
+from app.products.macbook import (
+    _corroborate,
+    build_variant_key,
+    polegada_do_texto,
+    polegadas_validas,
+    variant_label,
+)
 from app.teclado import falha_de_teclado
 
 

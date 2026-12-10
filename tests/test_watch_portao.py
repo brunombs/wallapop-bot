@@ -7,8 +7,13 @@ arranhao nao cala, relogio sem correa nao cala.
 """
 import pytest
 
-from app.ai.portao import (MOTIVO_ABAIXO_DO_TETO, MOTIVO_BLOQUEIO, MOTIVO_LIXO,
-                           MOTIVO_TELA, explica_alvo)
+from app.ai.portao import (
+    MOTIVO_ABAIXO_DO_TETO,
+    MOTIVO_BLOQUEIO,
+    MOTIVO_LIXO,
+    MOTIVO_TELA,
+    explica_alvo,
+)
 from app.models import Analysis, Listing, Search
 
 

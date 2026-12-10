@@ -26,7 +26,7 @@ from app.telegram import RETRY_AFTER_MAX_S, TelegramSender
 from app.worker import Watchdog, Worker, full_sweep_due
 from tests.factories import make_listing, make_search
 from tests.fakes import FakePool, FakeWallapopClient
-from tests.test_telegram import FakeHttp, _R, _sender_setup
+from tests.test_telegram import _R, FakeHttp, _sender_setup
 
 
 def _capturar(sf, acao) -> list[tuple[str, tuple]]:

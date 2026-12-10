@@ -128,7 +128,7 @@ def normalize_search_item(raw: dict[str, Any]) -> dict[str, Any]:
         price = float(raw["price"]["amount"])
         currency = raw["price"].get("currency", "EUR")
     except (TypeError, KeyError, ValueError) as exc:
-        raise WallapopSchemaError(f"preco em formato inesperado: {exc}")
+        raise WallapopSchemaError(f"preco em formato inesperado: {exc}") from exc
     images = raw.get("images") or []
     urls = (images[0].get("urls") if images else {}) or {}
     return {
@@ -220,7 +220,7 @@ def normalize_detail(raw: dict[str, Any]) -> dict[str, Any]:
         views = int(counters.get("views") or 0)
         favorites = int(counters.get("favorites") or 0)
     except (ValueError, TypeError):
-        raise WallapopSchemaError("contadores em formato inesperado")
+        raise WallapopSchemaError("contadores em formato inesperado") from None
     return {
         "id": str(raw["id"]),
         "description": _extract_description(raw.get("description")),
@@ -340,7 +340,7 @@ class WallapopClient:
             try:
                 return resp.json()
             except Exception as exc:
-                raise WallapopSchemaError(f"resposta nao é JSON: {exc}")
+                raise WallapopSchemaError(f"resposta nao é JSON: {exc}") from exc
         raise WallapopError(f"falha apos retries: {last_error}")
 
     def search_page(self, params: dict[str, str],
@@ -353,7 +353,7 @@ class WallapopClient:
             secao = raw["data"]["section"]
             raw_items = secao["payload"]["items"]
         except (KeyError, TypeError):
-            raise WallapopSchemaError("busca sem data.section.payload.items")
+            raise WallapopSchemaError("busca sem data.section.payload.items") from None
         # Acabados os resultados, vem os "parecidos": para quem varre, a busca
         # terminou. So o nome conhecido corta; secao desconhecida segue.
         if secao.get("type") == _SECAO_DOS_PARECIDOS:

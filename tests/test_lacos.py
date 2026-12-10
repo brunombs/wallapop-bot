@@ -83,7 +83,7 @@ def test_duas_threads_no_mesmo_modelo_respeitam_o_intervalo_e_somam_a_cota(
 
     inicios = sorted(http.inicios)
     assert len(inicios) == 4
-    intervalos = [b - a for a, b in zip(inicios, inicios[1:])]
+    intervalos = [b - a for a, b in zip(inicios, inicios[1:], strict=False)]
     assert min(intervalos) >= 0.28, intervalos
     with sf() as s:
         assert s.get(ProviderState, "g").used == 4

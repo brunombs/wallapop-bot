@@ -15,12 +15,18 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import OperationalError
 
 from app import limites
-from app.preferencias import Avaliacao, avaliar, distancia_km
-from app.db import today_madrid, utcnow
 from app.ai.portao import explica_alvo, teto_e_margem, traseira_trincada
-from app.ai.vendedor import (DESCONHECIDO, SUSPEITO, avalia_vendedor,
-                             data_do_anuncio, idade_em_dias, precisa_das_vendas)
+from app.ai.vendedor import (
+    DESCONHECIDO,
+    SUSPEITO,
+    avalia_vendedor,
+    data_do_anuncio,
+    idade_em_dias,
+    precisa_das_vendas,
+)
+from app.db import today_madrid, utcnow
 from app.models import Analysis, Listing, Notification, PricePoint, Search, Seller
+from app.preferencias import Avaliacao, avaliar, distancia_km
 from app.settings_store import get_setting, set_setting
 from app.silencios import MOTIVO_CONTA_APAGADA, registrar_silencio
 from app.vendedores import VALIDADE_DIAS

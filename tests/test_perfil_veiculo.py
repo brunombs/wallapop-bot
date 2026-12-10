@@ -13,7 +13,6 @@ from app.products.base import aplicar_efetivos, get_profile
 from tests.factories import make_comparaveis, make_listing, make_search
 from tests.fakes import FakePool
 
-
 BMW_118I_2018_REAL = {
     "id": "bmw000000001",
     "title": "BMW Serie 1 2018",

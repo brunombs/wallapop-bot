@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -244,9 +244,9 @@ def test_nivel_de_raciocinio_vai_como_thinking_level(cfg, sf):
 
 
 @pytest.mark.parametrize(("headers", "agora_utc", "espera"), [
-    ({"Retry-After": "2.5"}, datetime(2026, 9, 3, tzinfo=timezone.utc), 2.5),
+    ({"Retry-After": "2.5"}, datetime(2026, 9, 3, tzinfo=UTC), 2.5),
     ({"Retry-After": "Thu, 03 Sep 2026 12:01:30 GMT"},
-     datetime(2026, 9, 3, 12, tzinfo=timezone.utc), 90.0),
+     datetime(2026, 9, 3, 12, tzinfo=UTC), 90.0),
 ])
 def test_recuo_respeita_o_retry_after(cfg, sf, headers, agora_utc, espera):
     clock = _Clock()
@@ -295,9 +295,9 @@ def test_log_de_recuo_identifica_cadeia_modelo_tempo_e_origem(
         cfg, sf, caplog, headers, origem, segundos):
     pool = _um_modelo(cfg, sf, [_R(429, headers=headers)], clock=_Clock())
 
-    with caplog.at_level("WARNING", logger="app.ai.providers"):
-        with pytest.raises(AllProvidersExhausted):
-            pool.complete_json(pool.chain_analyze, "s", "u")
+    with caplog.at_level("WARNING", logger="app.ai.providers"), \
+            pytest.raises(AllProvidersExhausted):
+        pool.complete_json(pool.chain_analyze, "s", "u")
 
     mensagem = caplog.records[-1].getMessage()
     assert "cadeia=analyze" in mensagem

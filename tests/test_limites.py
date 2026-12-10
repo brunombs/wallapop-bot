@@ -123,9 +123,8 @@ def test_teto_apagado_volta_ao_padrao_do_codigo(sf):
 
 
 def test_definir_teto_recusa_chave_desconhecida(sf):
-    with sf() as s:
-        with pytest.raises(KeyError):
-            limites.definir_teto(s, "chave_inventada", 10)
+    with sf() as s, pytest.raises(KeyError):
+        limites.definir_teto(s, "chave_inventada", 10)
 
 
 def test_estado_freio_para_o_painel(sf):

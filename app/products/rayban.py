@@ -58,10 +58,8 @@ import unicodedata
 
 from app.products import senales_es
 from app.products.base import ProductProfile, register, texto_forte
-from app.products.canon import (
-    para_inteiro as _to_int,
-    texto_comparavel as _texto,
-)
+from app.products.canon import para_inteiro as _to_int
+from app.products.canon import texto_comparavel as _texto
 
 # --- Catálogo ---------------------------------------------------------------
 _GEN_MIN = 2
@@ -178,7 +176,7 @@ _RUIDO_APOS_MENCAO = re.compile(
 )
 
 
-def _sem_ruido(texto: str, m: "re.Match[str]") -> bool:
+def _sem_ruido(texto: str, m: re.Match[str]) -> bool:
     """A menção não é seguida de uma unidade que a desminta."""
     return not _RUIDO_APOS_MENCAO.match(texto[m.end():])
 
@@ -201,7 +199,7 @@ _NEGACAO_DA_GERACAO_RX = re.compile(
 )
 
 
-def _negada(texto: str, m: "re.Match[str]") -> bool:
+def _negada(texto: str, m: re.Match[str]) -> bool:
     """A menção vem logo depois de uma negação, na MESMA frase."""
     antes = texto[: m.start()].rsplit("|", 1)[-1]
     return bool(_NEGACAO_DA_GERACAO_RX.search(antes))
@@ -209,7 +207,7 @@ def _negada(texto: str, m: "re.Match[str]") -> bool:
 
 def _mencoes_de_geracao(
     texto: str, guarda_negacao: bool = True
-) -> list[tuple[int, "re.Match[str]"]]:
+) -> list[tuple[int, re.Match[str]]]:
     """(geração, casamento) de cada geração NOMEADA no texto, na ordem do texto.
 
     Fonte única das duas leituras que o perfil faz do texto: quais gerações o
@@ -227,9 +225,9 @@ def _mencoes_de_geracao(
     ponto todo dela: lá a frase É uma negação ("no existen las gen 2"), e
     aplicar a guarda apagaria justamente a menção que se quer encontrar.
     """
-    achadas: list[tuple[int, "re.Match[str]"]] = []
+    achadas: list[tuple[int, re.Match[str]]] = []
 
-    def vale(m: "re.Match[str]") -> bool:
+    def vale(m: re.Match[str]) -> bool:
         return _sem_ruido(texto, m) and not (guarda_negacao and _negada(texto, m))
 
     for m in _GEN_RX.finditer(texto):
@@ -385,7 +383,7 @@ _EXTRA_FIELDS = {
 
 # O eco de cada armação: o token, escrito. Não há forma curta nem sinônimo
 # comercial (ninguém escreve "wf" para wayfarer), então a lista é o catálogo.
-_ECO_ARMACAO: dict[str, "re.Pattern[str]"] = {
+_ECO_ARMACAO: dict[str, re.Pattern[str]] = {
     nome: re.compile(rf"\b{nome}\b") for nome in _ARMACOES
 }
 
@@ -395,7 +393,7 @@ _ECO_ARMACAO: dict[str, "re.Pattern[str]"] = {
 #
 # "clara" exige o substantivo ao lado ("lentes claras"), porque solta ela é
 # adjetivo comum do espanhol; as outras três são específicas o bastante.
-_ECO_LENTE: dict[str, "re.Pattern[str]"] = {
+_ECO_LENTE: dict[str, re.Pattern[str]] = {
     "sol": re.compile(r"\bde\s*sol\b|\bsolares\b|\bpolarizad"),
     "transitions": re.compile(r"\btransitions?\b|\bfotocrom[áa]tic"),
     "graduada": re.compile(r"\bgraduad[ao]s?\b|\bcon\s*graduaci[óo]n\b"),
@@ -575,7 +573,7 @@ _RISCO = r"ray(?:a|ad)|ara[ñn]az|ara[ñn]ad"
 # O dia em que um segundo perfil precisar de um destes, ele MUDA para
 # `senales_es` em vez de ser copiado, e há teste que avisa se o nome passar a
 # existir nos dois lugares.
-_SINAIS_RAYBAN: tuple[tuple[str, "re.Pattern[str]", bool], ...] = tuple(
+_SINAIS_RAYBAN: tuple[tuple[str, re.Pattern[str], bool], ...] = tuple(
     (nome, re.compile(padrao), guarda)
     for nome, padrao, guarda in (
         # A lente rayada nas DUAS ordens em que o anúncio espanhol a escreve, e
@@ -690,7 +688,7 @@ _NEGACAO_LOCAL_RX = re.compile(r"\b(?:no|nunca|sin|jam[áa]s|cero|ni|ning[uú]n[
 _JANELA_LOCAL = 30
 
 
-def _afirmado(rx: "re.Pattern[str]", texto: str, guarda: bool) -> bool:
+def _afirmado(rx: re.Pattern[str], texto: str, guarda: bool) -> bool:
     for m in rx.finditer(texto):
         if not guarda:
             return True

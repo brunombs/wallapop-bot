@@ -1,6 +1,6 @@
 from sqlalchemy import text
 
-from app.db import utcnow, today_madrid
+from app.db import today_madrid, utcnow
 from app.models import Listing, ListingSearch, Search, Setting
 from app.settings_store import get_setting, set_setting
 

@@ -27,7 +27,7 @@ import math
 import random
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -187,7 +187,7 @@ def freio_desde(db: Session) -> datetime | None:
         # andar, em vez de travar no fator cortado para sempre.
         return None
     if quando.tzinfo is not None:
-        quando = quando.astimezone(timezone.utc).replace(tzinfo=None)
+        quando = quando.astimezone(UTC).replace(tzinfo=None)
     return quando
 
 

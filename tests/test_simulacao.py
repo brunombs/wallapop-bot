@@ -1,7 +1,7 @@
 """O portao de confianca: o que o bot TERIA alertado, sem mandar nada."""
 from sqlalchemy import select
 
-from app.ai.portao import (MOTIVO_ABAIXO_DO_TETO, MOTIVO_FORA_DA_VARIANTE)
+from app.ai.portao import MOTIVO_ABAIXO_DO_TETO, MOTIVO_FORA_DA_VARIANTE
 from app.models import Analysis, Notification
 from app.simulacao import revisar_historico, simular_busca
 from tests.factories import make_listing, make_search
@@ -17,7 +17,7 @@ def test_simula_o_alvo_novo_que_alerta_pelo_teto(sf):
                        variant_key="iphone_12_pro_128"))
         s.commit()
         linhas = simular_busca(s, search)
-    assert [(l.listing_id, l.alerta, l.motivo) for l in linhas] == [
+    assert [(x.listing_id, x.alerta, x.motivo) for x in linhas] == [
         (bom.id, True, MOTIVO_ABAIXO_DO_TETO)]
 
 

@@ -1,16 +1,16 @@
 """A fila persiste prazo e tentativas sem segurar sessao durante a rede."""
-from datetime import datetime, timedelta, timezone
 import logging
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.db import utcnow
 from app import limites
+from app.db import utcnow
 from app.models import Analysis, Notification, Seller
 from app.telegram import enqueue_alert
+from app.wallapop.client import WallapopBlocked, WallapopError
 from tests.factories import make_listing, make_search
 from tests.fakes import FakeWallapopClient
-from app.wallapop.client import WallapopBlocked, WallapopError
 
 
 def waiting_notification(sf, now, *, seller_id="seller-1", block=False):
@@ -139,8 +139,7 @@ class FailingClient(FakeWallapopClient):
 
 
 def test_retries_persistem_e_prazo_libera_sem_quinta_chamada(sf):
-    from app.fila_vendedores import (processar_fila_vendedores,
-                                     segundos_ate_proximo_vendedor)
+    from app.fila_vendedores import processar_fila_vendedores, segundos_ate_proximo_vendedor
 
     now = utcnow()
     nid = waiting_notification(sf, now)
@@ -229,6 +228,7 @@ def test_bloqueio_preserva_espera_agenda_retry_e_interrompe_lote(sf):
 
 def test_rede_sem_nenhuma_sessao_aberta(sf):
     from contextlib import contextmanager
+
     from app.fila_vendedores import processar_fila_vendedores
     from app.worker import _ClienteContado
 
@@ -340,6 +340,7 @@ def test_backfill_reserva_duas_chamadas_acima_de_400(sf, spent, want, calls, bal
 
 def test_backfill_reserva_usa_dia_de_madrid(sf, monkeypatch):
     from datetime import datetime
+
     import app.fila_vendedores as fila
     from app.worker import _ClienteContado
 
@@ -395,6 +396,7 @@ def test_consulta_lenta_nao_empurra_prazo_nem_inicia_outro_vencido(sf, monkeypat
 
 def test_fila_cota_usa_dia_de_madrid(sf, monkeypatch):
     from datetime import datetime
+
     import app.fila_vendedores as fila
     from app.worker import _ClienteContado
 
@@ -459,7 +461,7 @@ def test_retry_de_stats_preserva_idade_e_mostra_no_alerta(sf):
     registered = now - timedelta(days=10)
     client = StatsFail(sellers={"seller-1": {
         "registrado_em_ms": int(registered.replace(
-            tzinfo=timezone.utc).timestamp() * 1000),
+            tzinfo=UTC).timestamp() * 1000),
         "tipo": "normal", "raw": {}}})
     for offset in (0, 20, 60, 90, 120):
         processar_fila_vendedores(sf, client, agora=now + timedelta(seconds=offset))

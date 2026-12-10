@@ -41,10 +41,8 @@ import unicodedata
 
 from app.products import senales_es
 from app.products.base import ProductProfile, register
-from app.products.canon import (
-    para_inteiro as _to_int,
-    texto_comparavel as _texto,
-)
+from app.products.canon import para_inteiro as _to_int
+from app.products.canon import texto_comparavel as _texto
 
 # --- Catálogo ---------------------------------------------------------------
 # (linha, geração) -> (ano, caixas mm, materiais). Tabela, e não regra, porque
@@ -395,7 +393,7 @@ def _eco_alternativas(model_key: str) -> list[str]:
     return [rf"series?\s*{ger}", rf"watch\s*s?{ger}"]
 
 
-def _eco_rx(model_key: str) -> "re.Pattern[str]":
+def _eco_rx(model_key: str) -> re.Pattern[str]:
     return re.compile(r"\b(?:" + "|".join(_eco_alternativas(model_key)) + r")\b")
 
 
@@ -487,7 +485,7 @@ def _geracoes_ultra_no_texto(texto: str) -> set[int]:
 _CAIXAS_CONHECIDAS = (38, 40, 41, 42, 44, 45, 46, 49)
 
 
-def _eco_caixa_rx(model_key: str, caixa: int) -> "re.Pattern[str]":
+def _eco_caixa_rx(model_key: str, caixa: int) -> re.Pattern[str]:
     """O eco de UM tamanho de caixa: "46mm", "46 mm", ou o número COLADO à geração.
 
     A adjacência não é enfeite: um "46" solto em qualquer lugar do anúncio é
@@ -526,7 +524,7 @@ def _caixa_provada(model_key: str, caixa: int, texto: str) -> bool:
 # tem incentivo a inventar; o alumínio também exige eco, não porque mudaria a
 # chave (ele É a base), mas porque `assumed` é o que o painel mostra sobre a
 # evidência, e dizer "assumido" sobre uma palavra escrita seria mentir.
-_ECO_MATERIAL: dict[str, "re.Pattern[str]"] = {
+_ECO_MATERIAL: dict[str, re.Pattern[str]] = {
     "aluminio": re.compile(r"\balumini?(?:o|um)\b"),
     "titanio": re.compile(r"\btitani(?:o|um)\b"),
 }
@@ -890,7 +888,7 @@ _text_flags_compartilhados = senales_es.construir_text_flags(_FLAGS)
 # compartilhado (o sinal muda de casa em vez de ser copiado), e vale para o
 # próximo também, com teste que avisa se o nome passar a existir nos dois
 # lugares.
-_SINAIS_WATCH: tuple[tuple[str, "re.Pattern[str]", bool], ...] = tuple(
+_SINAIS_WATCH: tuple[tuple[str, re.Pattern[str], bool], ...] = tuple(
     (nome, re.compile(padrao), guarda)
     for nome, padrao, guarda in (
         ("sin_correa", r"sin\s*correa", False),

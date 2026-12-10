@@ -1,13 +1,12 @@
-from datetime import datetime, timedelta
 import logging
 import os
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import text
 
 from app import limites as limites_mod
-from app.db import MADRID, now_madrid, utcnow
+from app.db import MADRID, utcnow
 from app.migrate import create_pre_migration_backup
 from app.models import Analysis, Notification, Search, Seller
 from app.settings_store import get_setting, set_setting
@@ -614,7 +613,7 @@ def test_backlog_alerta_uma_vez_por_dia(sf, cfg):
         set_setting(s, "error_chat_id", "-9")
         search = make_search(s)
         search.full_sweep_done_at = utcnow()
-        for i in range(3):
+        for _ in range(3):
             listing = make_listing(s, search)
             s.add(Analysis(listing_id=listing.id, trigger="new"))
         s.commit()
@@ -637,7 +636,7 @@ def test_backlog_de_ia_avisa_como_rotina(sf, cfg, monkeypatch):
         set_setting(s, "error_chat_id", "-9")
         search = make_search(s)
         search.full_sweep_done_at = utcnow()
-        for i in range(3):
+        for _ in range(3):
             listing = make_listing(s, search)
             s.add(Analysis(listing_id=listing.id, trigger="new"))
         s.commit()
@@ -695,6 +694,7 @@ def test_config_efetiva_do_banco_vale_no_ciclo(sf, cfg):
 
 def test_watchdog_stale():
     from datetime import timedelta
+
     from app.worker import watchdog_stale
     now = utcnow()
     assert watchdog_stale(None, now) is False
@@ -704,6 +704,7 @@ def test_watchdog_stale():
 
 def test_watchdog_encerra_processo_quando_travado(sf, cfg):
     from datetime import timedelta
+
     from app.worker import Watchdog
     worker, _t = _worker(sf, cfg)
     exits = []
@@ -781,6 +782,7 @@ def test_watchdog_ainda_mata_travamento_real_com_checks_regulares(
 
 def test_watchdog_cobre_travamento_antes_do_primeiro_loop(sf, cfg):
     from datetime import timedelta
+
     from app.worker import Watchdog
     worker, _t = _worker(sf, cfg)
     exits = []
@@ -1215,8 +1217,6 @@ def test_completa_nao_come_a_reserva_da_hora(sf, cfg, monkeypatch):
     agora = datetime(2026, 12, 9, 8, 0, 30)
     monkeypatch.setattr("app.worker.utcnow", lambda: agora)
     with sf() as s:
-        for b in s.query(Search):
-            pass
         _duas_buscas(s)
         for b in s.query(Search):
             b.last_incremental_at = agora

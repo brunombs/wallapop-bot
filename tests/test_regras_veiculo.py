@@ -20,8 +20,7 @@ from app.preferencias import avaliar, distancia_km
 from app.products import get_profile
 from app.sweeps import apply_detail, upsert_listing
 from app.telegram import render_alert
-from app.wallapop.client import (atributos_de_veiculo, normalize_detail,
-                                 normalize_search_item)
+from app.wallapop.client import atributos_de_veiculo, normalize_detail, normalize_search_item
 from tests.factories import make_listing, make_search
 from tests.fakes import FakePool, FakeWallapopClient, item
 

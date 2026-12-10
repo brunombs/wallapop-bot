@@ -37,7 +37,7 @@ import re
 import sys
 from datetime import timedelta
 
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import exists, func, or_, select
 
 from app.ai.portao import MOTIVO_FORA_DA_VARIANTE
 from app.db import make_engine, make_session_factory, utcnow

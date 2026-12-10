@@ -19,9 +19,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.ai.extract import derive, payload
+from app.ai.vendedor import SUSPEITO
 from app.config import Config
 from app.db import utcnow
-from app.ai.vendedor import SUSPEITO
 from app.models import Analysis, Listing, Seller
 from app.products import get_profile
 from app.products.base import EXCLUDED_CONDITIONS
@@ -390,9 +390,8 @@ def compute_reference(session: Session, cfg: Config, listing: Listing,
         # mostra na espera. Quem exibe mediana ja se protege pelo `ref_price`,
         # que continua None enquanto nao houver amostra.
         analysis.ref_count = len(prices)
-        if len(prices) >= cfg.ref_min_samples:
-            if _set_reference(analysis, prices, "exact"):
-                return
+        if len(prices) >= cfg.ref_min_samples and _set_reference(analysis, prices, "exact"):
+            return
 
     # A chave grossa so e segura quando e a UNICA identificacao disponivel.
     # Se existe variant_key, cair para fallback removeria capacidade/config e

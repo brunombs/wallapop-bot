@@ -13,13 +13,18 @@ from __future__ import annotations
 import json
 from fnmatch import fnmatchcase
 
-from app.aparelho import (PERFIS_APPLE, bloqueio, camera_ou_face_id,
-                           titulo_contradiz_modelo, vidro_sem_lado,
-                           vidro_trincado)
+from app.aparelho import (
+    PERFIS_APPLE,
+    bloqueio,
+    camera_ou_face_id,
+    titulo_contradiz_modelo,
+    vidro_sem_lado,
+    vidro_trincado,
+)
 from app.lixo import motivo_de_lixo
 from app.preferencias import avaliar
-from app.teclado import falha_de_teclado
 from app.products.rayban import veto_de_oculos
+from app.teclado import falha_de_teclado
 from app.tela import PERFIS_COM_TELA, problema_de_tela
 
 # Motivos, como constantes e nao literais soltos: o simulador do portao de

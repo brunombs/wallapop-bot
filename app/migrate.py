@@ -1,9 +1,9 @@
 """Migracoes. Banco pre-Alembic (create_all puro) e carimbado, nunca recriado."""
-from contextlib import closing
-from datetime import datetime, timezone
 import os
-from pathlib import Path
 import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 from alembic import command
@@ -53,7 +53,7 @@ def _verify_backup(path: Path) -> None:
 def create_pre_migration_backup(db_path: str, backup_dir: str) -> Path:
     directory = Path(backup_dir)
     directory.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     token = uuid4().hex
     temporary = directory / f".pre-migration-{token}.tmp"
     final = directory / f"pre-migration-wallapop-{stamp}-{token}.db"

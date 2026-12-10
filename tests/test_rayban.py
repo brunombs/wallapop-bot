@@ -127,7 +127,7 @@ class TestCatalogo:
     def test_a_maior_conhecida_e_a_do_catalogo(self):
         # Amarra os dois: quem acrescentar a gen 3 na tabela de anos e esquecer
         # de mover o teto (ou o contrario) quebra aqui, e nao em producao.
-        assert _GEN_MAX_CONHECIDA == max(_ANO_POR_GERACAO)
+        assert max(_ANO_POR_GERACAO) == _GEN_MAX_CONHECIDA
 
     def test_armacoes_e_lentes_do_brief(self):
         assert _ARMACOES == ("wayfarer", "skyler", "headliner")

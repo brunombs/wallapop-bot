@@ -119,10 +119,10 @@ class TestCatalogo:
 
     def test_cortes_e_bases(self):
         assert _SERIES_MIN == 10
-        assert _GERACAO_MAX_CONHECIDA == max(_SERIES)
-        assert _ULTRA_MAX_CONHECIDO == max(_ULTRA)
+        assert max(_SERIES) == _GERACAO_MAX_CONHECIDA
+        assert max(_ULTRA) == _ULTRA_MAX_CONHECIDO
         # A base e a config MAIS BARATA: se o preco e bom no pior caso, e bom.
-        assert _CAIXA_BASE == min(min(caixas) for _a, caixas, _m in _SERIES.values())
+        assert min(min(caixas) for _a, caixas, _m in _SERIES.values()) == _CAIXA_BASE
         assert _MATERIAL_BASE == "aluminio"
 
     def test_toda_entrada_do_catalogo_sobrevive_a_normalizacao(self):

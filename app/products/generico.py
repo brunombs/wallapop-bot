@@ -101,7 +101,7 @@ _SINONIMOS: dict[str, str] = {
 # próprio de Ray-Ban e é lá que essas grafias serão tratadas de uma vez.
 
 # Regras que valem para qualquer produto, escritas como padrão em vez de lista.
-_REGRAS: tuple[tuple["re.Pattern[str]", object], ...] = (
+_REGRAS: tuple[tuple[re.Pattern[str], object], ...] = (
     # "5a generacion", "generacion 5", "5 gen" -> "5"
     (re.compile(r"(?<![a-z0-9])(\d{1,2})_?a?_(?:generacion|gen)(?![a-z0-9])"), r"\1"),
     (re.compile(r"(?<![a-z0-9])(?:generacion|gen)_(\d{1,2})(?![a-z0-9])"), r"\1"),
@@ -164,7 +164,7 @@ _GRAVE_RX = re.compile(
 # (flag, padrão, aplica_guarda_de_negação). A guarda NÃO se aplica quando o
 # defeito É a negação: "sin cargador" quer dizer que ele não vem, e aplicá-la ali
 # apagaria exatamente o sinal que se quer pegar.
-_SINAIS: tuple[tuple[str, "re.Pattern[str]", bool], ...] = tuple(
+_SINAIS: tuple[tuple[str, re.Pattern[str], bool], ...] = tuple(
     (nome, re.compile(padrao), guarda)
     for nome, padrao, guarda in (
         ("pantalla_rota", r"(pantalla|cristal)\s*(rot|rajad|agrietad|estallad)|grieta", True),
@@ -205,7 +205,7 @@ _IMPACTO: dict[str, int] = {
 }
 
 
-def _afirmado(rx: "re.Pattern[str]", texto: str, guarda: bool) -> bool:
+def _afirmado(rx: re.Pattern[str], texto: str, guarda: bool) -> bool:
     """O sinal aparece no texto SEM uma negação logo antes."""
     for m in rx.finditer(texto):
         if not guarda:

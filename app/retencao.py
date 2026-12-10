@@ -51,8 +51,15 @@ from sqlalchemy.orm import Session
 from app import espaco
 from app.config import Config
 from app.db import devolver_paginas, utcnow
-from app.models import (Analysis, Listing, ListingSearch, Notification,
-                        PricePoint, SegundaOlhada, Silencio)
+from app.models import (
+    Analysis,
+    Listing,
+    ListingSearch,
+    Notification,
+    PricePoint,
+    SegundaOlhada,
+    Silencio,
+)
 from app.settings_store import set_setting
 from app.silencios import apagar_silencios_velhos
 from app.telegram import notify_ops

@@ -54,7 +54,7 @@ def texto_comparavel(valor: str | None) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def compilar_sinonimos(sinonimos: dict[str, str]) -> "re.Pattern[str]":
+def compilar_sinonimos(sinonimos: dict[str, str]) -> re.Pattern[str]:
     """Alternância com a chave mais longa primeiro, para "ps_5" ganhar de "ps".
 
     As bordas são "não é letra nem dígito", porque o separador já é `_`.

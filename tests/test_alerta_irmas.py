@@ -1,7 +1,7 @@
 """Um alerta so por anuncio entre a busca nacional e a local, e a distancia."""
 import json
 
-from app.ai.analyze import finish_price_drops, PriceDropWork
+from app.ai.analyze import PriceDropWork, finish_price_drops
 from app.fila_vendedores import processar_fila_vendedores
 from app.models import Listing, ListingSearch, Notification
 from app.settings_store import set_setting

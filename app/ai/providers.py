@@ -13,7 +13,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
@@ -57,10 +57,10 @@ _FUSO_DA_COTA = {
 def dia_da_cota(provider: str, agora: datetime | None = None) -> str:
     """Dia (YYYY-MM-DD) vigente no fuso em que a cota do provedor reseta."""
     if agora is None:
-        agora = datetime.now(timezone.utc)
+        agora = datetime.now(UTC)
     elif agora.tzinfo is None:
-        agora = agora.replace(tzinfo=timezone.utc)
-    fuso = _FUSO_DA_COTA.get(provider, timezone.utc)
+        agora = agora.replace(tzinfo=UTC)
+    fuso = _FUSO_DA_COTA.get(provider, UTC)
     return agora.astimezone(fuso).strftime("%Y-%m-%d")
 
 
@@ -332,9 +332,9 @@ def _retry_after_segundos(valor: str | None, agora: datetime) -> float | None:
     except (TypeError, ValueError, OverflowError):
         return None
     if data.tzinfo is None:
-        data = data.replace(tzinfo=timezone.utc)
+        data = data.replace(tzinfo=UTC)
     if agora.tzinfo is None:
-        agora = agora.replace(tzinfo=timezone.utc)
+        agora = agora.replace(tzinfo=UTC)
     return max(0.0, (data - agora).total_seconds())
 
 
@@ -488,7 +488,7 @@ class ProviderPool:
         self._sleep = sleep
         self._clock = clock
         self._wall_clock = (wall_clock
-                            or (lambda: datetime.now(timezone.utc)))
+                            or (lambda: datetime.now(UTC)))
         self._last_call: dict[str, float] = {}
         self._disabled_until: dict[tuple[str, str], float] = {}
         # falhas de sobrecarga seguidas, para o recuo crescer
@@ -715,7 +715,7 @@ class ProviderPool:
         try:
             resp = self._client().post(url, json=body)
         except httpx.HTTPError as exc:
-            raise _erro_de_rede(exc)
+            raise _erro_de_rede(exc) from exc
         if resp.status_code == 429:
             if "perday" in resp.text.lower().replace(" ", ""):
                 raise _QuotaExceeded(_mensagem_do_provedor(resp))
@@ -746,7 +746,7 @@ class ProviderPool:
             fim = candidato.get("finishReason") or "?"
         except (KeyError, IndexError, TypeError, AttributeError):
             raise MalformedResponse(spec.name, "resposta do Gemini sem texto",
-                                    motivo="sem_texto", uso=uso)
+                                    motivo="sem_texto", uso=uso) from None
         uso["fim"] = fim
         # TODAS as partes de texto, pulando as de raciocinio: no modelo que
         # "pensa", a parte 0 e o pensamento e o JSON vem depois. Ler so

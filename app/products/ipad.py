@@ -37,10 +37,8 @@ import re
 
 from app.products import senales_es
 from app.products.base import ProductProfile, register
-from app.products.canon import (
-    para_inteiro as _to_int,
-    texto_comparavel as _texto,
-)
+from app.products.canon import para_inteiro as _to_int
+from app.products.canon import texto_comparavel as _texto
 
 # --- Catálogo ---------------------------------------------------------------
 # Modelo canônico -> (ano, capacidade base GB). Derivado + tabelado: base e mini
@@ -444,7 +442,7 @@ def _tem_celular(texto: str) -> bool:
     return bool(_CELULAR_RX.search(texto))
 
 
-def _eco_rx(model_key: str) -> "re.Pattern[str]":
+def _eco_rx(model_key: str) -> re.Pattern[str]:
     """As grafias que PROVAM aquele modelo no texto do vendedor.
 
     Cada linha aceita o que o vendedor realmente escreve: o Air 6 aceita

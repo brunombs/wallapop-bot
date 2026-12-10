@@ -4,21 +4,27 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.analyze import (
-    PriceDropWork, finish_price_drops, notificar_vinculo_novo, prepare_price_drop,
-    reavaliar_anuncio, veredito_em_sql,
+    PriceDropWork,
+    finish_price_drops,
+    notificar_vinculo_novo,
+    prepare_price_drop,
+    reavaliar_anuncio,
+    veredito_em_sql,
 )
 from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, PricePoint, Search
 from app.products import get_profile
 from app.products.base import (
-    VEREDITO_FORA_DO_ESCOPO, VEREDITO_SEM_PALAVRA, VEREDITO_TITULO_NOVO,
+    VEREDITO_FORA_DO_ESCOPO,
+    VEREDITO_SEM_PALAVRA,
+    VEREDITO_TITULO_NOVO,
     sem_palavra_do_produto,
 )
 from app.telegram import notify_ops
@@ -100,7 +106,7 @@ def _attrs_do_item(item: dict) -> dict:
 def _posted_at(ms: int | None) -> datetime | None:
     if not ms:
         return None
-    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).replace(tzinfo=None)
+    return datetime.fromtimestamp(ms / 1000, tz=UTC).replace(tzinfo=None)
 
 
 def _envio(atual: bool | None, novo: bool | None) -> bool | None:
@@ -669,11 +675,11 @@ def run_incremental(sf, client, search_id: int, cfg: Config,
                     horizontes[0]["token"] = next_page
                 else:
                     horizontes.pop(0)
-            elif not topo_encerrado and next_page:
-                # Topo aberto so por destaques (bump) com horizonte pendente
-                # nao empilha: nao ha novidade nova atras dele para ler.
-                if not horizontes or novos_na_pagina > 0:
-                    horizontes.insert(0, {"token": next_page,
+            # Topo aberto so por destaques (bump) com horizonte pendente
+            # nao empilha: nao ha novidade nova atras dele para ler.
+            elif (not topo_encerrado and next_page
+                  and (not horizontes or novos_na_pagina > 0)):
+                horizontes.insert(0, {"token": next_page,
                                           "desde": utcnow().isoformat()})
             if len(horizontes) > MAX_HORIZONTES_INCREMENTAIS:
                 log.info("busca %s: %d horizontes pendentes, o mais velho sai "

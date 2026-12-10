@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from app.ai.vendedor import (
+    DESCONHECIDO,
     DIAS_DE_CONTA_NOVA,
     DIAS_DE_CONTA_NOVISSIMA,
     MOTIVO_CONTA_NOVA_SEM_VENDAS,
@@ -13,7 +14,6 @@ from app.ai.vendedor import (
     MOTIVO_VENDAS_NAO_MEDIDAS,
     OK,
     SUSPEITO,
-    DESCONHECIDO,
     avalia_vendedor,
     data_do_anuncio,
     precisa_das_vendas,

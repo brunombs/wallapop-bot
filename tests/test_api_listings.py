@@ -14,7 +14,6 @@ from app.models import (
     ListingSearch,
     Notification,
     PricePoint,
-    Search,
 )
 from app.settings_store import set_setting
 from app.telegram import TelegramSender

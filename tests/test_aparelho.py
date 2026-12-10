@@ -4,13 +4,24 @@ Frases tiradas de anuncios reais da producao.
 """
 import pytest
 
-from app.ai.portao import (MOTIVO_BLOQUEIO, MOTIVO_CAMERA,
-                           MOTIVO_FORA_DA_VARIANTE, MOTIVO_GOLPE,
-                           MOTIVO_TRASEIRA_ABAIXO,
-                           MOTIVO_TRASEIRA_ACIMA, MOTIVO_TRASEIRA_BANDA,
-                           MOTIVO_VIDRO, explica_alvo)
-from app.aparelho import (bloqueio, camera_ou_face_id, titulo_contradiz_modelo,
-                          vidro_sem_lado, vidro_trincado)
+from app.ai.portao import (
+    MOTIVO_BLOQUEIO,
+    MOTIVO_CAMERA,
+    MOTIVO_FORA_DA_VARIANTE,
+    MOTIVO_GOLPE,
+    MOTIVO_TRASEIRA_ABAIXO,
+    MOTIVO_TRASEIRA_ACIMA,
+    MOTIVO_TRASEIRA_BANDA,
+    MOTIVO_VIDRO,
+    explica_alvo,
+)
+from app.aparelho import (
+    bloqueio,
+    camera_ou_face_id,
+    titulo_contradiz_modelo,
+    vidro_sem_lado,
+    vidro_trincado,
+)
 from app.models import Analysis, Listing, Search
 
 VIDRO_TRINCADO = [

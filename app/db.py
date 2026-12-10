@@ -1,7 +1,7 @@
 """Engine SQLite (WAL), sessoes e helpers de tempo."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -13,7 +13,7 @@ MADRID = ZoneInfo("Europe/Madrid")
 
 def utcnow() -> datetime:
     """Agora em UTC, naive (padrao de persistencia do projeto)."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def now_madrid() -> datetime:

@@ -21,6 +21,11 @@ from app.ai.score import SCORE_VERSION, rescore, score_analysis
 from app.config import Config
 from app.db import make_session_factory, utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
+from app.products.base import (
+    VEREDITO_FORA_DO_ESCOPO,
+    VEREDITO_SEM_PALAVRA,
+    VEREDITO_TITULO_NOVO,
+)
 from app.silencios import (
     MOTIVO_ANTES_DA_BASELINE,
     MOTIVO_DESCARTADO_NA_MAO,
@@ -33,9 +38,6 @@ from app.silencios import (
     MOTIVO_SUMIU,
     MOTIVO_VENDEDOR_SUSPEITO,
     registrar_silencio,
-)
-from app.products.base import (
-    VEREDITO_FORA_DO_ESCOPO, VEREDITO_SEM_PALAVRA, VEREDITO_TITULO_NOVO,
 )
 
 logger = logging.getLogger(__name__)

@@ -87,8 +87,7 @@ def create_app(cfg: Config | None = None,
     app.state.ia_pool_fn = None
     app.state.ia_test_last = 0.0  # ultimo teste de IA (cooldown do botao)
 
-    from app.api import (rotas_anuncios, rotas_revisao, rotas_sistema,
-                         rotas_status, routes)
+    from app.api import rotas_anuncios, rotas_revisao, rotas_sistema, rotas_status, routes
 
     for tela in (routes, rotas_anuncios, rotas_status, rotas_sistema,
                  rotas_revisao):

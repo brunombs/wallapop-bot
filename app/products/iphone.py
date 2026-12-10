@@ -247,10 +247,7 @@ def _build_keys(data: dict):
     # porque a base ja e o que o catalogo sabe responder para toda a linha,
     # inclusive geracao plausivelmente futura. No lado de CIMA, o maior degrau
     # global conhecido e uma fronteira objetiva: ultrapassa-lo seria inventar.
-    if storage is None:
-        storage = base
-        assumed.append("capacidade")
-    elif base is not None and storage < base:
+    if storage is None or base is not None and storage < base:
         storage = base
         assumed.append("capacidade")
     return f"{model}_{storage}", model, assumed

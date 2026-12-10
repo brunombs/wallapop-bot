@@ -5,8 +5,8 @@ import copy
 
 import pytest
 
-from tests.test_client import load
 from app.wallapop.client import WallapopClient
+from tests.test_client import load
 
 ORGANICA = "organic_search_results"
 PARECIDOS = "similar_items_search_results"

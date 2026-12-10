@@ -23,15 +23,15 @@ import pytest
 
 from app.products.base import get_profile
 from app.products.macbook import (
+    _BASE_CONFIG,
+    _GERACAO_MAX_CONHECIDA,
+    _GRAVE_RX,
+    _PROMPT_RULES,
     APPLE_CHIPS,
     CHIP_CONFIGS,
     CHIP_YEAR,
     FAMILIES,
     PROFILE,
-    _BASE_CONFIG,
-    _GERACAO_MAX_CONHECIDA,
-    _GRAVE_RX,
-    _PROMPT_RULES,
     _corroborate,
     _denied_spec,
     _frase_chips_reais,

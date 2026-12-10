@@ -16,7 +16,6 @@ from app.telegram import enqueue_alert
 from tests.factories import make_listing, make_search
 from tests.fakes import FakeWallapopClient, item, nota_fixa
 
-
 # --- _price_drop_action: maquina de estados pura ----------------------------
 
 def test_status_none_enqueue():
@@ -428,6 +427,7 @@ def test_run_full_sweep_realerta_com_scorer_real(sf, cfg):
 def test_repontuacao_nao_reenvia_alerta_ja_enviado_quando_preco_mudou(sf, cfg):
     """Repontuar (sem queda real) nao reabre alerta ja enviado como novo."""
     import json as _json
+
     from app.ai.analyze import repontuar_pendentes
     with sf() as s:
         search = make_search(s, profile_key="iphone")

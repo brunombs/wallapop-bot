@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 # Condições reconhecidas (comuns a todos os produtos)
 CONDITIONS = [
@@ -43,7 +43,7 @@ def titulo_comparavel(titulo: str | None) -> str:
     return texto.encode("ascii", "ignore").decode().lower()
 
 
-def sem_palavra_do_produto(perfil: "ProductProfile", titulo: str | None) -> bool:
+def sem_palavra_do_produto(perfil: ProductProfile, titulo: str | None) -> bool:
     """O título não nomeia o produto do perfil? Então nem vale detalhe e IA."""
     if perfil.palavra_do_produto is None:
         return False
@@ -162,7 +162,7 @@ class ProductProfile:
     # O gatilho lê SÓ o título, nunca a descrição: descrição é o campo onde o
     # vendedor escreve à vontade, e deixá-la escolher qual regra entra no prompt
     # daria a um terceiro hostil uma alavanca sobre a instrução do modelo.
-    prompt_blocks: tuple[tuple["re.Pattern[str]", str], ...] = ()
+    prompt_blocks: tuple[tuple[re.Pattern[str], str], ...] = ()
     # variant_key -> True se a variante é imprecisa demais para avaliar preço
     # (ex: MacBook Intel sem ano). Fica fora da base de referência e sem alerta.
     is_ambiguous: Callable[[str | None], bool] = lambda _vk: False
@@ -223,7 +223,7 @@ class ProductProfile:
     # viraria alerta, a nenhum preço.
     #
     # None = nenhum defeito declarado é grave por si só.
-    grave_defect_rx: "re.Pattern[str] | None" = None
+    grave_defect_rx: re.Pattern[str] | None = None
     # Sinais lidos direto do TEXTO do vendedor (título + descrição completa),
     # devolvidos como nomes de flag. Complementa o `defects` do LLM em vez de
     # substituí-lo, por dois motivos:
@@ -265,7 +265,7 @@ class ProductProfile:
     # ouvir "não é o produto". Medido em 22/11/2026, nos últimos 30 dias: corta
     # 33% das análises e ~160 detalhes por dia, perdendo 12 iPhones de verdade
     # (nenhum virou alerta). None = perfil sem esta trava (genérico).
-    palavra_do_produto: "re.Pattern[str] | None" = None
+    palavra_do_produto: re.Pattern[str] | None = None
     # Perfil SEM catálogo fechado monta a chave a partir do que a IA leu, e a
     # IA reinventa a grafia a cada lote: "playstation 5 slim" hoje, "ps5 slim"
     # amanhã. Cada grafia junta 3 anúncios, nenhuma chega aos 5 mínimos, e as

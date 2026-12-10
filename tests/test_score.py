@@ -33,7 +33,6 @@ from app.models import Analysis, Listing
 from app.products import get_profile
 from tests.factories import make_listing, make_search
 
-
 # --- fabricas do arquivo -----------------------------------------------------
 
 def _analise(session, listing, *, profile_key="iphone", variant_key=None,

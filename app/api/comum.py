@@ -151,7 +151,7 @@ def _numero(bruto: str, conversor, rotulo: str,
     try:
         valor = conversor(bruto)
     except (TypeError, ValueError):
-        raise ValueError(f"{rotulo} precisa ser um numero ('{bruto}' nao e)")
+        raise ValueError(f"{rotulo} precisa ser um numero ('{bruto}' nao e)") from None
     fora = ((minimo is not None and valor < minimo)
             or (maximo is not None and valor > maximo))
     if fora:

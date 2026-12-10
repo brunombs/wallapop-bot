@@ -551,7 +551,7 @@ _PRECO_ANTES_SSD = (
 )
 
 
-def _ssd_solto_rx(valor: int) -> "re.Pattern[str]":
+def _ssd_solto_rx(valor: int) -> re.Pattern[str]:
     return re.compile(rf"{_PRECO_ANTES_SSD}\b{valor}\b{_RUIDO_APOS_SSD}")
 
 

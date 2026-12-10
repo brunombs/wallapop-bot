@@ -175,7 +175,7 @@ def _frase_antes(texto: str, inicio: int) -> str:
     return re.split(r"[.,;\n*•|!?]", texto[max(0, inicio - 30):inicio])[-1]
 
 
-def _afirmado(fato: str, texto: str, achado: "re.Match[str]") -> bool:
+def _afirmado(fato: str, texto: str, achado: re.Match[str]) -> bool:
     guarda = _GUARDAS.get(fato)
     if guarda is not None and guarda.search(_frase_antes(texto, achado.start())):
         return False
@@ -190,7 +190,7 @@ def _fatos_do_texto(texto: str) -> set[str]:
     }
 
 
-def _posicao_do_trecho(trecho: object, texto: str) -> "re.Match[str] | None":
+def _posicao_do_trecho(trecho: object, texto: str) -> re.Match[str] | None:
     """Onde o trecho copiado pela IA esta no texto, ou None se ela inventou."""
     if not isinstance(trecho, str):
         return None

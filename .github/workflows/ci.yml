@@ -28,5 +28,11 @@ jobs:
       # O proprio script builda o alvo "test" do Dockerfile e roda a suite
       # com --network=none - mais isolado que reproduzir venv+banco a mao,
       # de graca, porque o projeto ja resolveu isso sozinho.
+      - name: Linter e formatacao (ruff)
+        run: |
+          docker build --target test --tag wallapop-bot:test .
+          docker run --rm --network=none wallapop-bot:test ruff check .
+          docker run --rm --network=none wallapop-bot:test ruff format --check .
+
       - name: Rodar a suite via Docker (scripts/test-docker.sh)
         run: ./scripts/test-docker.sh -v

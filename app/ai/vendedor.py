@@ -33,7 +33,7 @@ historico, nunca intencao.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 
 # Vereditos. Constantes e nao literais soltos, mesma razao do `portao`: quem
 # agrupa por eles (painel, mensagem, futura trava) nao pode depender de

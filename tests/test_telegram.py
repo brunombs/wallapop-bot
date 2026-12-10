@@ -2,8 +2,8 @@ import json
 import logging
 from contextlib import contextmanager
 
-import pytest
 import httpx
+import pytest
 from sqlalchemy.exc import OperationalError
 
 from app.models import Analysis, Notification, PricePoint
@@ -201,7 +201,7 @@ def _sender_setup(sf, notifications=1, photo=True):
     with sf() as s:
         set_setting(s, "telegram_token", "tok")
         search = make_search(s)
-        for i in range(notifications):
+        for _ in range(notifications):
             listing = make_listing(s, search,
                                    image_url="https://cdn/x.jpg" if photo else None)
             s.add(Notification(listing_id=listing.id, chat_id="-100", reason="new",

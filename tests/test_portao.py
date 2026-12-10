@@ -3,7 +3,6 @@
 Fonte unica da regra. Se estes testes e os de `test_confirm.py` discordarem, o
 bot mente no Telegram — e o risco n1 registrado na spec.
 """
-import pytest
 
 from app.ai.portao import (
     MOTIVO_ABAIXO_DO_TETO,
@@ -14,13 +13,13 @@ from app.ai.portao import (
     MOTIVO_FORA_DA_VARIANTE,
     MOTIVO_SEM_PRECO,
     MOTIVO_SEM_TETO_ABAIXO,
-    MOTIVO_SEM_TETO_ACIMA,
     MOTIVO_SUCATA,
     casa_variante,
     explica_alvo,
     no_alvo,
     padroes_de_variante,
 )
+from app.models import Analysis, Listing, Search
 
 
 class TestCasaVariante:
@@ -95,9 +94,6 @@ class TestCasaVariante:
         assert casa_variante(filtro, sem_leitor[0], sem_leitor[1]) is False
         assert casa_variante(filtro, digital[0], digital[1]) is False
         assert casa_variante(filtro, ps5_original[0], ps5_original[1]) is False
-
-
-from app.models import Analysis, Listing, Search
 
 
 def _cenario(preco, score, teto=None, margem=25, variantes="",

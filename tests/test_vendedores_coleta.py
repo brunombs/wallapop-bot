@@ -1,5 +1,5 @@
 """Coleta e cache do perfil do vendedor: melhor esforco, com balde proprio."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -54,7 +54,7 @@ class _ClienteFalso:
 
 
 def _ms(dt: datetime) -> int:
-    return int(dt.replace(tzinfo=timezone.utc).timestamp() * 1000)
+    return int(dt.replace(tzinfo=UTC).timestamp() * 1000)
 
 
 def perfil(user_id, dias_de_conta, **kw):

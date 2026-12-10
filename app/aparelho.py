@@ -97,10 +97,7 @@ def _vidro(textos, traseira: bool, sem_lado: bool) -> str | None:
                 regras = regras + (_VIDRO_SEM_LADO,)
             for regra in regras:
                 for achado in regra.finditer(frase):
-                    alvo = None
-                    for alvo in _ALVO_DANO.finditer(
-                            frase, achado.start(), achado.end()):
-                        pass
+                    alvo = next(reversed(list(_ALVO_DANO.finditer(frase, achado.start(), achado.end()))), None)
                     inicio = alvo.start() if alvo else achado.start()
                     if not _negado(frase, inicio):
                         return " ".join(frase.split())
@@ -162,10 +159,7 @@ def camera_ou_face_id(*textos: str | None) -> str | None:
             frase = _PROTETOR_DE_CAMERA.sub(" protector ", frase)
             for regra in _REGRAS_CAMERA:
                 for achado in regra.finditer(frase):
-                    alvo = None
-                    for alvo in _ALVO_CAMERA.finditer(
-                            frase, achado.start(), achado.end()):
-                        pass
+                    alvo = next(reversed(list(_ALVO_CAMERA.finditer(frase, achado.start(), achado.end()))), None)
                     inicio = alvo.start() if alvo else achado.start()
                     if not _negado(frase, inicio):
                         return " ".join(frase.split())

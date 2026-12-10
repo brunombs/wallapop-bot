@@ -390,6 +390,7 @@ def test_cursor_vencido_avisa_ops(sf, cfg):
 
 def test_completa_bloqueio_no_detalhe_nao_perde_vinculo_nem_detalhe_baixado(sf, cfg):
     import pytest
+
     from app.wallapop.client import WallapopBlocked
 
     class _BloqueiaNoSegundo(FakeWallapopClient):

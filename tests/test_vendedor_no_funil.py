@@ -1,5 +1,4 @@
 """O vendedor onde ele muda o resultado: mensagem, porta do funil e mediana."""
-import json
 from datetime import datetime, timedelta
 
 from app.ai.analyze import should_notify

@@ -126,6 +126,7 @@ def test_notify_backlog_avisa_a_propria_busca_mesmo_com_analise_de_outra(
 
 def test_notify_backlog_monta_vinculo_depois_de_consultar_vendedor(sf, cfg):
     from datetime import timedelta
+
     from app.db import utcnow
 
     with sf() as s:

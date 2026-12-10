@@ -26,13 +26,13 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from sqlalchemy import select
 
 from app import limites
-from app.ai.vendedor import SUSPEITO, avalia_vendedor, precisa_das_vendas
+from app.ai.vendedor import avalia_vendedor, precisa_das_vendas
 from app.db import MADRID, utcnow
 from app.models import Listing, Seller
 from app.wallapop.client import WallapopBlocked, WallapopError, WallapopNotFound
@@ -67,7 +67,7 @@ def _de_epoch_ms(ms) -> datetime | None:
     """
     if not isinstance(ms, (int, float)):
         return None
-    return datetime.fromtimestamp(ms / 1000, timezone.utc).replace(tzinfo=None)
+    return datetime.fromtimestamp(ms / 1000, UTC).replace(tzinfo=None)
 
 
 def _vencido(vendedor: Seller, agora: datetime) -> bool:
@@ -186,7 +186,7 @@ def consulta_vendedor(sf, client, seller_id: str | None, *,
         agora_cota = None
     else:
         instante_cota = (agora if agora.tzinfo is not None
-                          else agora.replace(tzinfo=timezone.utc))
+                          else agora.replace(tzinfo=UTC))
         agora_cota = instante_cota.astimezone(MADRID)
     agora = agora or utcnow()
     visto_em = agora

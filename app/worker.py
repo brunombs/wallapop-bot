@@ -4,13 +4,13 @@ from __future__ import annotations
 import faulthandler
 import logging
 import os
-import sys
 import sqlite3
+import sys
 import threading
 import time
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -99,7 +99,7 @@ def full_sweep_due(search: Search, madrid_now: datetime, hour: int) -> bool:
     if search.full_sweep_done_at is None:
         return True
     last_madrid = search.full_sweep_done_at.replace(
-        tzinfo=timezone.utc).astimezone(madrid_now.tzinfo)
+        tzinfo=UTC).astimezone(madrid_now.tzinfo)
     return last_madrid.date() < madrid_now.date()
 
 

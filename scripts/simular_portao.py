@@ -26,28 +26,28 @@ def main() -> None:
     with sf() as s:
         if args.historico:
             linhas = revisar_historico(s)
-            mortos = [l for l in linhas if not l.ainda_alertaria]
+            mortos = [x for x in linhas if not x.ainda_alertaria]
             print(f"{len(linhas)} alertas enviados; "
                   f"{len(mortos)} NAO sairiam com a configuracao de hoje\n")
-            for l in mortos:
-                print(f"  {l.price:>7.0f}EUR  {l.variant_key or '?':<28} "
-                      f"score {l.score if l.score is not None else '-':>4}  "
-                      f"{l.title[:50]}")
+            for x in mortos:
+                print(f"  {x.price:>7.0f}EUR  {x.variant_key or '?':<28} "
+                      f"score {x.score if x.score is not None else '-':>4}  "
+                      f"{x.title[:50]}")
             return
 
         for _id, linhas in simular(s).items():
             if not linhas:
                 continue
-            alertaria = [l for l in linhas if l.alerta]
+            alertaria = [x for x in linhas if x.alerta]
             print(f"\n=== {linhas[0].search_name} — {len(alertaria)} de "
                   f"{len(linhas)} anuncios alertariam ===")
-            for l in alertaria:
-                print(f"  {l.price:>7.0f}EUR  {l.variant_key or l.fallback_key or '?':<28} "
-                      f"score {l.score if l.score is not None else '-':>4}  "
-                      f"{l.motivo}")
-                print(f"           {l.title[:70]}")
+            for x in alertaria:
+                print(f"  {x.price:>7.0f}EUR  {x.variant_key or x.fallback_key or '?':<28} "
+                      f"score {x.score if x.score is not None else '-':>4}  "
+                      f"{x.motivo}")
+                print(f"           {x.title[:70]}")
             print("  calados por motivo:")
-            for motivo, n in sorted(resumo([l for l in linhas if not l.alerta]).items(),
+            for motivo, n in sorted(resumo([x for x in linhas if not x.alerta]).items(),
                                     key=lambda kv: -kv[1]):
                 print(f"    {n:>5}  {motivo}")
 

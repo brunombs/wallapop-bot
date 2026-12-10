@@ -13,8 +13,7 @@ from sqlalchemy import select, text
 
 from app import espaco, retencao
 from app.db import utcnow
-from app.models import (Analysis, Listing, ListingSearch, Notification,
-                        PricePoint, Silencio)
+from app.models import Analysis, Listing, ListingSearch, Notification, PricePoint, Silencio
 from app.settings_store import get_setting, set_setting
 from tests.factories import make_listing, make_search
 
@@ -562,10 +561,10 @@ def test_guardiao_respeita_a_revisao(sf, cfg, monkeypatch):
     with sf() as s:
         busca = make_search(s)
         for dias in (300, 301, 302, 303):
-            l = make_listing(s, busca, status="gone", first_seen_at=_velho(dias),
-                             last_seen_at=_velho(dias))
+            listing = make_listing(s, busca, status="gone", first_seen_at=_velho(dias),
+                                   last_seen_at=_velho(dias))
             if dias == 303:  # o mais velho: o primeiro da fila de apagar
-                s.add(Notification(listing_id=l.id, search_id=busca.id,
+                s.add(Notification(listing_id=listing.id, search_id=busca.id,
                                    chat_id="-1", reason="new", text="x",
                                    status="sent", sent_at=_velho(200),
                                    comentario="bom"))
@@ -575,7 +574,7 @@ def test_guardiao_respeita_a_revisao(sf, cfg, monkeypatch):
 
         restantes = s.execute(select(Listing)).scalars().all()
         assert len(restantes) >= 1
-        assert any(l.first_seen_at < _velho(302) for l in restantes)
+        assert any(x.first_seen_at < _velho(302) for x in restantes)
 
 
 # --- faxina completa do worker ----------------------------------------------
@@ -716,8 +715,8 @@ def test_faxina_nao_quebra_sem_chat_de_ops(sf, cfg, monkeypatch):
 
 
 def test_worker_roda_a_faxina_no_ciclo(sf, cfg, monkeypatch):
-    from tests.fakes import FakePool, FakeWallapopClient
     from app.worker import Worker
+    from tests.fakes import FakePool, FakeWallapopClient
 
     _tamanho_fixo(monkeypatch, 10 * espaco.MB)
     with sf() as s:

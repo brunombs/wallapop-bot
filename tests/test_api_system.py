@@ -1,6 +1,6 @@
+import logging
 import os
 import re
-import logging
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -8,8 +8,8 @@ from unittest import mock
 import pytest
 from sqlalchemy import event
 
-from app.ai.providers import AllProvidersExhausted, MalformedResponse
 from app import limites
+from app.ai.providers import AllProvidersExhausted, MalformedResponse
 from app.db import utcnow
 from app.models import Notification
 from app.settings_store import get_setting, set_setting, set_settings

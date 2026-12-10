@@ -32,7 +32,7 @@ from app.telegram_topicos import (
     reabrir_topico,
 )
 from tests.factories import make_listing, make_search
-from tests.test_telegram import FakeHttp, _R
+from tests.test_telegram import _R, FakeHttp
 
 
 def _analise(anuncio):

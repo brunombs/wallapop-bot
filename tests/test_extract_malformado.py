@@ -16,8 +16,7 @@ from app.ai.extract import (
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
 from app.products import get_profile
 from tests.fakes import FakePool
-from tests.test_extract import (_analise, _anuncios, _deriva, _extraido,
-                                _pendentes)
+from tests.test_extract import _analise, _anuncios, _deriva, _extraido, _pendentes
 
 
 def _roda(sf, cfg, ids, *respostas, **kw):

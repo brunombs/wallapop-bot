@@ -149,9 +149,8 @@ _ALVO = re.compile(rf"{_DANO}|{_TROCA}|(?:re)?cambi|sustitu|reemplaz|repar"
 
 def _negado(frase: str, achado: re.Match) -> bool:
     """Ha uma negacao pouco antes da palavra do problema?"""
-    alvo = None
-    for alvo in _ALVO.finditer(frase, achado.start(), achado.end()):
-        pass  # fica o ultimo: e o que esta mais perto do fim do trecho
+    # o ultimo e o que esta mais perto do fim do trecho
+    alvo = next(reversed(list(_ALVO.finditer(frase, achado.start(), achado.end()))), None)
     if alvo is None:
         return False
     antes = frase[max(0, alvo.start() - 25):alvo.start()]

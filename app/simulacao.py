@@ -81,7 +81,7 @@ def simular_busca(session, search: Search) -> list[LinhaSimulada]:
             variant_key=analysis.variant_key,
             fallback_key=analysis.fallback_key, score=analysis.score,
             alerta=alerta, motivo=motivo))
-    linhas.sort(key=lambda l: (not l.alerta, l.price or 0.0))
+    linhas.sort(key=lambda linha: (not linha.alerta, linha.price or 0.0))
     return linhas
 
 

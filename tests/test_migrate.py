@@ -7,7 +7,6 @@ from alembic import command
 import app.migrate as migrate_module
 from app.db import init_db, make_engine, make_session_factory
 from app.migrate import _cfg, run_migrations  # _cfg: montar o Alembic do projeto
-from app.models import PricePoint
 from tests.factories import make_listing, make_search
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import timedelta, timezone
+from datetime import UTC, timedelta
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -21,8 +21,14 @@ from app.preferencias import CONJUNTOS
 from app.products import all_profiles, get_profile
 from app.settings_store import get_setting, set_setting
 from app.telegram import _topico_de_setting, resolve_route
-from app.telegram_topicos import (INEXISTENTE, REABERTO, chat_e_forum,
-                                  criar_topico, fechar_topico, reabrir_topico)
+from app.telegram_topicos import (
+    INEXISTENTE,
+    REABERTO,
+    chat_e_forum,
+    criar_topico,
+    fechar_topico,
+    reabrir_topico,
+)
 from app.wallapop.client import WallapopClient, WallapopError
 from app.wallapop.urlmap import centro, params_for_sweep, search_url_to_params
 
@@ -91,7 +97,7 @@ def alertas_7_dias(session) -> dict[int, int]:
 
 def _madri(quando):
     """Data naive em UTC (como o banco guarda) na hora de Madri."""
-    return quando.replace(tzinfo=timezone.utc).astimezone(MADRID)
+    return quando.replace(tzinfo=UTC).astimezone(MADRID)
 
 
 def _data_de_madri(quando) -> str:

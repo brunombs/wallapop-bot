@@ -63,9 +63,8 @@ def test_valor_invalido_no_banco_cai_para_env_com_aviso(sf, cfg, caplog):
 def test_origens_devolve_painel_env_e_padrao(sf, cfg):
     with sf() as s:
         set_settings(s, {"gemini_api_key": "do-painel"})
-    with mock.patch.dict(os.environ, {"CENTER_LON": "-3.7"}, clear=True):
-        with sf() as s:
-            marcas = origens(s, replace(cfg, center_lon="-3.7"))
+    with mock.patch.dict(os.environ, {"CENTER_LON": "-3.7"}, clear=True), sf() as s:
+        marcas = origens(s, replace(cfg, center_lon="-3.7"))
     assert marcas["gemini_api_key"] == "painel"
     assert marcas["center_lon"] == "env"
     assert marcas["gemini_analyze_models"] == "padrao"  # default do codigo
@@ -73,9 +72,8 @@ def test_origens_devolve_painel_env_e_padrao(sf, cfg):
 
 
 def test_origens_marca_none_quando_ninguem_definiu(sf, cfg):
-    with mock.patch.dict(os.environ, {}, clear=True):
-        with sf() as s:
-            marcas = origens(s, cfg)
+    with mock.patch.dict(os.environ, {}, clear=True), sf() as s:
+        marcas = origens(s, cfg)
     assert marcas["gemini_api_key"] is None   # Config nasce com string vazia
 
 

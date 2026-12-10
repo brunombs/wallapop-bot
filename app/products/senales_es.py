@@ -29,7 +29,7 @@ rescore de graça (ADR 0001 da OLX).
 from __future__ import annotations
 
 import re
-from typing import Callable, Sequence
+from collections.abc import Callable, Sequence
 
 # "nunca se ha mojado" / "nunca se a mojado" e elogio (10/12/2026). Lookbehinds
 # so colados, para nao apagar "no enciende, se mojo".
@@ -97,7 +97,7 @@ JANELA_NEGACAO = 25
 # diferentes; ela entra uma vez só, senão o peso sairia em dobro.
 #
 # A ordem é a de leitura no painel e é estável de propósito.
-SINAIS: dict[str, tuple[tuple["re.Pattern[str]", bool], ...]] = {
+SINAIS: dict[str, tuple[tuple[re.Pattern[str], bool], ...]] = {
     "icloud_bloqueado": (
         (re.compile(
             r"icloud\s*(bloquead|con\s*cuenta)"
@@ -218,7 +218,7 @@ _VIDRO_DE_CAMERA = re.compile(
     r"(?:c[áa]maras?|lentes?|objetivos?)\b[^.\n]{0,25}?(?:rot[oa]|rajad|agrietad)")
 
 
-def afirmado(rx: "re.Pattern[str]", texto: str, guarda: bool) -> bool:
+def afirmado(rx: re.Pattern[str], texto: str, guarda: bool) -> bool:
     """O sinal aparece no texto SEM uma negação logo antes."""
     for m in rx.finditer(texto):
         if not guarda:

@@ -23,8 +23,8 @@ from app.lixo import motivo_de_lixo
 from app.products import get_profile
 from app.products.base import texto_forte
 from app.products.rayban import veto_de_oculos
-from app.tela import problema_de_tela
 from app.teclado import falha_de_teclado
+from app.tela import problema_de_tela
 
 CASOS = [json.loads(linha) for linha in
          (Path(__file__).parent / "fixtures" / "anuncios_reais.jsonl")

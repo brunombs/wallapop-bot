@@ -2,8 +2,8 @@
 import json
 from pathlib import Path
 
-from app.api import routes as rotas
 from app.apagar_busca import apagar_busca
+from app.api import routes as rotas
 from app.models import (
     Analysis,
     Listing,
