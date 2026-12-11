@@ -153,7 +153,6 @@ def test_parada_no_meio_interrompe_sem_avaliar_o_feed(sf, cfg, monkeypatch, prep
     client = _PedeParada(pages=[[item("a1")]])
     worker = make_worker(sf, cfg, client=client, pool=FakePool([]))[0]
     monkeypatch.setattr(worker, "_avaliar_feed_mudo", lambda *a: avaliacoes.append(a))
-    monkeypatch.setattr(worker, "_avaliar_bloqueio_geral", lambda *a: avaliacoes.append(a))
     worker._run_sweeps()
 
     assert len(client.search_calls) == 1

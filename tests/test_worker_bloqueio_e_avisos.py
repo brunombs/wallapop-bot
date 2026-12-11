@@ -18,7 +18,7 @@ def test_bloqueio_pausa_a_busca_e_alerta_com_todas_paradas(sf, cfg):
         s.commit()
     client = FakeWallapopClient()
     client.raise_blocked = True
-    worker, _fake_time = make_worker(sf, cfg, client=client, block_alert_minutes=0)
+    worker, _fake_time = make_worker(sf, cfg, client=client)
     worker.loop_once()
     with sf() as s:
         busca = s.query(Search).one()
@@ -43,7 +43,7 @@ def test_bloqueio_pausa_a_busca_e_alerta_com_todas_paradas(sf, cfg):
     with sf() as s:
         ops = s.query(Notification).filter_by(reason="ops").all()
         assert len(ops) == 2
-        assert "normalizadas" in ops[1].text
+        assert "voltou a responder" in ops[1].text
         busca = s.query(Search).one()
         assert (busca.block_level, busca.blocked_until) == (0, None)
         assert limites_mod.get_setting(s, limites_mod.CHAVE_PAUSA_NIVEL) == "0"
@@ -72,7 +72,7 @@ def test_bloqueio_de_uma_busca_pausa_a_coleta_inteira(sf, cfg):
         id_azarada, id_outra = make_duas_buscas(s)
         s.commit()
     client = _BloqueiaUma("azarada", pages=[[item("a1")]])
-    worker, _t = make_worker(sf, cfg, client=client, block_alert_minutes=0)
+    worker, _t = make_worker(sf, cfg, client=client)
     worker.loop_once()
     with sf() as s:
         assert s.get(Search, id_azarada).block_level == 1
@@ -83,7 +83,7 @@ def test_bloqueio_de_uma_busca_pausa_a_coleta_inteira(sf, cfg):
         assert s.query(Notification).filter_by(reason="ops").count() == 1
 
 
-def test_bloqueio_imediato_avisa_uma_vez_ate_o_freio_voltar_a_cem(sf, cfg):
+def test_cada_pausa_nova_avisa_e_reinicio_nao_repete(sf, cfg):
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
         id_azarada, _ = make_duas_buscas(s)
@@ -93,46 +93,43 @@ def test_bloqueio_imediato_avisa_uma_vez_ate_o_freio_voltar_a_cem(sf, cfg):
 
     worker.loop_once()
     with sf() as s:
-        assert s.query(Notification).filter_by(reason="ops").count() == 1
+        ops = s.query(Notification).filter_by(reason="ops").all()
+        assert len(ops) == 1
+        assert "1a pausa" in ops[0].text
         s.get(Search, id_azarada).blocked_until = utcnow() - timedelta(seconds=1)
-        _fim_da_pausa(s)
         s.commit()
 
-    # A new Worker proves the dedup does not depend on process memory.
+    # A new Worker while still paused: nothing is sent, nothing repeats.
     worker = make_worker(sf, cfg, client=client)[0]
     worker.loop_once()
     with sf() as s:
         assert s.query(Notification).filter_by(reason="ops").count() == 1
-        set_setting(s, limites_mod.CHAVE_FATOR, "100")
-        s.get(Search, id_azarada).blocked_until = utcnow() - timedelta(seconds=1)
         _fim_da_pausa(s)
         s.commit()
 
+    # The pause ended and the block came back: a new pause is a new alert.
     worker.loop_once()
     with sf() as s:
-        assert s.query(Notification).filter_by(reason="ops").count() == 2
+        ops = s.query(Notification).filter_by(reason="ops").all()
+        assert len(ops) == 2
+        assert "2a pausa" in ops[1].text
 
 
-def test_alerta_imediato_nao_repete_enquanto_todas_seguem_bloqueadas(sf, cfg):
+def test_alerta_de_pausa_nao_repete_enquanto_pausada(sf, cfg):
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
         make_duas_buscas(s)
         s.commit()
     client = FakeWallapopClient()
     client.raise_blocked = True
-    worker, fake_time = make_worker(sf, cfg, client=client, block_alert_minutes=30)
+    worker, fake_time = make_worker(sf, cfg, client=client)
     worker.loop_once()
+    # Simulates a restart mid-pause.
+    worker, fake_time = make_worker(sf, cfg, client=client)
+    for _ in range(3):
+        fake_time[0] += 30 * 60
+        worker.loop_once()
     with sf() as s:
-        assert s.query(Notification).filter_by(reason="ops").count() == 1
-    # Simulates a restart mid-episode: the stored throttle factor still dedups.
-    worker, fake_time = make_worker(sf, cfg, client=client, block_alert_minutes=30)
-    fake_time[0] += 30 * 60
-    worker.loop_once()
-    with sf() as s:
-        assert s.query(Notification).filter_by(reason="ops").count() == 1
-    fake_time[0] += 30 * 60
-    worker.loop_once()
-    with sf() as s:  # once per episode
         assert s.query(Notification).filter_by(reason="ops").count() == 1
 
 

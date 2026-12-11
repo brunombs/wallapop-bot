@@ -194,27 +194,6 @@ def test_teto_esgotado_avisa_uma_vez_e_rearma_quando_a_janela_abre(sf, cfg):
         assert s.query(Notification).filter_by(reason="ops").count() == 2
 
 
-def test_teto_esgotado_nao_retem_o_aviso_de_normalizacao(sf, cfg):
-    """The early return must not swallow a pending recovery message."""
-    with sf() as s:
-        set_setting(s, "error_chat_id", "-9")
-        make_search(s)
-        s.commit()
-    client = FakeWallapopClient()
-    client.raise_blocked = True
-    worker, _t = make_worker(sf, cfg, client=client, block_alert_minutes=0)
-    worker.loop_once()
-    with sf() as s:
-        s.query(Search).one().blocked_until = utcnow() - timedelta(seconds=1)
-        set_setting(s, limites_mod.CHAVE_PAUSA_ATE, (utcnow() - timedelta(seconds=1)).isoformat())
-        limites_mod.registrar_consumo(s, paginas=100000)
-        s.commit()
-    worker.loop_once()
-    with sf() as s:
-        textos = [n.text for n in s.query(Notification).filter_by(reason="ops")]
-    assert any("normalizadas" in t for t in textos)
-
-
 def test_completa_cede_a_vez_quando_o_teto_esta_no_fim(sf, cfg, monkeypatch):
     """Incrementals produce alerts, so the full sweep yields the budget to them."""
     agora = datetime(2026, 12, 9, 8, 0, 30)

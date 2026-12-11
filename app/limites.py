@@ -323,6 +323,11 @@ def pausar_coleta(db: Session, agora: datetime | None = None, sorteio=random.uni
     return ate
 
 
+def nivel_da_pausa(db: Session) -> int:
+    """How many pauses in a row so far (0 when none)."""
+    return max(0, _get_int(db, CHAVE_PAUSA_NIVEL, 0))
+
+
 def coleta_pausada_ate(db: Session, agora: datetime | None = None) -> datetime | None:
     """End of the current pause, or None if requests may go out."""
     cru = get_setting(db, CHAVE_PAUSA_ATE)

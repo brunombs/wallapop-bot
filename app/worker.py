@@ -17,7 +17,7 @@ from uuid import uuid4
 
 from sqlalchemy import func, select
 
-from app import fotos, limites, retencao
+from app import avisos_coleta, fotos, limites, retencao
 from app.ai.analyze import process_pending, repontuar_pendentes
 from app.config import Config
 from app.config_dinamica import assinatura_de_config, config_efetiva
@@ -255,10 +255,6 @@ class Worker(threading.Thread):
         # Only used to subtract queue pauses from slow-step timings.
         self._gate = gate
         self.stop_event = stop_event or threading.Event()
-        # Monotonic time since all active searches became blocked. One blocked
-        # search is routine; all of them means the IP is blocked.
-        self._bloqueio_geral_desde: float | None = None
-        self._bloqueio_notificado = False
         # Consecutive empty incrementals per search. In memory only, so a
         # restart re-arms the detector on the quiet side.
         self._incrementais_vazias: dict[int, int] = {}
@@ -378,6 +374,7 @@ class Worker(threading.Thread):
         with self._sf() as s:
             limites.relaxar_freio(s)
             pausada = limites.coleta_pausada_ate(s) is not None
+            self._verificar_coleta_parada(s)
             s.commit()
         if ia:
             with self._etapa("fila de IA"):
@@ -403,6 +400,17 @@ class Worker(threading.Thread):
             self._faxina_de_espaco()
             self._fotos(pausada)
         self._heartbeat()
+
+    def _verificar_coleta_parada(self, s) -> None:
+        ha_buscas = (
+            s.execute(
+                select(Search.id)
+                .where(Search.active.is_(True), Search.archived.is_(False))
+                .limit(1)
+            ).first()
+            is not None
+        )
+        avisos_coleta.verificar_coleta_parada(s, utcnow(), ha_buscas)
 
     def _coletar(self) -> bool:
         """Sellers and sweeps. False if Wallapop blocked the seller queue."""
@@ -462,7 +470,6 @@ class Worker(threading.Thread):
             # No other detector notices an exhausted cap (heartbeats continue),
             # so alert explicitly.
             self._avisar_teto_esgotado()
-            self._avaliar_bloqueio_geral(searches, bloqueadas)
             return
         self._teto_notificado = False
         rodada = _Rodada(
@@ -482,7 +489,6 @@ class Worker(threading.Thread):
                 return
         finally:
             self._heartbeat()
-        self._avaliar_bloqueio_geral(searches, bloqueadas)
         self._avaliar_feed_mudo(searches, bloqueadas | rodada.config_invalida)
 
     def _varrer_rapidas(self, searches: list[Search], rodada: _Rodada) -> bool:
@@ -622,6 +628,9 @@ class Worker(threading.Thread):
         if self._teto_notificado:
             return
         with self._sf() as s:
+            if limites.coleta_pausada_ate(s) is not None:
+                # The block pause is the cause; this alert would only confuse it.
+                return
             estado = limites.estado_freio(s)
             notify_ops(
                 s,
@@ -673,7 +682,6 @@ class Worker(threading.Thread):
             if search_id is not None:
                 limites.bloquear_busca(s.get(Search, search_id))
             if not ja_cortou:
-                primeiro_do_episodio = limites.fator_do_freio(s) == limites.FATOR_CHEIO
                 fator = limites.registrar_bloqueio(s)
                 ate = limites.pausar_coleta(s)
                 log.warning(
@@ -682,13 +690,7 @@ class Worker(threading.Thread):
                     fator,
                     ate.strftime("%H:%M"),
                 )
-                if primeiro_do_episodio:
-                    notify_ops(
-                        s,
-                        f"Wallapop recusou uma requisicao ({exc}). O recuo "
-                        f"automatico foi ativado e o ritmo caiu para {fator}%. "
-                        "Novos bloqueios deste episodio nao serao repetidos.",
-                    )
+                avisos_coleta.avisar_pausa(s, exc, ate, limites.nivel_da_pausa(s), utcnow())
             s.commit()
         return True
 
@@ -699,42 +701,8 @@ class Worker(threading.Thread):
             if search.block_level or search.blocked_until:
                 limites.liberar_busca(search)
             limites.liberar_pausa(s)
+            avisos_coleta.registrar_varredura_ok(s, utcnow())
             s.commit()
-
-    def _avaliar_bloqueio_geral(self, searches, bloqueadas: set[int]) -> None:
-        """All searches blocked for too long means the IP is blocked."""
-        if bloqueadas and len(bloqueadas) == len(searches):
-            if self._bloqueio_geral_desde is None:
-                self._bloqueio_geral_desde = self._clock()
-            if not self._bloqueio_notificado:
-                with self._sf() as s:
-                    episodio_imediato_aberto = limites.fator_do_freio(s) < limites.FATOR_CHEIO
-                if episodio_imediato_aberto:
-                    # The brake factor is stored in the DB, so a restart
-                    # does not alert again for the same episode.
-                    self._bloqueio_notificado = True
-                    return
-            parado = self._clock() - self._bloqueio_geral_desde
-            if (
-                parado >= self.cfg_efetiva.block_alert_minutes * 60
-                and not self._bloqueio_notificado
-            ):
-                with self._sf() as s:
-                    notify_ops(
-                        s,
-                        "Wallapop esta bloqueando todas as buscas. "
-                        "Varreduras pausadas com recuo progressivo, "
-                        "aviso quando normalizar.",
-                    )
-                    s.commit()
-                self._bloqueio_notificado = True
-            return
-        if self._bloqueio_notificado:
-            with self._sf() as s:
-                notify_ops(s, "Wallapop voltou a responder, varreduras normalizadas.")
-                s.commit()
-        self._bloqueio_geral_desde = None
-        self._bloqueio_notificado = False
 
     def _avisar_uso_das_coletas(self) -> None:
         """Alert at 80% and 100% once per threshold, day and request type."""

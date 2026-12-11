@@ -21,7 +21,6 @@ class Config:
     # stretches them; above ~10 the lite models start dropping listings.
     ai_batch_size: int = 8
     ai_backlog_alert: int = 50
-    block_alert_minutes: int = 30
     gemini_api_key: str = ""
     # Chain format: model:requests_per_day:interval_s[:reasoning]. The interval
     # keeps each model under its per-minute quota. A model name that does not
@@ -68,7 +67,6 @@ def load_config() -> Config:
         ai_budget_per_cycle=_get("AI_BUDGET_PER_CYCLE", 10, int),
         ai_batch_size=_get("AI_BATCH_SIZE", 8, int),
         ai_backlog_alert=_get("AI_BACKLOG_ALERT", 50, int),
-        block_alert_minutes=_get("BLOCK_ALERT_MINUTES", 30, int),
         gemini_api_key=_get("GEMINI_API_KEY", "", str),
         gemini_analyze_models=_get("GEMINI_ANALYZE_MODELS", Config.gemini_analyze_models, str),
         centro_nome=_get("CENTRO_NOME", "", str),
