@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import func, select
 
-from app import espaco, limites
+from app import espaco, limites, municipios
 from app.api.comum import (
     ROTULOS_ORIGEM,
     _cotas_das_cadeias,
@@ -59,6 +59,7 @@ CAMPOS_TELEGRAM = {
 ROTULOS_IA = {
     "gemini_api_key": "chave do Gemini",
     "gemini_analyze_models": "cadeia de analise",
+    "centro_nome": "cidade",
     "center_lat": "latitude do centro",
     "center_lon": "longitude do centro",
 }
@@ -336,12 +337,26 @@ def _o_que_muda(session, cfg, enviados: dict[str, str]) -> dict[str, str]:
     return valores
 
 
+def _aplicar_cidade(enviados: dict[str, str]) -> None:
+    """A chosen city sets name and coordinates; hand-typed coordinates drop the name."""
+    if enviados.get("centro_nome"):
+        m = municipios.por_rotulo(enviados["centro_nome"])
+        if m is None:
+            raise ValueError(
+                f"cidade desconhecida: {enviados['centro_nome']} (escolha uma da lista)"
+            )
+        enviados.update(centro_nome=m.rotulo, center_lat=str(m.lat), center_lon=str(m.lon))
+    elif "center_lat" in enviados or "center_lon" in enviados:
+        enviados["centro_nome"] = ""
+
+
 @router.post("/system/ia")
 def save_ia(
     request: Request,
     gemini_api_key: str | None = Form(None),
     limpar_gemini_api_key: bool = Form(False),
     gemini_analyze_models: str | None = Form(None),
+    centro_nome: str | None = Form(None),
     center_lat: str | None = Form(None),
     center_lon: str | None = Form(None),
     form: dict = Depends(_formulario),
@@ -350,12 +365,14 @@ def save_ia(
         form,
         {
             "gemini_analyze_models": gemini_analyze_models,
+            "centro_nome": centro_nome,
             "center_lat": center_lat,
             "center_lon": center_lon,
         },
     )
     try:
         _validar_ia(enviados)
+        _aplicar_cidade(enviados)
     except ValueError as exc:
         return _redirect("/system", f"Erro: {exc}")
     # A blank secret never overwrites the saved one; only the checkbox clears it.

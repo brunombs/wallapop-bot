@@ -25,6 +25,7 @@ from app.ai.vendedor import (
     idade_em_dias,
     precisa_das_vendas,
 )
+from app.centro import Centro, centro_efetivo
 from app.db import today_madrid, utcnow
 from app.models import Analysis, Listing, Notification, PricePoint, Search, Seller
 from app.preferencias import Avaliacao, avaliar, distancia_km
@@ -312,12 +313,12 @@ def _linha_de_mercado(listing: Listing, analysis: Analysis) -> str:
 
 
 def _linha_de_distancia(
-    listing: Listing, regras: Avaliacao | None, origem: tuple[float, float] | None
+    listing: Listing, regras: Avaliacao | None, centro: Centro | None
 ) -> str | None:
     """Invitation to see it in person, unless the rules line already shows the distance."""
     if regras is not None and regras.distancia_km is not None:
         return None
-    distancia = _distancia_do_anuncio(listing, origem)
+    distancia = _distancia_do_anuncio(listing, centro)
     if distancia is None or distancia > RAIO_PESSOAL_KM:
         return None
     lugar = html.escape(listing.city) + ", " if listing.city else ""
@@ -333,14 +334,14 @@ def render_alert(
     realert: bool = False,
     seller: Seller | None = None,
     seller_error_kind: str | None = None,
-    origem: tuple[float, float] | None = None,
+    centro: Centro | None = None,
 ) -> str:
     """Render the alert with only what affects the buying decision.
 
     Distance appears only within RAIO_PESSOAL_KM, the seller only when suspicious.
     """
     title = html.escape(listing.title)
-    regras = avaliar(search, listing, analysis)
+    regras = avaliar(search, listing, analysis, centro)
     nota = analysis.score if regras is None else regras.nota(analysis.score)
     lines = []
     if realert:
@@ -366,7 +367,7 @@ def render_alert(
         lines.append("Defeitos: " + html.escape("; ".join(defects)))
     if regras is not None:
         lines.extend(_linhas_das_regras(analysis.score, regras))
-    distancia = _linha_de_distancia(listing, regras, origem)
+    distancia = _linha_de_distancia(listing, regras, centro)
     if distancia:
         lines.append(distancia)
     veredito, _motivo = avalia_vendedor(seller, data_do_anuncio(listing))
@@ -375,26 +376,16 @@ def render_alert(
     return "\n".join(lines)
 
 
-def origem_do_dono(session) -> tuple[float, float] | None:
-    """The home location saved in the panel, or None."""
-    try:
-        return (
-            float(get_setting(session, "center_lat")),
-            float(get_setting(session, "center_lon")),
-        )
-    except (TypeError, ValueError):
-        return None
-
-
-def _distancia_do_anuncio(listing: Listing, origem: tuple[float, float] | None) -> int | None:
-    if origem is None:
+def _distancia_do_anuncio(listing: Listing, centro: Centro | None) -> int | None:
+    # The invitation to go and see it only makes sense from a place someone chose.
+    if centro is None or not centro.definido:
         return None
     try:
         attrs = json.loads(listing.attrs or "{}")
         ponto = (float(attrs["lat"]), float(attrs["lon"]))
     except (TypeError, ValueError, KeyError):
         return None
-    return round(distancia_km(origem, ponto))
+    return round(distancia_km(centro.ponto, ponto))
 
 
 # States where a sibling's alert was or will be delivered.
@@ -545,6 +536,7 @@ def _preencher_aviso(
     topic_id: int | None,
     reason: str,
     text: str,
+    centro: Centro,
     agora: datetime,
     espera: bool,
     erro_vendedor: str | None,
@@ -553,10 +545,10 @@ def _preencher_aviso(
     aviso.chat_id = chat_id
     aviso.topic_id = topic_id
     aviso.reason = reason
-    aviso.motivo = explica_alvo(search, listing, analysis)[1]
+    aviso.motivo = explica_alvo(search, listing, analysis, centro)[1]
     aviso.text = text
     aviso.photo_url = listing.image_url
-    regras = avaliar(search, listing, analysis)
+    regras = avaliar(search, listing, analysis, centro)
     aviso.score = analysis.score if regras is None else regras.nota(analysis.score)
     aviso.price_at = listing.price
     aviso.status = "waiting_seller" if espera else "pending"
@@ -596,6 +588,7 @@ def enqueue_alert(
     existing = _aviso_do_par(session, listing, search)
     if _barrar_alerta(session, listing, analysis, search, existing, realert, erro_vendedor):
         return
+    centro = centro_efetivo(session, search)
     text = render_alert(
         listing,
         analysis,
@@ -605,7 +598,7 @@ def enqueue_alert(
         realert=realert,
         seller=vendedor,
         seller_error_kind=erro_vendedor,
-        origem=origem_do_dono(session),
+        centro=centro,
     )
     aviso = _reservar_aviso(session, listing, search, chat_id=chat_id, reason=reason, text=text)
     if aviso is None:
@@ -619,6 +612,7 @@ def enqueue_alert(
         topic_id=topic_id,
         reason=reason,
         text=text,
+        centro=centro,
         agora=agora,
         espera=espera,
         erro_vendedor=erro_vendedor,

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from math import asin, cos, radians, sin, sqrt
 
 from app import veiculo_fatos as f
+from app.centro import Centro
 
 
 @dataclass(frozen=True)
@@ -24,8 +25,6 @@ class Regras:
     teto_bonus: int
     # (mileage above, points), highest first
     km_rodados: tuple[tuple[int, int], ...]
-    cidade: str
-    centro: tuple[float, float]
     # (distance from center up to km, points), nearest first
     distancia: tuple[tuple[int, int], ...]
     alem: int
@@ -33,7 +32,7 @@ class Regras:
 
 CONJUNTOS: dict[str, Regras] = {
     "carro_proprio": Regras(
-        nome="Carro para uso próprio (Cáceres)",
+        nome="Carro para uso próprio",
         vetos={
             f.IMPORTADO: "carro importado",
             f.VOLANTE_DIREITA: "volante à direita",
@@ -53,8 +52,6 @@ CONJUNTOS: dict[str, Regras] = {
         },
         teto_bonus=20,
         km_rodados=((250_000, -10), (200_000, -5)),
-        cidade="Cáceres",
-        centro=(39.476, -6.372),
         distancia=((60, 15), (200, 10), (350, 5), (450, 0), (600, -5)),
         alem=-12,
     ),
@@ -97,8 +94,11 @@ def _numero(valor) -> float | None:
     return valor
 
 
-def avaliar(search, listing, analysis) -> Avaliacao | None:
-    """Apply the search rules to a listing; None if the search has none."""
+def avaliar(search, listing, analysis, centro: Centro | None = None) -> Avaliacao | None:
+    """Apply the search rules to a listing; None if the search has none.
+
+    Without `centro` (see `app.centro`) distance neither shows nor counts.
+    """
     regras = CONJUNTOS.get(getattr(search, "regras", None) or "")
     if regras is None:
         return None
@@ -124,11 +124,12 @@ def avaliar(search, listing, analysis) -> Avaliacao | None:
 
     distancia = None
     lat, lon = _numero(attrs.get("lat")), _numero(attrs.get("lon"))
-    if lat is not None and lon is not None:
-        distancia = round(distancia_km(regras.centro, (lat, lon)))
+    if centro is not None and lat is not None and lon is not None:
+        distancia = round(distancia_km(centro.ponto, (lat, lon)))
         pontos = next((p for ate, p in regras.distancia if distancia <= ate), regras.alem)
         if pontos:
-            itens.append((f"{distancia} km de {regras.cidade}", pontos))
+            lugar = f"de {centro.nome}" if centro.nome else "do centro"
+            itens.append((f"{distancia} km {lugar}", pontos))
             ajuste += pontos
 
     return Avaliacao(

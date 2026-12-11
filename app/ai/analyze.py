@@ -16,6 +16,7 @@ from app.ai.extract import extract_batch
 from app.ai.portao import explica_alvo
 from app.ai.providers import AllProvidersExhausted
 from app.ai.score import SCORE_VERSION, rescore, score_analysis
+from app.centro import centro_efetivo
 from app.config import Config
 from app.db import utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
@@ -286,7 +287,7 @@ def motivo_do_silencio(session, listing: Listing, search: Search, analysis: Anal
     motivo = _motivo_do_estado(listing, search)
     if motivo is not None:
         return motivo
-    ok, motivo = explica_alvo(search, listing, analysis)
+    ok, motivo = explica_alvo(search, listing, analysis, centro_efetivo(session, search))
     if not ok:
         return motivo
     if not _vendedor_liberado(session, listing, search):

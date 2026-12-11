@@ -548,3 +548,26 @@
     carregar();
   });
 })();
+
+// City fields: fill the shared <datalist> as the user types.
+(function () {
+  var opcoes = document.getElementById("municipios");
+  if (!opcoes) return;
+  var ultimo = "";
+  document.addEventListener("input", function (ev) {
+    if (ev.target.getAttribute("list") !== "municipios") return;
+    var q = ev.target.value.trim();
+    if (q.length < 2 || q === ultimo) return;
+    ultimo = q;
+    fetch("/municipios?q=" + encodeURIComponent(q))
+      .then(function (r) { return r.json(); })
+      .then(function (rotulos) {
+        if (q !== ultimo) return;   // a newer request is on its way
+        opcoes.replaceChildren.apply(opcoes, rotulos.map(function (rotulo) {
+          var o = document.createElement("option");
+          o.value = rotulo;
+          return o;
+        }));
+      });
+  });
+})();

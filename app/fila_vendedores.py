@@ -10,10 +10,11 @@ from sqlalchemy.orm import aliased
 
 from app.ai.analyze import motivo_do_silencio
 from app.ai.vendedor import DIAS_DE_CONTA_NOVA
+from app.centro import centro_efetivo
 from app.db import utcnow
 from app.models import Analysis, Listing, Notification, Search, Seller
 from app.silencios import MOTIVO_CONTA_APAGADA, registrar_silencio
-from app.telegram import _previous_price, origem_do_dono, render_alert
+from app.telegram import _previous_price, render_alert
 from app.vendedores import VALIDADE_DIAS, ResultadoVendedor, consulta_vendedor
 from app.wallapop.client import WallapopBlocked
 
@@ -91,7 +92,7 @@ def _apply_result(sf, notification_id: int, result: ResultadoVendedor, agora: da
                 prev_price=_previous_price(s, listing.id),
                 realert=row.text.startswith("🔻 PRECO CAIU"),
                 seller_error_kind=row.seller_error_kind,
-                origem=origem_do_dono(s),
+                centro=centro_efetivo(s, search),
             )
             row.price_at = listing.price
             row.score = analysis.score

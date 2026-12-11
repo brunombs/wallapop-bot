@@ -222,13 +222,13 @@ def _julgar_pelo_teto(search, listing, analysis, limiar_ok, traseira) -> tuple[b
     return False, (MOTIVO_TRASEIRA_ACIMA if traseira else MOTIVO_ACIMA_DA_BANDA)
 
 
-def explica_alvo(search, listing, analysis) -> tuple[bool, str]:
+def explica_alvo(search, listing, analysis, centro=None) -> tuple[bool, str]:
     """Return (alert?, reason), so the rule is never duplicated."""
     if search is None or listing is None or analysis is None:
         return False, MOTIVO_SEM_DADOS
 
     # Per-search vetoes come first: below the ceiling, price alone decides later.
-    regras = avaliar(search, listing, analysis)
+    regras = avaliar(search, listing, analysis, centro)
     if regras is not None and regras.vetos:
         return False, MOTIVO_DESCARTADO
 

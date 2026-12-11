@@ -17,6 +17,8 @@
   </div>
 </div>
 
+<datalist id="municipios"></datalist>
+
 <!-- New search -->
 <section class="nova" id="nova" aria-labelledby="nova-t">
   <h2 id="nova-t">Nova busca</h2>
@@ -61,6 +63,7 @@
           <div class="campo"><label for="nb-int">A cada (min) {{ dica("intervalo") }}</label><input id="nb-int" name="interval_minutes" type="number" inputmode="numeric" value="5" min="1"></div>
           <div class="campo"><label for="nb-queda">Queda % {{ dica("queda") }}</label><input id="nb-queda" name="price_drop_pct" type="number" inputmode="numeric" value="10" min="1"></div>
         </div>
+        <div class="campo"><label for="nb-cidade">Cidade {{ dica("cidade") }}</label><input id="nb-cidade" name="cidade" list="municipios" placeholder="vazio = a do Sistema" autocomplete="off"></div>
         <div class="campo"><label for="nb-chat">Grupo próprio {{ dica("grupo") }}</label><input id="nb-chat" name="chat_id" placeholder="vazio = fórum global"></div>
         <div class="campo"><label for="nb-var">Variantes permitidas {{ dica("variantes") }}</label><input id="nb-var" name="variantes_permitidas" placeholder="ex: iphone_12_pro*, !*mini*"></div>
         <div class="campo"><label for="nb-regras">Regras do anúncio {{ dica("regras") }}</label>
@@ -127,6 +130,7 @@
                   {% endfor %}
                 </select></div>
             </div>
+            <div class="campo"><label for="e{{ s.id }}-cidade">Cidade {{ dica("cidade") }}</label><input id="e{{ s.id }}-cidade" name="cidade" list="municipios" value="{{ s.centro_nome }}" placeholder="vazio = a do Sistema" autocomplete="off"></div>
             <div class="campo"><label for="e{{ s.id }}-var">Variantes {{ dica("variantes") }}</label><input id="e{{ s.id }}-var" name="variantes_permitidas" value="{{ s.variantes_permitidas }}" placeholder="vazio = todas"></div>
             <div class="campo"><label for="e{{ s.id }}-regras">Regras do anúncio {{ dica("regras") }}</label>
               <select id="e{{ s.id }}-regras" name="regras">
@@ -163,7 +167,7 @@
         <div class="corpo">
           <form method="post" action="/searches/{{ s.id }}/local">
             <p class="ajuda ajuda-local">Cria uma irmã desta busca presa a um raio, sem exigir envio. {{ dica("busca_local") }}</p>
-            <div class="campo"><label for="e{{ s.id }}-ln">Nome</label><input id="e{{ s.id }}-ln" name="name" value="{{ s.name }} · Cáceres" required></div>
+            <div class="campo"><label for="e{{ s.id }}-ln">Nome</label><input id="e{{ s.id }}-ln" name="name" value="{{ nomes_locais[s.id] }}" required></div>
             <div class="campos tres">
               <div class="campo"><label for="e{{ s.id }}-lr">Raio (km) {{ dica("raio") }}</label><input id="e{{ s.id }}-lr" name="raio_km" type="number" inputmode="numeric" min="1" max="2000" value="{{ raio_padrao }}" required></div>
               <div class="campo"><label for="e{{ s.id }}-lt">Teto €</label><input id="e{{ s.id }}-lt" name="teto_eur" type="number" inputmode="numeric" min="0" value="{{ '' if s.teto_eur is none else s.teto_eur }}" placeholder="sem teto"></div>

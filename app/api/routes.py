@@ -12,6 +12,7 @@ from app import busca_local, limites
 from app.api.comum import _redirect, _responder, _sf, quer_json, templates
 from app.api.glossario import DICAS, ha
 from app.api.rotas_topicos import _topico_a_fechar
+from app.centro import centro_efetivo
 from app.db import MADRID, utcnow
 from app.models import Notification, Search
 from app.products import all_profiles
@@ -120,6 +121,13 @@ def searches_page(request: Request, msg: str = ""):
         )
         alertas = alertas_7_dias(s)
         linhas = [{"s": x, "d": dados_da_busca(s, x, alertas.get(x.id, 0))} for x in searches]
+        nomes_locais = {
+            x.id: busca_local.nome_sugerido(
+                x.name, centro_efetivo(s, x, request.app.state.cfg).nome
+            )
+            for x in searches
+            if x.origem_id is None
+        }
     # Searches that already have a live local sibling get no "create local" button.
     com_local = {x.origem_id for x in searches if x.origem_id is not None}
     raios = {x.id: busca_local.raio_de(x.api_params) for x in searches if x.origem_id is not None}
@@ -133,6 +141,7 @@ def searches_page(request: Request, msg: str = ""):
             "perfis": all_profiles(),
             "com_local": com_local,
             "raios": raios,
+            "nomes_locais": nomes_locais,
             "raio_padrao": busca_local.RAIO_PADRAO_KM,
             "intervalo_local": busca_local.INTERVALO_PADRAO_MIN,
         },

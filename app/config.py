@@ -32,6 +32,7 @@ class Config:
         "gemini-3.5-flash-lite:500:4:minimal,gemini-3.1-flash-lite:500:4:minimal"
     )
     # Search center (Madrid). Wallapop returns odd results without lat/lon.
+    centro_nome: str = ""
     center_lat: str = "40.4168"
     center_lon: str = "-3.7038"
     # Disk space and retention
@@ -70,6 +71,7 @@ def load_config() -> Config:
         block_alert_minutes=_get("BLOCK_ALERT_MINUTES", 30, int),
         gemini_api_key=_get("GEMINI_API_KEY", "", str),
         gemini_analyze_models=_get("GEMINI_ANALYZE_MODELS", Config.gemini_analyze_models, str),
+        centro_nome=_get("CENTRO_NOME", "", str),
         center_lat=_get("CENTER_LAT", "40.4168", str),
         center_lon=_get("CENTER_LON", "-3.7038", str),
         teto_banco_mb=_get("TETO_BANCO_MB", 5000, int),

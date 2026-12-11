@@ -17,6 +17,10 @@ INTERVALO_PADRAO_MIN = 30
 _TIRA_DA_URL = ("shipping", "is_shippable", "distance", "distance_in_km", "latitude", "longitude")
 
 
+def nome_sugerido(nome: str, cidade: str) -> str:
+    return f"{nome.strip()} · {cidade or 'local'}"
+
+
 def raio_valido(texto: str) -> int | None:
     try:
         km = int(str(texto).strip())

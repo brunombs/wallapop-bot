@@ -7,13 +7,13 @@ import json
 from fastapi import APIRouter, Form, Request
 from sqlalchemy import select
 
-from app import busca_local
+from app import busca_local, municipios
 from app.api.comum import _redirect, _sf
 from app.api.rotas_topicos import _abrir_topico_da_busca
-from app.config_dinamica import config_efetiva
+from app.centro import coordenadas_da_api
 from app.models import Search
 from app.wallapop.client import WallapopClient, WallapopError
-from app.wallapop.urlmap import centro, params_for_sweep
+from app.wallapop.urlmap import params_for_sweep
 
 router = APIRouter()
 
@@ -35,6 +35,12 @@ def _teto_do_form(valor: str) -> int | None:
     if not v:
         return None
     return max(int(float(v)), 0)
+
+
+@router.get("/municipios")
+def sugerir_municipios(q: str = ""):
+    """Options for the city fields."""
+    return [m.rotulo for m in municipios.buscar(q)]
 
 
 @router.post("/searches/{search_id}/local")
@@ -70,7 +76,7 @@ def _criar_local(
         recusa = _recusa_da_local(s, origem)
         if recusa:
             return False, recusa
-        lat, lon = centro(config_efetiva(s, request.app.state.cfg))
+        lat, lon = coordenadas_da_api(s, origem, request.app.state.cfg)
         try:
             params = busca_local.params_locais(json.loads(origem.api_params), raio, lat, lon)
         except (ValueError, TypeError, AttributeError):
@@ -99,6 +105,9 @@ def _criar_local(
             margem_pct=origem.margem_pct,
             variantes_permitidas=origem.variantes_permitidas,
             regras=origem.regras,
+            centro_nome=origem.centro_nome,
+            centro_lat=origem.centro_lat,
+            centro_lon=origem.centro_lon,
             bloquear_vendedor_suspeito=origem.bloquear_vendedor_suspeito,
             # Few listings near home, so existing ones also alert.
             notify_enabled=True,

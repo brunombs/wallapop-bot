@@ -180,7 +180,7 @@ def test_criar_com_criar_local_cria_as_duas(web):
         assert len(buscas) == 2
         principal, local = buscas
         assert local.origem_id == principal.id
-        assert local.name == "iphone 13 pro · Cáceres"
+        assert local.name == "iphone 13 pro · Madrid"
         assert local.teto_eur == 300 == principal.teto_eur
         assert local.interval_minutes == 30
         assert '"distance_in_km": "40"' in local.api_params

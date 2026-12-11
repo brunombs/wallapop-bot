@@ -58,6 +58,10 @@ class Search(Base):
     origem_id: Mapped[int | None] = mapped_column(default=None)
     # Rule set key from `app/preferencias.py`. Empty means no rules.
     regras: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    # City of this search (see `app.centro`). Without coordinates the instance's is used.
+    centro_nome: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    centro_lat: Mapped[float | None] = mapped_column(default=None)
+    centro_lon: Mapped[float | None] = mapped_column(default=None)
 
     # Shipping requirement, derived from the `is_shippable` API param so it
     # cannot disagree with the search URL.

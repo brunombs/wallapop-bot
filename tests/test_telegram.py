@@ -6,6 +6,7 @@ import httpx
 import pytest
 from sqlalchemy.exc import OperationalError
 
+from app.centro import Centro
 from app.models import Analysis, Notification, PricePoint
 from app.settings_store import get_setting, set_setting
 from app.telegram import (
@@ -126,7 +127,7 @@ def test_aviso_enxuto_omite_o_que_nao_muda_a_decisao(sf):
             attrs=json.dumps({"lat": 39.98, "lon": -0.05}),
         )
         analise = _analysis(listing, condition="unknown")
-        text = render_alert(listing, analise, "new", search, origem=(40.4168, -3.7038))
+        text = render_alert(listing, analise, "new", search, centro=Centro("", 40.4168, -3.7038))
     for ruido in (
         "Cabe",
         "km",

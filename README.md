@@ -51,6 +51,17 @@ Execute toda a suíte local não-live em Python 3.12, sem credenciais e sem rede
 Para um arquivo específico, acrescente o caminho, por exemplo
 `./scripts/test-docker.sh tests/test_migrate.py -q`.
 
+## Sua cidade
+
+Na página Sistema, em "Centro regional", escolha a sua cidade (sem isso vale
+Madrid). É dali que saem as distâncias dos avisos e o ponto das buscas locais.
+Cada busca pode ter outra cidade, em "Avançado".
+
+A lista de municípios fica em `app/data/municipios_es.csv`, gerada por
+`scripts/gerar_municipios.py` a partir de dados do
+[GeoNames](https://www.geonames.org/), licença
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## Telegram (uma vez só)
 
 1. No @BotFather: /newbot, guarde o token.

@@ -3,6 +3,7 @@
 import json
 
 from app.ai.analyze import PriceDropWork, finish_price_drops
+from app.centro import Centro
 from app.fila_vendedores import processar_fila_vendedores
 from app.models import Listing, ListingSearch, Notification
 from app.settings_store import set_setting
@@ -206,4 +207,6 @@ def test_alerta_sem_coordenada_ou_sem_centro_nao_inventa_distancia(sf):
         com = make_listing(s, busca, attrs=json.dumps(A_17_KM))
         sem = make_listing(s, busca)
         assert "km" not in render_alert(com, _analysis(com), "new", busca)
-        assert "km" not in render_alert(sem, _analysis(sem), "new", busca, origem=CENTRO)
+        assert "km" not in render_alert(
+            sem, _analysis(sem), "new", busca, centro=Centro("", *CENTRO)
+        )

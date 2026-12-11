@@ -221,12 +221,24 @@
 
   <h2>Centro regional</h2>
   <form class="card" method="post" action="/system/ia" data-secao="Centro regional">
-    <p class="hint">Ponto de referência das buscas locais. {{ dica("centro") }}</p>
-    <div class="campos">
-      {{ campo("center_lat", "Latitude", cfg.center_lat, origem_ia.center_lat, origem_bruta.center_lat) }}
-      {{ campo("center_lon", "Longitude", cfg.center_lon, origem_ia.center_lon, origem_bruta.center_lon) }}
+    <p class="hint">Ponto de referência das distâncias e das buscas locais. {{ dica("centro") }}</p>
+    <div class="campo">
+      <label for="centro_nome">Cidade {{ dica("cidade") }} {{ origem(origem_ia.centro_nome, origem_bruta.centro_nome) }}</label>
+      <input id="centro_nome" name="centro_nome" list="municipios" value="{{ cfg.centro_nome }}" placeholder="ex: Madrid (Madrid)" autocomplete="off">
+      <input type="hidden" name="orig_centro_nome" value="{{ cfg.centro_nome }}">
+      <datalist id="municipios"></datalist>
     </div>
-    {{ rodape("Salvar centro", "latitude e longitude") }}
+    <details class="secao">
+      <summary>Coordenadas</summary>
+      <div class="corpo">
+        <p class="hint">Escolher uma cidade preenche as coordenadas. Mudar à mão apaga o nome da cidade.</p>
+        <div class="campos">
+          {{ campo("center_lat", "Latitude", cfg.center_lat, origem_ia.center_lat, origem_bruta.center_lat) }}
+          {{ campo("center_lon", "Longitude", cfg.center_lon, origem_ia.center_lon, origem_bruta.center_lon) }}
+        </div>
+      </div>
+    </details>
+    {{ rodape("Salvar centro", "cidade, latitude e longitude") }}
   </form>
 {% endcall %}
 </div>

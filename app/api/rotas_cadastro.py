@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 from fastapi import APIRouter, Form, Request
 
-from app import busca_local
+from app import busca_local, municipios
 from app.api.comum import _redirect, _responder, _sf, quer_json
 from app.api.rotas_local import _client, _criar_local, _teto_do_form
 from app.api.rotas_topicos import _abrir_topico_da_busca
 from app.api.routes import _busca_json
+from app.centro import centro_efetivo, coordenadas_da_api
 from app.config_dinamica import config_efetiva
 from app.models import Search
 from app.preferencias import CONJUNTOS
@@ -36,11 +38,25 @@ def _erro_de_opcoes(profile_key: str, regras: str | None, margem_pct: int | None
     return None
 
 
-def _previa_da_url(request: Request, url: str) -> tuple[dict, int]:
+def _cidade_do_form(texto: str) -> dict:
+    """Search columns for the city field; blank means the instance's city."""
+    if not texto.strip():
+        return {"centro_nome": "", "centro_lat": None, "centro_lon": None}
+    m = municipios.por_rotulo(texto)
+    if m is None:
+        raise ValueError(f"Cidade desconhecida: {texto.strip()} (escolha uma da lista)")
+    return {"centro_nome": m.rotulo, "centro_lat": m.lat, "centro_lon": m.lon}
+
+
+def _previa_da_url(request: Request, url: str, cidade: dict) -> tuple[dict, int]:
     """API params of the URL and the item count of its first page."""
     with _sf(request)() as s:
         # The effective regional center is stored in api_params.
         cfg = config_efetiva(s, request.app.state.cfg)
+    if cidade["centro_lat"] is not None:
+        cfg = replace(
+            cfg, center_lat=str(cidade["centro_lat"]), center_lon=str(cidade["centro_lon"])
+        )
     params = search_url_to_params(url, cfg=cfg)
     items, _token = _client(request).search_page(params_for_sweep(params, incremental=True))
     return params, len(items)
@@ -57,11 +73,13 @@ def _criar_local_junto(
     request: Request, search_id: int, name: str, raio_km: str, teto_eur: str
 ) -> str:
     """Local sibling asked on the creation form; returns the message suffix."""
+    with _sf(request)() as s:
+        cidade = centro_efetivo(s, s.get(Search, search_id), request.app.state.cfg).nome
     # If the local search fails, the main one is kept and the message says so.
     ok, msg_local = _criar_local(
         request,
         search_id,
-        f"{name.strip()} · Cáceres",
+        busca_local.nome_sugerido(name, cidade),
         raio_km,
         teto_eur,
         busca_local.INTERVALO_PADRAO_MIN,
@@ -88,6 +106,7 @@ def create_search(
     notify_backlog: bool = Form(False),
     criar_local: bool = Form(False),
     raio_km: str = Form(str(busca_local.RAIO_PADRAO_KM)),
+    cidade: str = Form(""),
 ):
     # No default profile: a generic search would alert on any model under the cap.
     if not profile_key:
@@ -103,7 +122,11 @@ def create_search(
     if criar_local and busca_local.raio_valido(raio_km) is None:
         return _redirect("/searches", f"Raio invalido: {raio_km} (km)")
     try:
-        params, n_anuncios = _previa_da_url(request, url)
+        local_da_busca = _cidade_do_form(cidade)
+    except ValueError as exc:
+        return _redirect("/searches", str(exc))
+    try:
+        params, n_anuncios = _previa_da_url(request, url, local_da_busca)
     except (ValueError, WallapopError) as exc:
         return _redirect("/searches", f"Erro: {exc}")
     busca = Search(
@@ -122,6 +145,7 @@ def create_search(
         bloquear_vendedor_suspeito=bloquear_vendedor_suspeito,
         notify_enabled=not sensor,
         notify_backlog=notify_backlog,
+        **local_da_busca,
     )
     search_id = _gravar_busca(request, busca)
     # Outside the session: no network calls inside an open transaction.
@@ -235,6 +259,7 @@ def update_search(
     notify_backlog: bool = Form(False),
     telegram_topic_id: str = Form(""),
     raio_km: str | None = Form(None),
+    cidade: str | None = Form(None),
 ):
     def recusa(msg: str, status: int | None = None):
         return _responder(request, "/searches", msg, ok=False, status=status)
@@ -250,6 +275,10 @@ def update_search(
     erro, teto, raio = _validar_edicao(profile_key, regras, margem_pct, teto_eur, raio_km)
     if erro:
         return recusa(erro)
+    try:
+        local_da_busca = None if cidade is None else _cidade_do_form(cidade)
+    except ValueError as exc:
+        return recusa(str(exc))
     campos = {
         "name": name.strip(),
         "chat_id": chat_id.strip(),
@@ -270,6 +299,8 @@ def update_search(
         if search is None:
             return recusa("Busca nao encontrada.", status=404)
         trocou_de_chat, virou_alerta = _aplicar_edicao(search, campos, raio, telegram_topic_id)
+        if local_da_busca is not None:
+            _mudar_cidade(s, search, local_da_busca, request.app.state.cfg)
         s.commit()
     # A sensor that starts alerting gets its topic now, outside the transaction.
     if virou_alerta:
@@ -321,13 +352,26 @@ def _teto_bruto(valor: str) -> int | None:
     return int(float(v)) if v else None
 
 
+def _mudar_cidade(session, search: Search, cidade: dict, cfg) -> None:
+    # Only a real change moves a local search; saving other fields must not.
+    if cidade["centro_nome"] == search.centro_nome:
+        return
+    for campo, valor in cidade.items():
+        setattr(search, campo, valor)
+    if search.origem_id is not None and busca_local.raio_de(search.api_params):
+        lat, lon = coordenadas_da_api(session, search, cfg)
+        _mudar_params(search, latitude=lat, longitude=lon)
+
+
+def _mudar_params(search: Search, **novos: str) -> None:
+    search.api_params = json.dumps(json.loads(search.api_params) | novos, ensure_ascii=False)
+    # Stored pagination cursors belong to the old params.
+    search.full_sweep_cursor = None
+    search.incremental_sweep_cursor = None
+
+
 def _muda_o_raio(search: Search, raio: int) -> None:
     if busca_local.raio_de(search.api_params) == str(raio):
         return
-    params = json.loads(search.api_params)
-    params["distance_in_km"] = str(raio)
-    search.api_params = json.dumps(params, ensure_ascii=False)
+    _mudar_params(search, distance_in_km=str(raio))
     search.url = busca_local.url_com_raio(search.url, raio)
-    # Stored pagination cursors belong to the old radius.
-    search.full_sweep_cursor = None
-    search.incremental_sweep_cursor = None

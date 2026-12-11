@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 CAMPOS_NO_BANCO: dict[str, tuple[str, type]] = {
     "gemini_api_key": ("gemini_api_key", str),
     "gemini_analyze_models": ("gemini_analyze_models", str),
+    "centro_nome": ("centro_nome", str),
     "center_lat": ("center_lat", str),
     "center_lon": ("center_lon", str),
     # `piso_retencao_dias` is left out on purpose: it guards `ref_window_days`.
@@ -45,6 +46,7 @@ CAMPOS_DE_IA = (
 ENV_DE_CAMPO: dict[str, str] = {
     "gemini_api_key": "GEMINI_API_KEY",
     "gemini_analyze_models": "GEMINI_ANALYZE_MODELS",
+    "centro_nome": "CENTRO_NOME",
     "center_lat": "CENTER_LAT",
     "center_lon": "CENTER_LON",
     "teto_banco_mb": "TETO_BANCO_MB",

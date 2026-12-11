@@ -51,7 +51,9 @@ DICAS: dict[str, str] = {
     "Só vale quando há teto.",
     "busca_local": "Cria uma busca irmã só perto de casa, com ou sem envio. "
     "O mesmo anúncio avisa uma vez só entre as duas.",
-    "raio": "Distância máxima, em km, a partir do centro regional (Sistema).",
+    "raio": "Distância máxima, em km, a partir da cidade da busca.",
+    "cidade": "Município de onde se mede a distância. Na busca, vazio usa o do Sistema. "
+    "Nomes repetidos levam a província entre parênteses.",
     "intervalo": "De quantos em quantos minutos o bot olha esta busca. Menor = "
     "alerta mais rápido, mas gasta mais páginas da cota diária.",
     "queda": "Queda mínima de preço, em %, para avisar de novo sobre um "
@@ -119,7 +121,7 @@ DICAS: dict[str, str] = {
     "cadeia_analise": "Modelos baratos que leem o anúncio e extraem os dados "
     "(modelo, estado, defeitos). Formato de cada linha: "
     "modelo:req_por_dia:segundos[:raciocinio].",
-    "centro": "Ponto de referência (latitude e longitude) usado nas buscas do Wallapop.",
+    "centro": "Sua cidade: vira o ponto (latitude e longitude) das buscas do Wallapop.",
     "origem": "De onde vem o valor que vale agora: gravado pelo painel (no "
     "banco), do .env do servidor, ou o padrão escrito no código. O "
     "que foi gravado pelo painel vence o .env.",

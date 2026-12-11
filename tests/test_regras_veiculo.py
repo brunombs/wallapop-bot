@@ -13,10 +13,11 @@ from app import veiculo_fatos as f
 from app.ai.analyze import process_pending
 from app.ai.extract import build_extraction_prompt
 from app.ai.portao import MOTIVO_DESCARTADO, explica_alvo
+from app.centro import Centro
 from app.db import make_engine
 from app.migrate import _cfg, run_migrations
 from app.models import Analysis, Listing, Search
-from app.preferencias import CONJUNTOS, avaliar, distancia_km
+from app.preferencias import avaliar, distancia_km
 from app.products import get_profile
 from app.sweeps import apply_detail, upsert_listing
 from app.telegram import render_alert
@@ -24,10 +25,11 @@ from app.wallapop.client import atributos_de_veiculo, normalize_detail, normaliz
 from tests.factories import make_listing, make_search
 from tests.fakes import FakePool, FakeWallapopClient, item
 
-# the point the "carro_proprio" preset measures distances from
-ORIGEM = CONJUNTOS["carro_proprio"].centro
-PERTO = (ORIGEM[0] - 0.0194, ORIGEM[1] - 0.1081)  # about 10 km away
 MADRI = (40.4168, -3.7038)
+CENTRO = Centro("Madrid", *MADRI)
+PERTO = (MADRI[0] - 0.09, MADRI[1])  # 10 km south
+SEVILHA = (37.3891, -5.9845)  # about 390 km away
+LAS_PALMAS = (28.1235, -15.4363)
 CORUNHA = (43.3623, -8.4115)
 
 
@@ -204,12 +206,12 @@ def test_km_alto_desconta_pontos_por_faixa(km, ajuste):
     "lugar, ajuste",
     [
         (PERTO, 15),
-        (MADRI, 0),
-        (CORUNHA, -12),
+        (SEVILHA, 0),
+        (LAS_PALMAS, -12),
     ],
 )
 def test_distancia_ate_a_origem_muda_a_nota(lugar, ajuste):
-    assert avaliar(*_carro(attrs=_em(lugar))).ajuste == ajuste
+    assert avaliar(*_carro(attrs=_em(lugar)), CENTRO).ajuste == ajuste
 
 
 def test_haversine_confere_com_distancia_conhecida():
@@ -217,7 +219,7 @@ def test_haversine_confere_com_distancia_conhecida():
 
 
 def test_sem_nota_ou_sucata_o_ajuste_nao_inventa_nota():
-    av = avaliar(*_carro(attrs=_em(PERTO)))
+    av = avaliar(*_carro(attrs=_em(PERTO)), CENTRO)
     assert av.nota(None) is None
     assert av.nota(0) == 0
     assert av.nota(95) == 100
@@ -250,15 +252,15 @@ def test_bmw_de_motor_bloqueado_nao_alerta():
 
 
 def test_longe_e_abaixo_do_teto_ainda_alerta():
-    assert explica_alvo(*_carro(attrs=_em(CORUNHA, km=300_000)))[0] is True
+    assert explica_alvo(*_carro(attrs=_em(LAS_PALMAS, km=300_000)), CENTRO)[0] is True
 
 
 def test_na_banda_a_nota_da_busca_decide():
     search, listing, analysis = _carro(attrs=_em(PERTO))
     listing.price, analysis.discount_pct = 6500.0, -0.05
-    assert explica_alvo(search, listing, analysis)[0] is True  # 60 + 15
+    assert explica_alvo(search, listing, analysis, CENTRO)[0] is True  # 60 + 15
     listing.attrs = "{}"
-    assert explica_alvo(search, listing, analysis)[0] is False
+    assert explica_alvo(search, listing, analysis, CENTRO)[0] is False
 
 
 def test_alerta_mostra_a_conta_da_nota_km_e_distancia():
@@ -266,10 +268,11 @@ def test_alerta_mostra_a_conta_da_nota_km_e_distancia():
     analysis.condition, analysis.risk_flags, analysis.verdict = "bom", "[]", ""
     listing.views, listing.favorites = 0, 0
     listing.web_url = "https://es.wallapop.com/item/x"
-    texto = render_alert(listing, analysis, "new", search)
+    texto = render_alert(listing, analysis, "new", search, centro=CENTRO)
     assert "<b>78/100</b>" in texto
     assert "preço 60 · suas regras +18" in texto
     assert "embreagem trocada +8" in texto
+    assert "10 km de Madrid +15" in texto
     assert "210.000 km rodados · a 10 km de você" in texto
 
 

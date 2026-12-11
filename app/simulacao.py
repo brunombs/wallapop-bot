@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 
 from app.ai.portao import explica_alvo
+from app.centro import centro_efetivo
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
 
 
@@ -72,7 +73,7 @@ def simular_busca(session, search: Search) -> list[LinhaSimulada]:
         analysis = _ultima_analise(session, listing_id)
         if listing is None or analysis is None:
             continue
-        alerta, motivo = explica_alvo(search, listing, analysis)
+        alerta, motivo = explica_alvo(search, listing, analysis, centro_efetivo(session, search))
         linhas.append(
             LinhaSimulada(
                 search_id=search.id,
@@ -133,7 +134,14 @@ def revisar_historico(session) -> list[LinhaHistorico]:
         analysis = _ultima_analise(session, notif.listing_id)
         if listing is None or analysis is None:
             continue
-        casa = next((b for b in buscas if explica_alvo(b, listing, analysis)[0]), None)
+        casa = next(
+            (
+                b
+                for b in buscas
+                if explica_alvo(b, listing, analysis, centro_efetivo(session, b))[0]
+            ),
+            None,
+        )
         linhas.append(
             LinhaHistorico(
                 listing_id=listing.id,
