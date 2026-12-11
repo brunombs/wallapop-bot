@@ -38,7 +38,7 @@ def test_busca_ao_vivo_pagina_cheia_cursor_e_detalhe():
     print(f"[smoke] remaining_documents: {remaining!r}")
     assert isinstance(remaining, int) and not isinstance(remaining, bool), (
         "remaining_documents ausente ou nao inteiro em "
-        f"params.nextPageParams.pointers.ORGANIC: "
+        f"params.nextPageParams.pointers: "
         f"{(payload.get('params') or {}).get('nextPageParams')}"
     )
     assert remaining > 0, f"remaining_documents nao positivo: {remaining}"

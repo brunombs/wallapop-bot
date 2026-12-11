@@ -25,8 +25,14 @@ def _next_page_params(token: str | None) -> dict:
     return ((payload.get("params") or {}).get("nextPageParams")) or {}
 
 
+# The API renamed the pointer from ORGANIC to ORGANIC_KEYWORDS; accept both.
+_PONTEIROS = ("ORGANIC_KEYWORDS", "ORGANIC")
+
+
 def remaining_documents(token: str | None) -> int | None:
-    valor = (((_next_page_params(token).get("pointers")) or {}).get("ORGANIC") or {}).get(
-        "remaining_documents"
-    )
-    return int(valor) if isinstance(valor, (int, float)) else None
+    ponteiros = _next_page_params(token).get("pointers") or {}
+    for nome in _PONTEIROS:
+        valor = (ponteiros.get(nome) or {}).get("remaining_documents")
+        if isinstance(valor, (int, float)):
+            return int(valor)
+    return None

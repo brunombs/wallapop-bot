@@ -23,6 +23,17 @@ def test_remaining_documents_no_envelope_do_search_section():
     assert cursor.remaining_documents(tok) == 6512
 
 
+def test_remaining_documents_no_ponteiro_organic_keywords():
+    tok = _token(
+        {
+            "params": {
+                "nextPageParams": {"pointers": {"ORGANIC_KEYWORDS": {"remaining_documents": 715}}}
+            }
+        }
+    )
+    assert cursor.remaining_documents(tok) == 715
+
+
 def test_remaining_documents_ausente_vira_none_nunca_zero():
     tok = _token({"params": {"nextPageParams": {"offset": 0}}})
     assert cursor.remaining_documents(tok) is None
