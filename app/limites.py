@@ -27,6 +27,8 @@ CHAVE_DETALHES_DIA = "detalhes_dia"
 CHAVE_VENDEDORES_DIA = "vendedores_dia"
 VENDEDORES_RESERVA_ALERTAS = 400
 # Brake state is persisted so a restart does not restore full quotas after a block.
+CHAVE_PAUSA_ATE = "coleta_pausada_ate"
+CHAVE_PAUSA_NIVEL = "coleta_pausa_nivel"
 CHAVE_FATOR = "freio_fator"
 CHAVE_DESDE = "freio_desde"
 # Usage in the current window, stored as "window|count".
@@ -57,6 +59,12 @@ HORAS_LIMPAS_PARA_RELAXAR = 6
 
 # A single block is routine; two cuts in a row mean someone should look.
 FATOR_CRITICO = FATOR_CHEIO - 2 * CORTE_POR_BLOQUEIO
+
+# Pause of all Wallapop traffic after a block, in seconds. Retrying every few
+# minutes while blocked looks like a bot and can extend the block. The +-5%
+# keeps the retries from landing at exact intervals.
+ESCALA_DA_PAUSA = (1800, 3600, 7200, 21600)
+VARIACAO_DA_PAUSA = 0.05
 
 # Per-search cooldown steps in seconds, separate from the global brake.
 ESCALA_DE_BLOQUEIO = (300, 900, 3600)
@@ -194,6 +202,7 @@ def estado_freio(db: Session, agora: datetime | None = None) -> dict:
         # Absolute times, since the status page does not refresh itself.
         "proximo_degrau": proximo.isoformat() if proximo else None,
         "teto_cheio_em": cheio.isoformat() if cheio else None,
+        "pausada_ate": (p.isoformat() if (p := coleta_pausada_ate(db, agora)) else None),
     }
     for chave in PADROES:
         estado[f"teto_{chave}_configurado"] = teto_configurado(db, chave)
@@ -298,6 +307,39 @@ def resta_vendedores(db: Session, agora: datetime | None = None) -> int:
 def resta_vendedores_historico(db: Session, agora: datetime | None = None) -> int:
     """Seller lookups available for backfill, keeping the alert reserve."""
     return max(0, resta_vendedores(db, agora) - VENDEDORES_RESERVA_ALERTAS)
+
+
+# ------------------------------------------------------------ global pause
+
+
+def pausar_coleta(db: Session, agora: datetime | None = None, sorteio=random.uniform) -> datetime:
+    """Stop every Wallapop request for the next step of the scale; return the end."""
+    agora = agora or utcnow()
+    nivel = max(0, _get_int(db, CHAVE_PAUSA_NIVEL, 0))
+    base = ESCALA_DA_PAUSA[min(nivel, len(ESCALA_DA_PAUSA) - 1)]
+    ate = agora + timedelta(seconds=base * (1 + sorteio(-VARIACAO_DA_PAUSA, VARIACAO_DA_PAUSA)))
+    set_setting(db, CHAVE_PAUSA_ATE, ate.isoformat())
+    set_setting(db, CHAVE_PAUSA_NIVEL, str(nivel + 1))
+    return ate
+
+
+def coleta_pausada_ate(db: Session, agora: datetime | None = None) -> datetime | None:
+    """End of the current pause, or None if requests may go out."""
+    cru = get_setting(db, CHAVE_PAUSA_ATE)
+    if not cru:
+        return None
+    try:
+        ate = datetime.fromisoformat(cru)
+    except ValueError:
+        return None
+    return ate if ate > (agora or utcnow()) else None
+
+
+def liberar_pausa(db: Session) -> None:
+    """Back to the first step after a clean sweep."""
+    if _get_int(db, CHAVE_PAUSA_NIVEL, 0) or get_setting(db, CHAVE_PAUSA_ATE):
+        set_setting(db, CHAVE_PAUSA_NIVEL, "0")
+        set_setting(db, CHAVE_PAUSA_ATE, "")
 
 
 # ------------------------------------------------------- per-search blocks

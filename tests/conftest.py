@@ -1,4 +1,3 @@
-import httpx
 import pytest
 
 from app.config import Config
@@ -34,12 +33,3 @@ def web(cfg):
     app = create_app(cfg=cfg, start_threads=False)
     with TestClient(app) as client:
         yield client, app
-
-
-@pytest.fixture(autouse=True)
-def _sem_rede_nas_fotos(monkeypatch):
-    """No test reaches the network: the photo client answers 404."""
-    monkeypatch.setattr(
-        "app.fotos.cliente_padrao",
-        lambda: httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(404))),
-    )

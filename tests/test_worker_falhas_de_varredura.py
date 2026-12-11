@@ -91,13 +91,14 @@ def test_config_invalida_na_completa_loga_e_segue(sf, cfg, caplog):
         assert s.get(Search, outra).last_full_sweep_at is not None
 
 
-def test_bloqueio_na_completa_pausa_so_a_busca_bloqueada(sf, cfg):
+def test_bloqueio_na_completa_pausa_a_coleta_inteira(sf, cfg):
     azarada, outra = _so_completa(sf)
     make_worker(sf, cfg, client=_Falha(WallapopBlocked("HTTP 429")))[0]._run_sweeps()
 
     with sf() as s:
         assert s.get(Search, azarada).blocked_until is not None
-        assert s.get(Search, outra).last_full_sweep_at is not None
+        assert s.get(Search, outra).last_full_sweep_at is None
+        assert limites.coleta_pausada_ate(s) is not None
         assert limites.fator_do_freio(s) == 70
 
 

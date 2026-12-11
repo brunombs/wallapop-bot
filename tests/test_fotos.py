@@ -193,8 +193,3 @@ def test_worker_baixa_foto_na_manutencao(sf, cfg, monkeypatch):
 
     monkeypatch.setattr(fotos, "baixar_pendentes", explode)
     worker.loop_once(ia=False)  # must not break
-
-
-def test_conftest_bloqueia_a_rede():
-    cli = fotos.cliente_padrao()
-    assert cli.get("https://cdn.wallapop.com/x.jpg").status_code == 404

@@ -252,7 +252,6 @@ class Worker(threading.Thread):
         # Signature of the config the pool was built with; rebuild only on change.
         self._assinatura = assinatura_de_config(getattr(pool, "cfg", cfg))
         self._clock = clock
-        self._http_fotos = None
         # Only used to subtract queue pauses from slow-step timings.
         self._gate = gate
         self.stop_event = stop_event or threading.Event()
@@ -378,6 +377,7 @@ class Worker(threading.Thread):
         self.config_pronta.set()
         with self._sf() as s:
             limites.relaxar_freio(s)
+            pausada = limites.coleta_pausada_ate(s) is not None
             s.commit()
         if ia:
             with self._etapa("fila de IA"):
@@ -389,6 +389,23 @@ class Worker(threading.Thread):
                     heartbeat=self._heartbeat,
                 )
             self._heartbeat()
+        if not pausada and not self._coletar():
+            return
+        if ia:
+            with self._etapa("repontuacao"):
+                self._repontuar()
+            self._heartbeat()
+            self._check_backlog()
+        with self._etapa("manutencao"):
+            self._maybe_backup()
+            # The backup is slow; beat so it and the cleanup do not add up.
+            self._heartbeat()
+            self._faxina_de_espaco()
+            self._fotos(pausada)
+        self._heartbeat()
+
+    def _coletar(self) -> bool:
+        """Sellers and sweeps. False if Wallapop blocked the seller queue."""
         contado = _ClienteContado(self._client, self._sf)
         with self._etapa("vendedores"):
             try:
@@ -404,24 +421,13 @@ class Worker(threading.Thread):
             except WallapopBlocked as exc:
                 self._bloquear(None, exc, False)
                 self._heartbeat()
-                return
+                return False
         with self._etapa("varreduras"):
             self._run_sweeps()
         self.acordar_ia.set()
         self._avisar_uso_das_coletas()
         self._heartbeat()
-        if ia:
-            with self._etapa("repontuacao"):
-                self._repontuar()
-            self._heartbeat()
-            self._check_backlog()
-        with self._etapa("manutencao"):
-            self._maybe_backup()
-            # The backup is slow; beat so it and the cleanup do not add up.
-            self._heartbeat()
-            self._faxina_de_espaco()
-            self._fotos()
-        self._heartbeat()
+        return True
 
     def _ler_buscas_e_saldo(self) -> tuple[list[Search], int, int]:
         """Return (active searches, pages left, details left)."""
@@ -484,6 +490,8 @@ class Worker(threading.Thread):
         for search in searches:
             if self.stop_event.is_set():
                 return False
+            if rodada.parar:
+                break
             if search.id in rodada.bloqueadas:
                 continue
             cfg_da_vez = self._cfg_da_vez(
@@ -575,6 +583,8 @@ class Worker(threading.Thread):
         except WallapopBlocked as exc:
             rodada.cortou = self._bloquear(search_id, exc, rodada.cortou)
             rodada.bloqueadas.add(search_id)
+            # The whole collection is paused now; the rest of the round waits too.
+            rodada.parar = True
         except WallapopSchemaError as exc:
             self._alert_once(
                 "schema_alert_date",
@@ -665,7 +675,13 @@ class Worker(threading.Thread):
             if not ja_cortou:
                 primeiro_do_episodio = limites.fator_do_freio(s) == limites.FATOR_CHEIO
                 fator = limites.registrar_bloqueio(s)
-                log.warning("bloqueado pelo wallapop (%s), autofreio em %d%%", exc, fator)
+                ate = limites.pausar_coleta(s)
+                log.warning(
+                    "bloqueado pelo wallapop (%s), autofreio em %d%%, coleta pausada ate %s UTC",
+                    exc,
+                    fator,
+                    ate.strftime("%H:%M"),
+                )
                 if primeiro_do_episodio:
                     notify_ops(
                         s,
@@ -682,7 +698,8 @@ class Worker(threading.Thread):
             search = s.get(Search, search_id)
             if search.block_level or search.blocked_until:
                 limites.liberar_busca(search)
-                s.commit()
+            limites.liberar_pausa(s)
+            s.commit()
 
     def _avaliar_bloqueio_geral(self, searches, bloqueadas: set[int]) -> None:
         """All searches blocked for too long means the IP is blocked."""
@@ -866,14 +883,15 @@ class Worker(threading.Thread):
         except Exception:
             log.exception("faxina de espaco falhou neste ciclo")
 
-    def _fotos(self) -> None:
-        """Download photos of sent alerts from the image CDN (not the API, so no RequestGate)."""
+    def _fotos(self, pausada: bool) -> None:
+        """Download photos of sent alerts through the API's browser session and queue."""
         try:
-            if self._http_fotos is None:
-                self._http_fotos = fotos.cliente_padrao()
-            fotos.baixar_pendentes(self._sf, self.cfg_efetiva, self._http_fotos)
-            self._heartbeat()
+            if not pausada:
+                fotos.baixar_pendentes(self._sf, self.cfg_efetiva, self._client.imagens())
+                self._heartbeat()
             fotos.limpar_fotos(self._sf, self.cfg_efetiva)
+        except WallapopBlocked as exc:
+            self._bloquear(None, exc, False)
         except Exception:
             log.exception("fotos dos alertas falharam neste ciclo")
 

@@ -206,6 +206,7 @@ def test_teto_esgotado_nao_retem_o_aviso_de_normalizacao(sf, cfg):
     worker.loop_once()
     with sf() as s:
         s.query(Search).one().blocked_until = utcnow() - timedelta(seconds=1)
+        set_setting(s, limites_mod.CHAVE_PAUSA_ATE, (utcnow() - timedelta(seconds=1)).isoformat())
         limites_mod.registrar_consumo(s, paginas=100000)
         s.commit()
     worker.loop_once()

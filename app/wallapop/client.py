@@ -249,6 +249,33 @@ def normalize_user_stats(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# What a browser sends for an <img>; the API headers would look odd on the CDN.
+_CABECALHOS_DE_IMAGEM = {
+    "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    "Referer": "https://es.wallapop.com/",
+}
+
+
+class _ImagensDoCdn:
+    """Image CDN access with the API's browser session and request queue."""
+
+    def __init__(self, session, gate):
+        self._session = session
+        self._gate = gate
+
+    def get(self, url: str):
+        self._gate.wait()
+        try:
+            resp = self._session.get(
+                url, headers=_CABECALHOS_DE_IMAGEM, timeout=8, allow_redirects=False
+            )
+        except Exception as exc:
+            raise OSError(str(exc)) from exc
+        if resp.status_code in (403, 429):
+            raise WallapopBlocked(f"HTTP {resp.status_code} do CDN do Wallapop")
+        return resp
+
+
 class WallapopClient:
     def __init__(self, cfg: Config, sleep=time.sleep, gate=None):
         from curl_cffi import requests as curl_requests
@@ -264,6 +291,9 @@ class WallapopClient:
         mpid = str(-(uuid.uuid4().int >> 65))
         self._headers = build_headers(device_id, mpid)
         self._session = curl_requests.Session(impersonate="chrome")
+
+    def imagens(self) -> _ImagensDoCdn:
+        return _ImagensDoCdn(self._session, self._gate)
 
     def _request(self, url: str, params: dict[str, str]) -> dict:
         last_error: Exception | None = None

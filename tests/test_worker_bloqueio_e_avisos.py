@@ -26,12 +26,16 @@ def test_bloqueio_pausa_a_busca_e_alerta_com_todas_paradas(sf, cfg):
         assert busca.blocked_until > utcnow()
         # the only active search is blocked, so ops is alerted
         assert s.query(Notification).filter_by(reason="ops").count() == 1
-    worker.loop_once()  # the search is cooling down, so it cuts no further
+        assert limites_mod.coleta_pausada_ate(s) is not None
+    chamadas = len(client.search_calls)
+    worker.loop_once()  # paused: no request at all
     with sf() as s:
         assert s.query(Search).one().block_level == 1
-    # the cooldown expires and Wallapop answers again: recovery message
+    assert len(client.search_calls) == chamadas
+    # the pause ends and Wallapop answers again: recovery message
     with sf() as s:
         s.query(Search).one().blocked_until = utcnow() - timedelta(seconds=1)
+        _fim_da_pausa(s)
         s.commit()
     client.raise_blocked = False
     client.pages = [[]]
@@ -42,6 +46,11 @@ def test_bloqueio_pausa_a_busca_e_alerta_com_todas_paradas(sf, cfg):
         assert "normalizadas" in ops[1].text
         busca = s.query(Search).one()
         assert (busca.block_level, busca.blocked_until) == (0, None)
+        assert limites_mod.get_setting(s, limites_mod.CHAVE_PAUSA_NIVEL) == "0"
+
+
+def _fim_da_pausa(s):
+    set_setting(s, limites_mod.CHAVE_PAUSA_ATE, (utcnow() - timedelta(seconds=1)).isoformat())
 
 
 class _BloqueiaUma(FakeWallapopClient):
@@ -57,7 +66,7 @@ class _BloqueiaUma(FakeWallapopClient):
         return super().search_page(params, next_page)
 
 
-def test_bloqueio_de_uma_busca_nao_para_as_demais(sf, cfg):
+def test_bloqueio_de_uma_busca_pausa_a_coleta_inteira(sf, cfg):
     with sf() as s:
         set_setting(s, "error_chat_id", "-9")
         id_azarada, id_outra = make_duas_buscas(s)
@@ -68,8 +77,9 @@ def test_bloqueio_de_uma_busca_nao_para_as_demais(sf, cfg):
     with sf() as s:
         assert s.get(Search, id_azarada).block_level == 1
         assert s.get(Search, id_outra).block_level in (0, None)
-        assert s.get(Search, id_outra).last_incremental_at is not None
-        # the first 403/429 alerts, even if other searches carry on
+        # the rest of the round waits for the pause instead of hitting a blocked IP
+        assert s.get(Search, id_outra).last_incremental_at is None
+        assert limites_mod.coleta_pausada_ate(s) is not None
         assert s.query(Notification).filter_by(reason="ops").count() == 1
 
 
@@ -85,6 +95,7 @@ def test_bloqueio_imediato_avisa_uma_vez_ate_o_freio_voltar_a_cem(sf, cfg):
     with sf() as s:
         assert s.query(Notification).filter_by(reason="ops").count() == 1
         s.get(Search, id_azarada).blocked_until = utcnow() - timedelta(seconds=1)
+        _fim_da_pausa(s)
         s.commit()
 
     # A new Worker proves the dedup does not depend on process memory.
@@ -94,6 +105,7 @@ def test_bloqueio_imediato_avisa_uma_vez_ate_o_freio_voltar_a_cem(sf, cfg):
         assert s.query(Notification).filter_by(reason="ops").count() == 1
         set_setting(s, limites_mod.CHAVE_FATOR, "100")
         s.get(Search, id_azarada).blocked_until = utcnow() - timedelta(seconds=1)
+        _fim_da_pausa(s)
         s.commit()
 
     worker.loop_once()

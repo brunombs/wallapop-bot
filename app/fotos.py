@@ -19,7 +19,6 @@ log = logging.getLogger(__name__)
 PASTA = "fotos"
 HOST_DO_CDN = "cdn.wallapop.com"
 MAX_BYTES = 400_000  # W640 images are 41-214 KB; larger means a bad response
-TIMEOUT_S = 8
 JANELA_DE_DOWNLOAD_H = 48
 DIAS_DE_FOTO = 60
 POR_VOLTA = 2
@@ -51,27 +50,18 @@ def uso_em_disco(cfg) -> tuple[int, int]:
     return (len(arquivos), sum(a.stat().st_size for a in arquivos))
 
 
-def cliente_padrao() -> httpx.Client:
-    # Replaced in tests by a client without network.
-    return httpx.Client(
-        timeout=TIMEOUT_S, follow_redirects=False, headers={"User-Agent": "Mozilla/5.0"}
-    )
-
-
 def _baixar(http, url, destino: Path) -> bool:
     if not url_permitida(url):
         return False
-    corpo = bytearray()
     try:
-        with http.stream("GET", url) as r:
-            tipo = r.headers.get("content-type", "")
-            if r.status_code != 200 or not tipo.startswith("image/"):
-                return False
-            for pedaco in r.iter_bytes():
-                corpo += pedaco
-                if len(corpo) > MAX_BYTES:
-                    return False
+        r = http.get(url)
     except (httpx.HTTPError, OSError):
+        return False
+    tipo = r.headers.get("content-type", "")
+    if r.status_code != 200 or not tipo.startswith("image/"):
+        return False
+    corpo = r.content
+    if len(corpo) > MAX_BYTES:
         return False
     if not corpo.startswith(b"\xff\xd8\xff"):
         return False

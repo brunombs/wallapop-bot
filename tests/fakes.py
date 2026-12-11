@@ -4,6 +4,8 @@ import base64
 import json
 import re
 
+import httpx
+
 from app.ai.score import SCORE_VERSION
 from app.wallapop.client import (
     WallapopBlocked,
@@ -81,6 +83,7 @@ class FakeWallapopClient:
         self.seller_calls = []
         self.seller_stats_calls = []
         self.raise_blocked = False
+        self.cdn = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404)))
 
     def _indice(self, next_page) -> int:
         if not next_page:
@@ -102,6 +105,10 @@ class FakeWallapopClient:
         else:
             token = str(index + 1)
         return items, token
+
+    def imagens(self):
+        # The image CDN is not reachable in tests; tests that need it pass their own.
+        return self.cdn
 
     def item_detail(self, item_id):
         self.detail_calls.append(item_id)
