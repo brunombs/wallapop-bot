@@ -115,6 +115,7 @@
 
 {% call secao("buscas", "Buscas: varredura e bloqueio") %}
   <p class="hint">Quando cada busca foi lida pela última vez e se o Wallapop a bloqueou.</p>
+  <p class="hint">Saída para o Wallapop {{ dica("proxy_wallapop") }}: {% if cfg.wallapop_proxy %}proxy <span class="mono">{{ proxy_wallapop }}</span>{% else %}direta{% endif %} {{ origem(origem_ia.wallapop_proxy, origem_bruta.wallapop_proxy) }}</p>
   <div class="table-wrap fixa">
   <table>
   <thead><tr><th>Nome</th><th>Última incremental {{ dica("ultima_incremental") }}</th><th>Última completa {{ dica("ultima_completa") }}</th>

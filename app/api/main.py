@@ -20,13 +20,14 @@ from app.migrate import run_migrations
 def _criar_threads(app: FastAPI, stop: threading.Event) -> list[threading.Thread]:
     """Build the five background threads, without starting them."""
     from app.ai.providers import pool_efetivo
+    from app.config_dinamica import cfg_do_cliente
     from app.telegram import CommandPoller, TelegramSender
     from app.wallapop.client import WallapopClient
     from app.worker import LacoIA, Watchdog, Worker
 
     cfg, sf = app.state.cfg, app.state.sf
     # Shares the panel gate so all Wallapop requests are spaced together.
-    client = WallapopClient(cfg, gate=app.state.gate)
+    client = WallapopClient(cfg_do_cliente(sf, cfg), gate=app.state.gate)
     # Start with the keys saved in the panel, not only the .env ones.
     pool = pool_efetivo(sf, cfg)
     worker = Worker(sf, cfg, client, pool, stop_event=stop, gate=app.state.gate, ia_separada=True)

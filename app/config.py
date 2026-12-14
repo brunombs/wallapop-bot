@@ -45,6 +45,10 @@ class Config:
     ref_window_days: int = 90
     ref_min_samples: int = 5
     log_level: str = "INFO"
+    # HTTP proxy for every Wallapop request (API and image CDN), e.g.
+    # http://100.x.y.z:8888. Wallapop answers 403 to datacenter IP ranges, so a
+    # host on a residential line can relay the traffic. Empty means direct.
+    wallapop_proxy: str = ""
 
 
 def _get(name: str, default, cast):
@@ -80,4 +84,5 @@ def load_config() -> Config:
         ref_window_days=_get("REF_WINDOW_DAYS", 90, int),
         ref_min_samples=_get("REF_MIN_SAMPLES", 5, int),
         log_level=_get("LOG_LEVEL", "INFO", str),
+        wallapop_proxy=_get("WALLAPOP_PROXY", "", str),
     )

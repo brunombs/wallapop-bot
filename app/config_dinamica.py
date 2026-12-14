@@ -31,6 +31,8 @@ CAMPOS_NO_BANCO: dict[str, tuple[str, type]] = {
     "alerta_banco_mb": ("alerta_banco_mb", int),
     "retencao_dias": ("retencao_dias", int),
     "poda_payload_dias": ("poda_payload_dias", int),
+    # Read when the Wallapop client is built, so a change needs a restart.
+    "wallapop_proxy": ("wallapop_proxy", str),
 }
 
 # `telegram_token` and `error_chat_id` also live in `settings`, but
@@ -53,6 +55,7 @@ ENV_DE_CAMPO: dict[str, str] = {
     "alerta_banco_mb": "ALERTA_BANCO_MB",
     "retencao_dias": "RETENCAO_DIAS",
     "poda_payload_dias": "PODA_PAYLOAD_DIAS",
+    "wallapop_proxy": "WALLAPOP_PROXY",
 }
 
 
@@ -91,6 +94,12 @@ def config_efetiva(session: Session, cfg: Config | None = None) -> Config:
                 bruto,
             )
     return replace(cfg, **mudancas) if mudancas else cfg
+
+
+def cfg_do_cliente(sf, cfg: Config) -> Config:
+    """Config for a Wallapop client, so a proxy saved in the database counts."""
+    with sf() as s:
+        return config_efetiva(s, cfg)
 
 
 def origens(session: Session, cfg: Config | None = None) -> dict[str, str | None]:

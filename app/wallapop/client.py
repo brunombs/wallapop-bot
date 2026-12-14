@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from typing import Any
@@ -276,6 +277,11 @@ class _ImagensDoCdn:
         return resp
 
 
+def proxy_sem_senha(url: str) -> str:
+    """Proxy URL safe to show: any password becomes `***`."""
+    return re.sub(r"(//[^:/@]+):[^@]*@", r"\1:***@", url)
+
+
 class WallapopClient:
     def __init__(self, cfg: Config, sleep=time.sleep, gate=None):
         from curl_cffi import requests as curl_requests
@@ -290,7 +296,11 @@ class WallapopClient:
         device_id = str(uuid.uuid4())
         mpid = str(-(uuid.uuid4().int >> 65))
         self._headers = build_headers(device_id, mpid)
-        self._session = curl_requests.Session(impersonate="chrome")
+        proxy = cfg.wallapop_proxy.strip()
+        # The session proxy covers the API and the image CDN alike.
+        self._session = curl_requests.Session(
+            impersonate="chrome", proxies={"https": proxy, "http": proxy} if proxy else None
+        )
 
     def imagens(self) -> _ImagensDoCdn:
         return _ImagensDoCdn(self._session, self._gate)

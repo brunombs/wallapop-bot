@@ -11,6 +11,7 @@ from app import busca_local, municipios
 from app.api.comum import _redirect, _sf
 from app.api.rotas_topicos import _abrir_topico_da_busca
 from app.centro import coordenadas_da_api
+from app.config_dinamica import cfg_do_cliente
 from app.models import Search
 from app.wallapop.client import WallapopClient, WallapopError
 from app.wallapop.urlmap import params_for_sweep
@@ -23,7 +24,8 @@ def _client(request: Request):
     factory = request.app.state.client_factory
     if factory is not None:
         return factory()
-    return WallapopClient(request.app.state.cfg, gate=request.app.state.gate)
+    cfg = cfg_do_cliente(request.app.state.sf, request.app.state.cfg)
+    return WallapopClient(cfg, gate=request.app.state.gate)
 
 
 def _teto_do_form(valor: str) -> int | None:

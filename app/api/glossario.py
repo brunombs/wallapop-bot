@@ -125,6 +125,9 @@ DICAS: dict[str, str] = {
     "origem": "De onde vem o valor que vale agora: gravado pelo painel (no "
     "banco), do .env do servidor, ou o padrão escrito no código. O "
     "que foi gravado pelo painel vence o .env.",
+    "proxy_wallapop": "Por onde saem as requisições ao Wallapop (API e fotos). "
+    "Direta usa a internet deste servidor; com proxy, saem pela internet de outra "
+    "máquina. Vem de WALLAPOP_PROXY e só muda ao reiniciar o bot.",
     "token_bot": "A senha do bot do Telegram, criada no BotFather. Sem ela nada é enviado.",
     "chat_principal": "O grupo (fórum) onde caem os alertas das buscas que não têm grupo próprio.",
     "topico_global": "Tópico do fórum principal usado por quem não escolheu "

@@ -33,6 +33,7 @@ from app.db import utcnow
 from app.models import Analysis, Notification
 from app.settings_store import get_setting, set_setting, set_settings
 from app.telegram import send_test
+from app.wallapop.client import proxy_sem_senha
 from app.worker import run_backup
 
 router = APIRouter()
@@ -236,6 +237,7 @@ def system_page(request: Request, msg: str = ""):
             "erro_cadeia": erro_cadeia,
             "telegram": telegram,
             "cfg": cfg,
+            "proxy_wallapop": proxy_sem_senha(cfg.wallapop_proxy),
             "origem_ia": origem_ia,
             "origem_bruta": origem_bruta,
             "pesadas": TITULOS_PESADAS,
