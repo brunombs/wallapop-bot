@@ -7,6 +7,7 @@ import math
 from urllib.parse import parse_qsl, urlparse
 
 from app.config import Config
+from app.i18n import _
 
 DEFAULT_LAT = "40.4168"
 DEFAULT_LON = "-3.7038"
@@ -42,10 +43,10 @@ def search_url_to_params(url: str, cfg: Config | None = None) -> dict[str, str]:
     parsed = urlparse(url.strip())
     host = (parsed.hostname or "").lower()
     if host != "wallapop.com" and not host.endswith(".wallapop.com"):
-        raise ValueError("a URL precisa ser do wallapop.com")
+        raise ValueError(_("a URL precisa ser do wallapop.com"))
     path_clean = parsed.path.rstrip("/")
     if path_clean not in ("/search", "/app/search"):
-        raise ValueError("a URL precisa ser de uma busca (caminho /search)")
+        raise ValueError(_("a URL precisa ser de uma busca (caminho /search)"))
     params: dict[str, str] = {}
     for key, value in parse_qsl(parsed.query, keep_blank_values=False):
         if key not in _DROP:
@@ -53,7 +54,7 @@ def search_url_to_params(url: str, cfg: Config | None = None) -> dict[str, str]:
     # The API only honors category_id (singular); category_ids is silently ignored.
     category_ids = params.pop("category_ids", None)
     if category_ids is not None:
-        first, _, rest = category_ids.partition(",")
+        first, _sep, rest = category_ids.partition(",")
         if rest:
             logger.warning(
                 "category_ids veio com lista (%s); usando so o primeiro (%s)",
@@ -71,7 +72,7 @@ def search_url_to_params(url: str, cfg: Config | None = None) -> dict[str, str]:
         if km is not None:
             params["distance_in_km"] = str(km)
     if not params.get("keywords") and not params.get("category_id"):
-        raise ValueError("a busca precisa ter palavras-chave ou categoria")
+        raise ValueError(_("a busca precisa ter palavras-chave ou categoria"))
     params.setdefault("source", "search_box")
     lat, lon = centro(cfg)
     # Coordinates pasted in the URL win over the bot's default center.

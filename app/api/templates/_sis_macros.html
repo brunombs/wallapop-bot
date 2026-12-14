@@ -1,4 +1,4 @@
 {# Source label for the effective value. #}
 {% macro origem(rotulo, bruto) -%}
-<span class="badge origem o-{{ bruto or 'nada' }}" title="procedencia do valor que vale agora">{{ rotulo }}</span>
+<span class="badge origem o-{{ bruto or 'nada' }}" title="{{ _("procedencia do valor que vale agora") }}">{{ rotulo }}</span>
 {%- endmacro %}

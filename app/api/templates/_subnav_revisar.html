@@ -1,6 +1,6 @@
 {# Usage: {% set aba = "enviados" %}{% include "_subnav_revisar.html" %} #}
-<nav class="subnav" aria-label="Revisar">
-  <a href="/enviados"{% if aba == "enviados" %} aria-current="page"{% endif %}>Enviados</a>
-  <a href="/calados"{% if aba == "calados" %} aria-current="page"{% endif %}>Calados</a>
-  <a href="/revisao"{% if aba == "resumo" %} aria-current="page"{% endif %}>Resumo</a>
+<nav class="subnav" aria-label="{{ _("Revisar") }}">
+  <a href="/enviados"{% if aba == "enviados" %} aria-current="page"{% endif %}>{{ _("Enviados") }}</a>
+  <a href="/calados"{% if aba == "calados" %} aria-current="page"{% endif %}>{{ _("Calados") }}</a>
+  <a href="/revisao"{% if aba == "resumo" %} aria-current="page"{% endif %}>{{ _("Resumo") }}</a>
 </nav>

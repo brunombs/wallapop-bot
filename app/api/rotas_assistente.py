@@ -10,6 +10,7 @@ from app.api.comum import _formulario, _redirect, _sf, mascarar, templates
 from app.api.rotas_cadastro import NovaBusca, criar_busca, erro_antes_da_previa, previa_da_url
 from app.api.rotas_sistema import executar_teste_ia, salvar_config_ia
 from app.config_dinamica import config_efetiva
+from app.i18n import N_, _, ngettext
 from app.products import all_profiles
 from app.settings_store import get_setting, set_settings
 from app.telegram import send_test
@@ -18,12 +19,12 @@ from app.wallapop.urlmap import search_url_to_params
 
 router = APIRouter()
 
-NOMES = {"regiao": "Região", "ia": "IA", "telegram": "Telegram", "busca": "Busca"}
+NOMES = {"regiao": N_("Região"), "ia": N_("IA"), "telegram": "Telegram", "busca": N_("Busca")}
 TITULOS = {
-    "regiao": "Idioma e região",
-    "ia": "Inteligência artificial",
+    "regiao": N_("Idioma e região"),
+    "ia": N_("Inteligência artificial"),
     "telegram": "Telegram",
-    "busca": "Primeira busca",
+    "busca": N_("Primeira busca"),
 }
 # Ads shown by the preview of the first search.
 AMOSTRA = 5
@@ -31,6 +32,10 @@ AMOSTRA = 5
 
 def _url(passo: str) -> str:
     return f"/setup/{passo}"
+
+
+def _erro(passo: str, msg: str) -> RedirectResponse:
+    return _redirect(_url(passo), msg, erro=True)
 
 
 def _seguir(request: Request, passo: str, msg: str = "") -> RedirectResponse:
@@ -112,14 +117,14 @@ def retomar(request: Request):
 @router.get("/setup/{passo}")
 def tela_do_passo(request: Request, passo: str, msg: str = ""):
     if passo not in assistente.PASSOS:
-        raise HTTPException(status_code=404, detail="passo desconhecido")
+        raise HTTPException(status_code=404, detail=_("passo desconhecido"))
     return _tela(request, passo, msg)
 
 
 @router.post("/setup/pular")
 def pular(request: Request, passo: str = Form(...)):
     if passo not in assistente.PASSOS:
-        raise HTTPException(status_code=400, detail="passo desconhecido")
+        raise HTTPException(status_code=400, detail=_("passo desconhecido"))
     return _seguir(request, passo)
 
 
@@ -127,18 +132,18 @@ def pular(request: Request, passo: str = Form(...)):
 def sair(request: Request):
     with _sf(request)() as s:
         assistente.encerrar(s)
-    return _redirect("/searches", "Assistente encerrado. Dá para refazer em Sistema.")
+    return _redirect("/searches", _("Assistente encerrado. Dá para refazer em Sistema."))
 
 
 @router.post("/setup/regiao")
 def salvar_regiao(request: Request, idioma: str = Form(""), centro_nome: str = Form("")):
     if idioma not in assistente.IDIOMAS:
-        return _redirect(_url("regiao"), f"Erro: idioma desconhecido: {idioma}")
+        return _erro("regiao", _("Erro: idioma desconhecido: %(idioma)s", idioma=idioma))
     if centro_nome.strip():
         # An unknown city is refused here, before the language is saved.
         ok, msg = salvar_config_ia(request, {"centro_nome": centro_nome.strip()})
         if not ok:
-            return _redirect(_url("regiao"), msg)
+            return _erro("regiao", msg)
     with _sf(request)() as s:
         set_settings(s, {assistente.CHAVE_IDIOMA: idioma})
     return _seguir(request, "regiao")
@@ -148,13 +153,14 @@ def salvar_regiao(request: Request, idioma: str = Form(""), centro_nome: str = F
 def salvar_ia_do_assistente(request: Request, form: dict = Depends(_formulario)):
     ok, msg = salvar_config_ia(request, form)
     if not ok:
-        return _redirect(_url("ia"), msg)
+        return _erro("ia", msg)
     with _sf(request)() as s:
         chave = config_efetiva(s, request.app.state.cfg).gemini_api_key
     if not chave:
-        return _redirect(_url("ia"), "Erro: cole a chave do Gemini ou clique em Pular.")
+        return _erro("ia", _("Erro: cole a chave do Gemini ou clique em Pular."))
     if form.get("acao") == "testar":
-        return _redirect(_url("ia"), executar_teste_ia(request))
+        ok, msg = executar_teste_ia(request)
+        return _redirect(_url("ia"), msg, erro=not ok)
     return _seguir(request, "ia")
 
 
@@ -177,23 +183,24 @@ def _guardar_token(request: Request, digitado: str) -> str:
 
 def _testar_token(request: Request, token: str) -> str:
     nome = telegram_setup.nome_do_bot(token, http=request.app.state.telegram_http)
-    return f"Token válido: @{nome}."
+    return _("Token válido: @%(nome)s.", nome=nome)
 
 
 def _detectar(request: Request, token: str) -> str:
     with _sf(request)() as s:
         grupos = telegram_setup.detectar(s, token, http=request.app.state.telegram_http)
     if not grupos:
-        return "Nenhum grupo ainda: mande /start no grupo onde o bot está e detecte de novo."
-    return "Grupo encontrado." if len(grupos) == 1 else f"{len(grupos)} grupos encontrados."
+        return _("Nenhum grupo ainda: mande /start no grupo onde o bot está e detecte de novo.")
+    return ngettext("Grupo encontrado.", "%(num)s grupos encontrados.", len(grupos))
 
 
-def _testar_chat(request: Request, token: str, chat: str) -> str:
+def _testar_chat(request: Request, token: str, chat: str) -> RedirectResponse:
     if not chat:
-        return "Erro: escolha o grupo antes de testar."
+        return _erro("telegram", _("Erro: escolha o grupo antes de testar."))
     send_fn = request.app.state.send_test_fn or send_test
     ok, detalhe = send_fn(token, chat)
-    return f"{'Teste OK' if ok else 'Teste falhou'}: {detalhe}"
+    modelo = _("Teste OK: %(detalhe)s") if ok else _("Teste falhou: %(detalhe)s")
+    return _redirect(_url("telegram"), modelo % {"detalhe": detalhe}, erro=not ok)
 
 
 @router.post("/setup/telegram")
@@ -207,22 +214,22 @@ def salvar_telegram_do_assistente(
 ):
     digitado = telegram_token.strip()
     if digitado and not telegram_setup.formato_de_token(digitado):
-        return _redirect(_url("telegram"), "Erro: isso não parece um token do @BotFather.")
+        return _erro("telegram", _("Erro: isso não parece um token do @BotFather."))
     chat = chat_id_manual.strip() or chat_id.strip()
     try:
         token = _guardar_token(request, digitado)
         if not token:
-            return _redirect(_url("telegram"), "Erro: cole o token do bot ou clique em Pular.")
+            return _erro("telegram", _("Erro: cole o token do bot ou clique em Pular."))
         if acao == "testar_token":
             return _redirect(_url("telegram"), _testar_token(request, token))
         if acao == "detectar":
             return _redirect(_url("telegram"), _detectar(request, token))
         if acao == "testar_chat":
-            return _redirect(_url("telegram"), _testar_chat(request, token, chat))
+            return _testar_chat(request, token, chat)
     except telegram_setup.ErroTelegram as exc:
-        return _redirect(_url("telegram"), f"Erro: {exc}")
+        return _erro("telegram", _("Erro: %(erro)s", erro=exc))
     if not chat:
-        return _redirect(_url("telegram"), "Erro: escolha o grupo ou clique em Pular.")
+        return _erro("telegram", _("Erro: escolha o grupo ou clique em Pular."))
     with _sf(request)() as s:
         set_settings(s, {"telegram_chat_id": chat, "error_chat_id": error_chat_id or chat})
     return _seguir(request, "telegram")
@@ -236,7 +243,7 @@ def _nome_da_busca(nova: NovaBusca) -> str:
         palavras = search_url_to_params(nova.url).get("keywords", "")
     except ValueError:
         palavras = ""
-    return palavras.title() or "Primeira busca"
+    return palavras.title() or _("Primeira busca")
 
 
 @router.post("/setup/busca")
@@ -268,6 +275,6 @@ def salvar_busca_do_assistente(
     try:
         _params, anuncios = previa_da_url(request, url, sem_cidade)
     except (ValueError, WallapopError) as exc:
-        return _tela(request, "busca", erro=f"Erro: {exc}", busca=preenchido)
+        return _tela(request, "busca", erro=_("Erro: %(erro)s", erro=exc), busca=preenchido)
     previa = {"total": len(anuncios), "itens": anuncios[:AMOSTRA]}
     return _tela(request, "busca", previa=previa, busca=preenchido)

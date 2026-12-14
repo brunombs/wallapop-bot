@@ -1,6 +1,12 @@
 // Small panel behaviours, no framework. Every page also works without JS.
 var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
 
+// Texts come translated in #textos (see app/i18n_js.py); the key is the source text.
+var TEXTOS = JSON.parse((document.getElementById("textos") || {}).textContent || "{}");
+function t(texto, valores) {
+  return (TEXTOS[texto] || texto).replace(/%\((\w+)\)s/g, function (_, nome) { return valores[nome]; });
+}
+
 (function () {
   "use strict";
 
@@ -18,6 +24,7 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
     if (window.history && window.location.search.indexOf("msg=") !== -1) {
       var url = new URL(window.location.href);
       url.searchParams.delete("msg");
+      url.searchParams.delete("erro");
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     }
   }
@@ -47,9 +54,9 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
         .map(function (f) { return "- " + f.dataset.secao; });
       if (outras.length) {
         var ok = window.confirm(
-          "Este botão salva SÓ a seção \"" + form.dataset.secao + "\".\n\n" +
-          "Estas outras seções têm alterações que NÃO serão salvas:\n" +
-          outras.join("\n") + "\n\nContinuar mesmo assim?");
+          t("Este botão salva SÓ a seção \"%(secao)s\".", { secao: form.dataset.secao }) + "\n\n" +
+          t("Estas outras seções têm alterações que NÃO serão salvas:") + "\n" +
+          outras.join("\n") + "\n\n" + t("Continuar mesmo assim?"));
         if (!ok) { ev.preventDefault(); return; }
       }
       form.dataset.enviando = "1";
@@ -128,6 +135,11 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
     return s;
   }
 
+  function rotuloAbrir(botao, aberta, nome) {
+    botao.setAttribute("aria-label",
+      aberta ? t("fechar %(nome)s", { nome: nome }) : t("abrir %(nome)s", { nome: nome }));
+  }
+
   // Open / close a row.
   function alterna(li, abrir) {
     var det = li.querySelector(".b-detalhe"), abrirBtn = li.querySelector(".b-abrir"),
@@ -136,8 +148,8 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
     li.classList.toggle("aberta", abrir);
     nomeBtn.setAttribute("aria-expanded", String(abrir));
     abrirBtn.setAttribute("aria-expanded", String(abrir));
-    abrirBtn.setAttribute("aria-label", (abrir ? "fechar " : "abrir ") + nomeBtn.textContent);
-    abrirBtn.firstChild.nodeValue = (abrir ? "fechar" : "abrir") + " ";
+    rotuloAbrir(abrirBtn, abrir, nomeBtn.textContent);
+    abrirBtn.firstChild.nodeValue = (abrir ? t("fechar") : t("abrir")) + " ";
   }
   lista.addEventListener("click", function (ev) {
     var li = ev.target.closest("li.b");
@@ -166,13 +178,13 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
     var quando = li.querySelector(".b-quando");
     quando.textContent = b.quando;
     quando.title = b.quando_titulo;
-    li.querySelector(".b-anuncios").setAttribute("aria-label", "anúncios de " + b.nome);
+    li.querySelector(".b-anuncios").setAttribute("aria-label", t("anúncios de %(nome)s", { nome: b.nome }));
     var pausar = li.querySelector(".b-pausar");
-    pausar.textContent = b.pausada ? "Retomar" : "Pausar";
-    pausar.setAttribute("aria-label", (b.pausada ? "Retomar " : "Pausar ") + b.nome);
+    pausar.textContent = b.pausada ? t("Retomar") : t("Pausar");
+    pausar.setAttribute("aria-label",
+      b.pausada ? t("Retomar %(nome)s", { nome: b.nome }) : t("Pausar %(nome)s", { nome: b.nome }));
     var abrirBtn = li.querySelector(".b-abrir");
-    abrirBtn.setAttribute("aria-label",
-      (abrirBtn.getAttribute("aria-expanded") === "true" ? "fechar " : "abrir ") + b.nome);
+    rotuloAbrir(abrirBtn, abrirBtn.getAttribute("aria-expanded") === "true", b.nome);
     // The server may have cleared or created the topic.
     var top = li.querySelector('input[name="telegram_topic_id"]');
     if (top && top !== document.activeElement) top.value = b.topico;
@@ -210,8 +222,8 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
   }
   function motivo(res) {
     if (res.json && res.json.msg) return res.json.msg;
-    if (res.http === 422) return "algum valor está inválido";
-    return "o servidor respondeu " + res.http;
+    if (res.http === 422) return t("algum valor está inválido");
+    return t("o servidor respondeu %(status)s", { status: res.http });
   }
 
   // Autosave.
@@ -219,12 +231,12 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
     function v(nome) { var c = form.elements[nome]; return c ? c.value.trim() : null; }
     var teto = v("teto_eur"), nota = v("min_score"), margem = v("margem_pct"),
         inter = v("interval_minutes"), queda = v("price_drop_pct"), nome = v("name");
-    if (nome !== null && nome === "") return "o nome não pode ficar vazio";
-    if (teto && Number(teto) < 0) return "o teto não pode ser negativo";
-    if (nota !== null && (nota === "" || Number(nota) < 0 || Number(nota) > 100)) return "a nota vai de 0 a 100";
-    if (margem !== null && (margem === "" || Number(margem) < 0 || Number(margem) > 100)) return "a margem vai de 0 a 100";
-    if (inter !== null && (inter === "" || Number(inter) < 1)) return "o intervalo mínimo é 1 minuto";
-    if (queda !== null && (queda === "" || Number(queda) < 1)) return "a queda mínima é 1%";
+    if (nome !== null && nome === "") return t("o nome não pode ficar vazio");
+    if (teto && Number(teto) < 0) return t("o teto não pode ser negativo");
+    if (nota !== null && (nota === "" || Number(nota) < 0 || Number(nota) > 100)) return t("a nota vai de 0 a 100");
+    if (margem !== null && (margem === "" || Number(margem) < 0 || Number(margem) > 100)) return t("a margem vai de 0 a 100");
+    if (inter !== null && (inter === "" || Number(inter) < 1)) return t("o intervalo mínimo é 1 minuto");
+    if (queda !== null && (queda === "" || Number(queda) < 1)) return t("a queda mínima é 1%");
     return "";
   }
 
@@ -235,18 +247,18 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
     filas.set(form, fila);
     if (fila.enviando) { fila.pendente = true; return; }   // send the latest value afterwards
     var erro = validar(form);
-    if (erro) { status(li, "não salvou: " + erro, "erro"); return; }   // keep the typed value
+    if (erro) { status(li, t("não salvou: %(motivo)s", { motivo: erro }), "erro"); return; }   // keep the typed value
     fila.enviando = true;
-    status(li, "salvando…", "");
+    status(li, t("salvando…"), "");
     enviar(form, new URLSearchParams(new FormData(form)).toString()).then(function (res) {
       if (res.json && res.json.ok) {
         aplicar(li, res.json.busca);
-        status(li, "salvo", "ok", 3000);
+        status(li, t("salvo"), "ok", 3000);
       } else {
-        status(li, "não salvou: " + motivo(res), "erro");
+        status(li, t("não salvou: %(motivo)s", { motivo: motivo(res) }), "erro");
       }
     }, function () {
-      status(li, "não salvou: sem conexão com o servidor", "erro");
+      status(li, t("não salvou: sem conexão com o servidor"), "erro");
     }).then(function () {
       fila.enviando = false;
       if (fila.pendente) { fila.pendente = false; salvar(form); }
@@ -268,17 +280,17 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
     } else if (form.classList.contains("b-pausar-form")) {
       ev.preventDefault();
       var li = form.closest("li.b"), botao = form.querySelector("button");
-      status(li, "salvando…", "");
+      status(li, t("salvando…"), "");
       enviar(form, null).then(function (res) {
         if (res.json && res.json.ok) {
           aplicar(li, res.json.busca);
           status(li, res.json.msg.replace(/\.$/, "").toLowerCase(), "ok", 3000);
         } else {
-          status(li, "não salvou: " + motivo(res), "erro");
+          status(li, t("não salvou: %(motivo)s", { motivo: motivo(res) }), "erro");
         }
         botao.focus();
       }, function () {
-        status(li, "não salvou: sem conexão com o servidor", "erro");
+        status(li, t("não salvou: sem conexão com o servidor"), "erro");
         botao.focus();
       });
     }
@@ -296,8 +308,9 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
       if (ok) vis++;
     });
     sem.hidden = vis > 0 || todas.length === 0;
-    total.textContent = q ? vis + " de " + todas.length + " buscas"
-      : todas.length + (todas.length === 1 ? " busca" : " buscas");
+    var valores = { vistas: vis, num: todas.length };
+    total.textContent = q ? t("%(vistas)s de %(num)s buscas", valores)
+      : t(todas.length === 1 ? "%(num)s busca" : "%(num)s buscas", valores);
   }
   filtro.addEventListener("input", filtrar);
   filtrar();   // the browser may restore the field on back navigation
@@ -307,7 +320,7 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
   function abreNova(abrir) {
     painel.hidden = !abrir;
     btnNova.setAttribute("aria-expanded", String(abrir));
-    btnNova.textContent = abrir ? "× Fechar" : "+ Nova busca";
+    btnNova.textContent = abrir ? t("× Fechar") : t("+ Nova busca");
     if (abrir) document.getElementById("nb-url").focus();
   }
   btnNova.addEventListener("click", function () { abreNova(painel.hidden); });
@@ -321,7 +334,7 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
   if (/[?&]nova=1/.test(window.location.search)) {
     painel.hidden = false;
     btnNova.setAttribute("aria-expanded", "true");
-    btnNova.textContent = "× Fechar";
+    btnNova.textContent = t("× Fechar");
   }
 
   var url = document.getElementById("nb-url"), nome = document.getElementById("nb-nome"),
@@ -353,7 +366,7 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
     });
     sug.hidden = !achada || achada.value === perfil.value;
     sug.textContent = sug.hidden ? "" :
-      "Pela URL, parece ser " + achada.text + ". Confira o Nome e o Tipo de produto.";
+      t("Pela URL, parece ser %(tipo)s. Confira o Nome e o Tipo de produto.", { tipo: achada.text });
   }
   nome.addEventListener("input", function () { nome.dataset.tocado = nome.value ? "1" : ""; });
   url.addEventListener("input", sugerir);
@@ -365,7 +378,7 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
   local.addEventListener("change", mostraRaio);
 
   var formNova = painel.querySelector("form"), sujo = document.getElementById("nb-sujo");
-  formNova.addEventListener("input", function () { sujo.textContent = "● alterações não salvas"; });
+  formNova.addEventListener("input", function () { sujo.textContent = t("● alterações não salvas"); });
   formNova.addEventListener("submit", function () { sujo.textContent = ""; });
 
   // The browser may restore the fields on back navigation.
@@ -421,7 +434,8 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
       link.appendChild(conta);
     }
     conta.textContent = String(n);
-    link.setAttribute("aria-label", "Revisar, " + n + (n === 1 ? " alerta sem comentário" : " alertas sem comentário"));
+    link.setAttribute("aria-label", t(n === 1 ? "Revisar, %(num)s alerta sem comentário"
+      : "Revisar, %(num)s alertas sem comentário", { num: n }));
   }
 
   var enviando = new WeakSet();
@@ -429,7 +443,7 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
     if (enviando.has(form)) return;
     enviando.add(form);
     var item = form.closest(".r-item");
-    status(form, "salvando…", "");
+    status(form, t("salvando…"), "");
     fetch(form.getAttribute("action"), {
       method: "POST", credentials: "same-origin",
       headers: { "Accept": "application/json", "X-CSRF-Token": TOKEN,
@@ -442,13 +456,14 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
       var j = res.json;
       if (j && j.ok) {
         item.classList.toggle("revisado", !!j.revisado);
-        status(form, j.revisado ? "salvo" : "comentário removido", "ok");
+        status(form, j.revisado ? t("salvo") : t("comentário removido"), "ok");
         atualizaMenu(j.sem_revisao);
       } else {
-        status(form, "não salvou: " + ((j && j.msg) || "o servidor respondeu " + res.http), "erro");
+        var porque = (j && j.msg) || t("o servidor respondeu %(status)s", { status: res.http });
+        status(form, t("não salvou: %(motivo)s", { motivo: porque }), "erro");
       }
     }, function () {
-      status(form, "não salvou: sem conexão com o servidor", "erro");
+      status(form, t("não salvou: sem conexão com o servidor"), "erro");
     }).then(function () { enviando.delete(form); });
   }
 
@@ -510,7 +525,7 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
       if (!secao.open || carregando || carregada) return;
       carregando = true;
       var aviso = corpo.querySelector("[data-carregando]");
-      if (aviso && aviso.firstChild) aviso.firstChild.textContent = "Carregando… ";
+      if (aviso && aviso.firstChild) aviso.firstChild.textContent = t("Carregando…") + " ";
       corpo.setAttribute("aria-busy", "true");
       fetch(secao.dataset.fragmento, { credentials: "same-origin" })
         .then(function (r) {
@@ -523,7 +538,7 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
         })
         .catch(function () {
           if (aviso && aviso.firstChild) {
-            aviso.firstChild.textContent = "Não carregou. Feche e abra de novo, ou use o link: ";
+            aviso.firstChild.textContent = t("Não carregou. Feche e abra de novo, ou use o link:") + " ";
           }
         })
         .then(function () {

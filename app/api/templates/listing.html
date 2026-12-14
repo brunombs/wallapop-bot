@@ -2,53 +2,53 @@
 {% block titulo %}{{ l.title }}{% endblock %}
 {% block content %}
 {% set nota = atual.a.score if atual else none %}
-<p><a class="voltar" href="{{ voltar }}">← voltar</a></p>
+<p><a class="voltar" href="{{ voltar }}">{{ _("← voltar") }}</a></p>
 
 <article class="det">
-  {% if l.image_url %}<img class="det-foto" src="{{ l.image_url }}" width="320" height="320" alt="Foto principal do anúncio">{% endif %}
+  {% if l.image_url %}<img class="det-foto" src="{{ l.image_url }}" width="320" height="320" alt="{{ _("Foto principal do anúncio") }}">{% endif %}
   <div class="det-info">
     <h1>{{ l.title }}</h1>
     <p class="det-preco">{{ "%.0f"|format(l.price) }}€</p>
     {% if l.status != "active" or l.reserved or l.discarded %}
     <p class="a-meta">
-      {% if l.status != "active" %}<span class="badge">vendido ou removido</span>{% endif %}
-      {% if l.reserved %}<span class="badge warn">reservado</span>{% endif %}
-      {% if l.discarded %}<span class="badge">descartado</span>{% endif %}
+      {% if l.status != "active" %}<span class="badge">{{ _("vendido ou removido") }}</span>{% endif %}
+      {% if l.reserved %}<span class="badge warn">{{ _("reservado") }}</span>{% endif %}
+      {% if l.discarded %}<span class="badge">{{ _("descartado") }}</span>{% endif %}
     </p>
     {% endif %}
 
     <div class="det-nota">
       {% if nota is not none %}
-      <span class="nota grande {{ 'quente' if nota >= 85 else ('boa' if nota >= 70 else 'fraca') }}"><span class="vis-oculto">nota </span>{{ nota }}</span>
-      {% else %}<span class="nota sem">sem nota</span>{% endif %}
-      {% if atual and atual.a.verdict %}<span class="det-veredito">{{ atual.a.verdict }}</span>
-      {% elif not atual %}<span class="det-veredito">Nenhuma análise concluída (item da baseline ou aguardando a fila).</span>{% endif %}
+      <span class="nota grande {{ 'quente' if nota >= 85 else ('boa' if nota >= 70 else 'fraca') }}"><span class="vis-oculto">{{ _("nota") }} </span>{{ nota }}</span>
+      {% else %}<span class="nota sem">{{ _("sem nota") }}</span>{% endif %}
+      {% if atual and atual.a.verdict %}<span class="det-veredito">{{ _(atual.a.verdict) }}</span>
+      {% elif not atual %}<span class="det-veredito">{{ _("Nenhuma análise concluída (item da baseline ou aguardando a fila).") }}</span>{% endif %}
     </div>
-    {% if atual and atual.defects %}<p class="det-defeitos">Defeitos: {{ atual.defects|join("; ") }}</p>{% endif %}
+    {% if atual and atual.defects %}<p class="det-defeitos">{{ _("Defeitos: %(lista)s") % {"lista": atual.defects|join("; ")} }}</p>{% endif %}
 
     <div class="rodape-form">
-      <a class="btn primario" href="{{ l.web_url }}" target="_blank" rel="noopener">Abrir no Wallapop ↗<span class="vis-oculto"> (abre em outra aba)</span></a>
+      <a class="btn primario" href="{{ l.web_url }}" target="_blank" rel="noopener">{{ _("Abrir no Wallapop ↗") }}<span class="vis-oculto"> {{ _("(abre em outra aba)") }}</span></a>
       {% if not l.discarded %}
-      <form class="inline" method="post" action="/listings/{{ l.id }}/discard" data-confirm="Descartar? Nunca mais notifica este anuncio.">{{ csrf() }}<button class="perigo">Descartar</button></form>
+      <form class="inline" method="post" action="/listings/{{ l.id }}/discard" data-confirm="{{ _("Descartar? Nunca mais notifica este anuncio.") }}">{{ csrf() }}<button class="perigo">{{ _("Descartar") }}</button></form>
       {% endif %}
     </div>
   </div>
 </article>
 
 <details class="secao">
-  <summary>Descrição</summary>
-  <div class="corpo"><pre class="desc">{{ l.description or "sem descrição" }}</pre></div>
+  <summary>{{ _("Descrição") }}</summary>
+  <div class="corpo"><pre class="desc">{{ l.description or _("sem descrição") }}</pre></div>
 </details>
 
 <details class="secao">
-  <summary>Histórico de preço <span class="conta-sec">{{ n_precos }}</span></summary>
+  <summary>{{ _("Histórico de preço") }} <span class="conta-sec">{{ n_precos }}</span></summary>
   <div class="corpo">
-    {% if chart %}{{ chart|safe }}{% else %}<p class="vazio-msg">Um único preço registrado.</p>{% endif %}
+    {% if chart %}{{ chart|safe }}{% else %}<p class="vazio-msg">{{ _("Um único preço registrado.") }}</p>{% endif %}
   </div>
 </details>
 
 <details class="secao">
-  <summary>Análises anteriores <span class="conta-sec">{{ anteriores|length }}</span></summary>
+  <summary>{{ _("Análises anteriores") }} <span class="conta-sec">{{ anteriores|length }}</span></summary>
   <div class="corpo">
     {% for item in anteriores %}
     <div class="a-analise">
@@ -56,32 +56,32 @@
         <span class="nota {{ 'quente' if item.a.score and item.a.score >= 85 else ('boa' if item.a.score and item.a.score >= 70 else 'fraca') }}">{{ item.a.score if item.a.score is not none else "?" }}</span>
         <span class="badge {{ 'ok' if item.a.status == 'done' else ('bad' if item.a.status == 'failed' else 'warn') }}">{{ item.a.status }}</span>
         <span class="tag">{{ item.a.trigger }}</span>
-        <span class="meta">{{ item.a.provider or "" }} {{ item.a.analyzed_at.strftime("%d/%m %H:%M") if item.a.analyzed_at else "" }}</span>
+        <span class="meta">{{ item.a.provider or "" }} {{ item.a.analyzed_at|data_curta if item.a.analyzed_at else "" }}</span>
       </div>
-      {% if item.a.verdict %}<p>{{ item.a.verdict }}</p>{% endif %}
+      {% if item.a.verdict %}<p>{{ _(item.a.verdict) }}</p>{% endif %}
       <div class="meta">
-        {% if item.a.ref_price %}<span>Referência {{ dica("referencia") }} <b>{{ "%.0f"|format(item.a.ref_price) }}€</b> ({{ item.a.ref_kind }}, n={{ item.a.ref_count }})</span>{% endif %}
-        {% if item.a.variant_key %}<span>Variante {{ dica("variante") }} <b class="mono">{{ item.a.variant_key }}</b></span>{% endif %}
+        {% if item.a.ref_price %}<span>{{ _("Referência") }} {{ dica("referencia") }} <b>{{ "%.0f"|format(item.a.ref_price) }}€</b> ({{ item.a.ref_kind }}, n={{ item.a.ref_count }})</span>{% endif %}
+        {% if item.a.variant_key %}<span>{{ _("Variante") }} {{ dica("variante") }} <b class="mono">{{ item.a.variant_key }}</b></span>{% endif %}
       </div>
-      {% if item.defects %}<p>Defeitos: {{ item.defects|join("; ") }}</p>{% endif %}
-      {% if item.a.error %}<p class="erro-txt">Erro: {{ item.a.error }}</p>{% endif %}
+      {% if item.defects %}<p>{{ _("Defeitos: %(lista)s") % {"lista": item.defects|join("; ")} }}</p>{% endif %}
+      {% if item.a.error %}<p class="erro-txt">{{ _("Erro: %(erro)s") % {"erro": item.a.error} }}</p>{% endif %}
     </div>
     {% else %}
-    <p class="vazio-msg">Nenhuma outra análise.</p>
+    <p class="vazio-msg">{{ _("Nenhuma outra análise.") }}</p>
     {% endfor %}
   </div>
 </details>
 
 <details class="secao">
-  <summary>Mais informações</summary>
+  <summary>{{ _("Mais informações") }}</summary>
   <div class="corpo">
     <table class="kv">
-      <tr><th scope="row">Buscas</th><td>{{ searches|join(", ") if searches else "nenhuma" }}</td></tr>
-      <tr><th scope="row">Cidade</th><td>{{ l.city or "não informada" }}</td></tr>
-      <tr><th scope="row">Visualizações</th><td class="mono">{{ l.views }}</td></tr>
-      <tr><th scope="row">Favoritos</th><td class="mono">{{ l.favorites }}</td></tr>
-      <tr><th scope="row">Visto em</th><td class="mono">{{ l.first_seen_at.strftime("%d/%m/%Y %H:%M") }}</td></tr>
-      <tr><th scope="row">Envio</th><td>{{ "sim" if l.shipping else ("não" if l.shipping is not none else "desconhecido") }}{% if l.refurbished %} · recondicionado{% endif %}</td></tr>
+      <tr><th scope="row">{{ _("Buscas") }}</th><td>{{ searches|join(", ") if searches else _("nenhuma") }}</td></tr>
+      <tr><th scope="row">{{ _("Cidade") }}</th><td>{{ l.city or _("não informada") }}</td></tr>
+      <tr><th scope="row">{{ _("Visualizações") }}</th><td class="mono">{{ l.views }}</td></tr>
+      <tr><th scope="row">{{ _("Favoritos") }}</th><td class="mono">{{ l.favorites }}</td></tr>
+      <tr><th scope="row">{{ _("Visto em") }}</th><td class="mono">{{ l.first_seen_at|data_longa }}</td></tr>
+      <tr><th scope="row">{{ _("Envio") }}</th><td>{{ _("sim") if l.shipping else (_("não") if l.shipping is not none else _("desconhecido")) }}{% if l.refurbished %} · {{ _("recondicionado") }}{% endif %}</td></tr>
       <tr><th scope="row">ID</th><td class="mono">{{ l.id }}</td></tr>
       {% for k, v in attrs.items() %}<tr><th scope="row">{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}
     </table>

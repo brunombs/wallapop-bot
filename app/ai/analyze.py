@@ -19,6 +19,7 @@ from app.ai.score import SCORE_VERSION, rescore, score_analysis
 from app.centro import centro_efetivo
 from app.config import Config
 from app.db import utcnow
+from app.i18n import N_
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
 from app.products.base import (
     VEREDITO_FORA_DO_ESCOPO,
@@ -529,7 +530,7 @@ def veredito_em_sql(analise):
     )
 
 
-MOTIVO_REPETICAO = "pulado: anuncio ja tinha veredito"
+MOTIVO_REPETICAO = N_("pulado: anuncio ja tinha veredito")
 
 
 def _fechar_repeticoes(session, heartbeat=None) -> int:

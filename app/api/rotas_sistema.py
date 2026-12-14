@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import func, select
 
-from app import assistente, espaco, limites, municipios
+from app import assistente, espaco, i18n, limites, municipios
 from app.api.comum import (
     ROTULOS_ORIGEM,
     _cotas_das_cadeias,
@@ -31,6 +31,7 @@ from app.api.rotas_status import (
 )
 from app.config_dinamica import ENV_DE_CAMPO, config_efetiva, origens
 from app.db import utcnow
+from app.i18n import N_, _, lista
 from app.models import Analysis, Notification
 from app.settings_store import get_setting, set_setting, set_settings
 from app.telegram import send_test
@@ -48,31 +49,31 @@ IA_TEST_COOLDOWN_S = 60.0
 # Telegram fields editable in the panel, with their label in the "saved"
 # message. They exist only in the `settings` table.
 CAMPOS_TELEGRAM = {
-    "telegram_token": "token do bot",
-    "telegram_chat_id": "chat do forum principal",
-    "telegram_topic_id": "topico global",
-    "error_chat_id": "chat de ops",
-    "error_topic_id": "topico de alarmes",
-    "rotina_topic_id": "topico de rotina",
+    "telegram_token": N_("token do bot"),
+    "telegram_chat_id": N_("chat do forum principal"),
+    "telegram_topic_id": N_("topico global"),
+    "error_chat_id": N_("chat de ops"),
+    "error_topic_id": N_("topico de alarmes"),
+    "rotina_topic_id": N_("topico de rotina"),
 }
 
 
 # Label of each AI field in the "saved" message.
 ROTULOS_IA = {
-    "gemini_api_key": "chave do Gemini",
-    "gemini_analyze_models": "cadeia de analise",
-    "centro_nome": "cidade",
-    "center_lat": "latitude do centro",
-    "center_lon": "longitude do centro",
+    "gemini_api_key": N_("chave do Gemini"),
+    "gemini_analyze_models": N_("cadeia de analise"),
+    "centro_nome": N_("cidade"),
+    "center_lat": N_("latitude do centro"),
+    "center_lon": N_("longitude do centro"),
 }
 
 
 # Disk space settings are read-only in the panel.
 CAMPOS_ESPACO = {
-    "teto_banco_mb": "Teto do banco (MB)",
-    "alerta_banco_mb": "Alerta do banco (MB)",
-    "retencao_dias": "Retencao (dias)",
-    "poda_payload_dias": "Poda de payload (dias)",
+    "teto_banco_mb": N_("Teto do banco (MB)"),
+    "alerta_banco_mb": N_("Alerta do banco (MB)"),
+    "retencao_dias": N_("Retencao (dias)"),
+    "poda_payload_dias": N_("Poda de payload (dias)"),
 }
 
 
@@ -80,9 +81,9 @@ CAMPOS_ESPACO = {
 # only when opened, via `GET /system/secao/<nome>`.
 
 TITULOS_PESADAS = {
-    "perfis": "Perfis",
-    "silencio": "Silêncio contável",
-    "banco": "Banco, disco e backups",
+    "perfis": N_("Perfis"),
+    "silencio": N_("Silêncio contável"),
+    "banco": N_("Banco, disco e backups"),
 }
 
 
@@ -97,7 +98,7 @@ def _ctx_silencio(request: Request, s, cfg) -> dict:
 
 def _ctx_banco(request: Request, s, cfg) -> dict:
     origem_bruta = origens(s, request.app.state.cfg)
-    origem_ia = {campo: ROTULOS_ORIGEM[valor] for campo, valor in origem_bruta.items()}
+    origem_ia = {campo: _(ROTULOS_ORIGEM[valor]) for campo, valor in origem_bruta.items()}
     espaco_cfg = [
         {
             "rotulo": rotulo,
@@ -120,7 +121,7 @@ def secao_sob_demanda(request: Request, nome: str, fragmento: int = 0):
     """A heavy section: just the body with `fragmento=1`, else a full page."""
     montar = _CONTEXTOS_PESADAS.get(nome)
     if montar is None:
-        raise HTTPException(status_code=404, detail="secao desconhecida")
+        raise HTTPException(status_code=404, detail=_("secao desconhecida"))
     with _sf(request)() as s:
         cfg = config_efetiva(s, request.app.state.cfg)
         contexto = montar(request, s, cfg)
@@ -188,7 +189,7 @@ def _campos_do_telegram(s) -> dict:
         valor = get_setting(s, campo)
         telegram[campo] = {
             "valor": mascarar(valor) if campo == "telegram_token" else valor,
-            "origem": ROTULOS_ORIGEM["painel" if valor.strip() else None],
+            "origem": _(ROTULOS_ORIGEM["painel" if valor.strip() else None]),
         }
     return telegram
 
@@ -204,7 +205,7 @@ def system_page(request: Request, msg: str = ""):
     with _sf(request)() as s:
         cfg = config_efetiva(s, request.app.state.cfg)
         origem_bruta = origens(s, request.app.state.cfg)
-        origem_ia = {campo: ROTULOS_ORIGEM[valor] for campo, valor in origem_bruta.items()}
+        origem_ia = {campo: _(ROTULOS_ORIGEM[valor]) for campo, valor in origem_bruta.items()}
         buscas = _por_busca(s, agora, _incrementais_vazias(request))
         fila = _fila_status(s)
         freio = limites.estado_freio(s)
@@ -259,10 +260,6 @@ def _intocado(form: dict[str, str], campo: str, valor: str, normalizar=lambda v:
     return orig is not None and normalizar(orig) == valor
 
 
-def _lista_do_que_salvou(rotulos: list[str]) -> str:
-    return ", ".join(rotulos[:-1]) + " e " + rotulos[-1] if len(rotulos) > 1 else rotulos[0]
-
-
 @router.post("/system/telegram")
 def save_telegram(request: Request, form: dict = Depends(_formulario)):
     salvos = []
@@ -278,13 +275,12 @@ def save_telegram(request: Request, form: dict = Depends(_formulario)):
             if valor == get_setting(s, campo).strip():
                 continue
             set_setting(s, campo, valor)
-            salvos.append(rotulo)
+            salvos.append(_(rotulo))
         s.commit()
     if not salvos:
-        return _redirect(
-            "/system", "Nada mudou no Telegram: nenhum campo desta secao foi alterado."
-        )
-    return _redirect("/system", f"Salvo no Telegram: {_lista_do_que_salvou(salvos)}.")
+        msg = _("Nada mudou no Telegram: nenhum campo desta secao foi alterado.")
+        return _redirect("/system", msg)
+    return _redirect("/system", _("Salvo no Telegram: %(campos)s.", campos=lista(salvos)))
 
 
 @router.post("/system/telegram/test")
@@ -293,11 +289,11 @@ def test_telegram(request: Request, chat_id: str = Form("")):
         token = get_setting(s, "telegram_token")
         target = chat_id.strip() or get_setting(s, "error_chat_id")
     if not token or not target:
-        return _redirect("/system", "Configure token e chat antes de testar.")
+        return _redirect("/system", _("Configure token e chat antes de testar."))
     send_fn = request.app.state.send_test_fn or send_test
     ok, detail = send_fn(token, target)
-    prefix = "Teste OK" if ok else "Teste falhou"
-    return _redirect("/system", f"{prefix}: {detail}")
+    modelo = _("Teste OK: %(detalhe)s") if ok else _("Teste falhou: %(detalhe)s")
+    return _redirect("/system", modelo % {"detalhe": detail}, erro=not ok)
 
 
 def _campos_alterados(form: dict[str, str], enviados: dict[str, str | None]) -> dict[str, str]:
@@ -322,9 +318,9 @@ def _validar_ia(enviados: dict[str, str]) -> None:
     if enviados.get("gemini_analyze_models"):
         parse_chain(enviados["gemini_analyze_models"])
     if enviados.get("center_lat"):
-        _numero(enviados["center_lat"], float, "a latitude do centro", minimo=-90, maximo=90)
+        _numero(enviados["center_lat"], float, _("a latitude do centro"), minimo=-90, maximo=90)
     if enviados.get("center_lon"):
-        _numero(enviados["center_lon"], float, "a longitude do centro", minimo=-180, maximo=180)
+        _numero(enviados["center_lon"], float, _("a longitude do centro"), minimo=-180, maximo=180)
 
 
 def _o_que_muda(session, cfg, enviados: dict[str, str]) -> dict[str, str]:
@@ -348,8 +344,9 @@ def _aplicar_cidade(enviados: dict[str, str]) -> None:
     if enviados.get("centro_nome"):
         m = municipios.por_rotulo(enviados["centro_nome"])
         if m is None:
+            cidade = enviados["centro_nome"]
             raise ValueError(
-                f"cidade desconhecida: {enviados['centro_nome']} (escolha uma da lista)"
+                _("cidade desconhecida: %(cidade)s (escolha uma da lista)", cidade=cidade)
             )
         enviados.update(centro_nome=m.rotulo, center_lat=str(m.lat), center_lon=str(m.lon))
     elif "center_lat" in enviados or "center_lon" in enviados:
@@ -369,7 +366,7 @@ def salvar_config_ia(request: Request, form: dict[str, str]) -> tuple[bool, str]
         _validar_ia(enviados)
         _aplicar_cidade(enviados)
     except ValueError as exc:
-        return False, f"Erro: {exc}"
+        return False, _("Erro: %(erro)s", erro=exc)
     # A blank secret never overwrites the saved one; only the checkbox clears it.
     chave = form.get("gemini_api_key", "").strip()
     if form.get("limpar_gemini_api_key"):
@@ -379,29 +376,34 @@ def salvar_config_ia(request: Request, form: dict[str, str]) -> tuple[bool, str]
     with _sf(request)() as s:
         valores = _o_que_muda(s, request.app.state.cfg, enviados)
         if not valores:
-            return True, "Nada mudou na configuracao de IA: nenhum campo desta secao foi alterado."
+            return True, _(
+                "Nada mudou na configuracao de IA: nenhum campo desta secao foi alterado."
+            )
         set_settings(s, valores)
     salvos = [
-        ROTULOS_IA[campo] + (" (apagada)" if not valores[campo] else "")
+        _(ROTULOS_IA[campo]) + ("" if valores[campo] else " " + _("(apagada)"))
         for campo in ROTULOS_IA
         if campo in valores
     ]
-    return True, f"Salvo na IA: {_lista_do_que_salvou(salvos)}."
+    return True, _("Salvo na IA: %(campos)s.", campos=lista(salvos))
 
 
 @router.post("/system/ia")
 def save_ia(request: Request, form: dict = Depends(_formulario)):
-    _ok, msg = salvar_config_ia(request, form)
-    return _redirect("/system", msg)
+    ok, msg = salvar_config_ia(request, form)
+    return _redirect("/system", msg, erro=not ok)
 
 
 @router.post("/system/idioma")
 def save_idioma(request: Request, idioma: str = Form("")):
     if idioma not in assistente.IDIOMAS:
-        return _redirect("/system", f"Erro: idioma desconhecido: {idioma}")
+        msg = _("Erro: idioma desconhecido: %(idioma)s", idioma=idioma)
+        return _redirect("/system", msg, erro=True)
     with _sf(request)() as s:
         set_settings(s, {assistente.CHAVE_IDIOMA: idioma})
-    return _redirect("/system", "Idioma salvo.")
+    # This answer is already in the new language.
+    i18n.definir(idioma)
+    return _redirect("/system", _("Idioma salvo."))
 
 
 def _cadeia_normalizada(texto: str) -> str:
@@ -411,11 +413,12 @@ def _cadeia_normalizada(texto: str) -> str:
 
 @router.post("/system/ia/test")
 def test_ia(request: Request):
-    return _redirect("/system", executar_teste_ia(request))
+    ok, msg = executar_teste_ia(request)
+    return _redirect("/system", msg, erro=not ok)
 
 
-def executar_teste_ia(request: Request) -> str:
-    """Make a real AI call with the current keys and report which model answered."""
+def executar_teste_ia(request: Request) -> tuple[bool, str]:
+    """Make a real AI call with the current keys; returns (ok, message)."""
     from app.ai.providers import AllProvidersExhausted, MalformedResponse, pool_efetivo
 
     # With a bad key, one click can spend a request on every model in the
@@ -424,14 +427,16 @@ def executar_teste_ia(request: Request) -> str:
     ultimo = getattr(request.app.state, "ia_test_last", 0.0) or 0.0
     if agora - ultimo < IA_TEST_COOLDOWN_S:
         faltam = int(IA_TEST_COOLDOWN_S - (agora - ultimo)) + 1
-        return f"Espere {faltam}s para testar de novo (cada teste gasta cota dos modelos)."
+        return True, _(
+            "Espere %(s)ss para testar de novo (cada teste gasta cota dos modelos).", s=faltam
+        )
     pool_fn = request.app.state.ia_pool_fn or (
         lambda: pool_efetivo(_sf(request), request.app.state.cfg)
     )
     pool = pool_fn()
     chain = pool.chain_analyze
     if not chain:
-        return "Configure a chave do Gemini antes de testar."
+        return True, _("Configure a chave do Gemini antes de testar.")
     request.app.state.ia_test_last = agora
     try:
         _dados, modelo = pool.complete_json(
@@ -445,21 +450,24 @@ def executar_teste_ia(request: Request) -> str:
             # An invalid key lands here (401 rotates the chain like a 5xx), so
             # report it as a key problem rather than exhausted quota.
             detalhe = ", ".join(f"{modelo} ({motivo})" for modelo, motivo in falhas.items())
-            return f"Teste falhou: o provedor recusou a chamada, confira a chave. {detalhe}"
-        return "Teste falhou: a cota de hoje acabou em todos os provedores configurados."
+            return False, _(
+                "Teste falhou: o provedor recusou a chamada, confira a chave. %(detalhe)s",
+                detalhe=detalhe,
+            )
+        return False, _("Teste falhou: a cota de hoje acabou em todos os provedores configurados.")
     except MalformedResponse as exc:
-        return f"Teste falhou: resposta invalida de {exc.model}."
-    return f"Teste OK: {modelo} respondeu."
+        return False, _("Teste falhou: resposta invalida de %(modelo)s.", modelo=exc.model)
+    return True, _("Teste OK: %(modelo)s respondeu.", modelo=modelo)
 
 
 @router.post("/system/notifications/{notification_id}/resolve")
 def resolve_uncertain_notification(request: Request, notification_id: int, action: str = Form(...)):
     if action not in {"mark_sent", "retry"}:
-        raise HTTPException(status_code=400, detail="acao invalida")
+        raise HTTPException(status_code=400, detail=_("acao invalida"))
     with _sf(request)() as s:
         row = s.get(Notification, notification_id)
         if row is None or row.status != "delivery_unknown":
-            raise HTTPException(status_code=409, detail="envio nao esta incerto")
+            raise HTTPException(status_code=409, detail=_("envio nao esta incerto"))
         row.status = "sent" if action == "mark_sent" else "pending"
         row.error = f"resolvido manualmente: {action}"
         if action == "mark_sent":
@@ -471,11 +479,11 @@ def resolve_uncertain_notification(request: Request, notification_id: int, actio
         "seller_result=%s telegram_message_id=%s",
         *transition,
     )
-    return _redirect("/system", "Envio incerto atualizado.")
+    return _redirect("/system", _("Envio incerto atualizado."))
 
 
 @router.post("/system/backup")
 def manual_backup(request: Request):
     cfg = request.app.state.cfg
     dest = run_backup(cfg.db_path, cfg.backup_dir, cfg.backup_keep)
-    return _redirect("/system", f"Backup criado: {dest.name}")
+    return _redirect("/system", _("Backup criado: %(nome)s", nome=dest.name))

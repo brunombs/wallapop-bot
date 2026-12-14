@@ -19,11 +19,13 @@ from sqlalchemy import exists, func, or_, select
 
 from app.ai.portao import MOTIVO_FORA_DA_VARIANTE
 from app.db import make_engine, make_session_factory, utcnow
+from app.i18n import N_
 from app.models import Listing, Notification, Search, Silencio
 
 POR_PAGINA = 50
 ESTADOS_QUE_AVISARAM = ("waiting_seller", "pending", "sending", "sent", "delivery_unknown")
 NAO_REVISADO = "nao revisado"
+SEM_REGISTRO = N_("sem registro")
 
 
 def _avisou_o_par():
@@ -148,7 +150,7 @@ def resumo_por_motivo(session, dias=30) -> dict:
     corte = utcnow() - timedelta(days=dias)
     env = session.execute(
         select(
-            func.coalesce(Notification.motivo, "sem registro"),
+            func.coalesce(Notification.motivo, SEM_REGISTRO),
             func.count(),
             func.count(Notification.comentario),
         )
@@ -157,7 +159,7 @@ def resumo_por_motivo(session, dias=30) -> dict:
             Notification.reason != "ops",
             Notification.sent_at >= corte,
         )
-        .group_by(func.coalesce(Notification.motivo, "sem registro"))
+        .group_by(func.coalesce(Notification.motivo, SEM_REGISTRO))
         .order_by(func.count().desc())
     ).all()
     cal = session.execute(

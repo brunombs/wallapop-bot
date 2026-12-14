@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block titulo %}Buscas{% endblock %}
+{% block titulo %}{{ _("Buscas") }}{% endblock %}
 {% block content %}
 {# Works without JS: panels start open and every action is a POST + redirect. #}
 <noscript><style>
@@ -9,86 +9,89 @@
 </style></noscript>
 
 <div class="buscas-topo">
-  <h1>Buscas <span class="total" id="total">{{ linhas|length }} {{ "busca" if linhas|length == 1 else "buscas" }}</span></h1>
+  <h1>{{ _("Buscas") }} <span class="total" id="total">{{ ngettext("%(num)s busca", "%(num)s buscas", linhas|length) }}</span></h1>
   <div class="acoes">
-    <label class="vis-oculto" for="filtro">Filtrar buscas pelo nome</label>
-    <input id="filtro" type="search" placeholder="filtrar…" autocomplete="off">
-    <button type="button" class="primario" id="btn-nova" aria-expanded="false" aria-controls="nova">+ Nova busca</button>
+    <label class="vis-oculto" for="filtro">{{ _("Filtrar buscas pelo nome") }}</label>
+    <input id="filtro" type="search" placeholder="{{ _("filtrar…") }}" autocomplete="off">
+    <button type="button" class="primario" id="btn-nova" aria-expanded="false" aria-controls="nova">{{ _("+ Nova busca") }}</button>
   </div>
 </div>
 
 <datalist id="municipios"></datalist>
 
+{% set confirma_apagar = _("Apagar esta busca de vez?\n\nSai do banco: a busca, os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram.\n\nNão tem volta. Para só esconder, use Arquivar.") %}
+{% set confirma_apagar_local = _("Apagar esta busca de vez?\n\nSai do banco: a busca e a versão local dela, os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram.\n\nNão tem volta. Para só esconder, use Arquivar.") %}
+
 {% if not linhas %}
 <div class="card primeira-vez">
-  <p>Nenhuma busca ainda. O assistente configura a IA, o Telegram e a primeira busca em 4 passos curtos.</p>
-  <a class="btn primario" href="/setup">Abrir o assistente</a>
+  <p>{{ _("Nenhuma busca ainda. O assistente configura a IA, o Telegram e a primeira busca em 4 passos curtos.") }}</p>
+  <a class="btn primario" href="/setup">{{ _("Abrir o assistente") }}</a>
 </div>
 {% endif %}
 
 <!-- New search -->
 <section class="nova" id="nova" aria-labelledby="nova-t">
-  <h2 id="nova-t">Nova busca</h2>
+  <h2 id="nova-t">{{ _("Nova busca") }}</h2>
   <form method="post" action="/searches">{{ csrf() }}
     <div class="campo campo-url">
-      <label for="nb-url">URL da busca {{ dica("url_busca") }}</label>
-      <input id="nb-url" name="url" type="url" inputmode="url" placeholder="cole a URL da busca do es.wallapop.com" required autocomplete="off">
+      <label for="nb-url">{{ _("URL da busca") }} {{ dica("url_busca") }}</label>
+      <input id="nb-url" name="url" type="url" inputmode="url" placeholder="{{ _("cole a URL da busca do es.wallapop.com") }}" required autocomplete="off">
       <span class="ajuda" id="nb-sugestao" aria-live="polite" hidden></span>
     </div>
     <div class="campos">
-      <div class="campo"><label for="nb-nome">Nome</label>
-        <input id="nb-nome" name="name" placeholder="ex: iPhone 13 Pro" required></div>
-      <div class="campo"><label for="nb-perfil">Tipo de produto {{ dica("perfil") }}</label>
+      <div class="campo"><label for="nb-nome">{{ _("Nome") }}</label>
+        <input id="nb-nome" name="name" placeholder="{{ _("ex: iPhone 13 Pro") }}" required></div>
+      <div class="campo"><label for="nb-perfil">{{ _("Tipo de produto") }} {{ dica("perfil") }}</label>
         <select id="nb-perfil" name="profile_key" required>
-          <option value="">escolha…</option>
+          <option value="">{{ _("escolha…") }}</option>
           {# data-sugere: URL terms that suggest this profile #}
           {% set sugere = {"iphone": "iphone", "macbook": "macbook", "ipad": "ipad",
                            "watch": "apple watch", "rayban": "ray ban,ray-ban,rayban",
                            "veiculo": "categoria=100;"} %}
           {% for p in perfis %}
-          <option value="{{ p.key }}"{% if p.key in sugere %} data-sugere="{{ sugere[p.key] }}"{% endif %}>{{ p.display_name }}</option>
+          <option value="{{ p.key }}"{% if p.key in sugere %} data-sugere="{{ sugere[p.key] }}"{% endif %}>{{ _(p.display_name) }}</option>
           {% endfor %}
         </select></div>
-      <div class="campo"><label for="nb-teto">Teto € {{ dica("teto") }}</label>
-        <input id="nb-teto" name="teto_eur" type="number" inputmode="numeric" min="0" placeholder="sem teto"></div>
+      <div class="campo"><label for="nb-teto">{{ _("Teto €") }} {{ dica("teto") }}</label>
+        <input id="nb-teto" name="teto_eur" type="number" inputmode="numeric" min="0" placeholder="{{ _("sem teto") }}"></div>
     </div>
-    <p class="hint atencao" id="nb-aviso-teto" role="status" hidden>Atenção: com teto e sem variantes, qualquer modelo abaixo do teto alerta. Preencha "Variantes permitidas" em "Avançado".</p>
+    <p class="hint atencao" id="nb-aviso-teto" role="status" hidden>{{ _('Atenção: com teto e sem variantes, qualquer modelo abaixo do teto alerta. Preencha "Variantes permitidas" em "Avançado".') }}</p>
 
-    <label class="check"><input type="checkbox" id="nb-local" name="criar_local"> Criar também a versão local {{ dica("busca_local") }}</label>
+    <label class="check"><input type="checkbox" id="nb-local" name="criar_local"> {{ _("Criar também a versão local") }} {{ dica("busca_local") }}</label>
     <div class="campo campo-raio" id="nb-raio-campo">
-      <label for="nb-raio">Raio da versão local (km) {{ dica("raio") }}</label>
+      <label for="nb-raio">{{ _("Raio da versão local (km)") }} {{ dica("raio") }}</label>
       <input id="nb-raio" name="raio_km" type="number" inputmode="numeric" min="1" max="2000" value="{{ raio_padrao }}">
     </div>
 
     <details class="secao">
-      <summary>Avançado</summary>
+      <summary>{{ _("Avançado") }}</summary>
       <div class="corpo">
-        <p class="hint">Obs.: desde 24/11 a aba Perfis saiu. Para criar ou remover um tipo de produto, mude o código.</p>
+        <p class="hint">{{ _("Obs.: desde 24/11 a aba Perfis saiu. Para criar ou remover um tipo de produto, mude o código.") }}</p>
         <div class="campos">
-          <div class="campo"><label for="nb-score">Nota mínima {{ dica("score_min") }}</label><input id="nb-score" name="min_score" type="number" inputmode="numeric" value="70" min="0" max="100"></div>
-          <div class="campo"><label for="nb-margem">Margem % {{ dica("margem") }}</label><input id="nb-margem" name="margem_pct" type="number" inputmode="numeric" value="25" min="0" max="100"></div>
-          <div class="campo"><label for="nb-int">A cada (min) {{ dica("intervalo") }}</label><input id="nb-int" name="interval_minutes" type="number" inputmode="numeric" value="5" min="1"></div>
-          <div class="campo"><label for="nb-queda">Queda % {{ dica("queda") }}</label><input id="nb-queda" name="price_drop_pct" type="number" inputmode="numeric" value="10" min="1"></div>
+          <div class="campo"><label for="nb-score">{{ _("Nota mínima") }} {{ dica("score_min") }}</label><input id="nb-score" name="min_score" type="number" inputmode="numeric" value="70" min="0" max="100"></div>
+          <div class="campo"><label for="nb-margem">{{ _("Margem %") }} {{ dica("margem") }}</label><input id="nb-margem" name="margem_pct" type="number" inputmode="numeric" value="25" min="0" max="100"></div>
+          <div class="campo"><label for="nb-int">{{ _("A cada (min)") }} {{ dica("intervalo") }}</label><input id="nb-int" name="interval_minutes" type="number" inputmode="numeric" value="5" min="1"></div>
+          <div class="campo"><label for="nb-queda">{{ _("Queda %") }} {{ dica("queda") }}</label><input id="nb-queda" name="price_drop_pct" type="number" inputmode="numeric" value="10" min="1"></div>
         </div>
-        <div class="campo"><label for="nb-cidade">Cidade {{ dica("cidade") }}</label><input id="nb-cidade" name="cidade" list="municipios" placeholder="vazio = a do Sistema" autocomplete="off"></div>
-        <div class="campo"><label for="nb-chat">Grupo próprio {{ dica("grupo") }}</label><input id="nb-chat" name="chat_id" placeholder="vazio = fórum global"></div>
-        <div class="campo"><label for="nb-var">Variantes permitidas {{ dica("variantes") }}</label><input id="nb-var" name="variantes_permitidas" placeholder="ex: iphone_12_pro*, !*mini*"></div>
-        <div class="campo"><label for="nb-regras">Regras do anúncio {{ dica("regras") }}</label>
+        <div class="campo"><label for="nb-cidade">{{ _("Cidade") }} {{ dica("cidade") }}</label><input id="nb-cidade" name="cidade" list="municipios" placeholder="{{ _("vazio = a do Sistema") }}" autocomplete="off"></div>
+        <div class="campo"><label for="nb-chat">{{ _("Grupo próprio") }} {{ dica("grupo") }}</label><input id="nb-chat" name="chat_id" placeholder="{{ _("vazio = fórum global") }}"></div>
+        <div class="campo"><label for="nb-var">{{ _("Variantes permitidas") }} {{ dica("variantes") }}</label><input id="nb-var" name="variantes_permitidas" placeholder="{{ _("ex: iphone_12_pro*, !*mini*") }}"></div>
+        <div class="campo"><label for="nb-regras">{{ _("Regras do anúncio") }} {{ dica("regras") }}</label>
           <select id="nb-regras" name="regras">
-            <option value="">nenhuma</option>
+            <option value="">{{ _("nenhuma") }}</option>
             {% for chave, r in conjuntos_de_regras.items() %}
-            <option value="{{ chave }}">{{ r.nome }}</option>
+            <option value="{{ chave }}">{{ _(r.nome) }}</option>
             {% endfor %}
           </select></div>
-        <label class="check"><input type="checkbox" name="bloquear_vendedor_suspeito" checked> Calar vendedor suspeito {{ dica("vendedor_suspeito") }}</label>
-        <label class="check"><input type="checkbox" name="sensor"> Sensor (nunca alerta) {{ dica("sensor") }}</label>
-        <label class="check"><input type="checkbox" name="notify_backlog"> Notificar acervo {{ dica("acervo") }} <span class="ajuda">alerta também o que já está à venda quando a busca nasce</span></label>
+        <label class="check"><input type="checkbox" name="bloquear_vendedor_suspeito" checked> {{ _("Calar vendedor suspeito") }} {{ dica("vendedor_suspeito") }}</label>
+        <label class="check"><input type="checkbox" name="sensor"> {{ _("Sensor (nunca alerta)") }} {{ dica("sensor") }}</label>
+        <label class="check"><input type="checkbox" name="notify_backlog"> {{ _("Notificar acervo") }} {{ dica("acervo") }} <span class="ajuda">{{ _("alerta também o que já está à venda quando a busca nasce") }}</span></label>
       </div>
     </details>
 
     <div class="rodape-form">
-      <button type="submit" class="primario">Criar e validar</button>
-      <span class="o-que">faz uma prévia no Wallapop antes de gravar</span>
+      <button type="submit" class="primario">{{ _("Criar e validar") }}</button>
+      <span class="o-que">{{ _("faz uma prévia no Wallapop antes de gravar") }}</span>
       <span class="aviso-sujo" id="nb-sujo" role="status"></span>
     </div>
   </form>
@@ -102,7 +105,7 @@
       <span class="ponto {{ d.ponto }}" aria-hidden="true"></span><span class="vis-oculto b-sr">{{ d.sr }}</span>
       <button type="button" class="b-nome" aria-expanded="false" aria-controls="det-{{ s.id }}">{{ s.name }}</button>
       <div class="b-meta">
-        <a class="b-anuncios" href="/listings?search_id={{ s.id }}" aria-label="anúncios de {{ s.name }}">anúncios →</a>
+        <a class="b-anuncios" href="/listings?search_id={{ s.id }}" aria-label="{{ _('anúncios de %(nome)s') % {'nome': s.name} }}">{{ _("anúncios →") }}</a>
         <span class="b-status" role="status"></span>
         <span class="b-resumo">{{ d.resumo }}</span>
         <span class="b-estado {{ d.cls }}">{% if d.texto %}{{ d.texto }}{% if d.estado in ("baseline", "sensor") %} {{ dica(d.estado) }}{% endif %}{% endif %}</span>
@@ -110,99 +113,99 @@
         <span class="b-quando" title="{{ d.quando_titulo }}">{{ d.quando }}</span>
       </div>
       <form method="post" action="/searches/{{ s.id }}/toggle" class="b-pausar-form">{{ csrf() }}
-        <button type="submit" class="pequeno b-pausar" aria-label="{{ 'Retomar' if d.pausada else 'Pausar' }} {{ s.name }}">{{ "Retomar" if d.pausada else "Pausar" }}</button>
+        <button type="submit" class="pequeno b-pausar" aria-label="{{ (_('Retomar %(nome)s') if d.pausada else _('Pausar %(nome)s')) % {'nome': s.name} }}">{{ _("Retomar") if d.pausada else _("Pausar") }}</button>
       </form>
-      <button type="button" class="pequeno b-abrir" aria-expanded="false" aria-controls="det-{{ s.id }}" aria-label="abrir {{ s.name }}">abrir </button>
+      <button type="button" class="pequeno b-abrir" aria-expanded="false" aria-controls="det-{{ s.id }}" aria-label="{{ _('abrir %(nome)s') % {'nome': s.name} }}">{{ _("abrir") }} </button>
     </div>
 
     <div class="b-detalhe" id="det-{{ s.id }}" hidden>
       <form method="post" action="/searches/{{ s.id }}/update" class="editar" data-busca="{{ s.id }}">{{ csrf() }}
         {# First submit button, so Enter saves instead of resetting the baseline #}
-        <button type="submit" class="vis-oculto" tabindex="-1" aria-hidden="true">Salvar</button>
+        <button type="submit" class="vis-oculto" tabindex="-1" aria-hidden="true">{{ _("Salvar") }}</button>
         <div class="campos">
-          <div class="campo"><label for="e{{ s.id }}-teto">Teto € {{ dica("teto") }}</label><input id="e{{ s.id }}-teto" name="teto_eur" type="number" inputmode="numeric" value="{{ '' if s.teto_eur is none else s.teto_eur }}" placeholder="sem teto"></div>
-          <div class="campo"><label for="e{{ s.id }}-nota">Nota mínima {{ dica("score_min") }}</label><input id="e{{ s.id }}-nota" name="min_score" type="number" inputmode="numeric" min="0" max="100" value="{{ s.min_score }}"></div>
-          <div class="campo"><label for="e{{ s.id }}-margem">Margem % {{ dica("margem") }}</label><input id="e{{ s.id }}-margem" name="margem_pct" type="number" inputmode="numeric" min="0" max="100" value="{{ s.margem_pct }}"></div>
-          <div class="campo"><label for="e{{ s.id }}-int">A cada (min) {{ dica("intervalo") }}</label><input id="e{{ s.id }}-int" name="interval_minutes" type="number" inputmode="numeric" min="1" value="{{ s.interval_minutes }}"></div>
+          <div class="campo"><label for="e{{ s.id }}-teto">{{ _("Teto €") }} {{ dica("teto") }}</label><input id="e{{ s.id }}-teto" name="teto_eur" type="number" inputmode="numeric" value="{{ '' if s.teto_eur is none else s.teto_eur }}" placeholder="{{ _("sem teto") }}"></div>
+          <div class="campo"><label for="e{{ s.id }}-nota">{{ _("Nota mínima") }} {{ dica("score_min") }}</label><input id="e{{ s.id }}-nota" name="min_score" type="number" inputmode="numeric" min="0" max="100" value="{{ s.min_score }}"></div>
+          <div class="campo"><label for="e{{ s.id }}-margem">{{ _("Margem %") }} {{ dica("margem") }}</label><input id="e{{ s.id }}-margem" name="margem_pct" type="number" inputmode="numeric" min="0" max="100" value="{{ s.margem_pct }}"></div>
+          <div class="campo"><label for="e{{ s.id }}-int">{{ _("A cada (min)") }} {{ dica("intervalo") }}</label><input id="e{{ s.id }}-int" name="interval_minutes" type="number" inputmode="numeric" min="1" value="{{ s.interval_minutes }}"></div>
         </div>
         <details class="secao">
-          <summary>Avançado</summary>
+          <summary>{{ _("Avançado") }}</summary>
           <div class="corpo">
             <div class="campos dois">
-              <div class="campo"><label for="e{{ s.id }}-nome">Nome</label><input id="e{{ s.id }}-nome" name="name" value="{{ s.name }}"></div>
-              <div class="campo"><label for="e{{ s.id }}-perfil">Tipo de produto {{ dica("perfil") }}</label>
+              <div class="campo"><label for="e{{ s.id }}-nome">{{ _("Nome") }}</label><input id="e{{ s.id }}-nome" name="name" value="{{ s.name }}"></div>
+              <div class="campo"><label for="e{{ s.id }}-perfil">{{ _("Tipo de produto") }} {{ dica("perfil") }}</label>
                 <select id="e{{ s.id }}-perfil" name="profile_key">
                   {% for p in perfis %}
-                  <option value="{{ p.key }}" {{ "selected" if p.key == s.profile_key else "" }}>{{ p.display_name }}</option>
+                  <option value="{{ p.key }}" {{ "selected" if p.key == s.profile_key else "" }}>{{ _(p.display_name) }}</option>
                   {% endfor %}
                 </select></div>
             </div>
-            <div class="campo"><label for="e{{ s.id }}-cidade">Cidade {{ dica("cidade") }}</label><input id="e{{ s.id }}-cidade" name="cidade" list="municipios" value="{{ s.centro_nome }}" placeholder="vazio = a do Sistema" autocomplete="off"></div>
-            <div class="campo"><label for="e{{ s.id }}-var">Variantes {{ dica("variantes") }}</label><input id="e{{ s.id }}-var" name="variantes_permitidas" value="{{ s.variantes_permitidas }}" placeholder="vazio = todas"></div>
-            <div class="campo"><label for="e{{ s.id }}-regras">Regras do anúncio {{ dica("regras") }}</label>
+            <div class="campo"><label for="e{{ s.id }}-cidade">{{ _("Cidade") }} {{ dica("cidade") }}</label><input id="e{{ s.id }}-cidade" name="cidade" list="municipios" value="{{ s.centro_nome }}" placeholder="{{ _("vazio = a do Sistema") }}" autocomplete="off"></div>
+            <div class="campo"><label for="e{{ s.id }}-var">{{ _("Variantes") }} {{ dica("variantes") }}</label><input id="e{{ s.id }}-var" name="variantes_permitidas" value="{{ s.variantes_permitidas }}" placeholder="{{ _("vazio = todas") }}"></div>
+            <div class="campo"><label for="e{{ s.id }}-regras">{{ _("Regras do anúncio") }} {{ dica("regras") }}</label>
               <select id="e{{ s.id }}-regras" name="regras">
-                <option value="">nenhuma</option>
+                <option value="">{{ _("nenhuma") }}</option>
                 {% for chave, r in conjuntos_de_regras.items() %}
-                <option value="{{ chave }}" {{ "selected" if chave == s.regras else "" }}>{{ r.nome }}</option>
+                <option value="{{ chave }}" {{ "selected" if chave == s.regras else "" }}>{{ _(r.nome) }}</option>
                 {% endfor %}
               </select></div>
             <div class="campos tres">
-              <div class="campo"><label for="e{{ s.id }}-chat">Grupo {{ dica("grupo") }}</label><input id="e{{ s.id }}-chat" name="chat_id" value="{{ s.chat_id }}" placeholder="vazio = fórum global"></div>
-              <div class="campo"><label for="e{{ s.id }}-top">Tópico {{ dica("topico") }}</label><input id="e{{ s.id }}-top" name="telegram_topic_id" value="{{ d.topico }}" placeholder="herda o global"></div>
-              <div class="campo"><label for="e{{ s.id }}-queda">Queda % {{ dica("queda") }}</label><input id="e{{ s.id }}-queda" name="price_drop_pct" type="number" inputmode="numeric" min="1" value="{{ s.price_drop_pct }}"></div>
+              <div class="campo"><label for="e{{ s.id }}-chat">{{ _("Grupo") }} {{ dica("grupo") }}</label><input id="e{{ s.id }}-chat" name="chat_id" value="{{ s.chat_id }}" placeholder="{{ _("vazio = fórum global") }}"></div>
+              <div class="campo"><label for="e{{ s.id }}-top">{{ _("Tópico") }} {{ dica("topico") }}</label><input id="e{{ s.id }}-top" name="telegram_topic_id" value="{{ d.topico }}" placeholder="{{ _("herda o global") }}"></div>
+              <div class="campo"><label for="e{{ s.id }}-queda">{{ _("Queda %") }} {{ dica("queda") }}</label><input id="e{{ s.id }}-queda" name="price_drop_pct" type="number" inputmode="numeric" min="1" value="{{ s.price_drop_pct }}"></div>
             </div>
             {% if s.origem_id is not none %}
-            <div class="campo"><label for="e{{ s.id }}-raio">Raio (km) {{ dica("raio") }}</label><input id="e{{ s.id }}-raio" name="raio_km" type="number" inputmode="numeric" min="1" max="2000" value="{{ raios[s.id] }}"></div>
+            <div class="campo"><label for="e{{ s.id }}-raio">{{ _("Raio (km)") }} {{ dica("raio") }}</label><input id="e{{ s.id }}-raio" name="raio_km" type="number" inputmode="numeric" min="1" max="2000" value="{{ raios[s.id] }}"></div>
             {% endif %}
-            <label class="check"><input type="checkbox" name="bloquear_vendedor_suspeito" {{ "checked" if s.bloquear_vendedor_suspeito else "" }}> Calar vendedor suspeito {{ dica("vendedor_suspeito") }}</label>
-            <label class="check"><input type="checkbox" name="sensor" {{ "checked" if not s.notify_enabled else "" }}> Sensor (nunca alerta) {{ dica("sensor") }}</label>
-            <label class="check"><input type="checkbox" name="notify_backlog" {{ "checked" if s.notify_backlog else "" }}> Notificar acervo {{ dica("acervo") }} <span class="ajuda">alerta também o que já está à venda quando a busca nasce</span></label>
+            <label class="check"><input type="checkbox" name="bloquear_vendedor_suspeito" {{ "checked" if s.bloquear_vendedor_suspeito else "" }}> {{ _("Calar vendedor suspeito") }} {{ dica("vendedor_suspeito") }}</label>
+            <label class="check"><input type="checkbox" name="sensor" {{ "checked" if not s.notify_enabled else "" }}> {{ _("Sensor (nunca alerta)") }} {{ dica("sensor") }}</label>
+            <label class="check"><input type="checkbox" name="notify_backlog" {{ "checked" if s.notify_backlog else "" }}> {{ _("Notificar acervo") }} {{ dica("acervo") }} <span class="ajuda">{{ _("alerta também o que já está à venda quando a busca nasce") }}</span></label>
             <div class="acoes acoes-baseline">
-              <button type="submit" class="pequeno" formaction="/searches/{{ s.id }}/rebaseline">Refazer baseline</button> {{ dica("refazer_baseline") }}
+              <button type="submit" class="pequeno" formaction="/searches/{{ s.id }}/rebaseline">{{ _("Refazer baseline") }}</button> {{ dica("refazer_baseline") }}
               {% if s.telegram_topic_id is none and s.notify_enabled %}
-              <button type="submit" class="pequeno" formaction="/searches/{{ s.id }}/topico">Criar tópico</button> {{ dica("topico") }}
+              <button type="submit" class="pequeno" formaction="/searches/{{ s.id }}/topico">{{ _("Criar tópico") }}</button> {{ dica("topico") }}
               {% endif %}
             </div>
           </div>
         </details>
-        <noscript><button type="submit" class="primario">Salvar</button></noscript>
+        <noscript><button type="submit" class="primario">{{ _("Salvar") }}</button></noscript>
       </form>
 
       {% if s.origem_id is none and s.id not in com_local %}
       <details class="secao">
-        <summary>Criar versão local</summary>
+        <summary>{{ _("Criar versão local") }}</summary>
         <div class="corpo">
           <form method="post" action="/searches/{{ s.id }}/local">{{ csrf() }}
-            <p class="ajuda ajuda-local">Cria uma irmã desta busca presa a um raio, sem exigir envio. {{ dica("busca_local") }}</p>
-            <div class="campo"><label for="e{{ s.id }}-ln">Nome</label><input id="e{{ s.id }}-ln" name="name" value="{{ nomes_locais[s.id] }}" required></div>
+            <p class="ajuda ajuda-local">{{ _("Cria uma irmã desta busca presa a um raio, sem exigir envio.") }} {{ dica("busca_local") }}</p>
+            <div class="campo"><label for="e{{ s.id }}-ln">{{ _("Nome") }}</label><input id="e{{ s.id }}-ln" name="name" value="{{ nomes_locais[s.id] }}" required></div>
             <div class="campos tres">
-              <div class="campo"><label for="e{{ s.id }}-lr">Raio (km) {{ dica("raio") }}</label><input id="e{{ s.id }}-lr" name="raio_km" type="number" inputmode="numeric" min="1" max="2000" value="{{ raio_padrao }}" required></div>
-              <div class="campo"><label for="e{{ s.id }}-lt">Teto €</label><input id="e{{ s.id }}-lt" name="teto_eur" type="number" inputmode="numeric" min="0" value="{{ '' if s.teto_eur is none else s.teto_eur }}" placeholder="sem teto"></div>
-              <div class="campo"><label for="e{{ s.id }}-li">A cada (min)</label><input id="e{{ s.id }}-li" name="interval_minutes" type="number" inputmode="numeric" min="1" value="{{ intervalo_local }}" required></div>
+              <div class="campo"><label for="e{{ s.id }}-lr">{{ _("Raio (km)") }} {{ dica("raio") }}</label><input id="e{{ s.id }}-lr" name="raio_km" type="number" inputmode="numeric" min="1" max="2000" value="{{ raio_padrao }}" required></div>
+              <div class="campo"><label for="e{{ s.id }}-lt">{{ _("Teto €") }}</label><input id="e{{ s.id }}-lt" name="teto_eur" type="number" inputmode="numeric" min="0" value="{{ '' if s.teto_eur is none else s.teto_eur }}" placeholder="{{ _("sem teto") }}"></div>
+              <div class="campo"><label for="e{{ s.id }}-li">{{ _("A cada (min)") }}</label><input id="e{{ s.id }}-li" name="interval_minutes" type="number" inputmode="numeric" min="1" value="{{ intervalo_local }}" required></div>
             </div>
-            <button type="submit" class="primario">Criar versão local</button>
+            <button type="submit" class="primario">{{ _("Criar versão local") }}</button>
           </form>
         </div>
       </details>
       {% endif %}
 
       <details class="secao perigo">
-        <summary>Zona de perigo</summary>
+        <summary>{{ _("Zona de perigo") }}</summary>
         <div class="corpo">
-          <form class="zona" method="post" action="/searches/{{ s.id }}/archive" data-confirm="Arquivar esta busca?">{{ csrf() }}
-            <p>A busca para de rodar e sai desta lista. Nada é apagado: os anúncios e o histórico de preço ficam guardados e continuam servindo de referência. Para trazer de volta, use Arquivadas, no fim da página: ela volta pausada.</p>
+          <form class="zona" method="post" action="/searches/{{ s.id }}/archive" data-confirm="{{ _("Arquivar esta busca?") }}">{{ csrf() }}
+            <p>{{ _("A busca para de rodar e sai desta lista. Nada é apagado: os anúncios e o histórico de preço ficam guardados e continuam servindo de referência. Para trazer de volta, use Arquivadas, no fim da página: ela volta pausada.") }}</p>
             <fieldset class="opcoes-topico"{% if not d.fecha_topico %} hidden{% endif %}>
-              <legend>No Telegram, cada busca tem um tópico próprio no grupo (uma conversa separada só com os alertas dela). O que fazer com ele?</legend>
-              <div class="opcao"><label class="check"><input type="radio" name="topico" value="arquivar" checked aria-describedby="e{{ s.id }}-od1"> Fechar o tópico (recomendado)</label>
-                <div class="ajuda" id="e{{ s.id }}-od1">O tópico desta busca some da lista do grupo no Telegram. As mensagens antigas ficam guardadas e o tópico reabre se você restaurar a busca.</div></div>
-              <div class="opcao"><label class="check"><input type="radio" name="topico" value="apagar" aria-describedby="e{{ s.id }}-od2"> Apagar o tópico</label>
-                <div class="ajuda" id="e{{ s.id }}-od2">Apaga o tópico e todas as mensagens dele no Telegram. Não tem volta.</div></div>
+              <legend>{{ _("No Telegram, cada busca tem um tópico próprio no grupo (uma conversa separada só com os alertas dela). O que fazer com ele?") }}</legend>
+              <div class="opcao"><label class="check"><input type="radio" name="topico" value="arquivar" checked aria-describedby="e{{ s.id }}-od1"> {{ _("Fechar o tópico (recomendado)") }}</label>
+                <div class="ajuda" id="e{{ s.id }}-od1">{{ _("O tópico desta busca some da lista do grupo no Telegram. As mensagens antigas ficam guardadas e o tópico reabre se você restaurar a busca.") }}</div></div>
+              <div class="opcao"><label class="check"><input type="radio" name="topico" value="apagar" aria-describedby="e{{ s.id }}-od2"> {{ _("Apagar o tópico") }}</label>
+                <div class="ajuda" id="e{{ s.id }}-od2">{{ _("Apaga o tópico e todas as mensagens dele no Telegram. Não tem volta.") }}</div></div>
             </fieldset>
-            <div class="acoes"><button type="submit" class="perigo">Arquivar busca</button></div>
+            <div class="acoes"><button type="submit" class="perigo">{{ _("Arquivar busca") }}</button></div>
           </form>
-          <form class="zona" method="post" action="/searches/{{ s.id }}/apagar" data-confirm="Apagar esta busca de vez?&#10;&#10;Sai do banco: a busca{{ ' e a versão local dela' if s.id in com_local else '' }}, os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram.&#10;&#10;Não tem volta. Para só esconder, use Arquivar.">{{ csrf() }}
-            <p>Apaga a busca de vez, junto com os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram. Não tem volta. Se você só quer tirar da lista, use Arquivar.</p>
-            <div class="acoes"><button type="submit" class="perigo">Apagar busca</button></div>
+          <form class="zona" method="post" action="/searches/{{ s.id }}/apagar" data-confirm="{{ confirma_apagar_local if s.id in com_local else confirma_apagar }}">{{ csrf() }}
+            <p>{{ _("Apaga a busca de vez, junto com os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram. Não tem volta. Se você só quer tirar da lista, use Arquivar.") }}</p>
+            <div class="acoes"><button type="submit" class="perigo">{{ _("Apagar busca") }}</button></div>
           </form>
         </div>
       </details>
@@ -210,18 +213,18 @@
   </li>
 {% endfor %}
 </ul>
-<p class="vazio-msg" id="sem-resultado" hidden>Nenhuma busca com esse nome.</p>
+<p class="vazio-msg" id="sem-resultado" hidden>{{ _("Nenhuma busca com esse nome.") }}</p>
 
 {% if arquivadas %}
 <details class="secao arquivadas">
-  <summary>Arquivadas ({{ arquivadas|length }})</summary>
+  <summary>{{ _("Arquivadas (%(n)s)") % {"n": arquivadas|length} }}</summary>
   <div class="corpo">
     <ul>
       {% for a in arquivadas %}
       <li>
         <span class="nome">{{ a.name }}</span>
-        <form method="post" action="/searches/{{ a.id }}/restaurar">{{ csrf() }}<button type="submit" class="pequeno" aria-label="Restaurar {{ a.name }}">Restaurar</button></form>
-        <p class="ajuda">Volta pausada. O tópico do Telegram é reaberto ou, se tinha sido apagado, criado de novo.</p>
+        <form method="post" action="/searches/{{ a.id }}/restaurar">{{ csrf() }}<button type="submit" class="pequeno" aria-label="{{ _('Restaurar %(nome)s') % {'nome': a.name} }}">{{ _("Restaurar") }}</button></form>
+        <p class="ajuda">{{ _("Volta pausada. O tópico do Telegram é reaberto ou, se tinha sido apagado, criado de novo.") }}</p>
       </li>
       {% endfor %}
     </ul>

@@ -1,44 +1,44 @@
 {% extends "base.html" %}
-{% block titulo %}Calados{% endblock %}
+{% block titulo %}{{ _("Calados") }}{% endblock %}
 {% block content %}
 {# With JS the "should have alerted" box saves on change; without it, on Save. #}
 {% set aba = "calados" %}{% include "_subnav_revisar.html" %}
 {% set u = request.url.remove_query_params("msg") %}
 {% set volta_base = u.path ~ ("?" ~ u.query if u.query else "") %}
 <div class="r-topo">
-  <h1>Calados {{ dica("calados") }}
-    <span class="total">{{ linhas|length }} nesta página{% if pagina > 1 %} · página {{ pagina }}{% endif %}</span></h1>
+  <h1>{{ _("Calados") }} {{ dica("calados") }}
+    <span class="total">{{ _("%(n)s nesta página") % {"n": linhas|length} }}{% if pagina > 1 %} · {{ _("página %(n)s") % {"n": pagina} }}{% endif %}</span></h1>
 </div>
 
 {% set motivos_da_lista = contagem|map(attribute=0)|list %}
 <form method="get" action="/calados" class="r-filtros" id="r-filtros">
-  <div class="campo"><label for="f-busca">Busca</label>
+  <div class="campo"><label for="f-busca">{{ _("Busca") }}</label>
     <select id="f-busca" name="busca">
-      <option value="0">todas as buscas</option>
+      <option value="0">{{ _("todas as buscas") }}</option>
       {% for b in buscas %}<option value="{{ b.id }}" {% if b.id == busca %}selected{% endif %}>{{ b.name }}</option>{% endfor %}
     </select></div>
-  <div class="campo"><label for="f-marca">Revisão</label>
+  <div class="campo"><label for="f-marca">{{ _("Revisão") }}</label>
     <select id="f-marca" name="marca">
-      <option value="sem" {% if marca == "sem" %}selected{% endif %}>sem revisão</option>
-      <option value="todos" {% if marca == "todos" %}selected{% endif %}>todos</option>
-      <option value="comentados" {% if marca == "comentados" %}selected{% endif %}>comentados</option>
-      <option value="devia" {% if marca == "devia" %}selected{% endif %}>devia ter avisado</option>
+      <option value="sem" {% if marca == "sem" %}selected{% endif %}>{{ _("sem revisão") }}</option>
+      <option value="todos" {% if marca == "todos" %}selected{% endif %}>{{ _("todos") }}</option>
+      <option value="comentados" {% if marca == "comentados" %}selected{% endif %}>{{ _("comentados") }}</option>
+      <option value="devia" {% if marca == "devia" %}selected{% endif %}>{{ _("devia ter avisado") }}</option>
     </select></div>
-  <button type="submit" class="primario">Filtrar</button>
+  <button type="submit" class="primario">{{ _("Filtrar") }}</button>
   <details class="secao r-mais"{% if variante or (motivo and motivo not in motivos_da_lista) %} open{% endif %}>
-    <summary>Mais filtros</summary>
+    <summary>{{ _("Mais filtros") }}</summary>
     <div class="corpo campos">
-      <div class="campo"><label for="f-motivo">Motivo (exato)</label>
+      <div class="campo"><label for="f-motivo">{{ _("Motivo (exato)") }}</label>
         <input id="f-motivo" name="motivo" value="{{ motivo }}"></div>
-      <label class="check"><input type="checkbox" name="variante" value="1" {% if variante %}checked{% endif %}> mostrar variante fora da lista</label>
+      <label class="check"><input type="checkbox" name="variante" value="1" {% if variante %}checked{% endif %}> {{ _("mostrar variante fora da lista") }}</label>
     </div>
   </details>
 </form>
 
-<nav class="r-motivos" aria-label="Motivos dos últimos 7 dias">
-  <span class="fraco">Últimos 7 dias:</span>
-  {% for m, n in contagem %}<span class="m"><a href="/calados?motivo={{ m|urlencode }}&amp;marca=todos{{ '&amp;busca=' ~ busca if busca }}"{% if m == motivo %} aria-current="true" class="ativo"{% endif %}><span class="r-nome">{{ m }}</span><span class="r-qtd"> {{ n }}</span></a>{% if not loop.last %}<span class="sep" aria-hidden="true">·</span>{% endif %}</span>{% else %}<span class="fraco">nada calado ainda.</span>{% endfor %}
-  {% if motivo %}<a href="/calados?marca={{ marca|urlencode }}{{ '&amp;busca=' ~ busca if busca }}">× tirar motivo</a>{% endif %}
+<nav class="r-motivos" aria-label="{{ _("Motivos dos últimos 7 dias") }}">
+  <span class="fraco">{{ _("Últimos 7 dias:") }}</span>
+  {% for m, n in contagem %}<span class="m"><a href="/calados?motivo={{ m|urlencode }}&amp;marca=todos{{ '&amp;busca=' ~ busca if busca }}"{% if m == motivo %} aria-current="true" class="ativo"{% endif %}><span class="r-nome">{{ _(m) }}</span><span class="r-qtd"> {{ n }}</span></a>{% if not loop.last %}<span class="sep" aria-hidden="true">·</span>{% endif %}</span>{% else %}<span class="fraco">{{ _("nada calado ainda.") }}</span>{% endfor %}
+  {% if motivo %}<a href="/calados?marca={{ marca|urlencode }}{{ '&amp;busca=' ~ busca if busca }}">{{ _("× tirar motivo") }}</a>{% endif %}
 </nav>
 
 {% if linhas %}
@@ -49,34 +49,34 @@
     <div class="r-corpo">
       <div class="r-principal">
         <span class="r-titulo">{{ l.title }}</span>
-        <a class="r-ext" href="{{ l.web_url }}" target="_blank" rel="noopener" aria-label="Abrir no Wallapop (outra aba): {{ l.title }}">↗</a>
-        <span class="r-estado"><span class="ponto ok"></span>revisado</span>
+        <a class="r-ext" href="{{ l.web_url }}" target="_blank" rel="noopener" aria-label="{{ _('Abrir no Wallapop (outra aba): %(titulo)s') % {'titulo': l.title} }}">↗</a>
+        <span class="r-estado"><span class="ponto ok"></span>{{ _("revisado") }}</span>
       </div>
       <div class="r-meta">
         <span>{{ b.name }}</span>
-        {% if x.price_at is not none %}<span class="r-preco">{{ "%.0f"|format(x.price_at) }}€{% if l.price != x.price_at %} <span class="fraco">agora {{ "%.0f"|format(l.price) }}€</span>{% endif %}</span>{% endif %}
-        {% if x.score is not none %}<span class="r-nota"><span class="vis-oculto">nota </span>{{ x.score }}</span>{% endif %}
-        <span title="{{ x.atualizado_em.strftime('%d/%m/%Y %H:%M') }} (UTC)">{{ x.atualizado_em|ha }}</span>
+        {% if x.price_at is not none %}<span class="r-preco">{{ "%.0f"|format(x.price_at) }}€{% if l.price != x.price_at %} <span class="fraco">{{ _("agora %(preco)s€") % {"preco": "%.0f"|format(l.price)} }}</span>{% endif %}</span>{% endif %}
+        {% if x.score is not none %}<span class="r-nota"><span class="vis-oculto">{{ _("nota") }} </span>{{ x.score }}</span>{% endif %}
+        <span title="{{ x.atualizado_em|data_longa }} (UTC)">{{ x.atualizado_em|ha }}</span>
       </div>
-      <div class="r-motivo">{{ x.motivo }}</div>
+      <div class="r-motivo">{{ _(x.motivo) }}</div>
       <details class="r-det">
-        <summary>Detalhes</summary>
+        <summary>{{ _("Detalhes") }}</summary>
         <div class="r-links">
-          <a href="/listings/{{ l.id }}">detalhe do anúncio</a>
-          {% if b.teto_eur is not none %}<span class="fraco">teto da busca {{ b.teto_eur }}€</span>{% endif %}
-          {% if l.status == "gone" %}<span class="badge">fora do ar</span>{% endif %}
+          <a href="/listings/{{ l.id }}">{{ _("detalhe do anúncio") }}</a>
+          {% if b.teto_eur is not none %}<span class="fraco">{{ _("teto da busca %(teto)s€") % {"teto": b.teto_eur} }}</span>{% endif %}
+          {% if l.status == "gone" %}<span class="badge">{{ _("fora do ar") }}</span>{% endif %}
         </div>
       </details>
       <form class="r-form" method="post" action="/calados/{{ x.id }}">{{ csrf() }}
         <input type="hidden" name="volta" value="{{ volta_base }}#s{{ x.id }}">
-        <label class="check r-devia"><input type="checkbox" name="devia_avisar" value="1" {% if x.devia_avisar %}checked{% endif %}> devia ter avisado</label>
+        <label class="check r-devia"><input type="checkbox" name="devia_avisar" value="1" {% if x.devia_avisar %}checked{% endif %}> {{ _("devia ter avisado") }}</label>
         <div class="r-atalhos" hidden>
-          <button type="button" data-atalho="certo calar" data-devia="0">certo calar</button>
-          <button type="button" data-atalho="devia avisar" data-devia="1">devia avisar</button>
+          <button type="button" data-atalho="certo calar" data-devia="0">{{ _("certo calar") }}</button>
+          <button type="button" data-atalho="devia avisar" data-devia="1">{{ _("devia avisar") }}</button>
         </div>
-        <label class="vis-oculto" for="c-s{{ x.id }}">Comentário</label>
-        <textarea id="c-s{{ x.id }}" name="comentario" rows="2" maxlength="2000" placeholder="Comentário (Ctrl+Enter salva)">{{ x.comentario or "" }}</textarea>
-        <div class="acoes"><button type="submit" class="primario">Salvar</button>
+        <label class="vis-oculto" for="c-s{{ x.id }}">{{ _("Comentário") }}</label>
+        <textarea id="c-s{{ x.id }}" name="comentario" rows="2" maxlength="2000" placeholder="{{ _("Comentário (Ctrl+Enter salva)") }}">{{ x.comentario or "" }}</textarea>
+        <div class="acoes"><button type="submit" class="primario">{{ _("Salvar") }}</button>
           <span class="r-status" role="status"></span></div>
       </form>
     </div>
@@ -85,15 +85,15 @@
 </ul>
 {% else %}
 <p class="vazio-msg a-vazio">
-  {% if marca == "sem" %}Nenhum calado sem revisão{{ " com esses filtros" if (busca or motivo) }}. <a href="{{ u.include_query_params(marca='todos', pagina=1) }}">Ver todos</a>
-  {% else %}Nenhum anúncio calado com esses filtros.{% endif %}
+  {% if marca == "sem" %}{{ _("Nenhum calado sem revisão com esses filtros.") if (busca or motivo) else _("Nenhum calado sem revisão.") }} <a href="{{ u.include_query_params(marca='todos', pagina=1) }}">{{ _("Ver todos") }}</a>
+  {% else %}{{ _("Nenhum anúncio calado com esses filtros.") }}{% endif %}
 </p>
 {% endif %}
 
 {% if pagina > 1 or linhas|length >= por_pagina %}
-<nav class="a-paginas" aria-label="Páginas">
-  {% if pagina > 1 %}<a class="btn" href="{{ u.include_query_params(pagina=pagina - 1) }}" rel="prev">← anteriores</a>{% endif %}
-  {% if linhas|length >= por_pagina %}<a class="btn" href="{{ u.include_query_params(pagina=pagina + 1) }}" rel="next">próximos →</a>{% endif %}
+<nav class="a-paginas" aria-label="{{ _("Páginas") }}">
+  {% if pagina > 1 %}<a class="btn" href="{{ u.include_query_params(pagina=pagina - 1) }}" rel="prev">{{ _("← anteriores") }}</a>{% endif %}
+  {% if linhas|length >= por_pagina %}<a class="btn" href="{{ u.include_query_params(pagina=pagina + 1) }}" rel="next">{{ _("próximos →") }}</a>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

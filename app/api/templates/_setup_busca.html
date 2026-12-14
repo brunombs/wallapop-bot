@@ -1,27 +1,27 @@
-<p class="hint">Faça a busca no es.wallapop.com com os filtros que quiser e copie o endereço.</p>
+<p class="hint">{{ _("Faça a busca no es.wallapop.com com os filtros que quiser e copie o endereço.") }}</p>
 {% if erro %}<div role="alert" class="flash erro">{{ erro }}</div>{% endif %}
 <form class="card" method="post" action="/setup/busca">{{ csrf() }}
   <div class="campo">
-    <label for="url">URL da busca {{ dica("url_busca") }}</label>
-    <input id="url" name="url" type="url" inputmode="url" value="{{ busca.url if busca }}" placeholder="https://es.wallapop.com/search?…" required autocomplete="off">
+    <label for="url">{{ _("URL da busca") }} {{ dica("url_busca") }}</label>
+    <input id="url" name="url" type="url" inputmode="url" value="{{ busca.url if busca }}" placeholder="{{ _("https://es.wallapop.com/search?…") }}" required autocomplete="off">
   </div>
   <div class="campo">
-    <label for="profile_key">Tipo de produto {{ dica("perfil") }}</label>
+    <label for="profile_key">{{ _("Tipo de produto") }} {{ dica("perfil") }}</label>
     <select id="profile_key" name="profile_key" required>
-      <option value="">escolha…</option>
+      <option value="">{{ _("escolha…") }}</option>
       {% for p in perfis %}<option value="{{ p.key }}"{% if busca and busca.profile_key == p.key %} selected{% endif %}>{{ p.display_name }}</option>{% endfor %}
     </select>
   </div>
   <div class="campos">
-    <div class="campo"><label for="teto_eur">Teto € {{ dica("teto") }}</label>
-      <input id="teto_eur" name="teto_eur" type="number" inputmode="numeric" min="0" value="{{ busca.teto_eur if busca }}" placeholder="sem teto"></div>
-    <div class="campo"><label for="name">Nome</label>
-      <input id="name" name="name" value="{{ busca.name if busca }}" placeholder="vazio = o que você buscou"></div>
+    <div class="campo"><label for="teto_eur">{{ _("Teto €") }} {{ dica("teto") }}</label>
+      <input id="teto_eur" name="teto_eur" type="number" inputmode="numeric" min="0" value="{{ busca.teto_eur if busca }}" placeholder="{{ _("sem teto") }}"></div>
+    <div class="campo"><label for="name">{{ _("Nome") }}</label>
+      <input id="name" name="name" value="{{ busca.name if busca }}" placeholder="{{ _("vazio = o que você buscou") }}"></div>
   </div>
 
   {% if previa %}
   <div class="previa" role="status">
-    <p>{{ previa.total }} {{ "anúncio" if previa.total == 1 else "anúncios" }} na primeira página.</p>
+    <p>{{ ngettext("%(num)s anúncio na primeira página.", "%(num)s anúncios na primeira página.", previa.total) }}</p>
     {% if previa.itens %}
     <ul class="limpa">
       {% for i in previa.itens %}<li><span class="mono">{{ "%g"|format(i.price) if i.price is not none else "?" }} €</span> {{ i.title }}</li>{% endfor %}
@@ -31,7 +31,7 @@
   {% endif %}
 
   <div class="passo-acoes">
-    <button type="submit" class="primario" name="acao" value="criar">Criar a busca</button>
-    <button type="submit" name="acao" value="previa">Ver a prévia</button>
+    <button type="submit" class="primario" name="acao" value="criar">{{ _("Criar a busca") }}</button>
+    <button type="submit" name="acao" value="previa">{{ _("Ver a prévia") }}</button>
   </div>
 </form>

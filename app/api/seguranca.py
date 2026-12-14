@@ -12,6 +12,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.auth import SESSAO_S, SessaoExpirada
+from app.i18n import _
 
 CAMPO = "csrf_token"
 CABECALHO = "x-csrf-token"
@@ -116,7 +117,7 @@ class CSRF:
                 corpo += mensagem.get("body", b"")
                 mais = mensagem.get("more_body", False)
                 if len(corpo) > CORPO_MAXIMO:
-                    resposta = PlainTextResponse("corpo grande demais", status_code=413)
+                    resposta = PlainTextResponse(_("corpo grande demais"), status_code=413)
                     return await resposta(scope, receive, send)
             recebido = await _do_formulario(scope, bytes(corpo), receive)
             receive = _repetir(bytes(corpo), receive)
@@ -138,17 +139,17 @@ async def _do_formulario(scope, corpo: bytes, receive) -> str | None:
 
 
 def _recusa(request: Request):
-    msg = "Pedido recusado: a página expirou. Recarregue e tente de novo."
+    msg = _("Pedido recusado: a página expirou. Recarregue e tente de novo.")
     if "application/json" in request.headers.get("accept", ""):
         return JSONResponse({"ok": False, "msg": msg}, status_code=403)
     return HTMLResponse(
-        f'<!DOCTYPE html><meta charset="utf-8"><p>{msg}</p><p><a href="/">voltar ao painel</a></p>',
+        f'<!DOCTYPE html><meta charset="utf-8"><p>{msg}</p><p><a href="/">{_("voltar ao painel")}</a></p>',
         status_code=403,
     )
 
 
 def _sessao_expirada(_request: Request, _exc: SessaoExpirada) -> JSONResponse:
-    msg = "sessão expirada: recarregue a página e entre de novo"
+    msg = _("sessão expirada: recarregue a página e entre de novo")
     return JSONResponse({"ok": False, "msg": msg}, status_code=401)
 
 

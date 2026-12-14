@@ -1,28 +1,28 @@
 {% extends "base.html" %}
-{% block titulo %}Enviados{% endblock %}
+{% block titulo %}{{ _("Enviados") }}{% endblock %}
 {% block content %}
 {# Each card is a POST form; with JS it saves via fetch without reloading. #}
 {% set aba = "enviados" %}{% include "_subnav_revisar.html" %}
 {% set u = request.url.remove_query_params("msg") %}
 {% set volta_base = u.path ~ ("?" ~ u.query if u.query else "") %}
 <div class="r-topo">
-  <h1>Enviados {{ dica("enviados") }}
-    <span class="total">{{ linhas|length }} nesta página{% if pagina > 1 %} · página {{ pagina }}{% endif %}</span></h1>
+  <h1>{{ _("Enviados") }} {{ dica("enviados") }}
+    <span class="total">{{ _("%(n)s nesta página") % {"n": linhas|length} }}{% if pagina > 1 %} · {{ _("página %(n)s") % {"n": pagina} }}{% endif %}</span></h1>
 </div>
 
 <form method="get" action="/enviados" class="r-filtros" id="r-filtros">
-  <div class="campo"><label for="f-busca">Busca</label>
+  <div class="campo"><label for="f-busca">{{ _("Busca") }}</label>
     <select id="f-busca" name="busca">
-      <option value="0">todas as buscas</option>
+      <option value="0">{{ _("todas as buscas") }}</option>
       {% for b in buscas %}<option value="{{ b.id }}" {% if b.id == busca %}selected{% endif %}>{{ b.name }}</option>{% endfor %}
     </select></div>
-  <div class="campo"><label for="f-com">Revisão</label>
+  <div class="campo"><label for="f-com">{{ _("Revisão") }}</label>
     <select id="f-com" name="comentario">
-      <option value="sem" {% if comentario == "sem" %}selected{% endif %}>não revisados</option>
-      <option value="todos" {% if comentario == "todos" %}selected{% endif %}>todos</option>
-      <option value="com" {% if comentario == "com" %}selected{% endif %}>comentados</option>
+      <option value="sem" {% if comentario == "sem" %}selected{% endif %}>{{ _("não revisados") }}</option>
+      <option value="todos" {% if comentario == "todos" %}selected{% endif %}>{{ _("todos") }}</option>
+      <option value="com" {% if comentario == "com" %}selected{% endif %}>{{ _("comentados") }}</option>
     </select></div>
-  <button type="submit" class="primario">Filtrar</button>
+  <button type="submit" class="primario">{{ _("Filtrar") }}</button>
 </form>
 
 {% if linhas %}
@@ -32,33 +32,33 @@
     {% if l %}<img class="r-foto" src="/enviados/{{ n.id }}/foto" width="64" height="64" loading="lazy" alt="">{% else %}<span class="r-foto vazia" aria-hidden="true"></span>{% endif %}
     <div class="r-corpo">
       <div class="r-principal">
-        <span class="r-titulo">{{ l.title if l else "Anúncio removido" }}</span>
-        {% if l %}<a class="r-ext" href="{{ l.web_url }}" target="_blank" rel="noopener" aria-label="Abrir no Wallapop (outra aba): {{ l.title }}">↗</a>{% endif %}
-        <span class="r-estado"><span class="ponto ok"></span>revisado</span>
+        <span class="r-titulo">{{ l.title if l else _("Anúncio removido") }}</span>
+        {% if l %}<a class="r-ext" href="{{ l.web_url }}" target="_blank" rel="noopener" aria-label="{{ _('Abrir no Wallapop (outra aba): %(titulo)s') % {'titulo': l.title} }}">↗</a>{% endif %}
+        <span class="r-estado"><span class="ponto ok"></span>{{ _("revisado") }}</span>
       </div>
       <div class="r-meta">
         {% if b %}<span>{{ b.name }}</span>{% endif %}
-        {% if n.price_at is not none %}<span class="r-preco">{{ "%.0f"|format(n.price_at) }}€{% if l and l.price != n.price_at %} <span class="fraco">agora {{ "%.0f"|format(l.price) }}€</span>{% endif %}</span>{% endif %}
-        {% if n.score is not none %}<span class="r-nota"><span class="vis-oculto">nota </span>{{ n.score }}</span>{% endif %}
-        <span title="{{ n.sent_at.strftime('%d/%m/%Y %H:%M') if n.sent_at }} (UTC)">{{ n.sent_at|ha }}</span>
+        {% if n.price_at is not none %}<span class="r-preco">{{ "%.0f"|format(n.price_at) }}€{% if l and l.price != n.price_at %} <span class="fraco">{{ _("agora %(preco)s€") % {"preco": "%.0f"|format(l.price)} }}</span>{% endif %}</span>{% endif %}
+        {% if n.score is not none %}<span class="r-nota"><span class="vis-oculto">{{ _("nota") }} </span>{{ n.score }}</span>{% endif %}
+        <span title="{{ n.sent_at|data_longa if n.sent_at }} (UTC)">{{ n.sent_at|ha }}</span>
       </div>
-      {% if n.motivo %}<div class="r-motivo">{{ n.motivo }}</div>{% endif %}
+      {% if n.motivo %}<div class="r-motivo">{{ _(n.motivo) }}</div>{% endif %}
       <details class="r-det">
-        <summary>Detalhes</summary>
+        <summary>{{ _("Detalhes") }}</summary>
         <div class="r-texto">{{ n.text | safe }}</div>
         <div class="r-links">
-          {% if l %}<a href="/listings/{{ l.id }}">detalhe do anúncio</a>{% endif %}
-          {% if l and l.status == "gone" %}<span class="badge">fora do ar</span>{% endif %}
+          {% if l %}<a href="/listings/{{ l.id }}">{{ _("detalhe do anúncio") }}</a>{% endif %}
+          {% if l and l.status == "gone" %}<span class="badge">{{ _("fora do ar") }}</span>{% endif %}
         </div>
       </details>
       <form class="r-form" method="post" action="/enviados/{{ n.id }}/comentario">{{ csrf() }}
         <input type="hidden" name="volta" value="{{ volta_base }}#n{{ n.id }}">
         <div class="r-atalhos" hidden>
-          {% for t in ["bom negócio", "preço não compensa", "modelo errado", "tem defeito", "não é o produto"] %}<button type="button" data-atalho="{{ t }}">{{ t }}</button>{% endfor %}
+          {% for t in [_("bom negócio"), _("preço não compensa"), _("modelo errado"), _("tem defeito"), _("não é o produto")] %}<button type="button" data-atalho="{{ t }}">{{ t }}</button>{% endfor %}
         </div>
-        <label class="vis-oculto" for="c-n{{ n.id }}">Comentário do alerta</label>
-        <textarea id="c-n{{ n.id }}" name="comentario" rows="2" maxlength="2000" placeholder="Comentário (Ctrl+Enter salva)">{{ n.comentario or "" }}</textarea>
-        <div class="acoes"><button type="submit" class="primario">Salvar</button>
+        <label class="vis-oculto" for="c-n{{ n.id }}">{{ _("Comentário do alerta") }}</label>
+        <textarea id="c-n{{ n.id }}" name="comentario" rows="2" maxlength="2000" placeholder="{{ _("Comentário (Ctrl+Enter salva)") }}">{{ n.comentario or "" }}</textarea>
+        <div class="acoes"><button type="submit" class="primario">{{ _("Salvar") }}</button>
           <span class="r-status" role="status"></span></div>
       </form>
     </div>
@@ -67,15 +67,15 @@
 </ul>
 {% else %}
 <p class="vazio-msg a-vazio">
-  {% if comentario == "sem" %}Nenhum alerta sem revisão{{ " nesta busca" if busca }}. <a href="{{ u.include_query_params(comentario='todos', pagina=1) }}">Ver todos</a>
-  {% else %}Nenhum alerta enviado com esses filtros.{% endif %}
+  {% if comentario == "sem" %}{{ _("Nenhum alerta sem revisão nesta busca.") if busca else _("Nenhum alerta sem revisão.") }} <a href="{{ u.include_query_params(comentario='todos', pagina=1) }}">{{ _("Ver todos") }}</a>
+  {% else %}{{ _("Nenhum alerta enviado com esses filtros.") }}{% endif %}
 </p>
 {% endif %}
 
 {% if pagina > 1 or linhas|length >= por_pagina %}
-<nav class="a-paginas" aria-label="Páginas">
-  {% if pagina > 1 %}<a class="btn" href="{{ u.include_query_params(pagina=pagina - 1) }}" rel="prev">← anteriores</a>{% endif %}
-  {% if linhas|length >= por_pagina %}<a class="btn" href="{{ u.include_query_params(pagina=pagina + 1) }}" rel="next">próximos →</a>{% endif %}
+<nav class="a-paginas" aria-label="{{ _("Páginas") }}">
+  {% if pagina > 1 %}<a class="btn" href="{{ u.include_query_params(pagina=pagina - 1) }}" rel="prev">{{ _("← anteriores") }}</a>{% endif %}
+  {% if linhas|length >= por_pagina %}<a class="btn" href="{{ u.include_query_params(pagina=pagina + 1) }}" rel="next">{{ _("próximos →") }}</a>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

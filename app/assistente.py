@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import i18n
 from app.config import Config
 from app.config_dinamica import config_efetiva
 from app.models import Search
@@ -15,7 +16,7 @@ FIM = "fim"
 CHAVE_PASSO = "setup_passo"
 CHAVE_IDIOMA = "idioma"
 IDIOMAS = {"es": "Español", "pt-BR": "Português (Brasil)", "en": "English"}
-IDIOMA_PADRAO = "es"
+IDIOMA_PADRAO = i18n.PADRAO
 
 
 def idioma(session: Session) -> str:

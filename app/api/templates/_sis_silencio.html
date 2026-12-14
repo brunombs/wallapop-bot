@@ -1,24 +1,24 @@
 {# Silence section body, loaded on demand. Expects `recusas`, `fora_catalogo`, `sem_chave`. #}
-{% macro contagem(titulo, dados, vazio, rotulo="Motivo", chave_dica="") -%}
+{% macro contagem(titulo, dados, vazio, rotulo=_("Motivo"), chave_dica="") -%}
 <div class="sub-bloco">
-  <h2>{{ titulo }} {% if chave_dica %}{{ dica(chave_dica) }}{% endif %} <span class="conta-sec">total {{ dados.total }}</span></h2>
+  <h2>{{ titulo }} {% if chave_dica %}{{ dica(chave_dica) }}{% endif %} <span class="conta-sec">{{ _("total %(n)s") % {"n": dados.total} }}</span></h2>
   <div class="table-wrap">
-  <table><thead><tr><th>{{ rotulo }}</th><th class="num">Quantos</th></tr></thead><tbody>
-  {% for motivo, quantos in dados.top %}<tr><td>{{ motivo }}</td><td class="num">{{ quantos }}</td></tr>
+  <table><thead><tr><th>{{ rotulo }}</th><th class="num">{{ _("Quantos") }}</th></tr></thead><tbody>
+  {% for motivo, quantos in dados.top %}<tr><td>{{ _(motivo) }}</td><td class="num">{{ quantos }}</td></tr>
   {% else %}<tr><td colspan="2" class="vazio">{{ vazio }}</td></tr>{% endfor %}
   </tbody></table>
   </div>
 </div>
 {%- endmacro %}
-<p class="hint">Anúncios que o bot viu e decidiu não alertar, contados por motivo. {{ dica("silencio") }}</p>
-{{ contagem("Recusas por motivo", recusas, "nenhuma recusa registrada", chave_dica="recusas") }}
-{{ contagem("Fora de catálogo (unknown por valor)", fora_catalogo, "nenhum", "Valor", "fora_catalogo") }}
+<p class="hint">{{ _("Anúncios que o bot viu e decidiu não alertar, contados por motivo.") }} {{ dica("silencio") }}</p>
+{{ contagem(_("Recusas por motivo"), recusas, _("nenhuma recusa registrada"), chave_dica="recusas") }}
+{{ contagem(_("Fora de catálogo (unknown por valor)"), fora_catalogo, _("nenhum"), _("Valor"), "fora_catalogo") }}
 <div class="sub-bloco">
-  <h2>Anúncios sem chave, por perfil {{ dica("sem_chave") }}</h2>
+  <h2>{{ _("Anúncios sem chave, por perfil") }} {{ dica("sem_chave") }}</h2>
   <div class="table-wrap">
-  <table><thead><tr><th>Perfil</th><th class="num">Quantos</th></tr></thead><tbody>
+  <table><thead><tr><th>{{ _("Perfil") }}</th><th class="num">{{ _("Quantos") }}</th></tr></thead><tbody>
   {% for linha in sem_chave %}<tr><td>{{ linha.perfil }}</td><td class="num">{{ linha.quantos }}</td></tr>
-  {% else %}<tr><td colspan="2" class="vazio">nenhum</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="2" class="vazio">{{ _("nenhum") }}</td></tr>{% endfor %}
   </tbody></table>
   </div>
 </div>

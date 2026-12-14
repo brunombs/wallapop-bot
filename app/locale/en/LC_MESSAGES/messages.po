@@ -1,0 +1,2702 @@
+# English translations for PROJECT.
+# Copyright (C) 2026 ORGANIZATION
+# This file is distributed under the same license as the PROJECT project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PROJECT VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-14 17:31+0100\n"
+"PO-Revision-Date: 2026-12-14 17:24+0100\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language: en\n"
+"Language-Team: en <LL@li.org>\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#, python-format
+msgid ""
+"%(apagada)s: %(anuncios)s anuncios, %(analises)s analises, %(avisos)s "
+"avisos e %(vendedores)s vendedores removidos."
+msgstr ""
+"%(apagada)s: %(anuncios)s listings, %(analises)s analyses, %(avisos)s "
+"alerts and %(vendedores)s sellers removed."
+
+#, python-format
+msgid "%(campo)s precisa estar entre %(min)s e %(max)s"
+msgstr "%(campo)s must be between %(min)s and %(max)s"
+
+#, python-format
+msgid "%(campo)s precisa ser um numero ('%(valor)s' nao e)"
+msgstr "%(campo)s must be a number ('%(valor)s' is not)"
+
+#, python-format
+msgid "%(inicio)s e %(fim)s"
+msgstr "%(inicio)s and %(fim)s"
+
+#, python-format
+msgid "%(n)s busca(s) bloqueada(s) pelo Wallapop"
+msgstr "%(n)s search(es) blocked by Wallapop"
+
+#, python-format
+msgid "%(n)s envio(s) com entrega incerta"
+msgstr "%(n)s message(s) with uncertain delivery"
+
+#, python-format
+msgid "%(n)s mi"
+msgstr "%(n)s M"
+
+#, python-format
+msgid "%(n)s mil"
+msgstr "%(n)s k"
+
+#, python-format
+msgid "%(n)s nesta página"
+msgstr "%(n)s on this page"
+
+#, python-format
+msgid "%(num)s alerta · 7 dias"
+msgid_plural "%(num)s alertas · 7 dias"
+msgstr[0] "%(num)s alert · 7 days"
+msgstr[1] "%(num)s alerts · 7 days"
+
+#, python-format
+msgid "%(num)s anúncio na primeira página."
+msgid_plural "%(num)s anúncios na primeira página."
+msgstr[0] "%(num)s listing on the first page."
+msgstr[1] "%(num)s listings on the first page."
+
+#, python-format
+msgid "%(num)s aviso"
+msgid_plural "%(num)s avisos"
+msgstr[0] "%(num)s warning"
+msgstr[1] "%(num)s warnings"
+
+#, python-format
+msgid "%(num)s busca"
+msgid_plural "%(num)s buscas"
+msgstr[0] "%(num)s search"
+msgstr[1] "%(num)s searches"
+
+#, python-format
+msgid "%(num)s problema"
+msgid_plural "%(num)s problemas"
+msgstr[0] "%(num)s problem"
+msgstr[1] "%(num)s problems"
+
+#, python-format
+msgid "%(pct)s%% do teto do banco"
+msgstr "%(pct)s%% of the database limit"
+
+#, python-format
+msgid "%(s)ss entre chamadas"
+msgstr "%(s)ss between calls"
+
+#, python-format
+msgid "%(usado)s MB de %(teto)s MB"
+msgstr "%(usado)s MB of %(teto)s MB"
+
+#, python-format
+msgid "%(vistas)s de %(num)s buscas"
+msgstr "%(vistas)s of %(num)s searches"
+
+msgid "(abre em outra aba)"
+msgstr "(opens in another tab)"
+
+msgid "(apagada)"
+msgstr "(cleared)"
+
+msgid "(tem aviso)"
+msgstr "(has a warning)"
+
+#, python-format
+msgid "+ %(tokens)s raciocínio"
+msgstr "+ %(tokens)s reasoning"
+
+msgid "+ Nova busca"
+msgstr "+ New search"
+
+msgid "15 dias"
+msgstr "15 days"
+
+msgid "30 dias"
+msgstr "30 days"
+
+msgid "7 dias"
+msgstr "7 days"
+
+msgid ""
+"A IA disse que o anúncio não é o produto do perfil (acessório, outro "
+"modelo, peça)."
+msgstr ""
+"The AI said the listing is not the profile's product (accessory, other "
+"model, part)."
+
+msgid ""
+"A IA lê cada anúncio e tira os dados (modelo, defeitos). A chave do "
+"Gemini tem cota grátis."
+msgstr ""
+"The AI reads each listing and extracts the data (model, defects). The "
+"Gemini key has a free tier."
+
+msgid ""
+"A IA reconheceu o produto mas não conseguiu montar a variante. Sem "
+"variante não há mediana, então não há nota."
+msgstr ""
+"The AI recognised the product but could not build the variant. Without a "
+"variant there is no median, so no score."
+
+msgid ""
+"A URL da busca no es.wallapop.com, com os filtros (preço, envio, "
+"palavras). Ela não muda depois: para outros filtros, arquive e crie de "
+"novo."
+msgstr ""
+"The search URL on es.wallapop.com, with its filters (price, shipping, "
+"words). It does not change later: for other filters, archive it and "
+"create it again."
+
+msgid ""
+"A busca para de rodar e sai desta lista. Nada é apagado: os anúncios e o "
+"histórico de preço ficam guardados e continuam servindo de referência. "
+"Para trazer de volta, use Arquivadas, no fim da página: ela volta "
+"pausada."
+msgstr ""
+"The search stops running and leaves this list. Nothing is deleted: "
+"listings and price history are kept and still serve as reference. To "
+"bring it back, use Archived, at the end of the page: it returns paused."
+
+msgid "A cada (min)"
+msgstr "Every (min)"
+
+msgid ""
+"A chave que identifica o modelo exato (ex.: iphone_13_pro_128). Só "
+"anúncios da mesma variante são comparados entre si."
+msgstr ""
+"The key that identifies the exact model (e.g. iphone_13_pro_128). Only "
+"listings of the same variant are compared."
+
+msgid ""
+"A mediana de preço dos anúncios da mesma variante, que é a régua da nota."
+" n = quantos anúncios entraram na conta."
+msgstr ""
+"The median price of listings of the same variant, the yardstick for the "
+"score. n = how many listings were counted."
+
+msgid ""
+"A saúde de cada perfil de produto. Para criar ou remover um perfil, mude o "
+"código (vira código, com testes)."
+msgstr ""
+"The health of each product profile. To create or remove a profile, change the "
+"code (it becomes code, with tests)."
+
+msgid "A senha do bot do Telegram, criada no BotFather. Sem ela nada é enviado."
+msgstr ""
+"The Telegram bot's password, created in BotFather. Without it nothing is "
+"sent."
+
+#, python-format
+msgid "A senha precisa de pelo menos %(n)s caracteres."
+msgstr "The password needs at least %(n)s characters."
+
+msgid ""
+"A varredura completa parou no meio (por limite) e continua de onde parou "
+"no próximo ciclo."
+msgstr ""
+"The full sweep stopped halfway (limit reached) and resumes where it left "
+"off next cycle."
+
+#, python-format
+msgid "A versao local nao foi criada: %(motivo)s"
+msgstr "The local version was not created: %(motivo)s"
+
+#, python-format
+msgid "Abrir no Wallapop (outra aba): %(titulo)s"
+msgstr "Open on Wallapop (new tab): %(titulo)s"
+
+msgid "Abrir no Wallapop ↗"
+msgstr "Open on Wallapop ↗"
+
+msgid "Abrir o assistente"
+msgstr "Open the setup guide"
+
+msgid ""
+"Adicione o bot a um grupo, mande <span class=\"mono\">/start</span> lá e "
+"clique em detectar."
+msgstr ""
+"Add the bot to a group, send <span class=\"mono\">/start</span> there and"
+" click detect."
+
+msgid "Aguardando vendedor"
+msgstr "Waiting for seller"
+
+msgid "Alerta do banco (MB)"
+msgstr "Database warning (MB)"
+
+msgid ""
+"Alerta: avisa no Telegram. Sensor: varre e alimenta o preço de "
+"referência, mas nunca avisa. Acervo: alerta também o que a baseline "
+"encontrar."
+msgstr ""
+"Alert: notifies on Telegram. Sensor: sweeps and feeds the reference price"
+" but never notifies. Backlog: also notifies what the first read finds."
+
+msgid "Alertas esperando para sair no Telegram."
+msgstr "Alerts waiting to be sent on Telegram."
+
+msgid ""
+"Alertas prontos, esperando a checagem do vendedor antes de sair no "
+"Telegram."
+msgstr "Alerts ready, waiting for the seller check before going out on Telegram."
+
+msgid ""
+"Alertas que o bot mandou no Telegram, do mais recente ao mais antigo. "
+"Comente os que acertaram ou erraram: alerta sem comentário conta como não"
+" revisado, nunca como acerto."
+msgstr ""
+"Alerts the bot sent on Telegram, newest first. Comment on the ones that "
+"hit or missed: an alert without a comment counts as unreviewed, never as "
+"a hit."
+
+msgid "Alertas que podem ou não ter chegado ao Telegram."
+msgstr "Alerts that may or may not have reached Telegram."
+
+msgid "Analisados"
+msgstr "Analysed"
+
+msgid "Anuncio descartado, nao sera mais notificado."
+msgstr "Listing discarded, it will not be notified again."
+
+msgid "Anuncio nao encontrado."
+msgstr "Listing not found."
+
+msgid "Análises anteriores"
+msgstr "Earlier analyses"
+
+msgid "Análises que deram erro em todas as tentativas e foram abandonadas."
+msgstr "Analyses that failed on every attempt and were dropped."
+
+msgid "Anúncio removido"
+msgstr "Listing removed"
+
+msgid "Anúncios"
+msgstr "Listings"
+
+msgid ""
+"Anúncios abaixo do teto (ou na banda) desta busca que o bot NÃO avisou, "
+"com o motivo. Marque 'devia ter avisado' quando o motivo estiver errado. "
+"Outro modelo (variante fora da lista) fica escondido até você pedir."
+msgstr ""
+"Listings below this search's cap (or in the band) that the bot did NOT "
+"notify, with the reason. Tick 'should have notified' when the reason is "
+"wrong. Other models (variant not in the list) stay hidden until you ask."
+
+msgid ""
+"Anúncios esperando a IA analisar. Cresce quando a cota do dia acaba ou "
+"chegam muitos anúncios de uma vez."
+msgstr ""
+"Listings waiting for AI analysis. It grows when the daily quota runs out "
+"or many listings arrive at once."
+
+msgid ""
+"Anúncios que o bot viu e decidiu NÃO alertar, contados por motivo, para "
+"nada sumir sem explicação."
+msgstr ""
+"Listings the bot saw and decided NOT to notify, counted by reason, so "
+"nothing vanishes unexplained."
+
+msgid "Anúncios que o bot viu e decidiu não alertar, contados por motivo."
+msgstr "Listings the bot saw and decided not to notify, counted by reason."
+
+msgid "Anúncios sem chave, por perfil"
+msgstr "Listings without a key, per profile"
+
+msgid ""
+"Apaga a busca de vez, junto com os anúncios que só ela via (com análises "
+"e histórico de preço), os avisos e o tópico do Telegram. Não tem volta. "
+"Se você só quer tirar da lista, use Arquivar."
+msgstr ""
+"Permanently deletes the search, along with the listings only it saw (with"
+" analyses and price history), the alerts and the Telegram topic. This "
+"cannot be undone. If you only want it off the list, use Archive."
+
+msgid "Apaga o tópico e todas as mensagens dele no Telegram. Não tem volta."
+msgstr "Deletes the topic and all its messages on Telegram. This cannot be undone."
+
+msgid "Apagar busca"
+msgstr "Delete search"
+
+msgid ""
+"Apagar esta busca de vez?\n"
+"\n"
+"Sai do banco: a busca e a versão local dela, os anúncios que só ela via "
+"(com análises e histórico de preço), os avisos e o tópico do Telegram.\n"
+"\n"
+"Não tem volta. Para só esconder, use Arquivar."
+msgstr ""
+"Delete this search for good?\n"
+"\n"
+"Removed from the database: the search and its local version, the listings"
+" only it saw (with analyses and price history), the alerts and the "
+"Telegram topic.\n"
+"\n"
+"This cannot be undone. To just hide it, use Archive."
+
+msgid ""
+"Apagar esta busca de vez?\n"
+"\n"
+"Sai do banco: a busca, os anúncios que só ela via (com análises e "
+"histórico de preço), os avisos e o tópico do Telegram.\n"
+"\n"
+"Não tem volta. Para só esconder, use Arquivar."
+msgstr ""
+"Delete this search for good?\n"
+"\n"
+"Removed from the database: the search, the listings only it saw (with "
+"analyses and price history), the alerts and the Telegram topic.\n"
+"\n"
+"This cannot be undone. To just hide it, use Archive."
+
+msgid "Apagar o tópico"
+msgstr "Delete the topic"
+
+#, python-format
+msgid "Arquivadas (%(n)s)"
+msgstr "Archived (%(n)s)"
+
+msgid "Arquivar busca"
+msgstr "Archive search"
+
+msgid "Arquivar esta busca?"
+msgstr "Archive this search?"
+
+msgid "As duas senhas são diferentes."
+msgstr "The two passwords do not match."
+
+msgid "Assistente"
+msgstr "Setup"
+
+msgid "Assistente encerrado. Dá para refazer em Sistema."
+msgstr "Setup closed. You can run it again in System."
+
+msgid ""
+"Atenção: com teto e sem variantes, qualquer modelo abaixo do teto alerta."
+" Preencha \"Variantes permitidas\" em \"Avançado\"."
+msgstr ""
+"Warning: with a price cap and no variants, any model below the cap "
+"alerts. Fill in \"Allowed variants\" under \"Advanced\"."
+
+msgid ""
+"Ativa: o bot varre esta busca no intervalo configurado. Pausada: não "
+"varre nem alerta até você retomar."
+msgstr ""
+"Active: the bot sweeps this search at the set interval. Paused: no sweeps"
+" or alerts until you resume it."
+
+msgid "Autofreio"
+msgstr "Auto brake"
+
+msgid "Avançado"
+msgstr "Advanced"
+
+msgid "Avisos operacionais recentes"
+msgstr "Recent operational notices"
+
+msgid "Ações do Telegram"
+msgstr "Telegram actions"
+
+#, python-format
+msgid "Backup criado: %(nome)s"
+msgstr "Backup created: %(nome)s"
+
+msgid "Backups"
+msgstr "Backups"
+
+msgid "Banco"
+msgstr "Database"
+
+msgid "Banco, disco e backups"
+msgstr "Database, disk and backups"
+
+msgid "Barra"
+msgstr "Bar"
+
+msgid "Baseline sera refeita no proximo ciclo."
+msgstr "The baseline will be redone next cycle."
+
+msgid "Batida"
+msgstr "Heartbeat"
+
+msgid "Bloqueio"
+msgstr "Block"
+
+msgid "Bot e grupo principal"
+msgstr "Bot and main group"
+
+msgid "Busca"
+msgstr "Search"
+
+#, python-format
+msgid "Busca \"%(nome)s\" apagada"
+msgstr "Search \"%(nome)s\" deleted"
+
+#, python-format
+msgid "Busca \"%(nome)s\" apagada (com %(n)s versao local)"
+msgstr "Search \"%(nome)s\" deleted (with %(n)s local version)"
+
+#, python-format
+msgid "Busca \"%(nome)s\" restaurada, pausada."
+msgstr "Search \"%(nome)s\" restored, paused."
+
+#, python-format
+msgid "Busca arquivada (%(n)s alertas pendentes cancelados)."
+msgstr "Search archived (%(n)s pending alerts cancelled)."
+
+msgid "Busca arquivada nao encontrada."
+msgstr "Archived search not found."
+
+msgid "Busca atualizada."
+msgstr "Search updated."
+
+#, python-format
+msgid ""
+"Busca criada, %(num)s anuncios na primeira pagina. Baseline comeca no "
+"proximo ciclo."
+msgid_plural ""
+"Busca criada, %(num)s anuncios na primeira pagina. Baseline comeca no "
+"proximo ciclo."
+msgstr[0] ""
+"Search created, %(num)s listing on the first page. The baseline starts "
+"next cycle."
+msgstr[1] ""
+"Search created, %(num)s listings on the first page. The baseline starts "
+"next cycle."
+
+#, python-format
+msgid ""
+"Busca local criada (%(raio)s km), %(n)s anuncios de hoje na previa. "
+"Baseline comeca no proximo ciclo."
+msgstr ""
+"Local search created (%(raio)s km), %(n)s of today's listings in the "
+"preview. The baseline starts next cycle."
+
+msgid "Busca nao encontrada."
+msgstr "Search not found."
+
+msgid "Busca pausada."
+msgstr "Search paused."
+
+msgid ""
+"Busca que nunca avisa no Telegram. Serve para coletar preços de mais "
+"anúncios e deixar a mediana (o preço de referência) mais confiável para "
+"as buscas que alertam."
+msgstr ""
+"A search that never notifies on Telegram. It collects prices from more "
+"listings, making the median (the reference price) more reliable for the "
+"searches that do alert."
+
+msgid "Busca retomada."
+msgstr "Search resumed."
+
+msgid "Busca sensor nunca notifica, entao nao ganha topico."
+msgstr "A sensor search never notifies, so it gets no topic."
+
+msgid "Buscas"
+msgstr "Searches"
+
+msgid "Buscas ativas"
+msgstr "Active searches"
+
+msgid "Buscas: varredura e bloqueio"
+msgstr "Searches: sweeps and blocks"
+
+msgid ""
+"Cada bloco tem o próprio Salvar, que grava só aquele bloco. Os valores "
+"mostrados são os que valem agora, com a origem ao lado."
+msgstr ""
+"Each block has its own Save, which saves only that block. The values "
+"shown are the ones in effect now, with their source next to them."
+
+msgid "Cadeia"
+msgstr "Chain"
+
+msgid "Cadeia de análise (triagem)"
+msgstr "Analysis chain (triage)"
+
+msgid "Cadeia de modelos"
+msgstr "Model chain"
+
+#, python-format
+msgid "Cadeia invalida no banco: %(erro)s"
+msgstr "Invalid chain in the database: %(erro)s"
+
+msgid "Calados"
+msgstr "Silenced"
+
+msgid "Calados comentados"
+msgstr "Silenced with comment"
+
+msgid "Calados por motivo"
+msgstr "Silenced by reason"
+
+msgid "Calar vendedor suspeito"
+msgstr "Mute suspicious seller"
+
+msgid "Carrega quando a seção abre."
+msgstr "Loads when the section opens."
+
+msgid "Carregando…"
+msgstr "Loading…"
+
+msgid "Carro para uso próprio"
+msgstr "Car for own use"
+
+msgid "Centro regional"
+msgstr "Regional centre"
+
+msgid ""
+"Chamadas de IA feitas hoje por modelo, contra o limite diário "
+"(requisições por dia). A cota do Gemini vira à meia-noite da Califórnia."
+msgstr ""
+"AI calls made today per model, against the daily limit (requests per "
+"day). The Gemini quota resets at midnight California time."
+
+msgid "Chat de ops"
+msgstr "Ops chat"
+
+msgid "Chat de ops (erros)"
+msgstr "Ops chat (errors)"
+
+msgid "Chat do forum principal"
+msgstr "Main forum chat"
+
+msgid "Chat trocado: o topico anterior nao vale no chat novo e foi limpo."
+msgstr ""
+"Chat changed: the previous topic is not valid in the new chat and was "
+"cleared."
+
+msgid "Chave da API do Gemini"
+msgstr "Gemini API key"
+
+msgid "Cidade"
+msgstr "City"
+
+#, python-format
+msgid "Cidade desconhecida: %(cidade)s (escolha uma da lista)"
+msgstr "Unknown city: %(cidade)s (pick one from the list)"
+
+msgid "Coletados"
+msgstr "Collected"
+
+msgid ""
+"Coletados: anúncios das buscas do perfil. Analisados: passaram pela IA. "
+"Com chave: viraram variante. Com referência: já têm mediana para dar "
+"nota. Cortados pelo título: nem foram à IA. Mudo: analisou muito e nunca "
+"montou chave (perfil mal configurado)."
+msgstr ""
+"Collected: listings from the profile's searches. Analysed: went through "
+"the AI. With key: got a variant. With reference: have a median to score "
+"against. Cut by title: never reached the AI. Mute: analysed a lot and "
+"never built a key (misconfigured profile)."
+
+msgid "Com chave"
+msgstr "With key"
+
+msgid "Com referência"
+msgstr "With reference"
+
+msgid "Comentados"
+msgstr "Commented"
+
+msgid "Comentario removido."
+msgstr "Comment removed."
+
+msgid "Comentario salvo."
+msgstr "Comment saved."
+
+msgid "Comentário"
+msgstr "Comment"
+
+msgid "Comentário (Ctrl+Enter salva)"
+msgstr "Comment (Ctrl+Enter saves)"
+
+msgid "Comentário do alerta"
+msgstr "Alert comment"
+
+msgid ""
+"Conexão sem HTTPS: a senha trafega em claro. Use uma VPN ou um proxy com "
+"HTTPS."
+msgstr ""
+"Connection without HTTPS: the password travels in clear text. Use a VPN "
+"or an HTTPS proxy."
+
+msgid "Configurado"
+msgstr "Configured"
+
+msgid "Configuração"
+msgstr "Settings"
+
+msgid "Configure a chave do Gemini antes de testar."
+msgstr "Set the Gemini key before testing."
+
+msgid "Configure token e chat antes de testar."
+msgstr "Set the token and chat before testing."
+
+msgid "Configure token e chat de ops antes."
+msgstr "Set the token and ops chat first."
+
+#, python-format
+msgid "Conjunto de regras desconhecido: %(regras)s"
+msgstr "Unknown rule set: %(regras)s"
+
+msgid "Consultas ao perfil do vendedor feitas hoje / limite do dia."
+msgstr "Seller profile lookups made today / daily limit."
+
+msgid "Continuar mesmo assim?"
+msgstr "Continue anyway?"
+
+msgid "Coordenadas"
+msgstr "Coordinates"
+
+msgid "Cortados pelo título"
+msgstr "Cut by title"
+
+msgid "Cota de vendedores hoje"
+msgstr "Seller quota today"
+
+msgid ""
+"Cria uma busca irmã só perto de casa, com ou sem envio. O mesmo anúncio "
+"avisa uma vez só entre as duas."
+msgstr ""
+"Creates a sister search near home only, with or without shipping. The "
+"same listing alerts only once across both."
+
+msgid "Cria uma irmã desta busca presa a um raio, sem exigir envio."
+msgstr ""
+"Creates a sister of this search limited to a radius, without requiring "
+"shipping."
+
+msgid "Criar a busca"
+msgstr "Create the search"
+
+msgid "Criar a chave no Google AI Studio"
+msgstr "Create the key in Google AI Studio"
+
+msgid "Criar conta"
+msgstr "Create account"
+
+msgid "Criar e validar"
+msgstr "Create and check"
+
+msgid "Criar também a versão local"
+msgstr "Also create the local version"
+
+msgid "Criar topico de alarmes"
+msgstr "Create alarms topic"
+
+msgid "Criar topico de rotina"
+msgstr "Create routine topic"
+
+msgid "Criar tópico"
+msgstr "Create topic"
+
+msgid "Criar versão local"
+msgstr "Create local version"
+
+msgid "Cópias do banco feitas pelo bot. Ficam só as mais recentes."
+msgstr "Database copies made by the bot. Only the most recent are kept."
+
+msgid ""
+"De onde vem o valor que vale agora: gravado pelo painel (no banco), do "
+".env do servidor, ou o padrão escrito no código. O que foi gravado pelo "
+"painel vence o .env."
+msgstr ""
+"Where the value in effect comes from: saved from the panel (in the "
+"database), from the server's .env, or the default in the code. What the "
+"panel saved wins over .env."
+
+msgid ""
+"De quantos em quantos minutos o bot olha esta busca. Menor = alerta mais "
+"rápido, mas gasta mais páginas da cota diária."
+msgstr ""
+"How often, in minutes, the bot checks this search. Lower = faster alerts,"
+" but uses more of the daily page quota."
+
+#, python-format
+msgid "Defeitos: %(lista)s"
+msgstr "Defects: %(lista)s"
+
+msgid ""
+"Depois de bloqueios do Wallapop, o bot reduz sozinho as páginas por dia. "
+"100% = sem redução. Ele volta aos poucos."
+msgstr ""
+"After Wallapop blocks, the bot lowers its pages per day on its own. 100% "
+"= no reduction. It recovers gradually."
+
+msgid "Descartar"
+msgstr "Discard"
+
+msgid "Descartar? Nunca mais notifica este anuncio."
+msgstr "Discard? This listing will never be notified again."
+
+msgid ""
+"Descartes e pontos aplicados ao anúncio desta busca (carro: importado, "
+"volante à direita, 3 portas, embreagem, ITV, km, distância). Só soma o "
+"que o anúncio afirma."
+msgstr ""
+"Rejections and points applied to this search's listings (car: imported, "
+"right-hand drive, 3 doors, clutch, inspection, km, distance). Only what "
+"the listing states counts."
+
+msgid "Descrição"
+msgstr "Description"
+
+msgid "Detalhes"
+msgstr "Details"
+
+msgid "Detalhes/dia"
+msgstr "Details/day"
+
+msgid "Detectar o chat"
+msgstr "Detect chat"
+
+msgid "Devia avisar"
+msgstr "Should notify"
+
+msgid "Dia vigente (fuso do provedor)"
+msgstr "Current day (provider time zone)"
+
+msgid "Digitar o id"
+msgstr "Type the id"
+
+msgid "Distância máxima, em km, a partir da cidade da busca."
+msgstr "Maximum distance, in km, from the search's city."
+
+msgid "Efetivo"
+msgstr "In effect"
+
+msgid "Em branco nao apaga o token salvo."
+msgstr "Leaving it blank does not delete the saved token."
+
+msgid "Entrar"
+msgstr "Sign in"
+
+msgid "Enviados"
+msgstr "Sent"
+
+msgid "Enviados por motivo"
+msgstr "Sent by reason"
+
+msgid "Enviar mensagem de teste"
+msgstr "Send test message"
+
+msgid "Envio"
+msgstr "Shipping"
+
+msgid "Envio incerto atualizado."
+msgstr "Uncertain message updated."
+
+#, python-format
+msgid "Envios incertos (%(n)s)"
+msgstr "Uncertain messages (%(n)s)"
+
+#, python-format
+msgid "Erro: %(erro)s"
+msgstr "Error: %(erro)s"
+
+msgid "Erro: alerta nao encontrado."
+msgstr "Error: alert not found."
+
+msgid "Erro: cole a chave do Gemini ou clique em Pular."
+msgstr "Error: paste the Gemini key or click Skip."
+
+msgid "Erro: cole o token do bot ou clique em Pular."
+msgstr "Error: paste the bot token or click Skip."
+
+msgid "Erro: escolha o grupo antes de testar."
+msgstr "Error: choose the group before testing."
+
+msgid "Erro: escolha o grupo ou clique em Pular."
+msgstr "Error: choose the group or click Skip."
+
+#, python-format
+msgid "Erro: idioma desconhecido: %(idioma)s"
+msgstr "Error: unknown language: %(idioma)s"
+
+msgid "Erro: isso não parece um token do @BotFather."
+msgstr "Error: that does not look like an @BotFather token."
+
+msgid "Erro: silencio nao encontrado."
+msgstr "Error: silenced listing not found."
+
+msgid "Escolha o tipo de produto. A busca nao foi criada."
+msgstr "Choose the product type. The search was not created."
+
+msgid ""
+"Escolher uma cidade preenche as coordenadas. Mudar à mão apaga o nome da "
+"cidade."
+msgstr ""
+"Choosing a city fills in the coordinates. Editing them by hand clears the"
+" city name."
+
+msgid "Espaço em disco"
+msgstr "Disk space"
+
+#, python-format
+msgid "Espere %(s)ss para testar de novo (cada teste gasta cota dos modelos)."
+msgstr "Wait %(s)ss before testing again (each test uses model quota)."
+
+msgid "Esqueceu a senha? No servidor:"
+msgstr "Forgot the password? On the server:"
+
+msgid "Esta busca ja e local."
+msgstr "This search is already local."
+
+msgid "Esta busca ja tem uma versao local."
+msgstr "This search already has a local version."
+
+msgid "Estas outras seções têm alterações que NÃO serão salvas:"
+msgstr "These other sections have changes that will NOT be saved:"
+
+#, python-format
+msgid "Este botão salva SÓ a seção \"%(secao)s\"."
+msgstr "This button saves ONLY the \"%(secao)s\" section."
+
+msgid "Está no log do bot:"
+msgstr "It is in the bot's log:"
+
+msgid "Exportar JSON (60 dias)"
+msgstr "Export JSON (60 days)"
+
+msgid "Face ID ou camera com defeito (iPhone)"
+msgstr "Faulty Face ID or camera (iPhone)"
+
+msgid "Falhas definitivas"
+msgstr "Permanent failures"
+
+msgid "Fator atual"
+msgstr "Current factor"
+
+msgid "Favoritos"
+msgstr "Favourites"
+
+msgid "Fazer backup agora"
+msgstr "Back up now"
+
+msgid ""
+"Faça a busca no es.wallapop.com com os filtros que quiser e copie o "
+"endereço."
+msgstr ""
+"Run the search on es.wallapop.com with the filters you want and copy the "
+"address."
+
+msgid "Fechar aviso"
+msgstr "Close notice"
+
+msgid "Fechar o tópico (recomendado)"
+msgstr "Close the topic (recommended)"
+
+msgid "Fila de IA"
+msgstr "AI queue"
+
+msgid "Fila do Telegram"
+msgstr "Telegram queue"
+
+msgid "Filas e IA"
+msgstr "Queues and AI"
+
+msgid "Filtrar"
+msgstr "Filter"
+
+msgid "Filtrar buscas pelo nome"
+msgstr "Filter searches by name"
+
+msgid ""
+"Filtro de modelos aceitos, pela chave da variante. * é curinga e ! "
+"exclui. Ex.: iphone_13_pro*, !*mini*. Vazio = qualquer variante."
+msgstr ""
+"Filter of accepted models, by variant key. * is a wildcard and ! "
+"excludes. E.g. iphone_13_pro*, !*mini*. Empty = any variant."
+
+msgid ""
+"Folga de negociação acima do teto, em %. Entre o teto e teto + margem o "
+"anúncio só alerta se estiver abaixo da mediana. Só vale quando há teto."
+msgstr ""
+"Negotiation room above the cap, in %. Between the cap and cap + margin a "
+"listing only alerts if it is below the median. Only applies with a cap."
+
+msgid "Fora de catálogo (unknown por valor)"
+msgstr "Out of catalogue (unknown by value)"
+
+msgid "Foto principal do anúncio"
+msgstr "Main photo of the listing"
+
+msgid "Fotos guardadas:"
+msgstr "Stored photos:"
+
+msgid "Grupo"
+msgstr "Group"
+
+msgid "Grupo dos avisos"
+msgstr "Alerts group"
+
+msgid "Grupo dos erros"
+msgstr "Errors group"
+
+#, python-format
+msgid "Grupo encontrado."
+msgid_plural "%(num)s grupos encontrados."
+msgstr[0] "Group found."
+msgstr[1] "%(num)s groups found."
+
+msgid ""
+"Grupo onde o bot avisa problemas dele mesmo: bloqueio do Wallapop, cota "
+"esgotada, erro."
+msgstr ""
+"Group where the bot reports its own problems: Wallapop block, quota "
+"exhausted, error."
+
+msgid "Grupo próprio"
+msgstr "Own group"
+
+msgid "Histórico de preço"
+msgstr "Price history"
+
+msgid ""
+"Há quanto tempo o alerta mais velho espera para ser enviado. Alto = algo "
+"travou o envio."
+msgstr ""
+"How long the oldest alert has been waiting to be sent. High = something "
+"is stuck."
+
+msgid ""
+"Há quanto tempo o worker (o laço que varre e analisa) deu sinal de vida. "
+"Passou de 10 min, o processo é reiniciado."
+msgstr ""
+"How long since the worker (the loop that sweeps and analyses) showed "
+"signs of life. Past 10 min the process is restarted."
+
+msgid "IA"
+msgstr "AI"
+
+msgid "Id do chat"
+msgstr "Chat id"
+
+msgid "Idioma"
+msgstr "Language"
+
+msgid "Idioma e região"
+msgstr "Language and region"
+
+msgid "Idioma salvo."
+msgstr "Language saved."
+
+msgid "Informe o usuário."
+msgstr "Enter the username."
+
+msgid "Inteligência artificial"
+msgstr "Artificial intelligence"
+
+msgid "Latitude"
+msgstr "Latitude"
+
+msgid ""
+"Limites do banco de dados: teto de tamanho, quando avisar, e por quantos "
+"dias guardar anúncios e dados brutos."
+msgstr ""
+"Database limits: maximum size, when to warn, and how many days to keep "
+"listings and raw data."
+
+msgid "Limpar"
+msgstr "Clear"
+
+msgid "Limpar filtros"
+msgstr "Clear filters"
+
+msgid "Linhas"
+msgstr "Rows"
+
+msgid ""
+"Lista de modelos em ordem de preferência. Quando um esgota a cota ou "
+"falha, o bot passa para o próximo."
+msgstr ""
+"List of models in order of preference. When one runs out of quota or "
+"fails, the bot moves to the next."
+
+msgid "Longitude"
+msgstr "Longitude"
+
+msgid ""
+"Lê a busca inteira de novo, em silêncio, no próximo ciclo. Use quando a "
+"busca ficou muito tempo parada ou o acervo ficou desatualizado. Não apaga"
+" nada e não alerta o que já estava à venda."
+msgstr ""
+"Reads the whole search again, silently, next cycle. Use it when the "
+"search was stopped for long or the data is stale. It deletes nothing and "
+"does not notify what was already on sale."
+
+msgid "MacBook com teclado, trackpad ou Touch ID com falha"
+msgstr "MacBook with a faulty keyboard, trackpad or Touch ID"
+
+msgid "Mais filtros"
+msgstr "More filters"
+
+msgid "Mais informações"
+msgstr "More information"
+
+msgid ""
+"Marcado (o padrão), cala anúncio de conta suspeita: menos de 7 dias, ou "
+"menos de 30 dias e nenhuma venda, contando a idade no dia do anúncio. "
+"Desmarcado, o alerta sai com o aviso de vendedor suspeito."
+msgstr ""
+"Ticked (default), mutes listings from suspicious accounts: under 7 days "
+"old, or under 30 days with no sales, measured on the listing date. "
+"Unticked, the alert goes out with a suspicious seller warning."
+
+msgid "Marcar como enviado"
+msgstr "Mark as sent"
+
+msgid "Margem %"
+msgstr "Margin %"
+
+#, python-format
+msgid "Margem invalida: %(valor)s (use 0 a 100)"
+msgstr "Invalid margin: %(valor)s (use 0 to 100)"
+
+msgid "Modelo"
+msgstr "Model"
+
+msgid ""
+"Modelos baratos que leem o anúncio e extraem os dados (modelo, estado, "
+"defeitos). Formato de cada linha: "
+"modelo:req_por_dia:segundos[:raciocinio]."
+msgstr ""
+"Cheap models that read the listing and extract the data (model, "
+"condition, defects). Format of each line: "
+"model:requests_per_day:seconds[:reasoning]."
+
+msgid "Motivo"
+msgstr "Reason"
+
+msgid "Motivo (exato)"
+msgstr "Reason (exact)"
+
+msgid "Motivos dos últimos 7 dias"
+msgstr "Reasons over the last 7 days"
+
+msgid "Muitas tentativas. Espere 15 minutos."
+msgstr "Too many attempts. Wait 15 minutes."
+
+msgid ""
+"Município de onde se mede a distância. Na busca, vazio usa o do Sistema. "
+"Nomes repetidos levam a província entre parênteses."
+msgstr ""
+"Town distances are measured from. On a search, empty uses the one in "
+"System. Repeated names carry the province in brackets."
+
+msgid "Municípios da Espanha. Vazio vale Madrid."
+msgstr "Spanish municipalities. Empty means Madrid."
+
+msgid "Nada mudou na configuracao de IA: nenhum campo desta secao foi alterado."
+msgstr "Nothing changed in the AI settings: no field in this section was edited."
+
+msgid "Nada mudou no Telegram: nenhum campo desta secao foi alterado."
+msgstr "Nothing changed in Telegram: no field in this section was edited."
+
+#, python-format
+msgid "Nada nos últimos %(dias)s dias com esses filtros."
+msgstr "Nothing in the last %(dias)s days with these filters."
+
+#, python-format
+msgid "Nada nos últimos %(dias)s dias."
+msgstr "Nothing in the last %(dias)s days."
+
+msgid "Nao deu para criar o topico (veja o log)."
+msgstr "Could not create the topic (check the log)."
+
+msgid ""
+"Nao deu para criar o topico: confira se o chat e um forum, se o token "
+"esta salvo e se o bot e administrador com o direito de gerenciar topicos."
+msgstr ""
+"Could not create the topic: check that the chat is a forum, that the "
+"token is saved and that the bot is an admin allowed to manage topics."
+
+msgid ""
+"Nao deu para reabrir o topico no Telegram (veja o log); a busca voltou "
+"assim mesmo."
+msgstr ""
+"Could not reopen the topic on Telegram (check the log); the search is "
+"back anyway."
+
+#, python-format
+msgid ""
+"Nao deu para restaurar \"%(nome)s\": a busca de origem esta arquivada. "
+"Restaure a origem primeiro."
+msgstr ""
+"Could not restore \"%(nome)s\": the original search is archived. Restore "
+"it first."
+
+#, python-format
+msgid "Nao deu para restaurar \"%(nome)s\": a origem ja tem outra versao local."
+msgstr ""
+"Could not restore \"%(nome)s\": the original already has another local "
+"version."
+
+msgid "Nenhum alerta enviado com esses filtros."
+msgstr "No sent alerts with these filters."
+
+msgid "Nenhum alerta sem revisão nesta busca."
+msgstr "No unreviewed alerts in this search."
+
+msgid "Nenhum alerta sem revisão."
+msgstr "No unreviewed alerts."
+
+msgid "Nenhum anúncio calado com esses filtros."
+msgstr "No silenced listings with these filters."
+
+msgid "Nenhum anúncio com esses filtros."
+msgstr "No listings with these filters."
+
+msgid "Nenhum calado sem revisão com esses filtros."
+msgstr "No unreviewed silenced listings with these filters."
+
+msgid "Nenhum calado sem revisão."
+msgstr "No unreviewed silenced listings."
+
+msgid ""
+"Nenhum grupo ainda: mande /start no grupo onde o bot está e detecte de "
+"novo."
+msgstr "No group yet: send /start in the group the bot is in and detect again."
+
+msgid "Nenhuma análise concluída (item da baseline ou aguardando a fila)."
+msgstr "No finished analysis (from the baseline or waiting in the queue)."
+
+msgid ""
+"Nenhuma busca ainda. O assistente configura a IA, o Telegram e a primeira"
+" busca em 4 passos curtos."
+msgstr "No search with that name."
+
+msgid "Nenhuma busca com esse nome."
+msgstr ""
+"No searches yet. The setup guide configures the AI, Telegram and the "
+"first search in 4 short steps."
+
+msgid "Nenhuma outra análise."
+msgstr "No other analyses."
+
+msgid ""
+"No Telegram, cada busca tem um tópico próprio no grupo (uma conversa "
+"separada só com os alertas dela). O que fazer com ele?"
+msgstr ""
+"On Telegram, each search has its own topic in the group (a separate "
+"conversation with only its alerts). What should happen to it?"
+
+msgid ""
+"No Telegram, fale com <a href=\"https://t.me/BotFather\" "
+"target=\"_blank\" rel=\"noopener noreferrer\">@BotFather</a>, mande "
+"/newbot e copie o token."
+msgstr ""
+"On Telegram, talk to <a href=\"https://t.me/BotFather\" target=\"_blank\""
+" rel=\"noopener noreferrer\">@BotFather</a>, send /newbot and copy the "
+"token."
+
+msgid "Nome"
+msgstr "Name"
+
+msgid ""
+"Normalmente o que já estava à venda quando a busca nasceu fica calado. "
+"Marcado, esses anúncios também são analisados e podem alertar. Ligar "
+"depois de a primeira leitura terminar não tem efeito sem refazer "
+"baseline."
+msgstr ""
+"Normally what was already on sale when the search was created stays "
+"silent. Ticked, those listings are analysed too and may alert. Turning it"
+" on after the first read has finished does nothing unless you redo the "
+"baseline."
+
+msgid ""
+"Nota de 0 a 100: o quanto o preço está abaixo da mediana de anúncios "
+"iguais. Desconto exagerado baixa a nota, porque costuma ser golpe ou "
+"defeito."
+msgstr ""
+"Score from 0 to 100: how far the price is below the median of equal "
+"listings. An extreme discount lowers it, as that is usually a scam or a "
+"defect."
+
+msgid "Nota mínima"
+msgstr "Minimum score"
+
+msgid ""
+"Nota mínima (0 a 100) para alertar. A nota mede o quanto o preço está "
+"abaixo da mediana de anúncios iguais. Sem teto, só a nota decide."
+msgstr ""
+"Minimum score (0 to 100) to alert. The score measures how far the price "
+"is below the median of equal listings. Without a cap, only the score "
+"decides."
+
+msgid "Notificar acervo"
+msgstr "Notify existing listings"
+
+msgid "Nova busca"
+msgstr "New search"
+
+msgid "Não carregou. Feche e abra de novo, ou use o link:"
+msgstr "It did not load. Close and open it again, or use the link:"
+
+msgid "Não há mais anúncios nesta página."
+msgstr "There are no more listings on this page."
+
+msgid "Não revisados"
+msgstr "Unreviewed"
+
+msgid ""
+"O Telegram não confirmou se a mensagem chegou. O bot não reenvia sozinho,"
+" para não duplicar: você decide."
+msgstr ""
+"Telegram did not confirm the message arrived. The bot does not resend on "
+"its own, to avoid duplicates: you decide."
+
+msgid "O chat de ops nao esta em modo forum."
+msgstr "The ops chat is not in forum mode."
+
+msgid ""
+"O chat do Telegram desta busca (o número -100... do grupo). Vazio = usa o"
+" fórum principal configurado em Sistema."
+msgstr ""
+"This search's Telegram chat (the group's -100... number). Empty = uses "
+"the main forum set in System."
+
+msgid "O grupo (fórum) onde caem os alertas das buscas que não têm grupo próprio."
+msgstr ""
+"The group (forum) that receives alerts from searches without their own "
+"group."
+
+#, python-format
+msgid ""
+"O máximo que você pagaria, em euros. Anúncio abaixo do teto alerta mesmo "
+"sem nota (vale desde o primeiro dia). Vazio = sem teto, só a nota decide."
+" Preço abaixo de 10% do teto é tratado como simbólico e não alerta."
+msgstr ""
+"The most you would pay, in euros. A listing below the cap alerts even "
+"without a score (works from day one). Empty = no cap, only the score "
+"decides. A price below the cap's 10% dummy-price floor is treated as "
+"symbolic and does not alert."
+
+msgid ""
+"O padrão já funciona. Um modelo por linha: "
+"modelo:req_por_dia:segundos[:raciocinio]."
+msgstr ""
+"The default works. One model per line: "
+"model:requests_per_day:seconds[:reasoning]."
+
+msgid "O preço deste anúncio já mudou desde que o bot o viu pela primeira vez."
+msgstr "This listing's price has changed since the bot first saw it."
+
+msgid "O processo que faz o trabalho: varre buscas, chama a IA e envia alertas."
+msgstr ""
+"The process that does the work: sweeps searches, calls the AI and sends "
+"alerts."
+
+msgid ""
+"O que as requisições de hoje renderam: quantas responderam (ok, com o "
+"tempo médio e o máximo) e por que as outras falharam. Tempo esgotado = o "
+"bot desistiu de esperar, mas o Google conta a requisição igual. A última "
+"falha mostra a mensagem do provedor."
+msgstr ""
+"What today's requests produced: how many answered (ok, with average and "
+"maximum time) and why the others failed. Timeout = the bot stopped "
+"waiting, but Google still counts the request. The last failure shows the "
+"provider's message."
+
+msgid ""
+"O que está esperando para ser analisado ou enviado, e quanto da cota de "
+"IA já foi hoje."
+msgstr ""
+"What is waiting to be analysed or sent, and how much of the AI quota was "
+"used today."
+
+msgid ""
+"O tipo de produto (iPhone, MacBook, genérico...). Define o que a IA "
+"extrai do anúncio (modelo, capacidade, estado) e como a variante é "
+"montada para comparar preços."
+msgstr ""
+"The product type (iPhone, MacBook, generic...). It defines what the AI "
+"extracts from the listing (model, capacity, condition) and how the "
+"variant is built to compare prices."
+
+msgid "O topico nao pode ser encerrado (veja o log)."
+msgstr "The topic could not be closed (check the log)."
+
+msgid ""
+"O topico tinha sido apagado no Telegram; crie um novo em Avancado > Criar"
+" topico."
+msgstr ""
+"The topic had been deleted on Telegram; create a new one in Advanced > "
+"Create topic."
+
+msgid "O topico tinha sido apagado no Telegram; um novo foi criado."
+msgstr "The topic had been deleted on Telegram; a new one was created."
+
+msgid ""
+"O tópico desta busca some da lista do grupo no Telegram. As mensagens "
+"antigas ficam guardadas e o tópico reabre se você restaurar a busca."
+msgstr ""
+"This search's topic leaves the group's list on Telegram. Old messages are"
+" kept and the topic reopens if you restore the search."
+
+msgid ""
+"O tópico do fórum onde os alertas desta busca caem. Vazio = herda o "
+"tópico global. 0 = raiz do grupo, fora de tópicos."
+msgstr ""
+"The forum topic that receives this search's alerts. Empty = inherits the "
+"global topic. 0 = group root, outside topics."
+
+msgid ""
+"Obs.: desde 24/11 a aba Perfis saiu. Para criar ou remover um tipo de "
+"produto, mude o código."
+msgstr ""
+"Note: the Profiles tab was removed on 24/11. To create or remove a "
+"product type, change the code."
+
+msgid "Os alertas chegam num grupo do Telegram, enviados por um bot seu."
+msgstr "Alerts arrive in a Telegram group, sent by a bot of your own."
+
+msgid "Os avisos do Telegram ainda saem só em português."
+msgstr "Telegram alerts are still sent in Portuguese only."
+
+msgid "Os parametros da busca de origem estao ilegiveis."
+msgstr "The original search's parameters are unreadable."
+
+msgid "Os últimos avisos que o bot mandou (ou tentou mandar) ao chat de ops."
+msgstr "The latest notices the bot sent (or tried to send) to the ops chat."
+
+msgid "Os últimos avisos que o bot mandou ao chat de ops."
+msgstr "The latest notices the bot sent to the ops chat."
+
+msgid "Painel"
+msgstr "Panel"
+
+msgid ""
+"Parte da cota de vendedores guardada só para checar o vendedor de "
+"anúncios que vão virar alerta."
+msgstr ""
+"Part of the seller quota kept only to check the seller of listings about "
+"to become alerts."
+
+msgid "Passos do assistente"
+msgstr "Setup steps"
+
+msgid "Pausar"
+msgstr "Pause"
+
+#, python-format
+msgid "Pausar %(nome)s"
+msgstr "Pause %(nome)s"
+
+msgid "Pedido recusado: a página expirou. Recarregue e tente de novo."
+msgstr "Request refused: the page expired. Reload and try again."
+
+#, python-format
+msgid "Pela URL, parece ser %(tipo)s. Confira o Nome e o Tipo de produto."
+msgstr "From the URL it looks like %(tipo)s. Check the Name and Product type."
+
+#, python-format
+msgid "Pelo menos %(n)s caracteres."
+msgstr "At least %(n)s characters."
+
+msgid "Pendente mais antigo"
+msgstr "Oldest pending"
+
+msgid "Perfil"
+msgstr "Profile"
+
+msgid "Perfis"
+msgstr "Profiles"
+
+msgid "Período"
+msgstr "Period"
+
+msgid "Poda de payload (dias)"
+msgstr "Raw data pruning (days)"
+
+msgid "Ponto de referência das distâncias e das buscas locais."
+msgstr "Reference point for distances and local searches."
+
+msgid "Por busca"
+msgstr "By search"
+
+msgid ""
+"Por onde saem as requisições ao Wallapop (API e fotos). Direta usa a "
+"internet deste servidor; com proxy, saem pela internet de outra máquina. "
+"Vem de WALLAPOP_PROXY e só muda ao reiniciar o bot."
+msgstr ""
+"Where Wallapop requests (API and photos) go out from. Direct uses this "
+"server's connection; with a proxy they use another machine's. Comes from "
+"WALLAPOP_PROXY and only changes on restart."
+
+msgid "Precisa do token e do chat de ops já salvos, e do chat em modo fórum."
+msgstr "Needs the token and ops chat saved, and the chat in forum mode."
+
+msgid "Prefere passo a passo?"
+msgstr "Prefer step by step?"
+
+msgid "Primeira busca"
+msgstr "First search"
+
+msgid "Primeiro acesso"
+msgstr "First access"
+
+msgid "Principal"
+msgstr "Main"
+
+msgid "Procurar no título"
+msgstr "Search in title"
+
+msgid ""
+"Produto reconhecido, mas com um valor (modelo, capacidade) que o perfil "
+"não conhece."
+msgstr ""
+"Product recognised, but with a value (model, capacity) the profile does "
+"not know."
+
+msgid "Produtos (geral)"
+msgstr "Products (general)"
+
+msgid "Pular este passo"
+msgstr "Skip this step"
+
+msgid "Pular para o conteúdo"
+msgstr "Skip to content"
+
+msgid "Páginas"
+msgstr "Pages"
+
+msgid "Páginas/dia"
+msgstr "Pages/day"
+
+msgid "Páginas/hora"
+msgstr "Pages/hour"
+
+msgid "Quando cada busca foi lida pela última vez e se o Wallapop a bloqueou."
+msgstr "When each search was last read and whether Wallapop blocked it."
+
+msgid ""
+"Quando o bot olhou esta busca pela última vez (varredura incremental, a "
+"rápida, que lê só o topo da lista)."
+msgstr ""
+"When the bot last checked this search (incremental sweep, the quick one "
+"that reads only the top of the list)."
+
+msgid "Quantos"
+msgstr "Count"
+
+msgid ""
+"Quantos anúncios o Wallapop diz ter nesta busca (lido na última varredura"
+" completa). ? = ainda não sabe."
+msgstr ""
+"How many listings Wallapop says this search has (read on the last full "
+"sweep). ? = not known yet."
+
+msgid "Queda %"
+msgstr "Drop %"
+
+msgid ""
+"Queda mínima de preço, em %, para avisar de novo sobre um anúncio que já "
+"foi analisado ou alertado."
+msgstr ""
+"Minimum price drop, in %, to notify again about a listing already "
+"analysed or notified."
+
+msgid "Raio (km)"
+msgstr "Radius (km)"
+
+msgid "Raio da versão local (km)"
+msgstr "Local version radius (km)"
+
+#, python-format
+msgid "Raio invalido: %(valor)s (km)"
+msgstr "Invalid radius: %(valor)s (km)"
+
+msgid "Ray-Ban Meta sem estojo, com lente, haste ou funcao com defeito"
+msgstr "Ray-Ban Meta without case, or with a faulty lens, arm or feature"
+
+msgid "Recusas por motivo"
+msgstr "Rejections by reason"
+
+msgid "Refazer baseline"
+msgstr "Redo baseline"
+
+msgid "Refazer o assistente"
+msgstr "Run setup again"
+
+msgid "Referência"
+msgstr "Reference"
+
+msgid "Região"
+msgstr "Region"
+
+msgid "Regras do anúncio"
+msgstr "Listing rules"
+
+msgid "Rendeu"
+msgstr "Yield"
+
+msgid "Repita a senha"
+msgstr "Repeat the password"
+
+msgid "Reserva para alertas"
+msgstr "Reserved for alerts"
+
+msgid "Restaurar"
+msgstr "Restore"
+
+#, python-format
+msgid "Restaurar %(nome)s"
+msgstr "Restore %(nome)s"
+
+msgid "Resumo"
+msgstr "Summary"
+
+msgid ""
+"Resumo dos seus comentários por busca e por motivo, e o export em JSON "
+"para analisar fora do painel."
+msgstr ""
+"Summary of your comments by search and by reason, and the JSON export to "
+"analyse outside the panel."
+
+msgid "Retencao (dias)"
+msgstr "Retention (days)"
+
+msgid "Retomada"
+msgstr "Resume point"
+
+msgid "Retomar"
+msgstr "Resume"
+
+#, python-format
+msgid "Retomar %(nome)s"
+msgstr "Resume %(nome)s"
+
+msgid "Revisao salva."
+msgstr "Review saved."
+
+msgid "Revisar"
+msgstr "Review"
+
+msgid "Revisar calados"
+msgstr "Review silenced"
+
+msgid "Revisar enviados"
+msgstr "Review sent"
+
+#, python-format
+msgid "Revisar, %(num)s alerta sem comentário"
+msgid_plural "Revisar, %(num)s alertas sem comentário"
+msgstr[0] "Review, %(num)s alert without comment"
+msgstr[1] "Review, %(num)s alerts without comment"
+
+msgid "Revisão"
+msgstr "Review"
+
+msgid "Sair"
+msgstr "Sign out"
+
+msgid "Salvar"
+msgstr "Save"
+
+msgid "Salvar Gemini"
+msgstr "Save Gemini"
+
+msgid "Salvar bot e grupo"
+msgstr "Save bot and group"
+
+msgid "Salvar centro"
+msgstr "Save centre"
+
+msgid "Salvar chat de ops"
+msgstr "Save ops chat"
+
+msgid "Salvar e continuar"
+msgstr "Save and continue"
+
+msgid "Salvar idioma"
+msgstr "Save language"
+
+#, python-format
+msgid "Salvo na IA: %(campos)s."
+msgstr "Saved in AI: %(campos)s."
+
+#, python-format
+msgid "Salvo no Telegram: %(campos)s."
+msgstr "Saved in Telegram: %(campos)s."
+
+msgid "Saída para o Wallapop"
+msgstr "Route to Wallapop"
+
+msgid "Saúde"
+msgstr "Health"
+
+#, python-format
+msgid "Saúde: %(estado)s"
+msgstr "Health: %(estado)s"
+
+msgid ""
+"Se o Wallapop recusou a busca (erro 403). A busca pausa 5, 15 ou 60 min "
+"conforme o nível; as outras seguem."
+msgstr ""
+"Whether Wallapop refused the search (error 403). The search pauses 5, 15 "
+"or 60 min depending on the level; the others carry on."
+
+msgid "Se preenchido, vale no lugar da escolha acima."
+msgstr "If filled in, it replaces the choice above."
+
+msgid "Sem dado do worker: ele não está rodando neste processo."
+msgstr "No worker data: it is not running in this process."
+
+msgid "Sem dados."
+msgstr "No data."
+
+msgid "Senha"
+msgstr "Password"
+
+msgid "Sensor (nunca alerta)"
+msgstr "Sensor (never alerts)"
+
+msgid "Silêncio contável"
+msgstr "Silence, counted"
+
+msgid "Sistema"
+msgstr "System"
+
+#, python-format
+msgid "Sistema, saúde: %(estado)s"
+msgstr "System, health: %(estado)s"
+
+msgid "Situação"
+msgstr "Status"
+
+msgid "Sua cidade"
+msgstr "Your city"
+
+msgid "Sua cidade: vira o ponto (latitude e longitude) das buscas do Wallapop."
+msgstr ""
+"Your city: it becomes the point (latitude and longitude) of the Wallapop "
+"searches."
+
+msgid "Só leitura aqui: muda pelo banco ou pelo ambiente do contêiner."
+msgstr "Read only here: change it in the database or the container environment."
+
+msgid "Só os modelos da cadeia em uso."
+msgstr "Only the models in the chain in use."
+
+msgid "Tabela"
+msgstr "Table"
+
+msgid ""
+"Tamanho do banco de dados contra o teto. Faixa: ok, atenção (passou do "
+"aviso) ou alerta (passou do teto, o bot faz faxina)."
+msgstr ""
+"Database size against the limit. Level: ok, warning (past the warning "
+"mark) or alert (past the limit, the bot cleans up)."
+
+msgid "Telegram: bot e grupo principal"
+msgstr "Telegram: bot and main group"
+
+msgid "Telegram: chat de ops"
+msgstr "Telegram: ops chat"
+
+msgid "Tentar enviar novamente"
+msgstr "Try sending again"
+
+msgid "Tente <b>30 dias</b> ou <b>todos</b>."
+msgstr "Try <b>30 days</b> or <b>all</b>."
+
+msgid "Tente <b>todos</b>."
+msgstr "Try <b>all</b>."
+
+msgid "Testar"
+msgstr "Test"
+
+msgid "Testar IA de verdade"
+msgstr "Test the AI for real"
+
+#, python-format
+msgid "Teste OK: %(detalhe)s"
+msgstr "Test OK: %(detalhe)s"
+
+#, python-format
+msgid "Teste OK: %(modelo)s respondeu."
+msgstr "Test OK: %(modelo)s answered."
+
+#, python-format
+msgid "Teste falhou: %(detalhe)s"
+msgstr "Test failed: %(detalhe)s"
+
+msgid "Teste falhou: a cota de hoje acabou em todos os provedores configurados."
+msgstr "Test failed: today's quota is exhausted on every configured provider."
+
+#, python-format
+msgid "Teste falhou: o provedor recusou a chamada, confira a chave. %(detalhe)s"
+msgstr "Test failed: the provider refused the call, check the key. %(detalhe)s"
+
+#, python-format
+msgid "Teste falhou: resposta invalida de %(modelo)s."
+msgstr "Test failed: invalid response from %(modelo)s."
+
+msgid "Teto"
+msgstr "Cap"
+
+msgid "Teto do banco (MB)"
+msgstr "Database limit (MB)"
+
+#, python-format
+msgid "Teto invalido: %(valor)s"
+msgstr "Invalid price cap: %(valor)s"
+
+msgid "Teto €"
+msgstr "Price cap €"
+
+msgid "Tipo de produto"
+msgstr "Product type"
+
+#, python-format
+msgid "Tipo de produto desconhecido: %(tipo)s"
+msgstr "Unknown product type: %(tipo)s"
+
+msgid "Token de instalação"
+msgstr "Setup token"
+
+msgid "Token de instalação inválido. Ele está no log do bot."
+msgstr "Invalid setup token. It is in the bot's log."
+
+msgid "Token do bot"
+msgstr "Bot token"
+
+#, python-format
+msgid "Token válido: @%(nome)s."
+msgstr "Valid token: @%(nome)s."
+
+msgid "Tokens"
+msgstr "Tokens"
+
+msgid ""
+"Tokens de hoje: entrada (o prompt) → saída (a resposta), e o raciocínio à"
+" parte. No nível gratuito o limite que aperta é o de requisições, não o "
+"de tokens."
+msgstr ""
+"Today's tokens: input (the prompt) → output (the answer), reasoning "
+"separate. On the free tier the binding limit is requests, not tokens."
+
+#, python-format
+msgid "Topico %(topico)s criado no forum."
+msgstr "Topic %(topico)s created in the forum."
+
+#, python-format
+msgid "Topico '%(nome)s' criado (%(topico)s)."
+msgstr "Topic '%(nome)s' created (%(topico)s)."
+
+msgid "Topico apagado."
+msgstr "Topic deleted."
+
+msgid "Topico arquivado no forum."
+msgstr "Topic archived in the forum."
+
+msgid "Topico de alarmes"
+msgstr "Alarms topic"
+
+msgid "Topico de rotina"
+msgstr "Routine topic"
+
+msgid "Topico desconhecido."
+msgstr "Unknown topic."
+
+msgid "Topico global"
+msgstr "Global topic"
+
+msgid "Topico reaberto."
+msgstr "Topic reopened."
+
+msgid "Total remoto"
+msgstr "Remote total"
+
+msgid "Tópico"
+msgstr "Topic"
+
+msgid "Tópico do chat de ops para avisos de rotina (faxina do banco, fila de IA)."
+msgstr "Ops chat topic for routine notices (database cleanup, AI queue)."
+
+msgid "Tópico do chat de ops para avisos urgentes (erro, bloqueio)."
+msgstr "Ops chat topic for urgent notices (error, block)."
+
+msgid ""
+"Tópico do fórum principal usado por quem não escolheu tópico próprio. "
+"Vazio = raiz do grupo."
+msgstr "Main forum topic used when none was chosen. Empty = group root."
+
+msgid "URL da busca"
+msgstr "Search URL"
+
+msgid ""
+"Um modelo por linha: "
+"modelo:req_por_dia:segundos_entre_chamadas[:raciocinio]. Raciocinio e "
+"opcional: minimal, low, medium ou high."
+msgstr ""
+"One model per line: "
+"model:requests_per_day:seconds_between_calls[:reasoning]. Reasoning is "
+"optional: minimal, low, medium or high."
+
+msgid "Um único preço registrado."
+msgstr "Only one price recorded."
+
+msgid "Uso de IA hoje"
+msgstr "AI usage today"
+
+msgid "Uso hoje"
+msgstr "Used today"
+
+msgid "Usuário"
+msgstr "Username"
+
+msgid "Usuário ou senha inválidos."
+msgstr "Invalid username or password."
+
+msgid "Valor"
+msgstr "Value"
+
+msgid "Variante"
+msgstr "Variant"
+
+msgid "Variantes"
+msgstr "Variants"
+
+msgid "Variantes permitidas"
+msgstr "Allowed variants"
+
+msgid ""
+"Varreduras seguidas sem nenhum anúncio. Número alto = a busca pode estar "
+"quebrada (URL ou filtro)."
+msgstr ""
+"Consecutive sweeps with no listings. A high number = the search may be "
+"broken (URL or filter)."
+
+msgid "Vazias seguidas"
+msgstr "Empty in a row"
+
+msgid "Ver a prévia"
+msgstr "Preview"
+
+msgid "Ver todos"
+msgstr "See all"
+
+msgid "Veículo"
+msgstr "Vehicle"
+
+msgid "Visto em"
+msgstr "Seen on"
+
+msgid "Visualizações"
+msgstr "Views"
+
+msgid ""
+"Volta pausada. O tópico do Telegram é reaberto ou, se tinha sido apagado,"
+" criado de novo."
+msgstr ""
+"Returns paused. The Telegram topic is reopened or, if it was deleted, "
+"created again."
+
+msgid "Worker"
+msgstr "Worker"
+
+msgid "Zona de perigo"
+msgstr "Danger zone"
+
+msgid "a URL precisa ser de uma busca (caminho /search)"
+msgstr "the URL must be a search (path /search)"
+
+msgid "a URL precisa ser do wallapop.com"
+msgstr "the URL must be from wallapop.com"
+
+msgid "a busca precisa ter palavras-chave ou categoria"
+msgstr "the search needs keywords or a category"
+
+msgid "a latitude do centro"
+msgstr "the centre latitude"
+
+msgid "a longitude do centro"
+msgstr "the centre longitude"
+
+msgid "a margem vai de 0 a 100"
+msgstr "the margin goes from 0 to 100"
+
+msgid "a nota vai de 0 a 100"
+msgstr "the score goes from 0 to 100"
+
+msgid "a queda mínima é 1%"
+msgstr "the minimum drop is 1%"
+
+msgid "abrir"
+msgstr "open"
+
+#, python-format
+msgid "abrir %(nome)s"
+msgstr "open %(nome)s"
+
+msgid "acao invalida"
+msgstr "invalid action"
+
+msgid "acervo anterior a baseline"
+msgstr "listed before the baseline"
+
+msgid "agora"
+msgstr "now"
+
+#, python-format
+msgid "agora %(preco)s€"
+msgstr "now %(preco)s€"
+
+msgid "alerta"
+msgstr "alert"
+
+msgid "alerta ja na fila"
+msgstr "alert already queued"
+
+msgid "alerta também o que já está à venda quando a busca nasce"
+msgstr "also notifies what is already on sale when the search is created"
+
+msgid "alertando"
+msgstr "alerting"
+
+msgid "alertas enviados"
+msgstr "alerts sent"
+
+msgid "algum valor está inválido"
+msgstr "some value is invalid"
+
+msgid "anuncio fora do ar"
+msgstr "listing gone"
+
+msgid "anuncio reservado"
+msgstr "listing reserved"
+
+msgid "anuncio sem envio e a busca exige"
+msgstr "no shipping and the search requires it"
+
+msgid "anuncio sem preco utilizavel"
+msgstr "listing without a usable price"
+
+#, python-format
+msgid "anúncios de %(nome)s"
+msgstr "listings of %(nome)s"
+
+msgid "anúncios →"
+msgstr "listings →"
+
+msgid "apagar a chave gravada no painel (volta a valer a do .env, se houver)"
+msgstr "delete the key saved in the panel (the .env one applies again, if any)"
+
+msgid "arquivos,"
+msgstr "files,"
+
+msgid "atenção"
+msgstr "warning"
+
+msgid "ativos"
+msgstr "active"
+
+#, python-format
+msgid "até %(teto)s €"
+msgstr "up to %(teto)s €"
+
+msgid "ausente"
+msgstr "absent"
+
+msgid "baseline em andamento"
+msgstr "baseline in progress"
+
+#, python-format
+msgid "bloqueada até %(quando)s"
+msgstr "blocked until %(quando)s"
+
+#, python-format
+msgid "bloqueada, nível %(nivel)s, até %(quando)s"
+msgstr "blocked, level %(nivel)s, until %(quando)s"
+
+msgid "bom negócio"
+msgstr "good deal"
+
+msgid "busca sem chat de destino"
+msgstr "search without a destination chat"
+
+msgid "busca sensor"
+msgstr "sensor search"
+
+msgid "cadeia de analise"
+msgstr "analysis chain"
+
+msgid "calados que devia avisar"
+msgstr "silenced that should have alerted"
+
+msgid "certo calar"
+msgstr "rightly silenced"
+
+msgid "chat de ops"
+msgstr "ops chat"
+
+msgid "chat de ops e os dois tópicos"
+msgstr "ops chat and both topics"
+
+msgid "chat do forum principal"
+msgstr "main forum chat"
+
+msgid "chat id (vazio = grupo de erros)"
+msgstr "chat id (empty = errors group)"
+
+msgid "chat id para a mensagem de teste"
+msgstr "chat id for the test message"
+
+msgid "chave do Gemini"
+msgstr "Gemini key"
+
+msgid "chave do Gemini e a cadeia"
+msgstr "the Gemini key and the chain"
+
+msgid "cidade"
+msgstr "city"
+
+#, python-format
+msgid "cidade desconhecida: %(cidade)s (escolha uma da lista)"
+msgstr "unknown city: %(cidade)s (pick one from the list)"
+
+msgid "cidade, latitude e longitude"
+msgstr "city, latitude and longitude"
+
+msgid "colar a chave"
+msgstr "paste the key"
+
+msgid "colar aqui para substituir"
+msgstr "paste here to replace"
+
+msgid "colar o token"
+msgstr "paste the token"
+
+msgid "colar para trocar"
+msgstr "paste to change"
+
+msgid "cole a URL da busca do es.wallapop.com"
+msgstr "paste the es.wallapop.com search URL"
+
+msgid "comentados"
+msgstr "commented"
+
+msgid "comentário removido"
+msgstr "comment removed"
+
+#, python-format
+msgid "configuração incompleta: falta %(partes)s"
+msgstr "setup incomplete: missing %(partes)s"
+
+msgid "conta do vendedor apagada"
+msgstr "seller account deleted"
+
+msgid "continuar →"
+msgstr "continue →"
+
+msgid "corpo grande demais"
+msgstr "body too large"
+
+msgid "cota do dia"
+msgstr "daily quota"
+
+msgid "descartado"
+msgstr "discarded"
+
+msgid "descartado no painel"
+msgstr "discarded in the panel"
+
+msgid "descartado pelas regras da busca"
+msgstr "rejected by the search rules"
+
+msgid "desconhecido"
+msgstr "unknown"
+
+#, python-format
+msgid "desde %(quando)s"
+msgstr "since %(quando)s"
+
+msgid "detalhe do anúncio"
+msgstr "listing details"
+
+msgid "devia avisar"
+msgstr "should notify"
+
+msgid "devia ter avisado"
+msgstr "should have notified"
+
+msgid "digite e escolha da lista"
+msgstr "type and pick from the list"
+
+msgid "direta"
+msgstr "direct"
+
+msgid "envio nao esta incerto"
+msgstr "the message is not uncertain"
+
+msgid "escolha…"
+msgstr "choose…"
+
+msgid "ex: -1001234567890"
+msgstr "e.g. -1001234567890"
+
+msgid "ex: Madrid (Madrid)"
+msgstr "e.g. Madrid (Madrid)"
+
+msgid "ex: iPhone 13 Pro"
+msgstr "e.g. iPhone 13 Pro"
+
+msgid "ex: iphone_12_pro*, !*mini*"
+msgstr "e.g. iphone_12_pro*, !*mini*"
+
+msgid "faz uma prévia no Wallapop antes de gravar"
+msgstr "previews on Wallapop before saving"
+
+msgid "fechar"
+msgstr "close"
+
+#, python-format
+msgid "fechar %(nome)s"
+msgstr "close %(nome)s"
+
+#, python-format
+msgid "fila de IA com %(n)s itens"
+msgstr "AI queue with %(n)s items"
+
+#, python-format
+msgid "fila do Telegram com %(n)s itens"
+msgstr "Telegram queue with %(n)s items"
+
+msgid "filtrar…"
+msgstr "filter…"
+
+msgid "fora do ar"
+msgstr "gone"
+
+msgid "fora do escopo do perfil"
+msgstr "outside the profile's scope"
+
+msgid "freio automático ativo"
+msgstr "auto brake active"
+
+msgid "freio automático em nível crítico"
+msgstr "auto brake at critical level"
+
+msgid "gasta 1 chamada da cadeia de analise"
+msgstr "uses 1 call of the analysis chain"
+
+#, python-format
+msgid "grava só: %(campos)s"
+msgstr "saves only: %(campos)s"
+
+msgid "herda o global"
+msgstr "inherits the global one"
+
+msgid "https://es.wallapop.com/search?…"
+msgstr "https://es.wallapop.com/search?…"
+
+#, python-format
+msgid "há %(n)s h"
+msgstr "%(n)s h ago"
+
+#, python-format
+msgid "há %(n)s min"
+msgstr "%(n)s min ago"
+
+#, python-format
+msgid "há %(num)s dia"
+msgid_plural "há %(num)s dias"
+msgstr[0] "%(num)s day ago"
+msgstr[1] "%(num)s days ago"
+
+#, python-format
+msgid "há %(s)s s"
+msgstr "%(s)s s ago"
+
+msgid "iCloud, operadora, IMEI ou MDM bloqueado"
+msgstr "iCloud, carrier, IMEI or MDM locked"
+
+msgid "ja avisado neste preco"
+msgstr "already notified at this price"
+
+msgid "latitude do centro"
+msgstr "centre latitude"
+
+msgid "limite por minuto"
+msgstr "per minute limit"
+
+msgid "livre"
+msgstr "clear"
+
+msgid "longitude do centro"
+msgstr "centre longitude"
+
+msgid "modelo errado"
+msgstr "wrong model"
+
+msgid "modelo:req_por_dia:segundos[:raciocinio], um por linha"
+msgstr "model:requests_per_day:seconds[:reasoning], one per line"
+
+msgid "mostrar variante fora da lista"
+msgstr "show variants outside the list"
+
+msgid "mudo"
+msgstr "mute"
+
+#, python-format
+msgid "máx %(s)s s"
+msgstr "max %(s)s s"
+
+msgid "na banda de negociacao, score confirmou"
+msgstr "in the negotiation band, confirmed by the score"
+
+msgid "na banda de negociacao, score nao confirmou"
+msgstr "in the negotiation band, not confirmed by the score"
+
+msgid "na banda de negociacao, sem mediana para dar nota"
+msgstr "in the negotiation band, no median to score against"
+
+msgid "nada calado ainda."
+msgstr "nothing silenced yet."
+
+msgid "nao definido"
+msgstr "not set"
+
+msgid "nenhum"
+msgstr "none"
+
+msgid "nenhum aviso"
+msgstr "no notices"
+
+msgid "nenhum backup ainda"
+msgstr "no backups yet"
+
+msgid "nenhum envio incerto"
+msgstr "no uncertain messages"
+
+msgid "nenhuma"
+msgstr "none"
+
+msgid "nenhuma busca cadastrada"
+msgstr "no searches yet"
+
+msgid "nenhuma chave de IA configurada"
+msgstr "no AI key configured"
+
+msgid "nenhuma recusa registrada"
+msgstr "no rejections recorded"
+
+msgid "nota"
+msgstr "score"
+
+#, python-format
+msgid "nota ≥ %(nota)s"
+msgstr "score ≥ %(nota)s"
+
+msgid "nunca"
+msgstr "never"
+
+msgid "não"
+msgstr "no"
+
+msgid "não consegui falar com o Telegram; tente de novo"
+msgstr "could not reach Telegram; try again"
+
+msgid "não definido"
+msgstr "not set"
+
+msgid "não informada"
+msgstr "not given"
+
+msgid "não revisados"
+msgstr "unreviewed"
+
+#, python-format
+msgid "não salvou: %(motivo)s"
+msgstr "not saved: %(motivo)s"
+
+msgid "não salvou: sem conexão com o servidor"
+msgstr "not saved: no connection to the server"
+
+msgid "não é o produto"
+msgstr "not the product"
+
+#, python-format
+msgid "nível %(nivel)s (liberada)"
+msgstr "level %(nivel)s (released)"
+
+msgid "o Telegram recusou o pedido"
+msgstr "Telegram refused the request"
+
+msgid "o Telegram recusou o token; confira o que o @BotFather mandou"
+msgstr "Telegram refused the token; check what @BotFather sent you"
+
+msgid "o idioma"
+msgstr "the language"
+
+msgid "o intervalo máximo é 525600 minutos (1 ano)"
+msgstr "the maximum interval is 525600 minutes (1 year)"
+
+msgid "o intervalo mínimo é 1 minuto"
+msgstr "the minimum interval is 1 minute"
+
+msgid "o mesmo dos avisos"
+msgstr "same as alerts"
+
+msgid "o nome não pode ficar vazio"
+msgstr "the name cannot be empty"
+
+#, python-format
+msgid "o servidor respondeu %(status)s"
+msgstr "the server answered %(status)s"
+
+msgid "o teto não pode ser negativo"
+msgstr "the price cap cannot be negative"
+
+msgid "o worker não está vivo"
+msgstr "the worker is not alive"
+
+msgid "ok"
+msgstr "ok"
+
+msgid "padrao do codigo"
+msgstr "code default"
+
+msgid "parado"
+msgstr "stopped"
+
+msgid "parcial em retomada"
+msgstr "partial, resuming"
+
+msgid "passo desconhecido"
+msgstr "unknown step"
+
+msgid "pausada"
+msgstr "paused"
+
+msgid "pecas, conserto, so foto ou procura"
+msgstr "parts, repair, photo only or wanted ad"
+
+msgid "preco abaixo do teto"
+msgstr "price below the cap"
+
+msgid "preco acima do teto mais a margem"
+msgstr "price above the cap plus margin"
+
+msgid "preco de golpe: menos da metade da mediana (iPhone caro)"
+msgstr "scam price: under half the median (expensive iPhone)"
+
+#, python-format
+msgid "preco simbolico: abaixo de 10% do teto"
+msgstr "symbolic price: below the cap's 10% dummy-price floor"
+
+msgid "preço não compensa"
+msgstr "price not worth it"
+
+msgid "problema"
+msgstr "problem"
+
+msgid "procedencia do valor que vale agora"
+msgstr "source of the value in effect"
+
+msgid "próximos →"
+msgstr "next →"
+
+msgid "pulado: anuncio ja tinha veredito"
+msgstr "skipped: the listing already had a verdict"
+
+#, python-format
+msgid "página %(n)s"
+msgstr "page %(n)s"
+
+msgid "qualquer"
+msgstr "any"
+
+msgid "quebra por tabela indisponível (dbstat ausente)"
+msgstr "per table breakdown unavailable (no dbstat)"
+
+msgid "queda de preço"
+msgstr "price drop"
+
+#, python-format
+msgid "raciocinio %(nivel)s"
+msgstr "reasoning %(nivel)s"
+
+msgid "reaberto: titulo novo"
+msgstr "reopened: new title"
+
+msgid "recondicionado"
+msgstr "refurbished"
+
+msgid "rede"
+msgstr "network"
+
+msgid "reservado"
+msgstr "reserved"
+
+msgid "resposta cortada"
+msgstr "truncated response"
+
+msgid "resposta inválida"
+msgstr "invalid response"
+
+msgid "revisado"
+msgstr "reviewed"
+
+msgid "sair do assistente"
+msgstr "leave setup"
+
+msgid "salva e gasta 1 chamada"
+msgstr "saves and uses 1 call"
+
+msgid "salva:"
+msgstr "saved:"
+
+msgid "salvando…"
+msgstr "saving…"
+
+msgid "salvo"
+msgstr "saved"
+
+msgid "salvo aqui"
+msgstr "saved here"
+
+msgid "salvo:"
+msgstr "saved:"
+
+#, python-format
+msgid "saúde: %(estado)s"
+msgstr "health: %(estado)s"
+
+msgid "secao desconhecida"
+msgstr "unknown section"
+
+msgid "sem busca, anuncio ou analise"
+msgstr "no search, listing or analysis"
+
+msgid "sem dado"
+msgstr "no data"
+
+msgid "sem dado: o worker não está rodando neste processo"
+msgstr "no data: the worker is not running in this process"
+
+msgid "sem descrição"
+msgstr "no description"
+
+msgid "sem login: use só atrás de VPN ou em localhost"
+msgstr "no login: use only behind a VPN or on localhost"
+
+msgid "sem motivo declarado"
+msgstr "no reason given"
+
+msgid "sem nome"
+msgstr "unnamed"
+
+msgid "sem nota"
+msgstr "no score"
+
+msgid "sem registro"
+msgstr "not recorded"
+
+msgid "sem revisão"
+msgstr "unreviewed"
+
+msgid "sem teto"
+msgstr "no cap"
+
+msgid "sem teto: score abaixo do limiar"
+msgstr "no cap: score below the threshold"
+
+msgid "sem teto: score no limiar ou acima"
+msgstr "no cap: score at or above the threshold"
+
+msgid "sem texto"
+msgstr "no text"
+
+msgid "sensor"
+msgstr "sensor"
+
+msgid "sessão expirada: recarregue a página e entre de novo"
+msgstr "session expired: reload the page and sign in again"
+
+msgid "sim"
+msgstr "yes"
+
+msgid "sucata: score 0"
+msgstr "scrap: score 0"
+
+msgid "tela trincada, com defeito ou trocada"
+msgstr "screen cracked, faulty or replaced"
+
+msgid "tem defeito"
+msgstr "has a defect"
+
+msgid "tempo esgotado"
+msgstr "timeout"
+
+msgid "tempo médio · a resposta mais demorada de hoje"
+msgstr "average time · today's slowest response"
+
+msgid "testar o salvo"
+msgstr "test the saved one"
+
+#, python-format
+msgid "teto da busca %(teto)s€"
+msgstr "search cap %(teto)s€"
+
+msgid "titulo sem a palavra do produto"
+msgstr "title without the product word"
+
+msgid "todas as buscas"
+msgstr "all searches"
+
+msgid "todos"
+msgstr "all"
+
+msgid "token do bot"
+msgstr "bot token"
+
+msgid "token, chat principal e tópico global"
+msgstr "token, main chat and global topic"
+
+msgid "topico de alarmes"
+msgstr "alarms topic"
+
+msgid "topico de rotina"
+msgstr "routine topic"
+
+msgid "topico global"
+msgstr "global topic"
+
+#, python-format
+msgid "total %(n)s"
+msgstr "total %(n)s"
+
+msgid "traseira trincada, abaixo do teto reduzido"
+msgstr "cracked back, below the reduced cap"
+
+msgid "traseira trincada, acima do teto reduzido"
+msgstr "cracked back, above the reduced cap"
+
+msgid "traseira trincada, na banda reduzida"
+msgstr "cracked back, in the reduced band"
+
+msgid "tudo certo"
+msgstr "all good"
+
+msgid "tudo funcionando"
+msgstr "everything working"
+
+msgid "um laço do bot parou de bater (mais de 2 min)"
+msgstr "a bot loop stopped beating (over 2 min)"
+
+msgid "variante fora da lista da busca"
+msgstr "variant not in the search list"
+
+msgid "vazio = a do Sistema"
+msgstr "empty = the one in System"
+
+msgid "vazio = fórum global"
+msgstr "empty = global forum"
+
+msgid "vazio = o que você buscou"
+msgstr "empty = what you searched"
+
+msgid "vazio = todas"
+msgstr "empty = all"
+
+msgid "vem do .env"
+msgstr "from .env"
+
+msgid "vendedor suspeito (conta nova)"
+msgstr "suspicious seller (new account)"
+
+msgid "vendido ou removido"
+msgstr "sold or removed"
+
+msgid "vendidos ou removidos"
+msgstr "sold or removed"
+
+msgid "ver em página própria"
+msgstr "open as its own page"
+
+msgid "verificado agora"
+msgstr "checked just now"
+
+msgid "vidro trincado sem dizer o lado (iPhone)"
+msgstr "cracked glass without saying which side (iPhone)"
+
+msgid "vivo"
+msgstr "alive"
+
+msgid "voltar ao painel"
+msgstr "back to the panel"
+
+#, python-format
+msgid "· medido em %(quando)s"
+msgstr "· measured %(quando)s"
+
+msgid "× Fechar"
+msgstr "× Close"
+
+msgid "× tirar motivo"
+msgstr "× remove reason"
+
+msgid "Última completa"
+msgstr "Last full"
+
+msgid "Última incremental"
+msgstr "Last incremental"
+
+msgid "Última poda"
+msgstr "Last pruning"
+
+msgid ""
+"Última varredura completa (a lista inteira, uma vez por dia). É ela que "
+"descobre anúncios vendidos."
+msgstr ""
+"Last full sweep (the whole list, once a day). It is what finds sold "
+"listings."
+
+msgid "Última varredura rápida (só o topo da lista, para achar anúncios novos)."
+msgstr "Last quick sweep (only the top of the list, to find new listings)."
+
+msgid "Últimos 7 dias:"
+msgstr "Last 7 days:"
+
+#, python-format
+msgid "última falha %(quando)s: %(detalhe)s"
+msgstr "last failure %(quando)s: %(detalhe)s"
+
+msgid "última passagem do teto"
+msgstr "last limit cleanup"
+
+msgid "última retenção"
+msgstr "last retention"
+
+#, python-format
+msgid "últimos %(dias)s dias"
+msgstr "last %(dias)s days"
+
+msgid "← Sistema"
+msgstr "← System"
+
+msgid "← anteriores"
+msgstr "← previous"
+
+msgid "← voltar"
+msgstr "← back"
+
+msgid "● alterações não salvas"
+msgstr "● unsaved changes"
+

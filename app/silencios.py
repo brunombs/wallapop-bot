@@ -13,19 +13,20 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.ai.portao import teto_e_margem
 from app.db import utcnow
+from app.i18n import N_
 from app.models import Silencio
 
-MOTIVO_SEM_ENVIO = "anuncio sem envio e a busca exige"
-MOTIVO_SENSOR = "busca sensor"
-MOTIVO_ANTES_DA_BASELINE = "acervo anterior a baseline"
-MOTIVO_DESCARTADO_NA_MAO = "descartado no painel"
-MOTIVO_RESERVADO = "anuncio reservado"
-MOTIVO_SUMIU = "anuncio fora do ar"
-MOTIVO_VENDEDOR_SUSPEITO = "vendedor suspeito (conta nova)"
-MOTIVO_CONTA_APAGADA = "conta do vendedor apagada"
-MOTIVO_SEM_DESTINO = "busca sem chat de destino"
-MOTIVO_JA_NA_FILA = "alerta ja na fila"
-MOTIVO_MESMO_PRECO = "ja avisado neste preco"
+MOTIVO_SEM_ENVIO = N_("anuncio sem envio e a busca exige")
+MOTIVO_SENSOR = N_("busca sensor")
+MOTIVO_ANTES_DA_BASELINE = N_("acervo anterior a baseline")
+MOTIVO_DESCARTADO_NA_MAO = N_("descartado no painel")
+MOTIVO_RESERVADO = N_("anuncio reservado")
+MOTIVO_SUMIU = N_("anuncio fora do ar")
+MOTIVO_VENDEDOR_SUSPEITO = N_("vendedor suspeito (conta nova)")
+MOTIVO_CONTA_APAGADA = N_("conta do vendedor apagada")
+MOTIVO_SEM_DESTINO = N_("busca sem chat de destino")
+MOTIVO_JA_NA_FILA = N_("alerta ja na fila")
+MOTIVO_MESMO_PRECO = N_("ja avisado neste preco")
 
 # Transient states and manual decisions are not recorded.
 NAO_REGISTRA = frozenset(

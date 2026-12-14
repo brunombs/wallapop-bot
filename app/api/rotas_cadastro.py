@@ -14,6 +14,7 @@ from app.api.rotas_topicos import _abrir_topico_da_busca
 from app.api.routes import _busca_json
 from app.centro import centro_efetivo, coordenadas_da_api
 from app.config_dinamica import config_efetiva
+from app.i18n import _, ngettext
 from app.models import Search
 from app.preferencias import CONJUNTOS
 from app.products import get_profile
@@ -30,11 +31,11 @@ def _profile_key_valida(key: str) -> bool:
 
 def _erro_de_opcoes(profile_key: str, regras: str | None, margem_pct: int | None) -> str | None:
     if not _profile_key_valida(profile_key):
-        return f"Tipo de produto desconhecido: {profile_key}"
+        return _("Tipo de produto desconhecido: %(tipo)s", tipo=profile_key)
     if regras and regras not in CONJUNTOS:
-        return f"Conjunto de regras desconhecido: {regras}"
+        return _("Conjunto de regras desconhecido: %(regras)s", regras=regras)
     if margem_pct is not None and not 0 <= margem_pct <= 100:
-        return f"Margem invalida: {margem_pct} (use 0 a 100)"
+        return _("Margem invalida: %(valor)s (use 0 a 100)", valor=margem_pct)
     return None
 
 
@@ -44,7 +45,8 @@ def _cidade_do_form(texto: str) -> dict:
         return {"centro_nome": "", "centro_lat": None, "centro_lon": None}
     m = municipios.por_rotulo(texto)
     if m is None:
-        raise ValueError(f"Cidade desconhecida: {texto.strip()} (escolha uma da lista)")
+        cidade = texto.strip()
+        raise ValueError(_("Cidade desconhecida: %(cidade)s (escolha uma da lista)", cidade=cidade))
     return {"centro_nome": m.rotulo, "centro_lat": m.lat, "centro_lon": m.lon}
 
 
@@ -84,7 +86,9 @@ def _criar_local_junto(
         teto_eur,
         busca_local.INTERVALO_PADRAO_MIN,
     )
-    return " " + msg_local if ok else f" A versao local nao foi criada: {msg_local}"
+    return " " + (
+        msg_local if ok else _("A versao local nao foi criada: %(motivo)s", motivo=msg_local)
+    )
 
 
 @dataclass
@@ -114,16 +118,16 @@ def erro_antes_da_previa(nova: NovaBusca) -> str | None:
     """Problems found without calling Wallapop."""
     # No default profile: a generic search would alert on any model under the cap.
     if not nova.profile_key:
-        return "Escolha o tipo de produto. A busca nao foi criada."
+        return _("Escolha o tipo de produto. A busca nao foi criada.")
     if erro := _erro_de_opcoes(nova.profile_key, nova.regras, nova.margem_pct):
         return erro
     try:
         _teto_do_form(nova.teto_eur)
     except ValueError:
-        return f"Teto invalido: {nova.teto_eur}"
+        return _("Teto invalido: %(valor)s", valor=nova.teto_eur)
     # Validate the local radius before saving anything.
     if nova.criar_local and busca_local.raio_valido(nova.raio_km) is None:
-        return f"Raio invalido: {nova.raio_km} (km)"
+        return _("Raio invalido: %(valor)s (km)", valor=nova.raio_km)
     return None
 
 
@@ -138,7 +142,7 @@ def criar_busca(request: Request, nova: NovaBusca) -> tuple[bool, str]:
     try:
         params, anuncios = previa_da_url(request, nova.url, local_da_busca)
     except (ValueError, WallapopError) as exc:
-        return False, f"Erro: {exc}"
+        return False, _("Erro: %(erro)s", erro=exc)
     busca = Search(
         name=nova.name.strip(),
         url=nova.url.strip(),
@@ -160,9 +164,10 @@ def criar_busca(request: Request, nova: NovaBusca) -> tuple[bool, str]:
     search_id = _gravar_busca(request, busca)
     # Outside the session: no network calls inside an open transaction.
     _abrir_topico_da_busca(_sf(request), search_id)
-    recado = (
-        f"Busca criada, {len(anuncios)} anuncios na primeira pagina. "
-        "Baseline comeca no proximo ciclo."
+    recado = ngettext(
+        "Busca criada, %(num)s anuncios na primeira pagina. Baseline comeca no proximo ciclo.",
+        "Busca criada, %(num)s anuncios na primeira pagina. Baseline comeca no proximo ciclo.",
+        len(anuncios),
     )
     if nova.criar_local:
         recado += _criar_local_junto(request, search_id, nova.name, nova.raio_km, nova.teto_eur)
@@ -209,8 +214,8 @@ def create_search(
         raio_km=raio_km,
         cidade=cidade,
     )
-    _ok, msg = criar_busca(request, nova)
-    return _redirect("/searches", msg)
+    ok, msg = criar_busca(request, nova)
+    return _redirect("/searches", msg, erro=not ok)
 
 
 def _topico_do_formulario(bruto: str) -> int | None:
@@ -244,12 +249,12 @@ def _validar_edicao(
     try:
         teto = _teto_do_form(teto_eur) if teto_eur is not None else None
     except ValueError:
-        return f"Teto invalido: {teto_eur}", None, None
+        return _("Teto invalido: %(valor)s", valor=teto_eur), None, None
     if raio_km is None:
         return None, teto, None
     raio = busca_local.raio_valido(raio_km)
     if raio is None:
-        return f"Raio invalido: {raio_km} (km)", None, None
+        return _("Raio invalido: %(valor)s (km)", valor=raio_km), None, None
     return None, teto, raio
 
 
@@ -352,7 +357,7 @@ def update_search(
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
-            return recusa("Busca nao encontrada.", status=404)
+            return recusa(_("Busca nao encontrada."), status=404)
         trocou_de_chat, virou_alerta = _aplicar_edicao(search, campos, raio, telegram_topic_id)
         if local_da_busca is not None:
             _mudar_cidade(s, search, local_da_busca, request.app.state.cfg)
@@ -360,9 +365,9 @@ def update_search(
     # A sensor that starts alerting gets its topic now, outside the transaction.
     if virou_alerta:
         _abrir_topico_da_busca(_sf(request), search_id)
-    recado = "Busca atualizada."
+    recado = _("Busca atualizada.")
     if trocou_de_chat:
-        recado += " Chat trocado: o topico anterior nao vale no chat novo e foi limpo."
+        recado += " " + _("Chat trocado: o topico anterior nao vale no chat novo e foi limpo.")
     return _responder(
         request,
         "/searches",
@@ -381,23 +386,23 @@ def _erro_estrito(
 ) -> str | None:
     """The first out-of-range field as a short message (JSON mode only)."""
     if not name.strip():
-        return "o nome não pode ficar vazio"
+        return _("o nome não pode ficar vazio")
     if teto_eur is not None:
         try:
             if (_teto_bruto(teto_eur) or 0) < 0:
-                return "o teto não pode ser negativo"
+                return _("o teto não pode ser negativo")
         except ValueError:
             pass  # unparseable values are reported elsewhere
     if not 0 <= min_score <= 100:
-        return "a nota vai de 0 a 100"
+        return _("a nota vai de 0 a 100")
     if margem_pct is not None and not 0 <= margem_pct <= 100:
-        return "a margem vai de 0 a 100"
+        return _("a margem vai de 0 a 100")
     if interval_minutes < 1:
-        return "o intervalo mínimo é 1 minuto"
+        return _("o intervalo mínimo é 1 minuto")
     if interval_minutes > 525_600:
-        return "o intervalo máximo é 525600 minutos (1 ano)"
+        return _("o intervalo máximo é 525600 minutos (1 ano)")
     if price_drop_pct < 1:
-        return "a queda mínima é 1%"
+        return _("a queda mínima é 1%")
     return None
 
 

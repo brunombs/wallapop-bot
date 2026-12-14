@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
 from app.config import Config
 from app.db import utcnow
+from app.i18n import N_
 from app.models import Analysis, Listing
 from app.products import ProductProfile, get_profile
 from app.products.base import CONDITIONS, declarou_defeito, texto_forte
@@ -353,7 +354,7 @@ def _weak_text(listing: Listing) -> str:
 
 
 # Explicit marker for a refusal without a reason, so silence can be counted.
-SEM_MOTIVO_DECLARADO = "sem motivo declarado"
+SEM_MOTIVO_DECLARADO = N_("sem motivo declarado")
 
 
 def _refusal_reason(data: dict, profile: ProductProfile) -> str:

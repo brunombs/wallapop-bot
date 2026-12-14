@@ -13,6 +13,7 @@ from app.aparelho import (
     vidro_sem_lado,
     vidro_trincado,
 )
+from app.i18n import N_
 from app.lixo import motivo_de_lixo
 from app.preferencias import avaliar
 from app.products.rayban import veto_de_oculos
@@ -20,30 +21,30 @@ from app.teclado import falha_de_teclado
 from app.tela import PERFIS_COM_TELA, problema_de_tela
 
 # Reasons are constants because `app/simulacao.py` groups by them.
-MOTIVO_FORA_DA_VARIANTE = "variante fora da lista da busca"
-MOTIVO_SUCATA = "sucata: score 0"
-MOTIVO_SEM_PRECO = "anuncio sem preco utilizavel"
-MOTIVO_TELA = "tela trincada, com defeito ou trocada"
-MOTIVO_LIXO = "pecas, conserto, so foto ou procura"
-MOTIVO_VIDRO = "vidro trincado sem dizer o lado (iPhone)"
-MOTIVO_CAMERA = "Face ID ou camera com defeito (iPhone)"
-MOTIVO_TRASEIRA_ABAIXO = "traseira trincada, abaixo do teto reduzido"
-MOTIVO_TRASEIRA_BANDA = "traseira trincada, na banda reduzida"
-MOTIVO_TRASEIRA_ACIMA = "traseira trincada, acima do teto reduzido"
-MOTIVO_GOLPE = "preco de golpe: menos da metade da mediana (iPhone caro)"
-MOTIVO_BLOQUEIO = "iCloud, operadora, IMEI ou MDM bloqueado"
-MOTIVO_TECLADO = "MacBook com teclado, trackpad ou Touch ID com falha"
-MOTIVO_OCULOS = "Ray-Ban Meta sem estojo, com lente, haste ou funcao com defeito"
-MOTIVO_ABAIXO_DO_PISO = "preco simbolico: abaixo de 10% do teto"
-MOTIVO_SEM_DADOS = "sem busca, anuncio ou analise"
-MOTIVO_DESCARTADO = "descartado pelas regras da busca"
-MOTIVO_SEM_TETO_ACIMA = "sem teto: score no limiar ou acima"
-MOTIVO_SEM_TETO_ABAIXO = "sem teto: score abaixo do limiar"
-MOTIVO_ABAIXO_DO_TETO = "preco abaixo do teto"
-MOTIVO_BANDA_OK = "na banda de negociacao, score confirmou"
-MOTIVO_BANDA_NAO = "na banda de negociacao, score nao confirmou"
-MOTIVO_BANDA_SEM_NOTA = "na banda de negociacao, sem mediana para dar nota"
-MOTIVO_ACIMA_DA_BANDA = "preco acima do teto mais a margem"
+MOTIVO_FORA_DA_VARIANTE = N_("variante fora da lista da busca")
+MOTIVO_SUCATA = N_("sucata: score 0")
+MOTIVO_SEM_PRECO = N_("anuncio sem preco utilizavel")
+MOTIVO_TELA = N_("tela trincada, com defeito ou trocada")
+MOTIVO_LIXO = N_("pecas, conserto, so foto ou procura")
+MOTIVO_VIDRO = N_("vidro trincado sem dizer o lado (iPhone)")
+MOTIVO_CAMERA = N_("Face ID ou camera com defeito (iPhone)")
+MOTIVO_TRASEIRA_ABAIXO = N_("traseira trincada, abaixo do teto reduzido")
+MOTIVO_TRASEIRA_BANDA = N_("traseira trincada, na banda reduzida")
+MOTIVO_TRASEIRA_ACIMA = N_("traseira trincada, acima do teto reduzido")
+MOTIVO_GOLPE = N_("preco de golpe: menos da metade da mediana (iPhone caro)")
+MOTIVO_BLOQUEIO = N_("iCloud, operadora, IMEI ou MDM bloqueado")
+MOTIVO_TECLADO = N_("MacBook com teclado, trackpad ou Touch ID com falha")
+MOTIVO_OCULOS = N_("Ray-Ban Meta sem estojo, com lente, haste ou funcao com defeito")
+MOTIVO_ABAIXO_DO_PISO = N_("preco simbolico: abaixo de 10% do teto")
+MOTIVO_SEM_DADOS = N_("sem busca, anuncio ou analise")
+MOTIVO_DESCARTADO = N_("descartado pelas regras da busca")
+MOTIVO_SEM_TETO_ACIMA = N_("sem teto: score no limiar ou acima")
+MOTIVO_SEM_TETO_ABAIXO = N_("sem teto: score abaixo do limiar")
+MOTIVO_ABAIXO_DO_TETO = N_("preco abaixo do teto")
+MOTIVO_BANDA_OK = N_("na banda de negociacao, score confirmou")
+MOTIVO_BANDA_NAO = N_("na banda de negociacao, score nao confirmou")
+MOTIVO_BANDA_SEM_NOTA = N_("na banda de negociacao, sem mediana para dar nota")
+MOTIVO_ACIMA_DA_BANDA = N_("preco acima do teto mais a margem")
 
 
 # Below this fraction of the ceiling the price is symbolic ("1 EUR, message me").

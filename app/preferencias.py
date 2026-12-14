@@ -13,6 +13,7 @@ from math import asin, cos, radians, sin, sqrt
 
 from app import veiculo_fatos as f
 from app.centro import Centro
+from app.i18n import N_
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,7 @@ class Regras:
 
 CONJUNTOS: dict[str, Regras] = {
     "carro_proprio": Regras(
-        nome="Carro para uso próprio",
+        nome=N_("Carro para uso próprio"),
         vetos={
             f.IMPORTADO: "carro importado",
             f.VOLANTE_DIREITA: "volante à direita",

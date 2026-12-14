@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import httpx
 from sqlalchemy.orm import Session
 
+from app.i18n import _
 from app.settings_store import get_setting, set_setting
 
 API = "https://api.telegram.org/bot{token}/{method}"
@@ -24,7 +25,7 @@ class ErroTelegram(Exception):
 
 class TokenInvalido(ErroTelegram):
     def __init__(self):
-        super().__init__("o Telegram recusou o token; confira o que o @BotFather mandou")
+        super().__init__(_("o Telegram recusou o token; confira o que o @BotFather mandou"))
 
 
 @dataclass(frozen=True)
@@ -46,16 +47,16 @@ def _chamar(token: str, metodo: str, payload: dict, http: httpx.Client | None):
         dados = resposta.json()
     except (httpx.HTTPError, ValueError):
         # `from None`: the httpx message includes the URL, and so the token.
-        raise ErroTelegram("não consegui falar com o Telegram; tente de novo") from None
+        raise ErroTelegram(_("não consegui falar com o Telegram; tente de novo")) from None
     if dados.get("ok"):
         return dados.get("result")
     if dados.get("error_code") in (401, 404):
         raise TokenInvalido
-    raise ErroTelegram(str(dados.get("description") or "o Telegram recusou o pedido"))
+    raise ErroTelegram(str(dados.get("description") or _("o Telegram recusou o pedido")))
 
 
 def nome_do_bot(token: str, http: httpx.Client | None = None) -> str:
-    return _chamar(token, "getMe", {}, http).get("username") or "sem nome"
+    return _chamar(token, "getMe", {}, http).get("username") or _("sem nome")
 
 
 def _guardados(session: Session) -> dict[str, str]:

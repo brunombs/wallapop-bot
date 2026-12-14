@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import auth
 from app.api import seguranca
+from app.api.idioma import Idioma
 from app.config import Config, load_config
 from app.db import make_engine, make_session_factory
 from app.limites import RequestGate
@@ -132,6 +133,8 @@ def create_app(cfg: Config | None = None, start_threads: bool | None = None) -> 
     )
     _iniciar_estado(app, cfg, sf)
     seguranca.instalar(app, auth.chave_de_sessao(cfg))
+    # Outermost, so the security refusals are translated too.
+    app.add_middleware(Idioma)
     _montar_telas(app)
     return app
 

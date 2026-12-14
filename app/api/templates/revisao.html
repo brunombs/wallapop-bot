@@ -1,60 +1,60 @@
 {% extends "base.html" %}
-{% block titulo %}Revisão{% endblock %}
+{% block titulo %}{{ _("Revisão") }}{% endblock %}
 {% block content %}
 {% set aba = "resumo" %}{% include "_subnav_revisar.html" %}
 <div class="r-topo">
-  <h1>Resumo {{ dica("revisao") }} <span class="total">últimos {{ dias }} dias</span></h1>
+  <h1>{{ _("Resumo") }} {{ dica("revisao") }} <span class="total">{{ _("últimos %(dias)s dias") % {"dias": dias} }}</span></h1>
 </div>
 
 <div class="r-numeros">
-  <div><span class="r-n">{{ totais.enviados }}</span><span class="r-rot">alertas enviados</span></div>
-  <div><span class="r-n">{{ totais.nao_revisados }}</span><span class="r-rot">não revisados</span></div>
-  <div><span class="r-n">{{ totais.devia_avisar }}</span><span class="r-rot">calados que devia avisar</span></div>
+  <div><span class="r-n">{{ totais.enviados }}</span><span class="r-rot">{{ _("alertas enviados") }}</span></div>
+  <div><span class="r-n">{{ totais.nao_revisados }}</span><span class="r-rot">{{ _("não revisados") }}</span></div>
+  <div><span class="r-n">{{ totais.devia_avisar }}</span><span class="r-rot">{{ _("calados que devia avisar") }}</span></div>
 </div>
 <div class="acoes r-acoes">
-  <a class="btn" href="/enviados">Revisar enviados</a>
-  <a class="btn" href="/calados">Revisar calados</a>
-  <a class="btn" href="/revisao/export.json?dias=60">Exportar JSON (60 dias)</a>
+  <a class="btn" href="/enviados">{{ _("Revisar enviados") }}</a>
+  <a class="btn" href="/calados">{{ _("Revisar calados") }}</a>
+  <a class="btn" href="/revisao/export.json?dias=60">{{ _("Exportar JSON (60 dias)") }}</a>
 </div>
 
 <details class="secao">
-  <summary>Por busca</summary>
+  <summary>{{ _("Por busca") }}</summary>
   <div class="corpo table-wrap">
 <table>
-<thead><tr><th>Busca</th><th class="num">Enviados</th><th class="num">Comentados</th><th class="num">Não revisados</th><th class="num">Calados</th><th class="num">Devia avisar</th><th class="num">Calados comentados</th></tr></thead>
+<thead><tr><th>{{ _("Busca") }}</th><th class="num">{{ _("Enviados") }}</th><th class="num">{{ _("Comentados") }}</th><th class="num">{{ _("Não revisados") }}</th><th class="num">{{ _("Calados") }}</th><th class="num">{{ _("Devia avisar") }}</th><th class="num">{{ _("Calados comentados") }}</th></tr></thead>
 <tbody>
 {% for b in por_busca %}
 <tr><td>{{ b.nome }}</td><td class="num">{{ b.enviados }}</td><td class="num">{{ b.comentados }}</td><td class="num">{{ b.enviados - b.comentados }}</td><td class="num">{{ b.calados }}</td><td class="num">{{ b.devia_avisar }}</td><td class="num">{{ b.calados_comentados }}</td></tr>
 {% else %}
-<tr><td colspan="7" class="vazio">Sem dados.</td></tr>
+<tr><td colspan="7" class="vazio">{{ _("Sem dados.") }}</td></tr>
 {% endfor %}
 </tbody>
 </table></div>
 </details>
 
 <details class="secao">
-  <summary>Enviados por motivo</summary>
+  <summary>{{ _("Enviados por motivo") }}</summary>
   <div class="corpo table-wrap">
 <table>
-<thead><tr><th>Motivo</th><th class="num">Enviados</th><th class="num">Comentados</th></tr></thead>
+<thead><tr><th>{{ _("Motivo") }}</th><th class="num">{{ _("Enviados") }}</th><th class="num">{{ _("Comentados") }}</th></tr></thead>
 <tbody>
-{% for m, n, c in por_motivo.enviados %}<tr><td>{{ m }}</td><td class="num">{{ n }}</td><td class="num">{{ c }}</td></tr>
-{% else %}<tr><td colspan="3" class="vazio">Sem dados.</td></tr>{% endfor %}
+{% for m, n, c in por_motivo.enviados %}<tr><td>{{ _(m) }}</td><td class="num">{{ n }}</td><td class="num">{{ c }}</td></tr>
+{% else %}<tr><td colspan="3" class="vazio">{{ _("Sem dados.") }}</td></tr>{% endfor %}
 </tbody>
 </table></div>
 </details>
 
 <details class="secao">
-  <summary>Calados por motivo</summary>
+  <summary>{{ _("Calados por motivo") }}</summary>
   <div class="corpo table-wrap">
 <table>
-<thead><tr><th>Motivo</th><th class="num">Calados</th><th class="num">Devia avisar</th></tr></thead>
+<thead><tr><th>{{ _("Motivo") }}</th><th class="num">{{ _("Calados") }}</th><th class="num">{{ _("Devia avisar") }}</th></tr></thead>
 <tbody>
-{% for m, n, d in por_motivo.calados %}<tr><td><a href="/calados?motivo={{ m|urlencode }}&amp;marca=todos">{{ m }}</a></td><td class="num">{{ n }}</td><td class="num">{{ d }}</td></tr>
-{% else %}<tr><td colspan="3" class="vazio">Sem dados.</td></tr>{% endfor %}
+{% for m, n, d in por_motivo.calados %}<tr><td><a href="/calados?motivo={{ m|urlencode }}&amp;marca=todos">{{ _(m) }}</a></td><td class="num">{{ n }}</td><td class="num">{{ d }}</td></tr>
+{% else %}<tr><td colspan="3" class="vazio">{{ _("Sem dados.") }}</td></tr>{% endfor %}
 </tbody>
 </table></div>
 </details>
 
-<p class="fraco r-fotos">Fotos guardadas: <span class="mono">{{ fotos_arquivos }}</span> arquivos, <span class="mono">{{ "%.1f"|format(fotos_mb) }}</span> MB.</p>
+<p class="fraco r-fotos">{{ _("Fotos guardadas:") }} <span class="mono">{{ fotos_arquivos }}</span> {{ _("arquivos,") }} <span class="mono">{{ fotos_mb|decimal(1) }}</span> MB.</p>
 {% endblock %}

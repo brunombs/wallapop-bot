@@ -11,6 +11,7 @@ from sqlalchemy import delete, exists, select
 
 from app.api.comum import _redirect, _sf, templates
 from app.db import utcnow
+from app.i18n import N_, _
 from app.models import (
     Analysis,
     Listing,
@@ -57,7 +58,7 @@ def price_svg(points: list[tuple[datetime, float]]) -> str:
 
 
 # Date filter periods in days; 0 means all. The first is the default.
-PERIODOS = ((7, "7 dias"), (15, "15 dias"), (30, "30 dias"), (0, "todos"))
+PERIODOS = ((7, N_("7 dias")), (15, N_("15 dias")), (30, N_("30 dias")), (0, N_("todos")))
 POR_PAGINA = 50
 _PAGINA_MAXIMA = 10_000
 
@@ -234,7 +235,7 @@ def listing_page(request: Request, listing_id: str, msg: str = ""):
     with _sf(request)() as s:
         listing = s.get(Listing, listing_id)
         if listing is None:
-            return _redirect("/listings", "Anuncio nao encontrado.")
+            return _redirect("/listings", _("Anuncio nao encontrado."))
         analyses = (
             s.execute(
                 select(Analysis)
@@ -290,7 +291,7 @@ def discard_listing(request: Request, listing_id: str):
     with _sf(request)() as s:
         listing = s.get(Listing, listing_id)
         if listing is None:
-            return _redirect("/listings", "Anuncio nao encontrado.")
+            return _redirect("/listings", _("Anuncio nao encontrado."))
         listing.discarded = True
         s.execute(
             delete(Notification).where(
@@ -298,4 +299,5 @@ def discard_listing(request: Request, listing_id: str):
             )
         )
         s.commit()
-    return _redirect(f"/listings/{listing_id}", "Anuncio descartado, nao sera mais notificado.")
+    msg = _("Anuncio descartado, nao sera mais notificado.")
+    return _redirect(f"/listings/{listing_id}", msg)

@@ -1,44 +1,44 @@
-<p class="hint">Os alertas chegam num grupo do Telegram, enviados por um bot seu.</p>
+<p class="hint">{{ _("Os alertas chegam num grupo do Telegram, enviados por um bot seu.") }}</p>
 <form class="card" method="post" action="/setup/telegram">{{ csrf() }}
   {# First submit button, so Enter saves and continues #}
-  <button type="submit" class="vis-oculto" name="acao" value="salvar" tabindex="-1" aria-hidden="true">Salvar</button>
+  <button type="submit" class="vis-oculto" name="acao" value="salvar" tabindex="-1" aria-hidden="true">{{ _("Salvar") }}</button>
   <div class="campo">
-    <label for="telegram_token">Token do bot {{ dica("token_bot") }}</label>
-    {% if token %}<div class="ajuda salvo">salvo: <span class="mono">{{ token }}</span></div>{% endif %}
+    <label for="telegram_token">{{ _("Token do bot") }} {{ dica("token_bot") }}</label>
+    {% if token %}<div class="ajuda salvo">{{ _("salvo:") }} <span class="mono">{{ token }}</span></div>{% endif %}
     <div class="com-botao">
-      <input id="telegram_token" name="telegram_token" type="password" class="segredo" autocomplete="new-password" placeholder="{{ 'colar para trocar' if token else 'colar o token' }}">
-      <button type="submit" name="acao" value="testar_token">Testar</button>
+      <input id="telegram_token" name="telegram_token" type="password" class="segredo" autocomplete="new-password" placeholder="{{ _('colar para trocar') if token else _('colar o token') }}">
+      <button type="submit" name="acao" value="testar_token">{{ _("Testar") }}</button>
     </div>
-    <div class="ajuda">No Telegram, fale com <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>, mande /newbot e copie o token.</div>
+    <div class="ajuda">{% trans %}No Telegram, fale com <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>, mande /newbot e copie o token.{% endtrans %}</div>
   </div>
 
   <fieldset class="grupos">
-    <legend>Grupo dos avisos</legend>
-    <p class="ajuda">Adicione o bot a um grupo, mande <span class="mono">/start</span> lá e clique em detectar.</p>
-    <button type="submit" name="acao" value="detectar">Detectar o chat</button>
+    <legend>{{ _("Grupo dos avisos") }}</legend>
+    <p class="ajuda">{% trans %}Adicione o bot a um grupo, mande <span class="mono">/start</span> lá e clique em detectar.{% endtrans %}</p>
+    <button type="submit" name="acao" value="detectar">{{ _("Detectar o chat") }}</button>
     {% for chat, nome in grupos.items() %}
     <label class="check"><input type="radio" name="chat_id" value="{{ chat }}"{% if chat == chat_avisos %} checked{% endif %}> <span class="grupo">{{ nome }} <span class="ajuda mono">{{ chat }}</span></span></label>
     {% endfor %}
     <details class="secao">
-      <summary>Digitar o id</summary>
+      <summary>{{ _("Digitar o id") }}</summary>
       <div class="corpo">
-        <div class="campo"><label for="chat_id_manual">Id do chat</label>
-          <input id="chat_id_manual" name="chat_id_manual" placeholder="ex: -1001234567890" autocomplete="off">
-          <div class="ajuda">Se preenchido, vale no lugar da escolha acima.</div></div>
+        <div class="campo"><label for="chat_id_manual">{{ _("Id do chat") }}</label>
+          <input id="chat_id_manual" name="chat_id_manual" placeholder="{{ _("ex: -1001234567890") }}" autocomplete="off">
+          <div class="ajuda">{{ _("Se preenchido, vale no lugar da escolha acima.") }}</div></div>
       </div>
     </details>
   </fieldset>
 
   <div class="campo">
-    <label for="error_chat_id">Grupo dos erros {{ dica("chat_ops") }}</label>
+    <label for="error_chat_id">{{ _("Grupo dos erros") }} {{ dica("chat_ops") }}</label>
     <select id="error_chat_id" name="error_chat_id">
-      <option value="">o mesmo dos avisos</option>
+      <option value="">{{ _("o mesmo dos avisos") }}</option>
       {% for chat, nome in grupos.items() %}<option value="{{ chat }}"{% if chat == chat_erros %} selected{% endif %}>{{ nome }}</option>{% endfor %}
     </select>
   </div>
 
   <div class="passo-acoes">
-    <button type="submit" class="primario" name="acao" value="salvar">Salvar e continuar</button>
-    <button type="submit" name="acao" value="testar_chat">Enviar mensagem de teste</button>
+    <button type="submit" class="primario" name="acao" value="salvar">{{ _("Salvar e continuar") }}</button>
+    <button type="submit" name="acao" value="testar_chat">{{ _("Enviar mensagem de teste") }}</button>
   </div>
 </form>

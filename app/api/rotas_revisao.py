@@ -12,6 +12,7 @@ from app import fotos, revisao
 from app.api.comum import _sf, quer_json, templates
 from app.api.menu import _sem_revisao, invalidar_cache
 from app.db import utcnow
+from app.i18n import _
 from app.models import Notification, Search, Silencio
 
 router = APIRouter()
@@ -20,7 +21,7 @@ MAX_COMENTARIO = 2000
 PREFIXOS_DE_VOLTA = ("/enviados", "/calados", "/revisao")
 
 
-def _voltar(volta: str, msg: str, padrao: str) -> RedirectResponse:
+def _voltar(volta: str, msg: str, padrao: str, *, erro: bool) -> RedirectResponse:
     # Only redirect back to our own pages (no open redirect).
     destino = padrao
     if volta and volta.startswith(PREFIXOS_DE_VOLTA) and "//" not in volta[:2]:
@@ -29,7 +30,8 @@ def _voltar(volta: str, msg: str, padrao: str) -> RedirectResponse:
     destino, _, ancora = destino.partition("#")
     sep = "&" if "?" in destino else "?"
     fim = f"#{ancora}" if ancora else ""
-    return RedirectResponse(f"{destino}{sep}msg={quote(msg)}{fim}", status_code=303)
+    marca = "&erro=1" if erro else ""
+    return RedirectResponse(f"{destino}{sep}msg={quote(msg)}{marca}{fim}", status_code=303)
 
 
 def _resposta(
@@ -47,7 +49,7 @@ def _resposta(
         return JSONResponse(
             {"ok": ok, "msg": msg, **extra}, status_code=status or (200 if ok else 400)
         )
-    return _voltar(volta, msg, padrao)
+    return _voltar(volta, msg, padrao, erro=not ok)
 
 
 def _comentario(texto: str) -> str | None:
@@ -87,7 +89,7 @@ def comentar_enviado(request: Request, nid: int, comentario: str = Form(""), vol
         n = s.get(Notification, nid)
         if n is None:
             return _resposta(
-                request, volta, "Erro: alerta nao encontrado.", "/enviados", ok=False, status=404
+                request, volta, _("Erro: alerta nao encontrado."), "/enviados", ok=False, status=404
             )
         n.comentario = texto
         n.comentado_em = utcnow() if texto else None
@@ -97,7 +99,7 @@ def comentar_enviado(request: Request, nid: int, comentario: str = Form(""), vol
     return _resposta(
         request,
         volta,
-        "Comentario salvo." if texto else "Comentario removido.",
+        _("Comentario salvo.") if texto else _("Comentario removido."),
         "/enviados",
         id=nid,
         comentario=texto,
@@ -176,7 +178,12 @@ def comentar_calado(
         x = s.get(Silencio, sid)
         if x is None:
             return _resposta(
-                request, volta, "Erro: silencio nao encontrado.", "/calados", ok=False, status=404
+                request,
+                volta,
+                _("Erro: silencio nao encontrado."),
+                "/calados",
+                ok=False,
+                status=404,
             )
         x.comentario = texto
         x.devia_avisar = True if devia_avisar == "1" else None
@@ -186,7 +193,7 @@ def comentar_calado(
     return _resposta(
         request,
         volta,
-        "Revisao salva.",
+        _("Revisao salva."),
         "/calados",
         id=sid,
         comentario=texto,

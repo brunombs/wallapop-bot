@@ -135,8 +135,10 @@ def test_cabecalhos_de_seguranca(web, rota):
 
 
 def test_templates_nao_usam_script_inline():
-    """The CSP blocks inline scripts and `on...` handlers."""
+    """The CSP blocks inline scripts and `on...` handlers; JSON data blocks are not scripts."""
     for arquivo in TEMPLATES.glob("*.html"):
         texto = arquivo.read_text()
         assert not re.search(r"\son[a-z]+=", texto), arquivo.name
-        assert not re.search(r"<script(?![^>]*\bsrc=)", texto), arquivo.name
+        assert not re.search(r'<script(?![^>]*(\bsrc=|type="application/json"))', texto), (
+            arquivo.name
+        )

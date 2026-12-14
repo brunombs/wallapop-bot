@@ -1,19 +1,19 @@
 {% extends "base.html" %}
-{% block titulo %}{{ titulo }} · Assistente{% endblock %}
+{% block titulo %}{{ _(titulo) }} · {{ _("Assistente") }}{% endblock %}
 {% block content %}
 <div class="assistente">
-  <nav class="subnav passos" aria-label="Passos do assistente">
+  <nav class="subnav passos" aria-label="{{ _("Passos do assistente") }}">
     {% for chave, nome in passos.items() %}
-    <a href="/setup/{{ chave }}"{% if chave == passo %} aria-current="step"{% endif %}><span class="mono">{{ loop.index }}</span> {{ nome }}</a>
+    <a href="/setup/{{ chave }}"{% if chave == passo %} aria-current="step"{% endif %}><span class="mono">{{ loop.index }}</span> {{ _(nome) }}</a>
     {% endfor %}
   </nav>
-  <h1>{{ titulo }}</h1>
+  <h1>{{ _(titulo) }}</h1>
 
   {% include "_setup_" ~ passo ~ ".html" %}
 
   <div class="passo-fora">
-    <form method="post" action="/setup/pular" id="pular">{{ csrf() }}<input type="hidden" name="passo" value="{{ passo }}"><button type="submit">Pular este passo</button></form>
-    <form method="post" action="/setup/sair">{{ csrf() }}<button type="submit" class="link">sair do assistente</button></form>
+    <form method="post" action="/setup/pular" id="pular">{{ csrf() }}<input type="hidden" name="passo" value="{{ passo }}"><button type="submit">{{ _("Pular este passo") }}</button></form>
+    <form method="post" action="/setup/sair">{{ csrf() }}<button type="submit" class="link">{{ _("sair do assistente") }}</button></form>
   </div>
 </div>
 {% endblock %}

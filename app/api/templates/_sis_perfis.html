@@ -1,13 +1,13 @@
 {# Profiles section body, loaded on demand. Expects `perfis`. #}
-<p class="hint">A saúde de cada perfil de produto. Para criar ou remover um perfil, mude o código (vira código, com testes). {{ dica("saude_perfil") }}</p>
+<p class="hint">{{ _("A saúde de cada perfil de produto. Para criar ou remover um perfil, mude o código (vira código, com testes).") }} {{ dica("saude_perfil") }}</p>
 <div class="table-wrap fixa">
 <table>
-<thead><tr><th>Perfil</th><th class="num">Buscas ativas</th><th class="num">Coletados</th><th class="num">Analisados</th>
-    <th class="num">Com chave</th><th class="num">Com referência</th><th class="num">Cortados pelo título</th></tr></thead>
+<thead><tr><th>{{ _("Perfil") }}</th><th class="num">{{ _("Buscas ativas") }}</th><th class="num">{{ _("Coletados") }}</th><th class="num">{{ _("Analisados") }}</th>
+    <th class="num">{{ _("Com chave") }}</th><th class="num">{{ _("Com referência") }}</th><th class="num">{{ _("Cortados pelo título") }}</th></tr></thead>
 <tbody>
 {% for p in perfis %}
 <tr>
-  <td>{{ p.nome }}{% if p.mudo %} <span class="badge bad">mudo</span>{% endif %}</td>
+  <td>{{ _(p.nome) }}{% if p.mudo %} <span class="badge bad">{{ _("mudo") }}</span>{% endif %}</td>
   <td class="num">{{ p.buscas }}</td>
   <td class="num">{{ p.coletados }}</td>
   <td class="num">{{ p.analisados }}</td>

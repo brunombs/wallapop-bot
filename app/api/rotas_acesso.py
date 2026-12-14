@@ -11,10 +11,11 @@ from sqlalchemy.exc import IntegrityError
 from app import auth
 from app.api.comum import _sf, templates
 from app.api.seguranca import veio_por_https
+from app.i18n import N_, _
 
 router = APIRouter()
 
-MUITAS = "Muitas tentativas. Espere 15 minutos."
+MUITAS = N_("Muitas tentativas. Espere 15 minutos.")
 HOSTS_LOCAIS = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -68,11 +69,11 @@ def login(request: Request, usuario: str = Form(""), senha: str = Form("")):
         return destino
     tentativas = request.app.state.tentativas
     if not tentativas.reservar(_ip(request)):
-        return _tela(request, "login", MUITAS, status=429)
+        return _tela(request, "login", _(MUITAS), status=429)
     with _sf(request)() as s:
         linha = auth.autenticar(s, usuario.strip(), senha)
     if linha is None:
-        return _tela(request, "login", "Usuário ou senha inválidos.", usuario, status=401)
+        return _tela(request, "login", _("Usuário ou senha inválidos."), usuario, status=401)
     tentativas.limpar(_ip(request))
     auth.abrir_sessao(request, linha)
     return _ir("/searches")
@@ -100,17 +101,17 @@ def criar_conta(
 
     tentativas = request.app.state.tentativas
     if not tentativas.reservar(_ip(request)):
-        return recusar(MUITAS, 429)
+        return recusar(_(MUITAS), 429)
     esperado = request.app.state.token_instalacao or ""
     if not (esperado and secrets.compare_digest(token.strip().encode(), esperado.encode())):
-        return recusar("Token de instalação inválido. Ele está no log do bot.", 403)
+        return recusar(_("Token de instalação inválido. Ele está no log do bot."), 403)
     tentativas.limpar(_ip(request))
     if not usuario:
-        return recusar("Informe o usuário.")
+        return recusar(_("Informe o usuário."))
     if len(senha) < auth.SENHA_MINIMA:
-        return recusar(f"A senha precisa de pelo menos {auth.SENHA_MINIMA} caracteres.")
+        return recusar(_("A senha precisa de pelo menos %(n)s caracteres.", n=auth.SENHA_MINIMA))
     if senha != confirmacao:
-        return recusar("As duas senhas são diferentes.")
+        return recusar(_("As duas senhas são diferentes."))
     try:
         with _sf(request)() as s:
             linha = auth.criar_dono(s, usuario, senha)

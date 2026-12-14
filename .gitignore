@@ -13,6 +13,9 @@ __pycache__/
 /data/
 secret_key
 
+# Built from the .po files
+*.mo
+
 # IDE
 .idea/
 .vscode/

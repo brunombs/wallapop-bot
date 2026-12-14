@@ -11,6 +11,7 @@ from app.apagar_busca import apagar_busca, ids_da_familia
 from app.api.comum import _redirect, _sf
 from app.api.rotas_topicos import _abrir_topico_da_busca, _topico_a_fechar
 from app.db import devolver_paginas
+from app.i18n import _
 from app.models import Notification, Search
 from app.settings_store import get_setting
 from app.telegram import resolve_route
@@ -30,9 +31,11 @@ BUSCA_ARQUIVADA_ERRO = "busca arquivada"
 
 def _recado_do_topico(encerrado: bool, havia_alvo: bool, opcao: str) -> str:
     if encerrado:
-        return " Topico " + ("apagado." if opcao == "apagar" else "arquivado no forum.")
+        return " " + (
+            _("Topico apagado.") if opcao == "apagar" else _("Topico arquivado no forum.")
+        )
     if havia_alvo:
-        return " O topico nao pode ser encerrado (veja o log)."
+        return " " + _("O topico nao pode ser encerrado (veja o log).")
     return ""
 
 
@@ -46,7 +49,7 @@ def archive_search(request: Request, search_id: int, topico: str = Form("arquiva
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
-            return _redirect("/searches", "Busca nao encontrada.")
+            return _redirect("/searches", _("Busca nao encontrada."))
         alvo = _topico_a_fechar(s, search) if topico != "manter" else None
         token = get_setting(s, "telegram_token")
         search.archived = True
@@ -65,7 +68,7 @@ def archive_search(request: Request, search_id: int, topico: str = Form("arquiva
             encerrado = fechar_topico(token, alvo[0], alvo[1], apagar=(topico == "apagar"))
         except Exception:
             log.exception("Falha ao encerrar o topico %s", alvo)
-    recado = f"Busca arquivada ({canceladas} alertas pendentes cancelados)."
+    recado = _("Busca arquivada (%(n)s alertas pendentes cancelados).", n=canceladas)
     recado += _recado_do_topico(encerrado, bool(alvo), topico)
     return _redirect("/searches", recado)
 
@@ -76,9 +79,10 @@ def _recusa_do_restauro(session, search: Search) -> str | None:
         return None
     origem = session.get(Search, search.origem_id)
     if origem is None or origem.archived:
-        return (
-            f'Nao deu para restaurar "{search.name}": a busca de '
-            "origem esta arquivada. Restaure a origem primeiro."
+        return _(
+            'Nao deu para restaurar "%(nome)s": a busca de '
+            "origem esta arquivada. Restaure a origem primeiro.",
+            nome=search.name,
         )
     outra = (
         session.execute(
@@ -92,7 +96,10 @@ def _recusa_do_restauro(session, search: Search) -> str | None:
         .first()
     )
     if outra is not None:
-        return f'Nao deu para restaurar "{search.name}": a origem ja tem outra versao local.'
+        return _(
+            'Nao deu para restaurar "%(nome)s": a origem ja tem outra versao local.',
+            nome=search.name,
+        )
     return None
 
 
@@ -111,8 +118,10 @@ def _recriar_topico_apagado(request: Request, search_id: int, topico: int) -> st
         log.exception("Falha ao recriar o topico da busca %s", search_id)
         novo = None
     if novo:
-        return " O topico tinha sido apagado no Telegram; um novo foi criado."
-    return " O topico tinha sido apagado no Telegram; crie um novo em Avancado > Criar topico."
+        return " " + _("O topico tinha sido apagado no Telegram; um novo foi criado.")
+    return " " + _(
+        "O topico tinha sido apagado no Telegram; crie um novo em Avancado > Criar topico."
+    )
 
 
 def _reabrir_topico_restaurado(
@@ -125,10 +134,12 @@ def _reabrir_topico_restaurado(
         log.exception("Falha ao reabrir o topico %s", topico)
         resultado = None
     if resultado == REABERTO:
-        return " Topico reaberto."
+        return " " + _("Topico reaberto.")
     if resultado == INEXISTENTE:
         return _recriar_topico_apagado(request, search_id, topico)
-    return " Nao deu para reabrir o topico no Telegram (veja o log); a busca voltou assim mesmo."
+    return " " + _(
+        "Nao deu para reabrir o topico no Telegram (veja o log); a busca voltou assim mesmo."
+    )
 
 
 @router.post("/searches/{search_id}/restaurar")
@@ -142,19 +153,19 @@ def restaurar_search(request: Request, search_id: int):
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None or not search.archived:
-            return _redirect("/searches", "Busca arquivada nao encontrada.")
+            return _redirect("/searches", _("Busca arquivada nao encontrada."))
         recusa = _recusa_do_restauro(s, search)
         if recusa:
-            return _redirect("/searches", recusa)
+            return _redirect("/searches", recusa, erro=True)
         search.archived = False
         search.active = False
         nome = search.name
         if search.telegram_topic_id:
             topico = search.telegram_topic_id
             token = get_setting(s, "telegram_token")
-            chat, _ = resolve_route(s, search)
+            chat, _topico = resolve_route(s, search)
         s.commit()
-    recado = f'Busca "{nome}" restaurada, pausada.'
+    recado = _('Busca "%(nome)s" restaurada, pausada.', nome=nome)
     if topico and token and chat:
         # After commit: no network calls inside an open transaction.
         recado += _reabrir_topico_restaurado(request, search_id, token, chat, topico)
@@ -182,7 +193,7 @@ def apagar_search(request: Request, search_id: int, topico: str = Form("apagar")
     """
     with _sf(request)() as s:
         if s.get(Search, search_id) is None:
-            return _redirect("/searches", "Busca nao encontrada.")
+            return _redirect("/searches", _("Busca nao encontrada."))
         familia = ids_da_familia(s, search_id)
         # Archive the family first so a sibling in the same topic does not
         # count as another live search.
@@ -200,11 +211,19 @@ def apagar_search(request: Request, search_id: int, topico: str = Form("apagar")
         devolver_paginas(s)
     # After commit: no network calls inside an open transaction.
     encerrados = _encerrar_topicos(alvos, token, apagar=(topico == "apagar"))
-    recado = (
-        f'Busca "{nome}" apagada'
-        + (f" (com {r.buscas - 1} versao local)" if r.buscas > 1 else "")
-        + f": {r.anuncios} anuncios, {r.analises} analises, "
-        f"{r.avisos} avisos e {r.vendedores} vendedores removidos."
+    apagada = (
+        _('Busca "%(nome)s" apagada (com %(n)s versao local)', nome=nome, n=r.buscas - 1)
+        if r.buscas > 1
+        else _('Busca "%(nome)s" apagada', nome=nome)
+    )
+    recado = _(
+        "%(apagada)s: %(anuncios)s anuncios, %(analises)s analises, "
+        "%(avisos)s avisos e %(vendedores)s vendedores removidos.",
+        apagada=apagada,
+        anuncios=r.anuncios,
+        analises=r.analises,
+        avisos=r.avisos,
+        vendedores=r.vendedores,
     )
     recado += _recado_do_topico(bool(encerrados), bool(alvos), topico)
     return _redirect("/searches", recado)

@@ -1,32 +1,32 @@
 {# Today's AI usage. Expects `quotas` and optionally `erro_cadeia`. #}
 {% set rotulo_falha = {
-  "timeout": "tempo esgotado", "rede": "rede", "cota_dia": "cota do dia",
-  "http_429_minuto": "limite por minuto", "malformada": "resposta inválida",
-  "cortada": "resposta cortada", "sem_texto": "sem texto"} %}
-{% if erro_cadeia %}<p class="erro-txt">Cadeia invalida no banco: {{ erro_cadeia }}</p>{% endif %}
+  "timeout": _("tempo esgotado"), "rede": _("rede"), "cota_dia": _("cota do dia"),
+  "http_429_minuto": _("limite por minuto"), "malformada": _("resposta inválida"),
+  "cortada": _("resposta cortada"), "sem_texto": _("sem texto")} %}
+{% if erro_cadeia %}<p class="erro-txt">{{ _("Cadeia invalida no banco: %(erro)s") % {"erro": erro_cadeia} }}</p>{% endif %}
 <div class="table-wrap fixa">
 <table>
-<thead><tr><th>Modelo</th><th>Cadeia {{ dica("cadeia") }}</th><th class="num">Uso hoje</th><th style="width:18%">Barra</th><th>Rendeu {{ dica("uso_resultado") }}</th><th class="num">Tokens {{ dica("uso_tokens") }}</th><th>Dia vigente (fuso do provedor)</th></tr></thead>
+<thead><tr><th>{{ _("Modelo") }}</th><th>{{ _("Cadeia") }} {{ dica("cadeia") }}</th><th class="num">{{ _("Uso hoje") }}</th><th style="width:18%">{{ _("Barra") }}</th><th>{{ _("Rendeu") }} {{ dica("uso_resultado") }}</th><th class="num">{{ _("Tokens") }} {{ dica("uso_tokens") }}</th><th>{{ _("Dia vigente (fuso do provedor)") }}</th></tr></thead>
 <tbody>
 {% for q in quotas %}
 {% set pct = ((100 * q.used / q.rpd) | round(0) | int) if q.rpd else 0 %}
 {% set u = q.uso %}
 <tr>
   <td><span class="mono">{{ q.model }}</span>
-    <div class="meta">{{ q.provider }} · {{ q.interval_s|round(1) }}s entre chamadas{% if q.pensamento %} · raciocinio {{ q.pensamento }}{% endif %}</div></td>
+    <div class="meta">{{ q.provider }} · {{ _("%(s)ss entre chamadas") % {"s": q.interval_s|decimal(1)} }}{% if q.pensamento %} · {{ _("raciocinio %(nivel)s") % {"nivel": q.pensamento} }}{% endif %}</div></td>
   <td>{% for c in q.cadeias %}<span class="badge info">{{ c }}</span> {% endfor %}</td>
   <td class="num">{{ q.used }}/{{ q.rpd }}</td>
   <td><div class="barra {{ 'bad' if pct >= 100 else ('warn' if pct >= 80) }}" title="{{ pct }}%"><span style="width:{{ [pct, 100]|min }}%"></span></div>
       <div class="meta">{{ pct }}%</div></td>
   <td>{% if u and (u.ok or u.falhas) %}
-      <span class="badge {{ 'bad' if not u.ok else '' }}">{{ u.ok }} ok</span>{% if u.segundos_ok is not none %} <span class="meta" title="tempo médio · a resposta mais demorada de hoje">~{{ u.segundos_ok|round(0)|int }} s{% if u.segundos_max_ok %} · máx {{ u.segundos_max_ok|round(0)|int }} s{% endif %}</span>{% endif %}
+      <span class="badge {{ 'bad' if not u.ok else '' }}">{{ u.ok }} ok</span>{% if u.segundos_ok is not none %} <span class="meta" title="{{ _('tempo médio · a resposta mais demorada de hoje') }}">~{{ u.segundos_ok|round(0)|int }} s{% if u.segundos_max_ok %} · {{ _("máx %(s)s s") % {"s": u.segundos_max_ok|round(0)|int} }}{% endif %}</span>{% endif %}
       {% for motivo, n in u.falhas|dictsort %}<span class="badge warn">{{ n }} {{ rotulo_falha.get(motivo, motivo.replace("http_", "HTTP ")) }}</span> {% endfor %}
-      {% if u.ultimo_detalhe %}<div class="meta" title="{{ u.ultimo_detalhe }}">última falha {{ u.ultimo_em|ha }}: {{ u.ultimo_detalhe[:90] }}</div>{% endif %}
+      {% if u.ultimo_detalhe %}<div class="meta" title="{{ u.ultimo_detalhe }}">{{ _("última falha %(quando)s: %(detalhe)s") % {"quando": u.ultimo_em|ha, "detalhe": u.ultimo_detalhe[:90]} }}</div>{% endif %}
     {% else %}<span class="meta">-</span>{% endif %}</td>
-  <td class="num">{% if u and u.tokens_entrada %}{{ u.tokens_entrada|mil }} → {{ u.tokens_saida|mil }}{% if u.tokens_pensamento %}<div class="meta">+ {{ u.tokens_pensamento|mil }} raciocínio</div>{% endif %}{% else %}-{% endif %}</td>
+  <td class="num">{% if u and u.tokens_entrada %}{{ u.tokens_entrada|mil }} → {{ u.tokens_saida|mil }}{% if u.tokens_pensamento %}<div class="meta">{{ _("+ %(tokens)s raciocínio") % {"tokens": u.tokens_pensamento|mil} }}</div>{% endif %}{% else %}-{% endif %}</td>
   <td class="mono">{{ q.dia }}</td>
 </tr>
-{% else %}<tr><td colspan="7" class="vazio">nenhuma chave de IA configurada</td></tr>{% endfor %}
+{% else %}<tr><td colspan="7" class="vazio">{{ _("nenhuma chave de IA configurada") }}</td></tr>{% endfor %}
 </tbody>
 </table>
 </div>

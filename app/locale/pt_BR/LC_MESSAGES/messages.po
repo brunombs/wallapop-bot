@@ -1,0 +1,2492 @@
+# Portuguese (Brazil) translations for PROJECT.
+# Copyright (C) 2026 ORGANIZATION
+# This file is distributed under the same license as the PROJECT project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PROJECT VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-14 17:31+0100\n"
+"PO-Revision-Date: 2026-12-14 17:24+0100\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language: pt_BR\n"
+"Language-Team: pt_BR <LL@li.org>\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#, python-format
+msgid ""
+"%(apagada)s: %(anuncios)s anuncios, %(analises)s analises, %(avisos)s "
+"avisos e %(vendedores)s vendedores removidos."
+msgstr ""
+
+#, python-format
+msgid "%(campo)s precisa estar entre %(min)s e %(max)s"
+msgstr ""
+
+#, python-format
+msgid "%(campo)s precisa ser um numero ('%(valor)s' nao e)"
+msgstr ""
+
+#, python-format
+msgid "%(inicio)s e %(fim)s"
+msgstr ""
+
+#, python-format
+msgid "%(n)s busca(s) bloqueada(s) pelo Wallapop"
+msgstr ""
+
+#, python-format
+msgid "%(n)s envio(s) com entrega incerta"
+msgstr ""
+
+#, python-format
+msgid "%(n)s mi"
+msgstr ""
+
+#, python-format
+msgid "%(n)s mil"
+msgstr ""
+
+#, python-format
+msgid "%(n)s nesta página"
+msgstr ""
+
+#, python-format
+msgid "%(num)s alerta · 7 dias"
+msgid_plural "%(num)s alertas · 7 dias"
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-format
+msgid "%(num)s anúncio na primeira página."
+msgid_plural "%(num)s anúncios na primeira página."
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-format
+msgid "%(num)s aviso"
+msgid_plural "%(num)s avisos"
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-format
+msgid "%(num)s busca"
+msgid_plural "%(num)s buscas"
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-format
+msgid "%(num)s problema"
+msgid_plural "%(num)s problemas"
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-format
+msgid "%(pct)s%% do teto do banco"
+msgstr ""
+
+#, python-format
+msgid "%(s)ss entre chamadas"
+msgstr ""
+
+#, python-format
+msgid "%(usado)s MB de %(teto)s MB"
+msgstr ""
+
+#, python-format
+msgid "%(vistas)s de %(num)s buscas"
+msgstr ""
+
+msgid "(abre em outra aba)"
+msgstr ""
+
+msgid "(apagada)"
+msgstr ""
+
+msgid "(tem aviso)"
+msgstr ""
+
+#, python-format
+msgid "+ %(tokens)s raciocínio"
+msgstr ""
+
+msgid "+ Nova busca"
+msgstr ""
+
+msgid "15 dias"
+msgstr ""
+
+msgid "30 dias"
+msgstr ""
+
+msgid "7 dias"
+msgstr ""
+
+msgid ""
+"A IA disse que o anúncio não é o produto do perfil (acessório, outro "
+"modelo, peça)."
+msgstr ""
+
+msgid ""
+"A IA lê cada anúncio e tira os dados (modelo, defeitos). A chave do "
+"Gemini tem cota grátis."
+msgstr ""
+
+msgid ""
+"A IA reconheceu o produto mas não conseguiu montar a variante. Sem "
+"variante não há mediana, então não há nota."
+msgstr ""
+
+msgid ""
+"A URL da busca no es.wallapop.com, com os filtros (preço, envio, "
+"palavras). Ela não muda depois: para outros filtros, arquive e crie de "
+"novo."
+msgstr ""
+
+msgid ""
+"A busca para de rodar e sai desta lista. Nada é apagado: os anúncios e o "
+"histórico de preço ficam guardados e continuam servindo de referência. "
+"Para trazer de volta, use Arquivadas, no fim da página: ela volta "
+"pausada."
+msgstr ""
+
+msgid "A cada (min)"
+msgstr ""
+
+msgid ""
+"A chave que identifica o modelo exato (ex.: iphone_13_pro_128). Só "
+"anúncios da mesma variante são comparados entre si."
+msgstr ""
+
+msgid ""
+"A mediana de preço dos anúncios da mesma variante, que é a régua da nota."
+" n = quantos anúncios entraram na conta."
+msgstr ""
+
+msgid ""
+"A saúde de cada perfil de produto. Para criar ou remover um perfil, mude o "
+"código (vira código, com testes)."
+msgstr ""
+
+msgid "A senha do bot do Telegram, criada no BotFather. Sem ela nada é enviado."
+msgstr ""
+
+#, python-format
+msgid "A senha precisa de pelo menos %(n)s caracteres."
+msgstr ""
+
+msgid ""
+"A varredura completa parou no meio (por limite) e continua de onde parou "
+"no próximo ciclo."
+msgstr ""
+
+#, python-format
+msgid "A versao local nao foi criada: %(motivo)s"
+msgstr ""
+
+#, python-format
+msgid "Abrir no Wallapop (outra aba): %(titulo)s"
+msgstr ""
+
+msgid "Abrir no Wallapop ↗"
+msgstr ""
+
+msgid "Abrir o assistente"
+msgstr ""
+
+msgid ""
+"Adicione o bot a um grupo, mande <span class=\"mono\">/start</span> lá e "
+"clique em detectar."
+msgstr ""
+
+msgid "Aguardando vendedor"
+msgstr ""
+
+msgid "Alerta do banco (MB)"
+msgstr ""
+
+msgid ""
+"Alerta: avisa no Telegram. Sensor: varre e alimenta o preço de "
+"referência, mas nunca avisa. Acervo: alerta também o que a baseline "
+"encontrar."
+msgstr ""
+
+msgid "Alertas esperando para sair no Telegram."
+msgstr ""
+
+msgid ""
+"Alertas prontos, esperando a checagem do vendedor antes de sair no "
+"Telegram."
+msgstr ""
+
+msgid ""
+"Alertas que o bot mandou no Telegram, do mais recente ao mais antigo. "
+"Comente os que acertaram ou erraram: alerta sem comentário conta como não"
+" revisado, nunca como acerto."
+msgstr ""
+
+msgid "Alertas que podem ou não ter chegado ao Telegram."
+msgstr ""
+
+msgid "Analisados"
+msgstr ""
+
+msgid "Anuncio descartado, nao sera mais notificado."
+msgstr ""
+
+msgid "Anuncio nao encontrado."
+msgstr ""
+
+msgid "Análises anteriores"
+msgstr ""
+
+msgid "Análises que deram erro em todas as tentativas e foram abandonadas."
+msgstr ""
+
+msgid "Anúncio removido"
+msgstr ""
+
+msgid "Anúncios"
+msgstr ""
+
+msgid ""
+"Anúncios abaixo do teto (ou na banda) desta busca que o bot NÃO avisou, "
+"com o motivo. Marque 'devia ter avisado' quando o motivo estiver errado. "
+"Outro modelo (variante fora da lista) fica escondido até você pedir."
+msgstr ""
+
+msgid ""
+"Anúncios esperando a IA analisar. Cresce quando a cota do dia acaba ou "
+"chegam muitos anúncios de uma vez."
+msgstr ""
+
+msgid ""
+"Anúncios que o bot viu e decidiu NÃO alertar, contados por motivo, para "
+"nada sumir sem explicação."
+msgstr ""
+
+msgid "Anúncios que o bot viu e decidiu não alertar, contados por motivo."
+msgstr ""
+
+msgid "Anúncios sem chave, por perfil"
+msgstr ""
+
+msgid ""
+"Apaga a busca de vez, junto com os anúncios que só ela via (com análises "
+"e histórico de preço), os avisos e o tópico do Telegram. Não tem volta. "
+"Se você só quer tirar da lista, use Arquivar."
+msgstr ""
+
+msgid "Apaga o tópico e todas as mensagens dele no Telegram. Não tem volta."
+msgstr ""
+
+msgid "Apagar busca"
+msgstr ""
+
+msgid ""
+"Apagar esta busca de vez?\n"
+"\n"
+"Sai do banco: a busca e a versão local dela, os anúncios que só ela via "
+"(com análises e histórico de preço), os avisos e o tópico do Telegram.\n"
+"\n"
+"Não tem volta. Para só esconder, use Arquivar."
+msgstr ""
+
+msgid ""
+"Apagar esta busca de vez?\n"
+"\n"
+"Sai do banco: a busca, os anúncios que só ela via (com análises e "
+"histórico de preço), os avisos e o tópico do Telegram.\n"
+"\n"
+"Não tem volta. Para só esconder, use Arquivar."
+msgstr ""
+
+msgid "Apagar o tópico"
+msgstr ""
+
+#, python-format
+msgid "Arquivadas (%(n)s)"
+msgstr ""
+
+msgid "Arquivar busca"
+msgstr ""
+
+msgid "Arquivar esta busca?"
+msgstr ""
+
+msgid "As duas senhas são diferentes."
+msgstr ""
+
+msgid "Assistente"
+msgstr ""
+
+msgid "Assistente encerrado. Dá para refazer em Sistema."
+msgstr ""
+
+msgid ""
+"Atenção: com teto e sem variantes, qualquer modelo abaixo do teto alerta."
+" Preencha \"Variantes permitidas\" em \"Avançado\"."
+msgstr ""
+
+msgid ""
+"Ativa: o bot varre esta busca no intervalo configurado. Pausada: não "
+"varre nem alerta até você retomar."
+msgstr ""
+
+msgid "Autofreio"
+msgstr ""
+
+msgid "Avançado"
+msgstr ""
+
+msgid "Avisos operacionais recentes"
+msgstr ""
+
+msgid "Ações do Telegram"
+msgstr ""
+
+#, python-format
+msgid "Backup criado: %(nome)s"
+msgstr ""
+
+msgid "Backups"
+msgstr ""
+
+msgid "Banco"
+msgstr ""
+
+msgid "Banco, disco e backups"
+msgstr ""
+
+msgid "Barra"
+msgstr ""
+
+msgid "Baseline sera refeita no proximo ciclo."
+msgstr ""
+
+msgid "Batida"
+msgstr ""
+
+msgid "Bloqueio"
+msgstr ""
+
+msgid "Bot e grupo principal"
+msgstr ""
+
+msgid "Busca"
+msgstr ""
+
+#, python-format
+msgid "Busca \"%(nome)s\" apagada"
+msgstr ""
+
+#, python-format
+msgid "Busca \"%(nome)s\" apagada (com %(n)s versao local)"
+msgstr ""
+
+#, python-format
+msgid "Busca \"%(nome)s\" restaurada, pausada."
+msgstr ""
+
+#, python-format
+msgid "Busca arquivada (%(n)s alertas pendentes cancelados)."
+msgstr ""
+
+msgid "Busca arquivada nao encontrada."
+msgstr ""
+
+msgid "Busca atualizada."
+msgstr ""
+
+#, python-format
+msgid ""
+"Busca criada, %(num)s anuncios na primeira pagina. Baseline comeca no "
+"proximo ciclo."
+msgid_plural ""
+"Busca criada, %(num)s anuncios na primeira pagina. Baseline comeca no "
+"proximo ciclo."
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-format
+msgid ""
+"Busca local criada (%(raio)s km), %(n)s anuncios de hoje na previa. "
+"Baseline comeca no proximo ciclo."
+msgstr ""
+
+msgid "Busca nao encontrada."
+msgstr ""
+
+msgid "Busca pausada."
+msgstr ""
+
+msgid ""
+"Busca que nunca avisa no Telegram. Serve para coletar preços de mais "
+"anúncios e deixar a mediana (o preço de referência) mais confiável para "
+"as buscas que alertam."
+msgstr ""
+
+msgid "Busca retomada."
+msgstr ""
+
+msgid "Busca sensor nunca notifica, entao nao ganha topico."
+msgstr ""
+
+msgid "Buscas"
+msgstr ""
+
+msgid "Buscas ativas"
+msgstr ""
+
+msgid "Buscas: varredura e bloqueio"
+msgstr ""
+
+msgid ""
+"Cada bloco tem o próprio Salvar, que grava só aquele bloco. Os valores "
+"mostrados são os que valem agora, com a origem ao lado."
+msgstr ""
+
+msgid "Cadeia"
+msgstr ""
+
+msgid "Cadeia de análise (triagem)"
+msgstr ""
+
+msgid "Cadeia de modelos"
+msgstr ""
+
+#, python-format
+msgid "Cadeia invalida no banco: %(erro)s"
+msgstr ""
+
+msgid "Calados"
+msgstr ""
+
+msgid "Calados comentados"
+msgstr ""
+
+msgid "Calados por motivo"
+msgstr ""
+
+msgid "Calar vendedor suspeito"
+msgstr ""
+
+msgid "Carrega quando a seção abre."
+msgstr ""
+
+msgid "Carregando…"
+msgstr ""
+
+msgid "Carro para uso próprio"
+msgstr ""
+
+msgid "Centro regional"
+msgstr ""
+
+msgid ""
+"Chamadas de IA feitas hoje por modelo, contra o limite diário "
+"(requisições por dia). A cota do Gemini vira à meia-noite da Califórnia."
+msgstr ""
+
+msgid "Chat de ops"
+msgstr ""
+
+msgid "Chat de ops (erros)"
+msgstr ""
+
+msgid "Chat do forum principal"
+msgstr ""
+
+msgid "Chat trocado: o topico anterior nao vale no chat novo e foi limpo."
+msgstr ""
+
+msgid "Chave da API do Gemini"
+msgstr ""
+
+msgid "Cidade"
+msgstr ""
+
+#, python-format
+msgid "Cidade desconhecida: %(cidade)s (escolha uma da lista)"
+msgstr ""
+
+msgid "Coletados"
+msgstr ""
+
+msgid ""
+"Coletados: anúncios das buscas do perfil. Analisados: passaram pela IA. "
+"Com chave: viraram variante. Com referência: já têm mediana para dar "
+"nota. Cortados pelo título: nem foram à IA. Mudo: analisou muito e nunca "
+"montou chave (perfil mal configurado)."
+msgstr ""
+
+msgid "Com chave"
+msgstr ""
+
+msgid "Com referência"
+msgstr ""
+
+msgid "Comentados"
+msgstr ""
+
+msgid "Comentario removido."
+msgstr ""
+
+msgid "Comentario salvo."
+msgstr ""
+
+msgid "Comentário"
+msgstr ""
+
+msgid "Comentário (Ctrl+Enter salva)"
+msgstr ""
+
+msgid "Comentário do alerta"
+msgstr ""
+
+msgid ""
+"Conexão sem HTTPS: a senha trafega em claro. Use uma VPN ou um proxy com "
+"HTTPS."
+msgstr ""
+
+msgid "Configurado"
+msgstr ""
+
+msgid "Configuração"
+msgstr ""
+
+msgid "Configure a chave do Gemini antes de testar."
+msgstr ""
+
+msgid "Configure token e chat antes de testar."
+msgstr ""
+
+msgid "Configure token e chat de ops antes."
+msgstr ""
+
+#, python-format
+msgid "Conjunto de regras desconhecido: %(regras)s"
+msgstr ""
+
+msgid "Consultas ao perfil do vendedor feitas hoje / limite do dia."
+msgstr ""
+
+msgid "Continuar mesmo assim?"
+msgstr ""
+
+msgid "Coordenadas"
+msgstr ""
+
+msgid "Cortados pelo título"
+msgstr ""
+
+msgid "Cota de vendedores hoje"
+msgstr ""
+
+msgid ""
+"Cria uma busca irmã só perto de casa, com ou sem envio. O mesmo anúncio "
+"avisa uma vez só entre as duas."
+msgstr ""
+
+msgid "Cria uma irmã desta busca presa a um raio, sem exigir envio."
+msgstr ""
+
+msgid "Criar a busca"
+msgstr ""
+
+msgid "Criar a chave no Google AI Studio"
+msgstr ""
+
+msgid "Criar conta"
+msgstr ""
+
+msgid "Criar e validar"
+msgstr ""
+
+msgid "Criar também a versão local"
+msgstr ""
+
+msgid "Criar topico de alarmes"
+msgstr ""
+
+msgid "Criar topico de rotina"
+msgstr ""
+
+msgid "Criar tópico"
+msgstr ""
+
+msgid "Criar versão local"
+msgstr ""
+
+msgid "Cópias do banco feitas pelo bot. Ficam só as mais recentes."
+msgstr ""
+
+msgid ""
+"De onde vem o valor que vale agora: gravado pelo painel (no banco), do "
+".env do servidor, ou o padrão escrito no código. O que foi gravado pelo "
+"painel vence o .env."
+msgstr ""
+
+msgid ""
+"De quantos em quantos minutos o bot olha esta busca. Menor = alerta mais "
+"rápido, mas gasta mais páginas da cota diária."
+msgstr ""
+
+#, python-format
+msgid "Defeitos: %(lista)s"
+msgstr ""
+
+msgid ""
+"Depois de bloqueios do Wallapop, o bot reduz sozinho as páginas por dia. "
+"100% = sem redução. Ele volta aos poucos."
+msgstr ""
+
+msgid "Descartar"
+msgstr ""
+
+msgid "Descartar? Nunca mais notifica este anuncio."
+msgstr ""
+
+msgid ""
+"Descartes e pontos aplicados ao anúncio desta busca (carro: importado, "
+"volante à direita, 3 portas, embreagem, ITV, km, distância). Só soma o "
+"que o anúncio afirma."
+msgstr ""
+
+msgid "Descrição"
+msgstr ""
+
+msgid "Detalhes"
+msgstr ""
+
+msgid "Detalhes/dia"
+msgstr ""
+
+msgid "Detectar o chat"
+msgstr ""
+
+msgid "Devia avisar"
+msgstr ""
+
+msgid "Dia vigente (fuso do provedor)"
+msgstr ""
+
+msgid "Digitar o id"
+msgstr ""
+
+msgid "Distância máxima, em km, a partir da cidade da busca."
+msgstr ""
+
+msgid "Efetivo"
+msgstr ""
+
+msgid "Em branco nao apaga o token salvo."
+msgstr ""
+
+msgid "Entrar"
+msgstr ""
+
+msgid "Enviados"
+msgstr ""
+
+msgid "Enviados por motivo"
+msgstr ""
+
+msgid "Enviar mensagem de teste"
+msgstr ""
+
+msgid "Envio"
+msgstr ""
+
+msgid "Envio incerto atualizado."
+msgstr ""
+
+#, python-format
+msgid "Envios incertos (%(n)s)"
+msgstr ""
+
+#, python-format
+msgid "Erro: %(erro)s"
+msgstr ""
+
+msgid "Erro: alerta nao encontrado."
+msgstr ""
+
+msgid "Erro: cole a chave do Gemini ou clique em Pular."
+msgstr ""
+
+msgid "Erro: cole o token do bot ou clique em Pular."
+msgstr ""
+
+msgid "Erro: escolha o grupo antes de testar."
+msgstr ""
+
+msgid "Erro: escolha o grupo ou clique em Pular."
+msgstr ""
+
+#, python-format
+msgid "Erro: idioma desconhecido: %(idioma)s"
+msgstr ""
+
+msgid "Erro: isso não parece um token do @BotFather."
+msgstr ""
+
+msgid "Erro: silencio nao encontrado."
+msgstr ""
+
+msgid "Escolha o tipo de produto. A busca nao foi criada."
+msgstr ""
+
+msgid ""
+"Escolher uma cidade preenche as coordenadas. Mudar à mão apaga o nome da "
+"cidade."
+msgstr ""
+
+msgid "Espaço em disco"
+msgstr ""
+
+#, python-format
+msgid "Espere %(s)ss para testar de novo (cada teste gasta cota dos modelos)."
+msgstr ""
+
+msgid "Esqueceu a senha? No servidor:"
+msgstr ""
+
+msgid "Esta busca ja e local."
+msgstr ""
+
+msgid "Esta busca ja tem uma versao local."
+msgstr ""
+
+msgid "Estas outras seções têm alterações que NÃO serão salvas:"
+msgstr ""
+
+#, python-format
+msgid "Este botão salva SÓ a seção \"%(secao)s\"."
+msgstr ""
+
+msgid "Está no log do bot:"
+msgstr ""
+
+msgid "Exportar JSON (60 dias)"
+msgstr ""
+
+msgid "Face ID ou camera com defeito (iPhone)"
+msgstr ""
+
+msgid "Falhas definitivas"
+msgstr ""
+
+msgid "Fator atual"
+msgstr ""
+
+msgid "Favoritos"
+msgstr ""
+
+msgid "Fazer backup agora"
+msgstr ""
+
+msgid ""
+"Faça a busca no es.wallapop.com com os filtros que quiser e copie o "
+"endereço."
+msgstr ""
+
+msgid "Fechar aviso"
+msgstr ""
+
+msgid "Fechar o tópico (recomendado)"
+msgstr ""
+
+msgid "Fila de IA"
+msgstr ""
+
+msgid "Fila do Telegram"
+msgstr ""
+
+msgid "Filas e IA"
+msgstr ""
+
+msgid "Filtrar"
+msgstr ""
+
+msgid "Filtrar buscas pelo nome"
+msgstr ""
+
+msgid ""
+"Filtro de modelos aceitos, pela chave da variante. * é curinga e ! "
+"exclui. Ex.: iphone_13_pro*, !*mini*. Vazio = qualquer variante."
+msgstr ""
+
+msgid ""
+"Folga de negociação acima do teto, em %. Entre o teto e teto + margem o "
+"anúncio só alerta se estiver abaixo da mediana. Só vale quando há teto."
+msgstr ""
+
+msgid "Fora de catálogo (unknown por valor)"
+msgstr ""
+
+msgid "Foto principal do anúncio"
+msgstr ""
+
+msgid "Fotos guardadas:"
+msgstr ""
+
+msgid "Grupo"
+msgstr ""
+
+msgid "Grupo dos avisos"
+msgstr ""
+
+msgid "Grupo dos erros"
+msgstr ""
+
+#, python-format
+msgid "Grupo encontrado."
+msgid_plural "%(num)s grupos encontrados."
+msgstr[0] ""
+msgstr[1] ""
+
+msgid ""
+"Grupo onde o bot avisa problemas dele mesmo: bloqueio do Wallapop, cota "
+"esgotada, erro."
+msgstr ""
+
+msgid "Grupo próprio"
+msgstr ""
+
+msgid "Histórico de preço"
+msgstr ""
+
+msgid ""
+"Há quanto tempo o alerta mais velho espera para ser enviado. Alto = algo "
+"travou o envio."
+msgstr ""
+
+msgid ""
+"Há quanto tempo o worker (o laço que varre e analisa) deu sinal de vida. "
+"Passou de 10 min, o processo é reiniciado."
+msgstr ""
+
+msgid "IA"
+msgstr ""
+
+msgid "Id do chat"
+msgstr ""
+
+msgid "Idioma"
+msgstr ""
+
+msgid "Idioma e região"
+msgstr ""
+
+msgid "Idioma salvo."
+msgstr ""
+
+msgid "Informe o usuário."
+msgstr ""
+
+msgid "Inteligência artificial"
+msgstr ""
+
+msgid "Latitude"
+msgstr ""
+
+msgid ""
+"Limites do banco de dados: teto de tamanho, quando avisar, e por quantos "
+"dias guardar anúncios e dados brutos."
+msgstr ""
+
+msgid "Limpar"
+msgstr ""
+
+msgid "Limpar filtros"
+msgstr ""
+
+msgid "Linhas"
+msgstr ""
+
+msgid ""
+"Lista de modelos em ordem de preferência. Quando um esgota a cota ou "
+"falha, o bot passa para o próximo."
+msgstr ""
+
+msgid "Longitude"
+msgstr ""
+
+msgid ""
+"Lê a busca inteira de novo, em silêncio, no próximo ciclo. Use quando a "
+"busca ficou muito tempo parada ou o acervo ficou desatualizado. Não apaga"
+" nada e não alerta o que já estava à venda."
+msgstr ""
+
+msgid "MacBook com teclado, trackpad ou Touch ID com falha"
+msgstr ""
+
+msgid "Mais filtros"
+msgstr ""
+
+msgid "Mais informações"
+msgstr ""
+
+msgid ""
+"Marcado (o padrão), cala anúncio de conta suspeita: menos de 7 dias, ou "
+"menos de 30 dias e nenhuma venda, contando a idade no dia do anúncio. "
+"Desmarcado, o alerta sai com o aviso de vendedor suspeito."
+msgstr ""
+
+msgid "Marcar como enviado"
+msgstr ""
+
+msgid "Margem %"
+msgstr ""
+
+#, python-format
+msgid "Margem invalida: %(valor)s (use 0 a 100)"
+msgstr ""
+
+msgid "Modelo"
+msgstr ""
+
+msgid ""
+"Modelos baratos que leem o anúncio e extraem os dados (modelo, estado, "
+"defeitos). Formato de cada linha: "
+"modelo:req_por_dia:segundos[:raciocinio]."
+msgstr ""
+
+msgid "Motivo"
+msgstr ""
+
+msgid "Motivo (exato)"
+msgstr ""
+
+msgid "Motivos dos últimos 7 dias"
+msgstr ""
+
+msgid "Muitas tentativas. Espere 15 minutos."
+msgstr ""
+
+msgid ""
+"Município de onde se mede a distância. Na busca, vazio usa o do Sistema. "
+"Nomes repetidos levam a província entre parênteses."
+msgstr ""
+
+msgid "Municípios da Espanha. Vazio vale Madrid."
+msgstr ""
+
+msgid "Nada mudou na configuracao de IA: nenhum campo desta secao foi alterado."
+msgstr ""
+
+msgid "Nada mudou no Telegram: nenhum campo desta secao foi alterado."
+msgstr ""
+
+#, python-format
+msgid "Nada nos últimos %(dias)s dias com esses filtros."
+msgstr ""
+
+#, python-format
+msgid "Nada nos últimos %(dias)s dias."
+msgstr ""
+
+msgid "Nao deu para criar o topico (veja o log)."
+msgstr ""
+
+msgid ""
+"Nao deu para criar o topico: confira se o chat e um forum, se o token "
+"esta salvo e se o bot e administrador com o direito de gerenciar topicos."
+msgstr ""
+
+msgid ""
+"Nao deu para reabrir o topico no Telegram (veja o log); a busca voltou "
+"assim mesmo."
+msgstr ""
+
+#, python-format
+msgid ""
+"Nao deu para restaurar \"%(nome)s\": a busca de origem esta arquivada. "
+"Restaure a origem primeiro."
+msgstr ""
+
+#, python-format
+msgid "Nao deu para restaurar \"%(nome)s\": a origem ja tem outra versao local."
+msgstr ""
+
+msgid "Nenhum alerta enviado com esses filtros."
+msgstr ""
+
+msgid "Nenhum alerta sem revisão nesta busca."
+msgstr ""
+
+msgid "Nenhum alerta sem revisão."
+msgstr ""
+
+msgid "Nenhum anúncio calado com esses filtros."
+msgstr ""
+
+msgid "Nenhum anúncio com esses filtros."
+msgstr ""
+
+msgid "Nenhum calado sem revisão com esses filtros."
+msgstr ""
+
+msgid "Nenhum calado sem revisão."
+msgstr ""
+
+msgid ""
+"Nenhum grupo ainda: mande /start no grupo onde o bot está e detecte de "
+"novo."
+msgstr ""
+
+msgid "Nenhuma análise concluída (item da baseline ou aguardando a fila)."
+msgstr ""
+
+msgid ""
+"Nenhuma busca ainda. O assistente configura a IA, o Telegram e a primeira"
+" busca em 4 passos curtos."
+msgstr ""
+
+msgid "Nenhuma busca com esse nome."
+msgstr ""
+
+msgid "Nenhuma outra análise."
+msgstr ""
+
+msgid ""
+"No Telegram, cada busca tem um tópico próprio no grupo (uma conversa "
+"separada só com os alertas dela). O que fazer com ele?"
+msgstr ""
+
+msgid ""
+"No Telegram, fale com <a href=\"https://t.me/BotFather\" "
+"target=\"_blank\" rel=\"noopener noreferrer\">@BotFather</a>, mande "
+"/newbot e copie o token."
+msgstr ""
+
+msgid "Nome"
+msgstr ""
+
+msgid ""
+"Normalmente o que já estava à venda quando a busca nasceu fica calado. "
+"Marcado, esses anúncios também são analisados e podem alertar. Ligar "
+"depois de a primeira leitura terminar não tem efeito sem refazer "
+"baseline."
+msgstr ""
+
+msgid ""
+"Nota de 0 a 100: o quanto o preço está abaixo da mediana de anúncios "
+"iguais. Desconto exagerado baixa a nota, porque costuma ser golpe ou "
+"defeito."
+msgstr ""
+
+msgid "Nota mínima"
+msgstr ""
+
+msgid ""
+"Nota mínima (0 a 100) para alertar. A nota mede o quanto o preço está "
+"abaixo da mediana de anúncios iguais. Sem teto, só a nota decide."
+msgstr ""
+
+msgid "Notificar acervo"
+msgstr ""
+
+msgid "Nova busca"
+msgstr ""
+
+msgid "Não carregou. Feche e abra de novo, ou use o link:"
+msgstr ""
+
+msgid "Não há mais anúncios nesta página."
+msgstr ""
+
+msgid "Não revisados"
+msgstr ""
+
+msgid ""
+"O Telegram não confirmou se a mensagem chegou. O bot não reenvia sozinho,"
+" para não duplicar: você decide."
+msgstr ""
+
+msgid "O chat de ops nao esta em modo forum."
+msgstr ""
+
+msgid ""
+"O chat do Telegram desta busca (o número -100... do grupo). Vazio = usa o"
+" fórum principal configurado em Sistema."
+msgstr ""
+
+msgid "O grupo (fórum) onde caem os alertas das buscas que não têm grupo próprio."
+msgstr ""
+
+#, python-format
+msgid ""
+"O máximo que você pagaria, em euros. Anúncio abaixo do teto alerta mesmo "
+"sem nota (vale desde o primeiro dia). Vazio = sem teto, só a nota decide."
+" Preço abaixo de 10% do teto é tratado como simbólico e não alerta."
+msgstr ""
+
+msgid ""
+"O padrão já funciona. Um modelo por linha: "
+"modelo:req_por_dia:segundos[:raciocinio]."
+msgstr ""
+
+msgid "O preço deste anúncio já mudou desde que o bot o viu pela primeira vez."
+msgstr ""
+
+msgid "O processo que faz o trabalho: varre buscas, chama a IA e envia alertas."
+msgstr ""
+
+msgid ""
+"O que as requisições de hoje renderam: quantas responderam (ok, com o "
+"tempo médio e o máximo) e por que as outras falharam. Tempo esgotado = o "
+"bot desistiu de esperar, mas o Google conta a requisição igual. A última "
+"falha mostra a mensagem do provedor."
+msgstr ""
+
+msgid ""
+"O que está esperando para ser analisado ou enviado, e quanto da cota de "
+"IA já foi hoje."
+msgstr ""
+
+msgid ""
+"O tipo de produto (iPhone, MacBook, genérico...). Define o que a IA "
+"extrai do anúncio (modelo, capacidade, estado) e como a variante é "
+"montada para comparar preços."
+msgstr ""
+
+msgid "O topico nao pode ser encerrado (veja o log)."
+msgstr ""
+
+msgid ""
+"O topico tinha sido apagado no Telegram; crie um novo em Avancado > Criar"
+" topico."
+msgstr ""
+
+msgid "O topico tinha sido apagado no Telegram; um novo foi criado."
+msgstr ""
+
+msgid ""
+"O tópico desta busca some da lista do grupo no Telegram. As mensagens "
+"antigas ficam guardadas e o tópico reabre se você restaurar a busca."
+msgstr ""
+
+msgid ""
+"O tópico do fórum onde os alertas desta busca caem. Vazio = herda o "
+"tópico global. 0 = raiz do grupo, fora de tópicos."
+msgstr ""
+
+msgid ""
+"Obs.: desde 24/11 a aba Perfis saiu. Para criar ou remover um tipo de "
+"produto, mude o código."
+msgstr ""
+
+msgid "Os alertas chegam num grupo do Telegram, enviados por um bot seu."
+msgstr ""
+
+msgid "Os avisos do Telegram ainda saem só em português."
+msgstr ""
+
+msgid "Os parametros da busca de origem estao ilegiveis."
+msgstr ""
+
+msgid "Os últimos avisos que o bot mandou (ou tentou mandar) ao chat de ops."
+msgstr ""
+
+msgid "Os últimos avisos que o bot mandou ao chat de ops."
+msgstr ""
+
+msgid "Painel"
+msgstr ""
+
+msgid ""
+"Parte da cota de vendedores guardada só para checar o vendedor de "
+"anúncios que vão virar alerta."
+msgstr ""
+
+msgid "Passos do assistente"
+msgstr ""
+
+msgid "Pausar"
+msgstr ""
+
+#, python-format
+msgid "Pausar %(nome)s"
+msgstr ""
+
+msgid "Pedido recusado: a página expirou. Recarregue e tente de novo."
+msgstr ""
+
+#, python-format
+msgid "Pela URL, parece ser %(tipo)s. Confira o Nome e o Tipo de produto."
+msgstr ""
+
+#, python-format
+msgid "Pelo menos %(n)s caracteres."
+msgstr ""
+
+msgid "Pendente mais antigo"
+msgstr ""
+
+msgid "Perfil"
+msgstr ""
+
+msgid "Perfis"
+msgstr ""
+
+msgid "Período"
+msgstr ""
+
+msgid "Poda de payload (dias)"
+msgstr ""
+
+msgid "Ponto de referência das distâncias e das buscas locais."
+msgstr ""
+
+msgid "Por busca"
+msgstr ""
+
+msgid ""
+"Por onde saem as requisições ao Wallapop (API e fotos). Direta usa a "
+"internet deste servidor; com proxy, saem pela internet de outra máquina. "
+"Vem de WALLAPOP_PROXY e só muda ao reiniciar o bot."
+msgstr ""
+
+msgid "Precisa do token e do chat de ops já salvos, e do chat em modo fórum."
+msgstr ""
+
+msgid "Prefere passo a passo?"
+msgstr ""
+
+msgid "Primeira busca"
+msgstr ""
+
+msgid "Primeiro acesso"
+msgstr ""
+
+msgid "Principal"
+msgstr ""
+
+msgid "Procurar no título"
+msgstr ""
+
+msgid ""
+"Produto reconhecido, mas com um valor (modelo, capacidade) que o perfil "
+"não conhece."
+msgstr ""
+
+msgid "Produtos (geral)"
+msgstr ""
+
+msgid "Pular este passo"
+msgstr ""
+
+msgid "Pular para o conteúdo"
+msgstr ""
+
+msgid "Páginas"
+msgstr ""
+
+msgid "Páginas/dia"
+msgstr ""
+
+msgid "Páginas/hora"
+msgstr ""
+
+msgid "Quando cada busca foi lida pela última vez e se o Wallapop a bloqueou."
+msgstr ""
+
+msgid ""
+"Quando o bot olhou esta busca pela última vez (varredura incremental, a "
+"rápida, que lê só o topo da lista)."
+msgstr ""
+
+msgid "Quantos"
+msgstr ""
+
+msgid ""
+"Quantos anúncios o Wallapop diz ter nesta busca (lido na última varredura"
+" completa). ? = ainda não sabe."
+msgstr ""
+
+msgid "Queda %"
+msgstr ""
+
+msgid ""
+"Queda mínima de preço, em %, para avisar de novo sobre um anúncio que já "
+"foi analisado ou alertado."
+msgstr ""
+
+msgid "Raio (km)"
+msgstr ""
+
+msgid "Raio da versão local (km)"
+msgstr ""
+
+#, python-format
+msgid "Raio invalido: %(valor)s (km)"
+msgstr ""
+
+msgid "Ray-Ban Meta sem estojo, com lente, haste ou funcao com defeito"
+msgstr ""
+
+msgid "Recusas por motivo"
+msgstr ""
+
+msgid "Refazer baseline"
+msgstr ""
+
+msgid "Refazer o assistente"
+msgstr ""
+
+msgid "Referência"
+msgstr ""
+
+msgid "Região"
+msgstr ""
+
+msgid "Regras do anúncio"
+msgstr ""
+
+msgid "Rendeu"
+msgstr ""
+
+msgid "Repita a senha"
+msgstr ""
+
+msgid "Reserva para alertas"
+msgstr ""
+
+msgid "Restaurar"
+msgstr ""
+
+#, python-format
+msgid "Restaurar %(nome)s"
+msgstr ""
+
+msgid "Resumo"
+msgstr ""
+
+msgid ""
+"Resumo dos seus comentários por busca e por motivo, e o export em JSON "
+"para analisar fora do painel."
+msgstr ""
+
+msgid "Retencao (dias)"
+msgstr ""
+
+msgid "Retomada"
+msgstr ""
+
+msgid "Retomar"
+msgstr ""
+
+#, python-format
+msgid "Retomar %(nome)s"
+msgstr ""
+
+msgid "Revisao salva."
+msgstr ""
+
+msgid "Revisar"
+msgstr ""
+
+msgid "Revisar calados"
+msgstr ""
+
+msgid "Revisar enviados"
+msgstr ""
+
+#, python-format
+msgid "Revisar, %(num)s alerta sem comentário"
+msgid_plural "Revisar, %(num)s alertas sem comentário"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Revisão"
+msgstr ""
+
+msgid "Sair"
+msgstr ""
+
+msgid "Salvar"
+msgstr ""
+
+msgid "Salvar Gemini"
+msgstr ""
+
+msgid "Salvar bot e grupo"
+msgstr ""
+
+msgid "Salvar centro"
+msgstr ""
+
+msgid "Salvar chat de ops"
+msgstr ""
+
+msgid "Salvar e continuar"
+msgstr ""
+
+msgid "Salvar idioma"
+msgstr ""
+
+#, python-format
+msgid "Salvo na IA: %(campos)s."
+msgstr ""
+
+#, python-format
+msgid "Salvo no Telegram: %(campos)s."
+msgstr ""
+
+msgid "Saída para o Wallapop"
+msgstr ""
+
+msgid "Saúde"
+msgstr ""
+
+#, python-format
+msgid "Saúde: %(estado)s"
+msgstr ""
+
+msgid ""
+"Se o Wallapop recusou a busca (erro 403). A busca pausa 5, 15 ou 60 min "
+"conforme o nível; as outras seguem."
+msgstr ""
+
+msgid "Se preenchido, vale no lugar da escolha acima."
+msgstr ""
+
+msgid "Sem dado do worker: ele não está rodando neste processo."
+msgstr ""
+
+msgid "Sem dados."
+msgstr ""
+
+msgid "Senha"
+msgstr ""
+
+msgid "Sensor (nunca alerta)"
+msgstr ""
+
+msgid "Silêncio contável"
+msgstr ""
+
+msgid "Sistema"
+msgstr ""
+
+#, python-format
+msgid "Sistema, saúde: %(estado)s"
+msgstr ""
+
+msgid "Situação"
+msgstr ""
+
+msgid "Sua cidade"
+msgstr ""
+
+msgid "Sua cidade: vira o ponto (latitude e longitude) das buscas do Wallapop."
+msgstr ""
+
+msgid "Só leitura aqui: muda pelo banco ou pelo ambiente do contêiner."
+msgstr ""
+
+msgid "Só os modelos da cadeia em uso."
+msgstr ""
+
+msgid "Tabela"
+msgstr ""
+
+msgid ""
+"Tamanho do banco de dados contra o teto. Faixa: ok, atenção (passou do "
+"aviso) ou alerta (passou do teto, o bot faz faxina)."
+msgstr ""
+
+msgid "Telegram: bot e grupo principal"
+msgstr ""
+
+msgid "Telegram: chat de ops"
+msgstr ""
+
+msgid "Tentar enviar novamente"
+msgstr ""
+
+msgid "Tente <b>30 dias</b> ou <b>todos</b>."
+msgstr ""
+
+msgid "Tente <b>todos</b>."
+msgstr ""
+
+msgid "Testar"
+msgstr ""
+
+msgid "Testar IA de verdade"
+msgstr ""
+
+#, python-format
+msgid "Teste OK: %(detalhe)s"
+msgstr ""
+
+#, python-format
+msgid "Teste OK: %(modelo)s respondeu."
+msgstr ""
+
+#, python-format
+msgid "Teste falhou: %(detalhe)s"
+msgstr ""
+
+msgid "Teste falhou: a cota de hoje acabou em todos os provedores configurados."
+msgstr ""
+
+#, python-format
+msgid "Teste falhou: o provedor recusou a chamada, confira a chave. %(detalhe)s"
+msgstr ""
+
+#, python-format
+msgid "Teste falhou: resposta invalida de %(modelo)s."
+msgstr ""
+
+msgid "Teto"
+msgstr ""
+
+msgid "Teto do banco (MB)"
+msgstr ""
+
+#, python-format
+msgid "Teto invalido: %(valor)s"
+msgstr ""
+
+msgid "Teto €"
+msgstr ""
+
+msgid "Tipo de produto"
+msgstr ""
+
+#, python-format
+msgid "Tipo de produto desconhecido: %(tipo)s"
+msgstr ""
+
+msgid "Token de instalação"
+msgstr ""
+
+msgid "Token de instalação inválido. Ele está no log do bot."
+msgstr ""
+
+msgid "Token do bot"
+msgstr ""
+
+#, python-format
+msgid "Token válido: @%(nome)s."
+msgstr ""
+
+msgid "Tokens"
+msgstr ""
+
+msgid ""
+"Tokens de hoje: entrada (o prompt) → saída (a resposta), e o raciocínio à"
+" parte. No nível gratuito o limite que aperta é o de requisições, não o "
+"de tokens."
+msgstr ""
+
+#, python-format
+msgid "Topico %(topico)s criado no forum."
+msgstr ""
+
+#, python-format
+msgid "Topico '%(nome)s' criado (%(topico)s)."
+msgstr ""
+
+msgid "Topico apagado."
+msgstr ""
+
+msgid "Topico arquivado no forum."
+msgstr ""
+
+msgid "Topico de alarmes"
+msgstr ""
+
+msgid "Topico de rotina"
+msgstr ""
+
+msgid "Topico desconhecido."
+msgstr ""
+
+msgid "Topico global"
+msgstr ""
+
+msgid "Topico reaberto."
+msgstr ""
+
+msgid "Total remoto"
+msgstr ""
+
+msgid "Tópico"
+msgstr ""
+
+msgid "Tópico do chat de ops para avisos de rotina (faxina do banco, fila de IA)."
+msgstr ""
+
+msgid "Tópico do chat de ops para avisos urgentes (erro, bloqueio)."
+msgstr ""
+
+msgid ""
+"Tópico do fórum principal usado por quem não escolheu tópico próprio. "
+"Vazio = raiz do grupo."
+msgstr ""
+
+msgid "URL da busca"
+msgstr ""
+
+msgid ""
+"Um modelo por linha: "
+"modelo:req_por_dia:segundos_entre_chamadas[:raciocinio]. Raciocinio e "
+"opcional: minimal, low, medium ou high."
+msgstr ""
+
+msgid "Um único preço registrado."
+msgstr ""
+
+msgid "Uso de IA hoje"
+msgstr ""
+
+msgid "Uso hoje"
+msgstr ""
+
+msgid "Usuário"
+msgstr ""
+
+msgid "Usuário ou senha inválidos."
+msgstr ""
+
+msgid "Valor"
+msgstr ""
+
+msgid "Variante"
+msgstr ""
+
+msgid "Variantes"
+msgstr ""
+
+msgid "Variantes permitidas"
+msgstr ""
+
+msgid ""
+"Varreduras seguidas sem nenhum anúncio. Número alto = a busca pode estar "
+"quebrada (URL ou filtro)."
+msgstr ""
+
+msgid "Vazias seguidas"
+msgstr ""
+
+msgid "Ver a prévia"
+msgstr ""
+
+msgid "Ver todos"
+msgstr ""
+
+msgid "Veículo"
+msgstr ""
+
+msgid "Visto em"
+msgstr ""
+
+msgid "Visualizações"
+msgstr ""
+
+msgid ""
+"Volta pausada. O tópico do Telegram é reaberto ou, se tinha sido apagado,"
+" criado de novo."
+msgstr ""
+
+msgid "Worker"
+msgstr ""
+
+msgid "Zona de perigo"
+msgstr ""
+
+msgid "a URL precisa ser de uma busca (caminho /search)"
+msgstr ""
+
+msgid "a URL precisa ser do wallapop.com"
+msgstr ""
+
+msgid "a busca precisa ter palavras-chave ou categoria"
+msgstr ""
+
+msgid "a latitude do centro"
+msgstr ""
+
+msgid "a longitude do centro"
+msgstr ""
+
+msgid "a margem vai de 0 a 100"
+msgstr ""
+
+msgid "a nota vai de 0 a 100"
+msgstr ""
+
+msgid "a queda mínima é 1%"
+msgstr ""
+
+msgid "abrir"
+msgstr ""
+
+#, python-format
+msgid "abrir %(nome)s"
+msgstr ""
+
+msgid "acao invalida"
+msgstr ""
+
+msgid "acervo anterior a baseline"
+msgstr ""
+
+msgid "agora"
+msgstr ""
+
+#, python-format
+msgid "agora %(preco)s€"
+msgstr ""
+
+msgid "alerta"
+msgstr ""
+
+msgid "alerta ja na fila"
+msgstr ""
+
+msgid "alerta também o que já está à venda quando a busca nasce"
+msgstr ""
+
+msgid "alertando"
+msgstr ""
+
+msgid "alertas enviados"
+msgstr ""
+
+msgid "algum valor está inválido"
+msgstr ""
+
+msgid "anuncio fora do ar"
+msgstr ""
+
+msgid "anuncio reservado"
+msgstr ""
+
+msgid "anuncio sem envio e a busca exige"
+msgstr ""
+
+msgid "anuncio sem preco utilizavel"
+msgstr ""
+
+#, python-format
+msgid "anúncios de %(nome)s"
+msgstr ""
+
+msgid "anúncios →"
+msgstr ""
+
+msgid "apagar a chave gravada no painel (volta a valer a do .env, se houver)"
+msgstr ""
+
+msgid "arquivos,"
+msgstr ""
+
+msgid "atenção"
+msgstr ""
+
+msgid "ativos"
+msgstr ""
+
+#, python-format
+msgid "até %(teto)s €"
+msgstr ""
+
+msgid "ausente"
+msgstr ""
+
+msgid "baseline em andamento"
+msgstr ""
+
+#, python-format
+msgid "bloqueada até %(quando)s"
+msgstr ""
+
+#, python-format
+msgid "bloqueada, nível %(nivel)s, até %(quando)s"
+msgstr ""
+
+msgid "bom negócio"
+msgstr ""
+
+msgid "busca sem chat de destino"
+msgstr ""
+
+msgid "busca sensor"
+msgstr ""
+
+msgid "cadeia de analise"
+msgstr ""
+
+msgid "calados que devia avisar"
+msgstr ""
+
+msgid "certo calar"
+msgstr ""
+
+msgid "chat de ops"
+msgstr ""
+
+msgid "chat de ops e os dois tópicos"
+msgstr ""
+
+msgid "chat do forum principal"
+msgstr ""
+
+msgid "chat id (vazio = grupo de erros)"
+msgstr ""
+
+msgid "chat id para a mensagem de teste"
+msgstr ""
+
+msgid "chave do Gemini"
+msgstr ""
+
+msgid "chave do Gemini e a cadeia"
+msgstr ""
+
+msgid "cidade"
+msgstr ""
+
+#, python-format
+msgid "cidade desconhecida: %(cidade)s (escolha uma da lista)"
+msgstr ""
+
+msgid "cidade, latitude e longitude"
+msgstr ""
+
+msgid "colar a chave"
+msgstr ""
+
+msgid "colar aqui para substituir"
+msgstr ""
+
+msgid "colar o token"
+msgstr ""
+
+msgid "colar para trocar"
+msgstr ""
+
+msgid "cole a URL da busca do es.wallapop.com"
+msgstr ""
+
+msgid "comentados"
+msgstr ""
+
+msgid "comentário removido"
+msgstr ""
+
+#, python-format
+msgid "configuração incompleta: falta %(partes)s"
+msgstr ""
+
+msgid "conta do vendedor apagada"
+msgstr ""
+
+msgid "continuar →"
+msgstr ""
+
+msgid "corpo grande demais"
+msgstr ""
+
+msgid "cota do dia"
+msgstr ""
+
+msgid "descartado"
+msgstr ""
+
+msgid "descartado no painel"
+msgstr ""
+
+msgid "descartado pelas regras da busca"
+msgstr ""
+
+msgid "desconhecido"
+msgstr ""
+
+#, python-format
+msgid "desde %(quando)s"
+msgstr ""
+
+msgid "detalhe do anúncio"
+msgstr ""
+
+msgid "devia avisar"
+msgstr ""
+
+msgid "devia ter avisado"
+msgstr ""
+
+msgid "digite e escolha da lista"
+msgstr ""
+
+msgid "direta"
+msgstr ""
+
+msgid "envio nao esta incerto"
+msgstr ""
+
+msgid "escolha…"
+msgstr ""
+
+msgid "ex: -1001234567890"
+msgstr ""
+
+msgid "ex: Madrid (Madrid)"
+msgstr ""
+
+msgid "ex: iPhone 13 Pro"
+msgstr ""
+
+msgid "ex: iphone_12_pro*, !*mini*"
+msgstr ""
+
+msgid "faz uma prévia no Wallapop antes de gravar"
+msgstr ""
+
+msgid "fechar"
+msgstr ""
+
+#, python-format
+msgid "fechar %(nome)s"
+msgstr ""
+
+#, python-format
+msgid "fila de IA com %(n)s itens"
+msgstr ""
+
+#, python-format
+msgid "fila do Telegram com %(n)s itens"
+msgstr ""
+
+msgid "filtrar…"
+msgstr ""
+
+msgid "fora do ar"
+msgstr ""
+
+msgid "fora do escopo do perfil"
+msgstr ""
+
+msgid "freio automático ativo"
+msgstr ""
+
+msgid "freio automático em nível crítico"
+msgstr ""
+
+msgid "gasta 1 chamada da cadeia de analise"
+msgstr ""
+
+#, python-format
+msgid "grava só: %(campos)s"
+msgstr ""
+
+msgid "herda o global"
+msgstr ""
+
+msgid "https://es.wallapop.com/search?…"
+msgstr ""
+
+#, python-format
+msgid "há %(n)s h"
+msgstr ""
+
+#, python-format
+msgid "há %(n)s min"
+msgstr ""
+
+#, python-format
+msgid "há %(num)s dia"
+msgid_plural "há %(num)s dias"
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-format
+msgid "há %(s)s s"
+msgstr ""
+
+msgid "iCloud, operadora, IMEI ou MDM bloqueado"
+msgstr ""
+
+msgid "ja avisado neste preco"
+msgstr ""
+
+msgid "latitude do centro"
+msgstr ""
+
+msgid "limite por minuto"
+msgstr ""
+
+msgid "livre"
+msgstr ""
+
+msgid "longitude do centro"
+msgstr ""
+
+msgid "modelo errado"
+msgstr ""
+
+msgid "modelo:req_por_dia:segundos[:raciocinio], um por linha"
+msgstr ""
+
+msgid "mostrar variante fora da lista"
+msgstr ""
+
+msgid "mudo"
+msgstr ""
+
+#, python-format
+msgid "máx %(s)s s"
+msgstr ""
+
+msgid "na banda de negociacao, score confirmou"
+msgstr ""
+
+msgid "na banda de negociacao, score nao confirmou"
+msgstr ""
+
+msgid "na banda de negociacao, sem mediana para dar nota"
+msgstr ""
+
+msgid "nada calado ainda."
+msgstr ""
+
+msgid "nao definido"
+msgstr ""
+
+msgid "nenhum"
+msgstr ""
+
+msgid "nenhum aviso"
+msgstr ""
+
+msgid "nenhum backup ainda"
+msgstr ""
+
+msgid "nenhum envio incerto"
+msgstr ""
+
+msgid "nenhuma"
+msgstr ""
+
+msgid "nenhuma busca cadastrada"
+msgstr ""
+
+msgid "nenhuma chave de IA configurada"
+msgstr ""
+
+msgid "nenhuma recusa registrada"
+msgstr ""
+
+msgid "nota"
+msgstr ""
+
+#, python-format
+msgid "nota ≥ %(nota)s"
+msgstr ""
+
+msgid "nunca"
+msgstr ""
+
+msgid "não"
+msgstr ""
+
+msgid "não consegui falar com o Telegram; tente de novo"
+msgstr ""
+
+msgid "não definido"
+msgstr ""
+
+msgid "não informada"
+msgstr ""
+
+msgid "não revisados"
+msgstr ""
+
+#, python-format
+msgid "não salvou: %(motivo)s"
+msgstr ""
+
+msgid "não salvou: sem conexão com o servidor"
+msgstr ""
+
+msgid "não é o produto"
+msgstr ""
+
+#, python-format
+msgid "nível %(nivel)s (liberada)"
+msgstr ""
+
+msgid "o Telegram recusou o pedido"
+msgstr ""
+
+msgid "o Telegram recusou o token; confira o que o @BotFather mandou"
+msgstr ""
+
+msgid "o idioma"
+msgstr ""
+
+msgid "o intervalo máximo é 525600 minutos (1 ano)"
+msgstr ""
+
+msgid "o intervalo mínimo é 1 minuto"
+msgstr ""
+
+msgid "o mesmo dos avisos"
+msgstr ""
+
+msgid "o nome não pode ficar vazio"
+msgstr ""
+
+#, python-format
+msgid "o servidor respondeu %(status)s"
+msgstr ""
+
+msgid "o teto não pode ser negativo"
+msgstr ""
+
+msgid "o worker não está vivo"
+msgstr ""
+
+msgid "ok"
+msgstr ""
+
+msgid "padrao do codigo"
+msgstr ""
+
+msgid "parado"
+msgstr ""
+
+msgid "parcial em retomada"
+msgstr ""
+
+msgid "passo desconhecido"
+msgstr ""
+
+msgid "pausada"
+msgstr ""
+
+msgid "pecas, conserto, so foto ou procura"
+msgstr ""
+
+msgid "preco abaixo do teto"
+msgstr ""
+
+msgid "preco acima do teto mais a margem"
+msgstr ""
+
+msgid "preco de golpe: menos da metade da mediana (iPhone caro)"
+msgstr ""
+
+#, python-format
+msgid "preco simbolico: abaixo de 10% do teto"
+msgstr ""
+
+msgid "preço não compensa"
+msgstr ""
+
+msgid "problema"
+msgstr ""
+
+msgid "procedencia do valor que vale agora"
+msgstr ""
+
+msgid "próximos →"
+msgstr ""
+
+msgid "pulado: anuncio ja tinha veredito"
+msgstr ""
+
+#, python-format
+msgid "página %(n)s"
+msgstr ""
+
+msgid "qualquer"
+msgstr ""
+
+msgid "quebra por tabela indisponível (dbstat ausente)"
+msgstr ""
+
+msgid "queda de preço"
+msgstr ""
+
+#, python-format
+msgid "raciocinio %(nivel)s"
+msgstr ""
+
+msgid "reaberto: titulo novo"
+msgstr ""
+
+msgid "recondicionado"
+msgstr ""
+
+msgid "rede"
+msgstr ""
+
+msgid "reservado"
+msgstr ""
+
+msgid "resposta cortada"
+msgstr ""
+
+msgid "resposta inválida"
+msgstr ""
+
+msgid "revisado"
+msgstr ""
+
+msgid "sair do assistente"
+msgstr ""
+
+msgid "salva e gasta 1 chamada"
+msgstr ""
+
+msgid "salva:"
+msgstr ""
+
+msgid "salvando…"
+msgstr ""
+
+msgid "salvo"
+msgstr ""
+
+msgid "salvo aqui"
+msgstr ""
+
+msgid "salvo:"
+msgstr ""
+
+#, python-format
+msgid "saúde: %(estado)s"
+msgstr ""
+
+msgid "secao desconhecida"
+msgstr ""
+
+msgid "sem busca, anuncio ou analise"
+msgstr ""
+
+msgid "sem dado"
+msgstr ""
+
+msgid "sem dado: o worker não está rodando neste processo"
+msgstr ""
+
+msgid "sem descrição"
+msgstr ""
+
+msgid "sem login: use só atrás de VPN ou em localhost"
+msgstr ""
+
+msgid "sem motivo declarado"
+msgstr ""
+
+msgid "sem nome"
+msgstr ""
+
+msgid "sem nota"
+msgstr ""
+
+msgid "sem registro"
+msgstr ""
+
+msgid "sem revisão"
+msgstr ""
+
+msgid "sem teto"
+msgstr ""
+
+msgid "sem teto: score abaixo do limiar"
+msgstr ""
+
+msgid "sem teto: score no limiar ou acima"
+msgstr ""
+
+msgid "sem texto"
+msgstr ""
+
+msgid "sensor"
+msgstr ""
+
+msgid "sessão expirada: recarregue a página e entre de novo"
+msgstr ""
+
+msgid "sim"
+msgstr ""
+
+msgid "sucata: score 0"
+msgstr ""
+
+msgid "tela trincada, com defeito ou trocada"
+msgstr ""
+
+msgid "tem defeito"
+msgstr ""
+
+msgid "tempo esgotado"
+msgstr ""
+
+msgid "tempo médio · a resposta mais demorada de hoje"
+msgstr ""
+
+msgid "testar o salvo"
+msgstr ""
+
+#, python-format
+msgid "teto da busca %(teto)s€"
+msgstr ""
+
+msgid "titulo sem a palavra do produto"
+msgstr ""
+
+msgid "todas as buscas"
+msgstr ""
+
+msgid "todos"
+msgstr ""
+
+msgid "token do bot"
+msgstr ""
+
+msgid "token, chat principal e tópico global"
+msgstr ""
+
+msgid "topico de alarmes"
+msgstr ""
+
+msgid "topico de rotina"
+msgstr ""
+
+msgid "topico global"
+msgstr ""
+
+#, python-format
+msgid "total %(n)s"
+msgstr ""
+
+msgid "traseira trincada, abaixo do teto reduzido"
+msgstr ""
+
+msgid "traseira trincada, acima do teto reduzido"
+msgstr ""
+
+msgid "traseira trincada, na banda reduzida"
+msgstr ""
+
+msgid "tudo certo"
+msgstr ""
+
+msgid "tudo funcionando"
+msgstr ""
+
+msgid "um laço do bot parou de bater (mais de 2 min)"
+msgstr ""
+
+msgid "variante fora da lista da busca"
+msgstr ""
+
+msgid "vazio = a do Sistema"
+msgstr ""
+
+msgid "vazio = fórum global"
+msgstr ""
+
+msgid "vazio = o que você buscou"
+msgstr ""
+
+msgid "vazio = todas"
+msgstr ""
+
+msgid "vem do .env"
+msgstr ""
+
+msgid "vendedor suspeito (conta nova)"
+msgstr ""
+
+msgid "vendido ou removido"
+msgstr ""
+
+msgid "vendidos ou removidos"
+msgstr ""
+
+msgid "ver em página própria"
+msgstr ""
+
+msgid "verificado agora"
+msgstr ""
+
+msgid "vidro trincado sem dizer o lado (iPhone)"
+msgstr ""
+
+msgid "vivo"
+msgstr ""
+
+msgid "voltar ao painel"
+msgstr ""
+
+#, python-format
+msgid "· medido em %(quando)s"
+msgstr ""
+
+msgid "× Fechar"
+msgstr ""
+
+msgid "× tirar motivo"
+msgstr ""
+
+msgid "Última completa"
+msgstr ""
+
+msgid "Última incremental"
+msgstr ""
+
+msgid "Última poda"
+msgstr ""
+
+msgid ""
+"Última varredura completa (a lista inteira, uma vez por dia). É ela que "
+"descobre anúncios vendidos."
+msgstr ""
+
+msgid "Última varredura rápida (só o topo da lista, para achar anúncios novos)."
+msgstr ""
+
+msgid "Últimos 7 dias:"
+msgstr ""
+
+#, python-format
+msgid "última falha %(quando)s: %(detalhe)s"
+msgstr ""
+
+msgid "última passagem do teto"
+msgstr ""
+
+msgid "última retenção"
+msgstr ""
+
+#, python-format
+msgid "últimos %(dias)s dias"
+msgstr ""
+
+msgid "← Sistema"
+msgstr ""
+
+msgid "← anteriores"
+msgstr ""
+
+msgid "← voltar"
+msgstr ""
+
+msgid "● alterações não salvas"
+msgstr ""
+

@@ -1,24 +1,24 @@
-<p class="hint">A IA lê cada anúncio e tira os dados (modelo, defeitos). A chave do Gemini tem cota grátis.</p>
+<p class="hint">{{ _("A IA lê cada anúncio e tira os dados (modelo, defeitos). A chave do Gemini tem cota grátis.") }}</p>
 <form class="card" method="post" action="/setup/ia">{{ csrf() }}
   <div class="campo">
-    <label for="gemini_api_key">Chave da API do Gemini</label>
-    {% if chave_gemini %}<div class="ajuda salvo">salva: <span class="mono">{{ chave_gemini }}</span></div>{% endif %}
-    <input id="gemini_api_key" name="gemini_api_key" type="password" class="segredo" autocomplete="new-password" placeholder="{{ 'colar para trocar' if chave_gemini else 'colar a chave' }}">
-    <div class="ajuda"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Criar a chave no Google AI Studio</a></div>
+    <label for="gemini_api_key">{{ _("Chave da API do Gemini") }}</label>
+    {% if chave_gemini %}<div class="ajuda salvo">{{ _("salva:") }} <span class="mono">{{ chave_gemini }}</span></div>{% endif %}
+    <input id="gemini_api_key" name="gemini_api_key" type="password" class="segredo" autocomplete="new-password" placeholder="{{ _('colar para trocar') if chave_gemini else _('colar a chave') }}">
+    <div class="ajuda"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">{{ _("Criar a chave no Google AI Studio") }}</a></div>
   </div>
   <details class="secao">
-    <summary>Avançado</summary>
+    <summary>{{ _("Avançado") }}</summary>
     <div class="corpo">
       <div class="campo">
-        <label for="gemini_analyze_models">Cadeia de modelos {{ dica("cadeia_analise") }}</label>
+        <label for="gemini_analyze_models">{{ _("Cadeia de modelos") }} {{ dica("cadeia_analise") }}</label>
         <textarea id="gemini_analyze_models" name="gemini_analyze_models" rows="4" spellcheck="false">{{ cadeia | replace(",", ",\n") }}</textarea>
         <input type="hidden" name="orig_gemini_analyze_models" value="{{ cadeia }}">
-        <div class="ajuda">O padrão já funciona. Um modelo por linha: modelo:req_por_dia:segundos[:raciocinio].</div>
+        <div class="ajuda">{{ _("O padrão já funciona. Um modelo por linha: modelo:req_por_dia:segundos[:raciocinio].") }}</div>
       </div>
     </div>
   </details>
   <div class="passo-acoes">
-    <button type="submit" class="primario" name="acao" value="salvar">Salvar e continuar</button>
-    <button type="submit" name="acao" value="testar" title="salva e gasta 1 chamada">Testar</button>
+    <button type="submit" class="primario" name="acao" value="salvar">{{ _("Salvar e continuar") }}</button>
+    <button type="submit" name="acao" value="testar" title="{{ _("salva e gasta 1 chamada") }}">{{ _("Testar") }}</button>
   </div>
 </form>

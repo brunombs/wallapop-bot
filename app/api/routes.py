@@ -14,6 +14,7 @@ from app.api.glossario import DICAS, ha
 from app.api.rotas_topicos import _topico_a_fechar
 from app.centro import centro_efetivo
 from app.db import MADRID, utcnow
+from app.i18n import _, data_curta, ngettext
 from app.models import Notification, Search
 from app.products import all_profiles
 
@@ -51,20 +52,20 @@ def _madri(quando):
 
 
 def _data_de_madri(quando) -> str:
-    return _madri(quando).strftime("%d/%m %H:%M")
+    return data_curta(_madri(quando))
 
 
 def _hora_de_madri(quando, agora=None) -> str:
     """'15:30' for today, else '11/12 15:30', in Madrid time."""
     local = _madri(quando)
     hoje = _madri(agora or utcnow())
-    return local.strftime("%H:%M" if local.date() == hoje.date() else "%d/%m %H:%M")
+    return local.strftime("%H:%M") if local.date() == hoje.date() else data_curta(local)
 
 
 def _resumo_da_busca(search: Search) -> str:
-    return (
-        f"até {search.teto_eur} €" if search.teto_eur is not None else f"nota ≥ {search.min_score}"
-    )
+    if search.teto_eur is not None:
+        return _("até %(teto)s €", teto=search.teto_eur)
+    return _("nota ≥ %(nota)s", nota=search.min_score)
 
 
 def dados_da_busca(session, search: Search, alertas: int = 0) -> dict:
@@ -76,14 +77,14 @@ def dados_da_busca(session, search: Search, alertas: int = 0) -> dict:
     agora = utcnow()
     dica = ""
     if not search.active:
-        estado, ponto, texto = "pausada", "desconhecido", "pausada"
+        estado, ponto, texto = "pausada", "desconhecido", _("pausada")
     elif limites.busca_bloqueada(search, agora):
         estado, ponto = "bloqueada", "atencao"
-        texto = f"bloqueada até {_hora_de_madri(search.blocked_until, agora)}"
+        texto = _("bloqueada até %(quando)s", quando=_hora_de_madri(search.blocked_until, agora))
     elif not search.baseline_done:
-        estado, ponto, texto, dica = ("baseline", "atencao", "baseline em andamento", "baseline")
+        estado, ponto, texto, dica = "baseline", "atencao", _("baseline em andamento"), "baseline"
     elif not search.notify_enabled:
-        estado, ponto, texto, dica = "sensor", "sensor", "sensor", "sensor"
+        estado, ponto, texto, dica = "sensor", "sensor", _("sensor"), "sensor"
     else:
         estado, ponto, texto = "ativa", "ok", ""
     quando = search.last_incremental_at
@@ -95,11 +96,11 @@ def dados_da_busca(session, search: Search, alertas: int = 0) -> dict:
         "ponto": ponto,
         "texto": texto,
         "cls": {"atencao": "atencao", "sensor": "sensor"}.get(ponto, ""),
-        "dica": DICAS[dica] if dica else "",
-        "sr": "alertando" if estado == "ativa" else "",
+        "dica": _(DICAS[dica]) if dica else "",
+        "sr": _("alertando") if estado == "ativa" else "",
         "resumo": _resumo_da_busca(search),
         "alertas": alertas,
-        "alertas_texto": f"{alertas} {'alerta' if alertas == 1 else 'alertas'} · 7 dias",
+        "alertas_texto": ngettext("%(num)s alerta · 7 dias", "%(num)s alertas · 7 dias", alertas),
         "quando": ha(quando),
         "quando_titulo": _data_de_madri(quando) if quando else "",
         "pausada": not search.active,
@@ -164,14 +165,15 @@ def toggle_search(request: Request, search_id: int):
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
-            return _responder(request, "/searches", "Busca nao encontrada.", ok=False, status=404)
+            msg = _("Busca nao encontrada.")
+            return _responder(request, "/searches", msg, ok=False, status=404)
         search.active = not search.active
         s.commit()
-        state = "retomada" if search.active else "pausada"
+        msg = _("Busca retomada.") if search.active else _("Busca pausada.")
     return _responder(
         request,
         "/searches",
-        f"Busca {state}.",
+        msg,
         busca=_busca_json(request, search_id) if quer_json(request) else None,
     )
 
@@ -181,7 +183,7 @@ def rebaseline_search(request: Request, search_id: int):
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
-            return _redirect("/searches", "Busca nao encontrada.")
+            return _redirect("/searches", _("Busca nao encontrada."))
         search.baseline_done = False
         s.commit()
-    return _redirect("/searches", "Baseline sera refeita no proximo ciclo.")
+    return _redirect("/searches", _("Baseline sera refeita no proximo ciclo."))

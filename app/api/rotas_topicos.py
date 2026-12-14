@@ -8,6 +8,7 @@ from fastapi import APIRouter, Form, Request
 from sqlalchemy import select
 
 from app.api.comum import _redirect, _sf
+from app.i18n import _
 from app.models import Search
 from app.settings_store import get_setting, set_setting
 from app.telegram import _topico_de_setting, resolve_route
@@ -68,16 +69,17 @@ def criar_topico_da_busca(request: Request, search_id: int):
     with sf() as s:
         search = s.get(Search, search_id)
         if search is not None and not search.notify_enabled:
-            return _redirect("/searches", "Busca sensor nunca notifica, entao nao ganha topico.")
+            msg = _("Busca sensor nunca notifica, entao nao ganha topico.")
+            return _redirect("/searches", msg)
     topico = _abrir_topico_da_busca(sf, search_id)
     if topico:
-        return _redirect("/searches", f"Topico {topico} criado no forum.")
-    return _redirect(
-        "/searches",
+        return _redirect("/searches", _("Topico %(topico)s criado no forum.", topico=topico))
+    msg = _(
         "Nao deu para criar o topico: confira se o chat e um "
         "forum, se o token esta salvo e se o bot e administrador "
-        "com o direito de gerenciar topicos.",
+        "com o direito de gerenciar topicos."
     )
+    return _redirect("/searches", msg, erro=True)
 
 
 def _topico_a_fechar(session, search: Search) -> tuple[str, int] | None:
@@ -115,7 +117,7 @@ def _topico_a_fechar(session, search: Search) -> tuple[str, int] | None:
         .all()
     )
     for outra in outras:
-        chat_da_outra, _ = resolve_route(session, outra)
+        chat_da_outra, _topico = resolve_route(session, outra)
         if str(chat_da_outra) == str(chat):
             return None
     return str(chat), int(topico)
@@ -129,22 +131,23 @@ def criar_topico_de_ops(request: Request, qual: str = Form(...)):
     """
     nomes = {"error_topic_id": "Alarmes", "rotina_topic_id": "Rotina"}
     if qual not in nomes:
-        return _redirect("/system", "Topico desconhecido.")
+        return _redirect("/system", _("Topico desconhecido."))
     with _sf(request)() as s:
         token = get_setting(s, "telegram_token")
         chat = get_setting(s, "error_chat_id")
     if not (token and chat):
-        return _redirect("/system", "Configure token e chat de ops antes.")
+        return _redirect("/system", _("Configure token e chat de ops antes."))
     try:
         if not chat_e_forum(token, chat):
-            return _redirect("/system", "O chat de ops nao esta em modo forum.")
+            return _redirect("/system", _("O chat de ops nao esta em modo forum."))
         topico = criar_topico(token, chat, nomes[qual])
     except Exception:
         log.exception("Falha ao criar o topico de ops %s", qual)
         topico = None
     if not topico:
-        return _redirect("/system", "Nao deu para criar o topico (veja o log).")
+        return _redirect("/system", _("Nao deu para criar o topico (veja o log)."), erro=True)
     with _sf(request)() as s:
         set_setting(s, qual, str(topico))
         s.commit()
-    return _redirect("/system", f"Topico '{nomes[qual]}' criado ({topico}).")
+    msg = _("Topico '%(nome)s' criado (%(topico)s).", nome=nomes[qual], topico=topico)
+    return _redirect("/system", msg)

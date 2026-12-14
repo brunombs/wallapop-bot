@@ -1,34 +1,36 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="{{ idioma_atual() }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf-token" content="{{ token_csrf(request) }}">
-<title>{% block titulo %}Painel{% endblock %} · Wallapop Bot</title>
+<title>{% block titulo %}{{ _("Painel") }}{% endblock %} · Wallapop Bot</title>
 <link rel="stylesheet" href="/static/style.css">
+<script type="application/json" id="textos">{{ textos_js()|tojson }}</script>
 <script src="/static/app.js" defer></script>
 </head>
 <body>
 {% set caminho = request.url.path %}
 {% set m = menu(request) %}
-{% set rotulos_saude = {"ok": "tudo certo", "atencao": "atenção", "problema": "problema", "desconhecido": "sem dado"} %}
-<a class="pular" href="#conteudo">Pular para o conteúdo</a>
+{% set rotulos_saude = {"ok": _("tudo certo"), "atencao": _("atenção"), "problema": _("problema"), "desconhecido": _("sem dado")} %}
+<a class="pular" href="#conteudo">{{ _("Pular para o conteúdo") }}</a>
 <header class="topbar">
   <a class="brand" href="/searches"><span class="dot"></span><span class="nome">Wallapop Bot</span></a>
-  <nav class="tabs" aria-label="Principal">
-    <a href="/searches" {% if caminho.startswith('/searches') %}class="ativo" aria-current="page"{% endif %}>Buscas</a>
-    <a href="/listings" {% if caminho.startswith('/listings') %}class="ativo" aria-current="page"{% endif %}>Anúncios</a>
-    <a href="/enviados" {% if caminho.startswith(('/enviados', '/calados', '/revisao')) %}class="ativo" aria-current="page"{% endif %}{% if m.sem_revisao %} aria-label="Revisar, {{ m.sem_revisao }} {{ 'alerta sem comentário' if m.sem_revisao == 1 else 'alertas sem comentário' }}"{% endif %}>Revisar{% if m.sem_revisao %} <span class="conta">{{ m.sem_revisao }}</span>{% endif %}</a>
-    <a href="/system" {% if caminho.startswith(('/system', '/status')) %}class="ativo" aria-current="page"{% endif %} title="{{ m.problemas|join('; ') if m.problemas else 'Saúde: ' ~ rotulos_saude[m.nivel] }}" aria-label="Sistema, saúde: {% if m.problemas %}{{ m.problemas|join('; ') }}{% else %}{{ rotulos_saude[m.nivel] }}{% endif %}">Sistema <span class="ponto {{ m.nivel }}" aria-hidden="true"></span><span class="vis-oculto">saúde: {% if m.problemas %}{{ m.problemas|length }} {{ 'aviso' if m.problemas|length == 1 else 'avisos' }}{% else %}{{ rotulos_saude[m.nivel] }}{% endif %}</span></a>
+  <nav class="tabs" aria-label="{{ _("Principal") }}">
+    <a href="/searches" {% if caminho.startswith('/searches') %}class="ativo" aria-current="page"{% endif %}>{{ _("Buscas") }}</a>
+    <a href="/listings" {% if caminho.startswith('/listings') %}class="ativo" aria-current="page"{% endif %}>{{ _("Anúncios") }}</a>
+    <a href="/enviados" {% if caminho.startswith(('/enviados', '/calados', '/revisao')) %}class="ativo" aria-current="page"{% endif %}{% if m.sem_revisao %} aria-label="{{ ngettext('Revisar, %(num)s alerta sem comentário', 'Revisar, %(num)s alertas sem comentário', m.sem_revisao) }}"{% endif %}>{{ _("Revisar") }}{% if m.sem_revisao %} <span class="conta">{{ m.sem_revisao }}</span>{% endif %}</a>
+    {% set saude_texto = m.problemas|join('; ') if m.problemas else rotulos_saude[m.nivel] %}
+    <a href="/system" {% if caminho.startswith(('/system', '/status')) %}class="ativo" aria-current="page"{% endif %} title="{{ saude_texto if m.problemas else _('Saúde: %(estado)s') % {'estado': saude_texto} }}" aria-label="{{ _('Sistema, saúde: %(estado)s') % {'estado': saude_texto} }}">{{ _("Sistema") }} <span class="ponto {{ m.nivel }}" aria-hidden="true"></span><span class="vis-oculto">{{ _("saúde: %(estado)s") % {"estado": ngettext("%(num)s aviso", "%(num)s avisos", m.problemas|length) if m.problemas else rotulos_saude[m.nivel]} }}</span></a>
   </nav>
   {% if request.app.state.cfg.auth %}
-  <form method="post" action="/logout" class="sair">{{ csrf() }}<button type="submit" class="link">Sair</button></form>
+  <form method="post" action="/logout" class="sair">{{ csrf() }}<button type="submit" class="link">{{ _("Sair") }}</button></form>
   {% endif %}
 </header>
-{% if not request.app.state.cfg.auth %}<p class="sem-login">sem login: use só atrás de VPN ou em localhost</p>{% endif %}
+{% if not request.app.state.cfg.auth %}<p class="sem-login">{{ _("sem login: use só atrás de VPN ou em localhost") }}</p>{% endif %}
 {% set falta = configuracao_incompleta(request) %}
-{% if falta and not caminho.startswith('/setup') %}<p class="incompleta">configuração incompleta: falta {{ falta|map(attribute=1)|join(" e ") }} <a href="/setup/{{ falta[0][0] }}">continuar →</a></p>{% endif %}
-{% if msg %}<div class="flash-wrap"><div role="status" data-tipo="{{ 'erro' if msg.startswith('Erro') or 'falhou' in msg or 'Nao deu' in msg else 'ok' }}" class="flash"><span>{{ msg }}</span><button type="button" class="fechar" aria-label="Fechar aviso">×</button></div></div>{% endif %}
+{% if falta and not caminho.startswith('/setup') %}<p class="incompleta">{{ _("configuração incompleta: falta %(partes)s") % {"partes": lista(falta|map(attribute=1)|list)} }} <a href="/setup/{{ falta[0][0] }}">{{ _("continuar →") }}</a></p>{% endif %}
+{% if msg %}<div class="flash-wrap"><div role="status" data-tipo="{{ 'erro' if request.query_params.get('erro') else 'ok' }}" class="flash"><span>{{ msg }}</span><button type="button" class="fechar" aria-label="{{ _("Fechar aviso") }}">×</button></div></div>{% endif %}
 <main id="conteudo">{% block content %}{% endblock %}</main>
 </body>
 </html>

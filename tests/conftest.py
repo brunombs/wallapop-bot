@@ -1,10 +1,31 @@
 import re
+from pathlib import Path
 
 import pytest
 
+from app import i18n
 from app.config import Config
 from app.db import make_engine, make_session_factory
 from app.models import Base
+
+
+@pytest.fixture(scope="session", autouse=True)
+def catalogos():
+    """The `.mo` files are not in git; the image builds them, tests do the same."""
+    from babel.messages.mofile import write_mo
+    from babel.messages.pofile import read_po
+
+    for po in (Path(__file__).parent.parent / "app" / "locale").glob("*/LC_MESSAGES/*.po"):
+        with po.open("rb") as entrada:
+            catalogo = read_po(entrada, locale=po.parts[-3])
+        with po.with_suffix(".mo").open("wb") as saida:
+            write_mo(saida, catalogo)
+
+
+@pytest.fixture(autouse=True)
+def idioma_do_texto_fonte(monkeypatch):
+    """Tests assert the source texts; `test_i18n` switches back to Spanish."""
+    monkeypatch.setattr(i18n, "PADRAO", "pt-BR")
 
 
 @pytest.fixture

@@ -7,6 +7,8 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from app.i18n import N_
+
 # Item conditions shared by all products
 CONDITIONS = [
     "novo",
@@ -28,10 +30,10 @@ _ESTADO_DEFEITO = {"has_given_it_all"}  # "lo ha dado todo" (fully worn out)
 
 # Verdicts stored without calling the AI. Here, not in `app/sweeps.py`, because
 # the AI queue and the dashboard read them and must not import the sweeps.
-VEREDITO_FORA_DO_ESCOPO = "fora do escopo do perfil"
-VEREDITO_SEM_PALAVRA = "titulo sem a palavra do produto"
+VEREDITO_FORA_DO_ESCOPO = N_("fora do escopo do perfil")
+VEREDITO_SEM_PALAVRA = N_("titulo sem a palavra do produto")
 # Reopened after a title change; keeps the queue from closing it as a duplicate.
-VEREDITO_TITULO_NOVO = "reaberto: titulo novo"
+VEREDITO_TITULO_NOVO = N_("reaberto: titulo novo")
 
 
 def titulo_comparavel(titulo: str | None) -> str:

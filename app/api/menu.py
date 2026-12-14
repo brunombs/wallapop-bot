@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from app import limites
 from app.api.dados_saude import _batida_mais_velha, _fila_status, _por_busca
 from app.db import utcnow
+from app.i18n import _, idioma_atual
 from app.models import Notification
 from app.worker import watchdog_stale
 
@@ -57,9 +58,9 @@ def _sinais_dos_lacos(app, agora) -> list[tuple[str, str, str]]:
     worker = app.state.worker
     _nome, batida = _batida_mais_velha(app)
     if batida is not None and watchdog_stale(batida, agora, BATIDA_PROBLEMA_S):
-        sinais.append(("problema", "um laço do bot parou de bater (mais de 2 min)", "filas-ia"))
+        sinais.append(("problema", _("um laço do bot parou de bater (mais de 2 min)"), "filas-ia"))
     if worker is not None and not worker.is_alive():
-        sinais.append(("problema", "o worker não está vivo", "filas-ia"))
+        sinais.append(("problema", _("o worker não está vivo"), "filas-ia"))
     return sinais
 
 
@@ -80,20 +81,22 @@ def _sinais_do_banco(
     """Problems read from the database, in the same shape."""
     sinais = []
     if freio["critico"]:
-        sinais.append(("problema", "freio automático em nível crítico", "autofreio"))
+        sinais.append(("problema", _("freio automático em nível crítico"), "autofreio"))
     elif freio["ativo"]:
-        sinais.append(("atencao", "freio automático ativo", "autofreio"))
+        sinais.append(("atencao", _("freio automático ativo"), "autofreio"))
     if fila["ia_pendentes"] > FILA_IA_ALERTA:
-        sinais.append(("atencao", f"fila de IA com {fila['ia_pendentes']} itens", "filas-ia"))
+        sinais.append(
+            ("atencao", _("fila de IA com %(n)s itens", n=fila["ia_pendentes"]), "filas-ia")
+        )
     if fila["tg_pendentes"] > FILA_TELEGRAM_ALERTA:
-        frase = f"fila do Telegram com {fila['tg_pendentes']} itens"
+        frase = _("fila do Telegram com %(n)s itens", n=fila["tg_pendentes"])
         sinais.append(("atencao", frase, "filas-ia"))
     if incertos > 0:
-        frase = f"{incertos} envio(s) com entrega incerta"
+        frase = _("%(n)s envio(s) com entrega incerta", n=incertos)
         sinais.append(("atencao", frase, "envios-incertos"))
     bloqueadas = [b for b in buscas if b["ativa"] and b["bloqueada"]]
     if bloqueadas:
-        frase = f"{len(bloqueadas)} busca(s) bloqueada(s) pelo Wallapop"
+        frase = _("%(n)s busca(s) bloqueada(s) pelo Wallapop", n=len(bloqueadas))
         sinais.append(("atencao", frase, "buscas"))
     return sinais
 
@@ -140,12 +143,14 @@ def resumo_do_menu(request: Request) -> dict:
     estado = request.app.state
     guardado = getattr(estado, "menu_cache", None)
     agora = _relogio()
-    if guardado is not None and agora - guardado[0] < CACHE_S:
+    # The sentences are already translated, so the language is part of the key.
+    idioma = idioma_atual()
+    if guardado is not None and guardado[2] == idioma and agora - guardado[0] < CACHE_S:
         return guardado[1]
     try:
         resumo = _calcular(request)
     except Exception:
         log.exception("menu: nao consegui ler a saude")
         resumo = {"nivel": "desconhecido", "problemas": [], "sem_revisao": 0}
-    estado.menu_cache = (agora, resumo)
+    estado.menu_cache = (agora, resumo, idioma)
     return resumo

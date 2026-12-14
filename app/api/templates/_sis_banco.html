@@ -2,36 +2,36 @@
 {% from "_sis_macros.html" import origem %}
 {% set pct_banco = ((100 * banco.banco_bytes / banco.teto_bytes) | round(0) | int) if banco.teto_bytes else 0 %}
 <div class="sub-bloco">
-  <h2>Banco {{ dica("banco") }} <span class="badge {{ 'ok' if banco.faixa == 'ok' else ('bad' if banco.faixa == 'alerta' else 'warn') }}">{{ banco.faixa }}</span></h2>
-  <p><span class="mono">{{ (banco.banco_bytes / 1048576) | round(1) }} MB de {{ (banco.teto_bytes / 1048576) | round(0) | int }} MB</span> <span class="fraco">· medido em {{ banco.medido_em }}</span></p>
-  <div class="barra {{ 'bad' if pct_banco >= 90 else ('warn' if pct_banco >= 75) }}" role="img" aria-label="{{ pct_banco }}% do teto do banco"><span style="width:{{ [pct_banco, 100]|min }}%"></span></div>
+  <h2>{{ _("Banco") }} {{ dica("banco") }} <span class="badge {{ 'ok' if banco.faixa == 'ok' else ('bad' if banco.faixa == 'alerta' else 'warn') }}">{{ {"ok": _("ok"), "atencao": _("atenção"), "alerta": _("alerta")}.get(banco.faixa, banco.faixa) }}</span></h2>
+  <p><span class="mono">{{ _("%(usado)s MB de %(teto)s MB") % {"usado": (banco.banco_bytes / 1048576)|decimal(1), "teto": (banco.teto_bytes / 1048576)|round(0)|int} }}</span> <span class="fraco">{{ _("· medido em %(quando)s") % {"quando": banco.medido_em} }}</span></p>
+  <div class="barra {{ 'bad' if pct_banco >= 90 else ('warn' if pct_banco >= 75) }}" role="img" aria-label="{{ _("%(pct)s%% do teto do banco") % {"pct": pct_banco} }}"><span style="width:{{ [pct_banco, 100]|min }}%"></span></div>
   <div class="meta">
-    <span>Última poda <b>{{ banco.ultima_poda or "nunca" }}</b></span>
-    <span>última retenção <b>{{ banco.ultima_retencao or "nunca" }}</b></span>
-    <span>última passagem do teto <b>{{ banco.ultima_passagem_do_teto or "nunca" }}</b></span>
+    <span>{{ _("Última poda") }} <b>{{ banco.ultima_poda or _("nunca") }}</b></span>
+    <span>{{ _("última retenção") }} <b>{{ banco.ultima_retencao or _("nunca") }}</b></span>
+    <span>{{ _("última passagem do teto") }} <b>{{ banco.ultima_passagem_do_teto or _("nunca") }}</b></span>
   </div>
   <div class="table-wrap fixa">
-  <table><thead><tr><th>Tabela</th><th class="num">MB</th><th class="num">Linhas</th></tr></thead><tbody>
-  {% for t in banco.tabelas %}<tr><td class="mono">{{ t.tabela }}</td><td class="num">{{ (t.bytes / 1048576) | round(2) }}</td><td class="num">{{ t.linhas }}</td></tr>
-  {% else %}<tr><td colspan="3" class="vazio">quebra por tabela indisponível (dbstat ausente)</td></tr>{% endfor %}
+  <table><thead><tr><th>{{ _("Tabela") }}</th><th class="num">MB</th><th class="num">{{ _("Linhas") }}</th></tr></thead><tbody>
+  {% for t in banco.tabelas %}<tr><td class="mono">{{ t.tabela }}</td><td class="num">{{ (t.bytes / 1048576)|decimal(2) }}</td><td class="num">{{ t.linhas }}</td></tr>
+  {% else %}<tr><td colspan="3" class="vazio">{{ _("quebra por tabela indisponível (dbstat ausente)") }}</td></tr>{% endfor %}
   </tbody></table>
   </div>
 </div>
 
 <div class="sub-bloco">
-  <h2>Espaço em disco {{ dica("espaco") }}</h2>
-  <p class="hint">Só leitura aqui: muda pelo banco ou pelo ambiente do contêiner.</p>
+  <h2>{{ _("Espaço em disco") }} {{ dica("espaco") }}</h2>
+  <p class="hint">{{ _("Só leitura aqui: muda pelo banco ou pelo ambiente do contêiner.") }}</p>
   <div class="table-wrap">
   <table class="kv"><tbody>
   {% for e in espaco_cfg %}
-  <tr><th>{{ e.rotulo }}</th><td class="num">{{ e.valor }}</td><td>{{ origem(e.origem, e.bruto) }} <span class="meta mono">{{ e.env }}</span></td></tr>
+  <tr><th>{{ _(e.rotulo) }}</th><td class="num">{{ e.valor }}</td><td>{{ origem(e.origem, e.bruto) }} <span class="meta mono">{{ e.env }}</span></td></tr>
   {% endfor %}
   </tbody></table>
   </div>
 </div>
 
 <div class="sub-bloco">
-  <h2>Backups {{ dica("backups") }}</h2>
-  <form method="post" action="/system/backup">{{ csrf() }}<button>Fazer backup agora</button></form>
-  <ul class="limpa">{% for b in backups %}<li>{{ b.name }}</li>{% else %}<li class="vazio-msg">nenhum backup ainda</li>{% endfor %}</ul>
+  <h2>{{ _("Backups") }} {{ dica("backups") }}</h2>
+  <form method="post" action="/system/backup">{{ csrf() }}<button>{{ _("Fazer backup agora") }}</button></form>
+  <ul class="limpa">{% for b in backups %}<li>{{ b.name }}</li>{% else %}<li class="vazio-msg">{{ _("nenhum backup ainda") }}</li>{% endfor %}</ul>
 </div>

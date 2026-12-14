@@ -1,43 +1,43 @@
 {% extends "base.html" %}
-{% block titulo %}Anúncios{% endblock %}
+{% block titulo %}{{ _("Anúncios") }}{% endblock %}
 {% block content %}
 {# Works without JS; with JS some filters submit on change. #}
 <div class="anuncios-topo">
-  <h1>Anúncios <span class="total">{{ rows|length }} nesta página{% if pagina %} · página {{ pagina + 1 }}{% endif %}</span></h1>
+  <h1>{{ _("Anúncios") }} <span class="total">{{ _("%(n)s nesta página") % {"n": rows|length} }}{% if pagina %} · {{ _("página %(n)s") % {"n": pagina + 1} }}{% endif %}</span></h1>
 </div>
 
 <form method="get" action="/listings" class="a-filtros" id="a-filtros">
   <div class="a-linha-filtros">
-    <div class="campo"><label for="f-busca">Busca</label>
+    <div class="campo"><label for="f-busca">{{ _("Busca") }}</label>
       <select id="f-busca" name="search_id">
-        <option value="0">todas as buscas</option>
+        <option value="0">{{ _("todas as buscas") }}</option>
         {% for s in searches %}<option value="{{ s.id }}" {% if s.id == search_id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
       </select></div>
     <fieldset class="periodo">
-      <legend>Período</legend>
+      <legend>{{ _("Período") }}</legend>
       <div class="opcoes">
         {% for valor, rotulo in periodos %}
-        <label class="op"><input type="radio" name="dias" value="{{ valor }}" {% if valor == dias %}checked{% endif %}><span>{{ rotulo }}</span></label>
+        <label class="op"><input type="radio" name="dias" value="{{ valor }}" {% if valor == dias %}checked{% endif %}><span>{{ _(rotulo) }}</span></label>
         {% endfor %}
       </div>
     </fieldset>
-    <div class="campo"><label for="f-q">Procurar no título</label>
+    <div class="campo"><label for="f-q">{{ _("Procurar no título") }}</label>
       <input id="f-q" name="q" type="search" autocomplete="off" value="{{ q }}"></div>
     <div class="a-botoes">
-      <button type="submit" class="primario">Filtrar</button>
-      {% if filtrado %}<a class="btn" href="{{ url_limpar }}">Limpar</a>{% endif %}
+      <button type="submit" class="primario">{{ _("Filtrar") }}</button>
+      {% if filtrado %}<a class="btn" href="{{ url_limpar }}">{{ _("Limpar") }}</a>{% endif %}
     </div>
   </div>
   <details class="secao a-mais"{% if status or min_score %} open{% endif %}>
-    <summary>Mais filtros</summary>
+    <summary>{{ _("Mais filtros") }}</summary>
     <div class="corpo campos">
-      <div class="campo"><label for="f-status">Situação</label>
+      <div class="campo"><label for="f-status">{{ _("Situação") }}</label>
         <select id="f-status" name="status">
-          <option value="">qualquer</option>
-          <option value="active" {% if status == "active" %}selected{% endif %}>ativos</option>
-          <option value="gone" {% if status == "gone" %}selected{% endif %}>vendidos ou removidos</option>
+          <option value="">{{ _("qualquer") }}</option>
+          <option value="active" {% if status == "active" %}selected{% endif %}>{{ _("ativos") }}</option>
+          <option value="gone" {% if status == "gone" %}selected{% endif %}>{{ _("vendidos ou removidos") }}</option>
         </select></div>
-      <div class="campo"><label for="f-score">Nota mínima {{ dica("score") }}</label>
+      <div class="campo"><label for="f-score">{{ _("Nota mínima") }} {{ dica("score") }}</label>
         <input id="f-score" name="min_score" type="number" inputmode="numeric" min="0" max="100" value="{{ min_score or '' }}"></div>
     </div>
   </details>
@@ -52,15 +52,15 @@
       <div class="a-principal">
         <a class="a-titulo" href="/listings/{{ r.id }}">{{ r.title }}</a>
         <span class="a-preco">{{ "%.0f"|format(r.price) }}€</span>
-        {% if r.score is not none %}<span class="nota {{ 'quente' if r.score >= 85 else ('boa' if r.score >= 70 else 'fraca') }}"><span class="vis-oculto">nota </span>{{ r.score }}</span>{% else %}<span class="nota sem">sem nota</span>{% endif %}
+        {% if r.score is not none %}<span class="nota {{ 'quente' if r.score >= 85 else ('boa' if r.score >= 70 else 'fraca') }}"><span class="vis-oculto">{{ _("nota") }} </span>{{ r.score }}</span>{% else %}<span class="nota sem">{{ _("sem nota") }}</span>{% endif %}
       </div>
       <div class="a-meta">
         {% if r.city %}<span>{{ r.city }}</span>{% endif %}
-        <span title="{{ r.first_seen_at.strftime('%d/%m/%Y %H:%M') }} (UTC)">{{ r.first_seen_at|ha }}</span>
-        {% if r.reserved %}<span class="badge warn">reservado</span>{% endif %}
-        {% if r.queda %}<span class="badge info">queda de preço {{ dica("queda_preco") }}</span>{% endif %}
-        {% if r.discarded %}<span class="badge">descartado</span>{% endif %}
-        {% if r.status != "active" %}<span class="badge">vendido ou removido</span>{% endif %}
+        <span title="{{ r.first_seen_at|data_longa }} (UTC)">{{ r.first_seen_at|ha }}</span>
+        {% if r.reserved %}<span class="badge warn">{{ _("reservado") }}</span>{% endif %}
+        {% if r.queda %}<span class="badge info">{{ _("queda de preço") }} {{ dica("queda_preco") }}</span>{% endif %}
+        {% if r.discarded %}<span class="badge">{{ _("descartado") }}</span>{% endif %}
+        {% if r.status != "active" %}<span class="badge">{{ _("vendido ou removido") }}</span>{% endif %}
       </div>
     </div>
   </li>
@@ -68,18 +68,20 @@
 </ul>
 {% else %}
 <p class="vazio-msg a-vazio">
-  {% if pagina %}Não há mais anúncios nesta página.
-  {% elif dias == 0 %}Nenhum anúncio com esses filtros.
-  {% elif dias == 30 %}Nada nos últimos {{ dias }} dias{{ " com esses filtros" if filtrado }}. Tente <b>todos</b>.
-  {% else %}Nada nos últimos {{ dias }} dias{{ " com esses filtros" if filtrado }}. Tente <b>30 dias</b> ou <b>todos</b>.{% endif %}
-  {% if filtrado %}<a href="{{ url_limpar }}">Limpar filtros</a>{% endif %}
+  {% if pagina %}{{ _("Não há mais anúncios nesta página.") }}
+  {% elif dias == 0 %}{{ _("Nenhum anúncio com esses filtros.") }}
+  {% else %}
+    {{ (_("Nada nos últimos %(dias)s dias com esses filtros.") if filtrado else _("Nada nos últimos %(dias)s dias.")) % {"dias": dias} }}
+    {% if dias == 30 %}{% trans %}Tente <b>todos</b>.{% endtrans %}{% else %}{% trans %}Tente <b>30 dias</b> ou <b>todos</b>.{% endtrans %}{% endif %}
+  {% endif %}
+  {% if filtrado %}<a href="{{ url_limpar }}">{{ _("Limpar filtros") }}</a>{% endif %}
 </p>
 {% endif %}
 
 {% if url_anterior or url_proxima %}
-<nav class="a-paginas" aria-label="Páginas">
-  {% if url_anterior %}<a class="btn" href="{{ url_anterior }}" rel="prev">← anteriores</a>{% endif %}
-  {% if url_proxima %}<a class="btn" href="{{ url_proxima }}" rel="next">próximos →</a>{% endif %}
+<nav class="a-paginas" aria-label="{{ _("Páginas") }}">
+  {% if url_anterior %}<a class="btn" href="{{ url_anterior }}" rel="prev">{{ _("← anteriores") }}</a>{% endif %}
+  {% if url_proxima %}<a class="btn" href="{{ url_proxima }}" rel="next">{{ _("próximos →") }}</a>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

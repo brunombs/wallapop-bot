@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from app.i18n import N_
 from app.products import generico as g
 from app.products.base import ProductProfile, register
 from app.products.canon import Vocabulario
@@ -160,7 +161,7 @@ _EXTRA_FIELDS = {
 
 PROFILE = ProductProfile(
     key="veiculo",
-    display_name="Veículo",
+    display_name=N_("Veículo"),
     noun="veiculo",
     prompt_rules=_PROMPT_RULES,
     extra_fields=_EXTRA_FIELDS,

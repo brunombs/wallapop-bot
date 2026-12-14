@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block titulo %}{{ titulo }}{% endblock %}
+{% block titulo %}{{ _(titulo) }}{% endblock %}
 {# A heavy System section as its own page, for the no-JS "ver" link. #}
 {% block content %}
-<p class="voltar"><a href="/system">← Sistema</a></p>
-<h1>{{ titulo }}</h1>
+<p class="voltar"><a href="/system">{{ _("← Sistema") }}</a></p>
+<h1>{{ _(titulo) }}</h1>
 <div class="sistema secao-solta">
 {% include "_sis_" ~ nome ~ ".html" %}
 </div>

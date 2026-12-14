@@ -12,16 +12,28 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 from markupsafe import Markup
 
-from app import assistente
+from app import assistente, i18n
 from app.api.glossario import dica, ha
 from app.api.menu import resumo_do_menu
 from app.api.seguranca import CAMPO, token_csrf
+from app.i18n import N_, _, decimal
+from app.i18n_js import textos_js
 from app.models import ProviderState
 from app.preferencias import CONJUNTOS
 
 log = logging.getLogger(__name__)
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+templates.env.add_extension("jinja2.ext.i18n")
+templates.env.policies["ext.i18n.trimmed"] = True
+templates.env.install_gettext_callables(i18n._, i18n.ngettext, newstyle=False)
+templates.env.globals["_"] = i18n._
+templates.env.globals["idioma_atual"] = i18n.idioma_atual
+templates.env.globals["lista"] = i18n.lista
+templates.env.globals["textos_js"] = textos_js
+templates.env.filters["decimal"] = i18n.decimal
+templates.env.filters["data_curta"] = i18n.data_curta
+templates.env.filters["data_longa"] = i18n.data_longa
 
 
 def _configuracao_incompleta(request: Request) -> list[tuple[str, str]]:
@@ -52,13 +64,13 @@ templates.env.globals["token_csrf"] = token_csrf
 
 
 def _mil(n) -> str:
-    """Short count: 950, 12,3 mil, 1,2 mi."""
+    """Short count: 950, 12,3 mil, 1,2 mi (in the panel language)."""
     n = int(n or 0)
     if n < 1000:
         return str(n)
     if n < 1_000_000:
-        return f"{n / 1000:.1f} mil".replace(".", ",")
-    return f"{n / 1_000_000:.1f} mi".replace(".", ",")
+        return _("%(n)s mil", n=decimal(n / 1000))
+    return _("%(n)s mi", n=decimal(n / 1_000_000))
 
 
 templates.env.filters["mil"] = _mil
@@ -66,10 +78,10 @@ templates.env.filters["mil"] = _mil
 
 # Label for each source returned by `app.config_dinamica.origens`.
 ROTULOS_ORIGEM = {
-    "painel": "salvo aqui",
-    "env": "vem do .env",
-    "padrao": "padrao do codigo",
-    None: "nao definido",
+    "painel": N_("salvo aqui"),
+    "env": N_("vem do .env"),
+    "padrao": N_("padrao do codigo"),
+    None: N_("nao definido"),
 }
 
 
@@ -85,8 +97,10 @@ def _sf(request: Request):
     return request.app.state.sf
 
 
-def _redirect(url: str, msg: str) -> RedirectResponse:
-    return RedirectResponse(f"{url}?msg={quote(msg)}", status_code=303)
+def _redirect(url: str, msg: str, *, erro: bool = False) -> RedirectResponse:
+    """`erro` styles the message; the text itself changes with the language."""
+    marca = "&erro=1" if erro else ""
+    return RedirectResponse(f"{url}?msg={quote(msg)}{marca}", status_code=303)
 
 
 def quer_json(request: Request) -> bool:
@@ -107,7 +121,7 @@ def _responder(
     `busca` is the row summary so the JS can update the page without reloading.
     """
     if not quer_json(request):
-        return _redirect(url, msg)
+        return _redirect(url, msg, erro=not ok)
     return JSONResponse(
         {"ok": ok, "msg": msg, "busca": busca}, status_code=status or (200 if ok else 400)
     )
@@ -169,7 +183,16 @@ def _numero(
     try:
         valor = conversor(bruto)
     except (TypeError, ValueError):
-        raise ValueError(f"{rotulo} precisa ser um numero ('{bruto}' nao e)") from None
+        raise ValueError(
+            _("%(campo)s precisa ser um numero ('%(valor)s' nao e)", campo=rotulo, valor=bruto)
+        ) from None
     fora = (minimo is not None and valor < minimo) or (maximo is not None and valor > maximo)
     if fora:
-        raise ValueError(f"{rotulo} precisa estar entre {minimo} e {maximo}")
+        raise ValueError(
+            _(
+                "%(campo)s precisa estar entre %(min)s e %(max)s",
+                campo=rotulo,
+                min=minimo,
+                max=maximo,
+            )
+        )

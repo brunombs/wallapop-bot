@@ -12,6 +12,7 @@ from app.api.comum import _redirect, _sf
 from app.api.rotas_topicos import _abrir_topico_da_busca
 from app.centro import coordenadas_da_api
 from app.config_dinamica import cfg_do_cliente
+from app.i18n import _
 from app.models import Search
 from app.wallapop.client import WallapopClient, WallapopError
 from app.wallapop.urlmap import params_for_sweep
@@ -58,8 +59,8 @@ def create_local_search(
 
     It is a snapshot; later edits to the origin do not propagate.
     """
-    _ok, msg = _criar_local(request, search_id, name, raio_km, teto_eur, interval_minutes)
-    return _redirect("/searches", msg)
+    ok, msg = _criar_local(request, search_id, name, raio_km, teto_eur, interval_minutes)
+    return _redirect("/searches", msg, erro=not ok)
 
 
 def _criar_local(
@@ -68,11 +69,11 @@ def _criar_local(
     """Create the local sibling and return (ok, message); callers build the response."""
     raio = busca_local.raio_valido(raio_km)
     if raio is None:
-        return False, f"Raio invalido: {raio_km} (km)"
+        return False, _("Raio invalido: %(valor)s (km)", valor=raio_km)
     try:
         teto = _teto_do_form(teto_eur)
     except ValueError:
-        return False, f"Teto invalido: {teto_eur}"
+        return False, _("Teto invalido: %(valor)s", valor=teto_eur)
     with _sf(request)() as s:
         origem = s.get(Search, search_id)
         recusa = _recusa_da_local(s, origem)
@@ -82,11 +83,11 @@ def _criar_local(
         try:
             params = busca_local.params_locais(json.loads(origem.api_params), raio, lat, lon)
         except (ValueError, TypeError, AttributeError):
-            return False, "Os parametros da busca de origem estao ilegiveis."
+            return False, _("Os parametros da busca de origem estao ilegiveis.")
     try:
         items, _token = _client(request).search_page(params_for_sweep(params, incremental=True))
     except (ValueError, WallapopError) as exc:
-        return False, f"Erro: {exc}"
+        return False, _("Erro: %(erro)s", erro=exc)
     with _sf(request)() as s:
         origem = s.get(Search, search_id)
         # Check again: a double click can pass the first guard.
@@ -119,17 +120,19 @@ def _criar_local(
         s.commit()
         local_id = local.id
     _abrir_topico_da_busca(_sf(request), local_id)
-    return True, (
-        f"Busca local criada ({raio} km), {len(items)} anuncios "
-        f"de hoje na previa. Baseline comeca no proximo ciclo."
+    return True, _(
+        "Busca local criada (%(raio)s km), %(n)s anuncios "
+        "de hoje na previa. Baseline comeca no proximo ciclo.",
+        raio=raio,
+        n=len(items),
     )
 
 
 def _recusa_da_local(session, origem: Search | None) -> str | None:
     if origem is None or origem.archived:
-        return "Busca nao encontrada."
+        return _("Busca nao encontrada.")
     if origem.origem_id is not None:
-        return "Esta busca ja e local."
+        return _("Esta busca ja e local.")
     existente = (
         session.execute(
             select(Search.id).where(Search.origem_id == origem.id, Search.archived.is_(False))
@@ -138,5 +141,5 @@ def _recusa_da_local(session, origem: Search | None) -> str | None:
         .first()
     )
     if existente is not None:
-        return "Esta busca ja tem uma versao local."
+        return _("Esta busca ja tem uma versao local.")
     return None
