@@ -94,8 +94,21 @@ A lista de municípios fica em `app/data/municipios_es.csv`, gerada por
 O compose publica a porta em 127.0.0.1. Para acessar pelo Tailscale, edite
 o ports do docker-compose.yml para "IP_DO_TAILSCALE:8000:8000" (ip do
 comando `tailscale ip -4`), ou mantenha 127.0.0.1 e rode
-`tailscale serve 8000`. Nunca publique "0.0.0.0" numa VPS com IP público:
-o dashboard não tem login.
+`tailscale serve 8000`. Nunca publique "0.0.0.0" numa VPS com IP público
+sem um proxy com HTTPS na frente: a senha e o cookie iriam em claro.
+
+## Login
+
+No primeiro acesso o painel pede para criar a conta do dono, com um token
+de instalação que sai no log (`docker compose logs bot`). É uma conta só.
+
+- Esqueceu a senha: `docker compose exec bot python -m app.cli redefinir-senha`.
+  Trocar a senha encerra as sessões abertas. A sessão dura 30 dias.
+- `AUTH=off` no `.env` desliga o login (o painel mostra um aviso). Use só
+  atrás de VPN ou em localhost.
+- As chaves salvas no painel não voltam para o navegador (aparece só o final).
+  No disco elas ficam em texto puro: trate a pasta `data/` (banco, backups e
+  `secret_key`) como sensível.
 
 ## IA e cotas
 

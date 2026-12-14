@@ -49,6 +49,10 @@ class Config:
     # http://100.x.y.z:8888. Wallapop answers 403 to datacenter IP ranges, so a
     # host on a residential line can relay the traffic. Empty means direct.
     wallapop_proxy: str = ""
+    # Panel login. `AUTH=off` is for panels reachable only by VPN or localhost.
+    auth: bool = True
+    # Signs the session cookie; empty means a key generated beside the database.
+    secret_key: str = ""
 
 
 def _get(name: str, default, cast):
@@ -85,4 +89,6 @@ def load_config() -> Config:
         ref_min_samples=_get("REF_MIN_SAMPLES", 5, int),
         log_level=_get("LOG_LEVEL", "INFO", str),
         wallapop_proxy=_get("WALLAPOP_PROXY", "", str),
+        auth=os.environ.get("AUTH", "").strip().lower() != "off",
+        secret_key=_get("SECRET_KEY", "", str),
     )

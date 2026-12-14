@@ -22,7 +22,7 @@
 <!-- New search -->
 <section class="nova" id="nova" aria-labelledby="nova-t">
   <h2 id="nova-t">Nova busca</h2>
-  <form method="post" action="/searches">
+  <form method="post" action="/searches">{{ csrf() }}
     <div class="campo campo-url">
       <label for="nb-url">URL da busca {{ dica("url_busca") }}</label>
       <input id="nb-url" name="url" type="url" inputmode="url" placeholder="cole a URL da busca do es.wallapop.com" required autocomplete="off">
@@ -102,14 +102,14 @@
         <span class="b-alertas{{ ' zero' if d.alertas == 0 }}">{{ d.alertas_texto }}</span>
         <span class="b-quando" title="{{ d.quando_titulo }}">{{ d.quando }}</span>
       </div>
-      <form method="post" action="/searches/{{ s.id }}/toggle" class="b-pausar-form">
+      <form method="post" action="/searches/{{ s.id }}/toggle" class="b-pausar-form">{{ csrf() }}
         <button type="submit" class="pequeno b-pausar" aria-label="{{ 'Retomar' if d.pausada else 'Pausar' }} {{ s.name }}">{{ "Retomar" if d.pausada else "Pausar" }}</button>
       </form>
       <button type="button" class="pequeno b-abrir" aria-expanded="false" aria-controls="det-{{ s.id }}" aria-label="abrir {{ s.name }}">abrir </button>
     </div>
 
     <div class="b-detalhe" id="det-{{ s.id }}" hidden>
-      <form method="post" action="/searches/{{ s.id }}/update" class="editar" data-busca="{{ s.id }}">
+      <form method="post" action="/searches/{{ s.id }}/update" class="editar" data-busca="{{ s.id }}">{{ csrf() }}
         {# First submit button, so Enter saves instead of resetting the baseline #}
         <button type="submit" class="vis-oculto" tabindex="-1" aria-hidden="true">Salvar</button>
         <div class="campos">
@@ -165,7 +165,7 @@
       <details class="secao">
         <summary>Criar versão local</summary>
         <div class="corpo">
-          <form method="post" action="/searches/{{ s.id }}/local">
+          <form method="post" action="/searches/{{ s.id }}/local">{{ csrf() }}
             <p class="ajuda ajuda-local">Cria uma irmã desta busca presa a um raio, sem exigir envio. {{ dica("busca_local") }}</p>
             <div class="campo"><label for="e{{ s.id }}-ln">Nome</label><input id="e{{ s.id }}-ln" name="name" value="{{ nomes_locais[s.id] }}" required></div>
             <div class="campos tres">
@@ -182,7 +182,7 @@
       <details class="secao perigo">
         <summary>Zona de perigo</summary>
         <div class="corpo">
-          <form class="zona" method="post" action="/searches/{{ s.id }}/archive" onsubmit="return confirm('Arquivar esta busca?')">
+          <form class="zona" method="post" action="/searches/{{ s.id }}/archive" data-confirm="Arquivar esta busca?">{{ csrf() }}
             <p>A busca para de rodar e sai desta lista. Nada é apagado: os anúncios e o histórico de preço ficam guardados e continuam servindo de referência. Para trazer de volta, use Arquivadas, no fim da página: ela volta pausada.</p>
             <fieldset class="opcoes-topico"{% if not d.fecha_topico %} hidden{% endif %}>
               <legend>No Telegram, cada busca tem um tópico próprio no grupo (uma conversa separada só com os alertas dela). O que fazer com ele?</legend>
@@ -193,7 +193,7 @@
             </fieldset>
             <div class="acoes"><button type="submit" class="perigo">Arquivar busca</button></div>
           </form>
-          <form class="zona" method="post" action="/searches/{{ s.id }}/apagar" onsubmit="return confirm('Apagar esta busca de vez?\n\nSai do banco: a busca{{ ' e a versão local dela' if s.id in com_local else '' }}, os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram.\n\nNão tem volta. Para só esconder, use Arquivar.')">
+          <form class="zona" method="post" action="/searches/{{ s.id }}/apagar" data-confirm="Apagar esta busca de vez?&#10;&#10;Sai do banco: a busca{{ ' e a versão local dela' if s.id in com_local else '' }}, os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram.&#10;&#10;Não tem volta. Para só esconder, use Arquivar.">{{ csrf() }}
             <p>Apaga a busca de vez, junto com os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram. Não tem volta. Se você só quer tirar da lista, use Arquivar.</p>
             <div class="acoes"><button type="submit" class="perigo">Apagar busca</button></div>
           </form>
@@ -214,7 +214,7 @@
       {% for a in arquivadas %}
       <li>
         <span class="nome">{{ a.name }}</span>
-        <form method="post" action="/searches/{{ a.id }}/restaurar"><button type="submit" class="pequeno" aria-label="Restaurar {{ a.name }}">Restaurar</button></form>
+        <form method="post" action="/searches/{{ a.id }}/restaurar">{{ csrf() }}<button type="submit" class="pequeno" aria-label="Restaurar {{ a.name }}">Restaurar</button></form>
         <p class="ajuda">Volta pausada. O tópico do Telegram é reaberto ou, se tinha sido apagado, criado de novo.</p>
       </li>
       {% endfor %}

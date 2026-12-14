@@ -29,7 +29,7 @@
     <div class="rodape-form">
       <a class="btn primario" href="{{ l.web_url }}" target="_blank" rel="noopener">Abrir no Wallapop ↗<span class="vis-oculto"> (abre em outra aba)</span></a>
       {% if not l.discarded %}
-      <form class="inline" method="post" action="/listings/{{ l.id }}/discard" onsubmit="return confirm('Descartar? Nunca mais notifica este anuncio.')"><button class="perigo">Descartar</button></form>
+      <form class="inline" method="post" action="/listings/{{ l.id }}/discard" data-confirm="Descartar? Nunca mais notifica este anuncio.">{{ csrf() }}<button class="perigo">Descartar</button></form>
       {% endif %}
     </div>
   </div>

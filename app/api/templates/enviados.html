@@ -51,7 +51,7 @@
           {% if l and l.status == "gone" %}<span class="badge">fora do ar</span>{% endif %}
         </div>
       </details>
-      <form class="r-form" method="post" action="/enviados/{{ n.id }}/comentario">
+      <form class="r-form" method="post" action="/enviados/{{ n.id }}/comentario">{{ csrf() }}
         <input type="hidden" name="volta" value="{{ volta_base }}#n{{ n.id }}">
         <div class="r-atalhos" hidden>
           {% for t in ["bom negócio", "preço não compensa", "modelo errado", "tem defeito", "não é o produto"] %}<button type="button" data-atalho="{{ t }}">{{ t }}</button>{% endfor %}

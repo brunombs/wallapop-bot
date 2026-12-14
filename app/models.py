@@ -449,6 +449,18 @@ class Setting(Base):
     value: Mapped[str] = mapped_column(default="")
 
 
+class Owner(Base):
+    """The panel account; there is only the row with id 1."""
+
+    __tablename__ = "owner"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario: Mapped[str]
+    senha_hash: Mapped[str]
+    criado_em: Mapped[datetime] = mapped_column(default=utcnow)
+    senha_trocada_em: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class CustomProfile(Base):
     """Unused table of panel-defined profiles; stays empty."""
 

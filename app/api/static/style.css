@@ -62,6 +62,15 @@ p { margin: 6px 0; }
 .tabs a:hover { color: var(--texto); }
 .tabs a.ativo, .tabs a[aria-current=page] { color: var(--texto); border-bottom-color: var(--ambar); }
 .tabs .conta { font-family: var(--mono); font-size: 12px; color: var(--ambar); }
+.sair { display: flex; align-items: center; margin-left: auto; }
+.sem-login { margin: 0; padding: 6px 24px; border-bottom: 1px solid var(--linha); border-left: 3px solid var(--ambar); background: var(--sup-2); color: var(--suave); font-size: 13px; }
+.acesso { max-width: 380px; padding-top: 48px; }
+.acesso .brand { margin: 0 0 20px; }
+.acesso h1 { margin-bottom: 14px; }
+.acesso .flash { margin-bottom: 14px; }
+.acesso .hint.atencao { color: var(--ambar); margin: 0 0 12px; }
+.acesso .primario { width: 100%; }
+.acesso code { overflow-wrap: anywhere; }
 
 /* Shared pieces */
 .vis-oculto { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

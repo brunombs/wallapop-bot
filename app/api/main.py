@@ -8,9 +8,11 @@ import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from app import auth
+from app.api import seguranca
 from app.config import Config, load_config
 from app.db import make_engine, make_session_factory
 from app.limites import RequestGate
@@ -56,10 +58,13 @@ def _iniciar_estado(app: FastAPI, cfg: Config, sf) -> None:
     app.state.send_test_fn = None
     app.state.ia_pool_fn = None
     app.state.ia_test_last = 0.0  # cooldown for the AI test button
+    app.state.tentativas = auth.Tentativas()
+    app.state.token_instalacao = auth.token_de_instalacao(sf) if cfg.auth else None
 
 
 def _montar_telas(app: FastAPI) -> None:
     from app.api import (
+        rotas_acesso,
         rotas_anuncios,
         rotas_arquivo,
         rotas_cadastro,
@@ -81,6 +86,7 @@ def _montar_telas(app: FastAPI) -> None:
         rotas_status,
         rotas_sistema,
         rotas_revisao,
+        rotas_acesso,
     ):
         app.include_router(tela.router)
     static_dir = Path(__file__).parent / "static"
@@ -111,8 +117,17 @@ def create_app(cfg: Config | None = None, start_threads: bool | None = None) -> 
         for thread in threads:
             thread.join(timeout=10)
 
-    app = FastAPI(title="Wallapop Bot", lifespan=lifespan)
+    # The generated API docs are plain routes, which `exigir_dono` would not cover.
+    app = FastAPI(
+        title="Wallapop Bot",
+        lifespan=lifespan,
+        dependencies=[Depends(auth.exigir_dono)],
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
     _iniciar_estado(app, cfg, sf)
+    seguranca.instalar(app, auth.chave_de_sessao(cfg))
     _montar_telas(app)
     return app
 

@@ -18,6 +18,7 @@ from app.api.comum import (
     _numero,
     _redirect,
     _sf,
+    mascarar,
     templates,
 )
 from app.api.dados_saude import _batida_mais_velha, _fila_status, _por_busca
@@ -182,12 +183,11 @@ def _cota_de_vendedores(s) -> tuple[int, int]:
 
 
 def _campos_do_telegram(s) -> dict:
-    # Values are shown in full: the panel is only reachable over Tailscale.
     telegram = {}
     for campo in CAMPOS_TELEGRAM:
         valor = get_setting(s, campo)
         telegram[campo] = {
-            "valor": valor,
+            "valor": mascarar(valor) if campo == "telegram_token" else valor,
             "origem": ROTULOS_ORIGEM["painel" if valor.strip() else None],
         }
     return telegram
@@ -236,6 +236,7 @@ def system_page(request: Request, msg: str = ""):
             "quotas": quotas,
             "erro_cadeia": erro_cadeia,
             "telegram": telegram,
+            "chave_gemini": mascarar(cfg.gemini_api_key),
             "cfg": cfg,
             "proxy_wallapop": proxy_sem_senha(cfg.wallapop_proxy),
             "origem_ia": origem_ia,

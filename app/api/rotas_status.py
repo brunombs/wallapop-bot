@@ -10,6 +10,7 @@ from sqlalchemy import case, func, select
 
 from app.ai.extract import SEM_MOTIVO_DECLARADO
 from app.api.dados_saude import _batida_mais_velha
+from app.auth import esta_logado
 from app.db import utcnow
 from app.models import Analysis, Search
 from app.products import all_profiles
@@ -21,6 +22,7 @@ router = APIRouter()
 
 @router.get("/health")
 def health(request: Request):
+    cfg = request.app.state.cfg
     worker = request.app.state.worker
     laco_ia = getattr(request.app.state, "laco_ia", None)
     now = utcnow()
@@ -30,8 +32,11 @@ def health(request: Request):
         worker is not None and worker.is_alive() and (laco_ia is None or laco_ia.is_alive())
     )
     worker_stale = bool(worker is not None and watchdog_stale(batida, now))
+    ok = worker_alive and not worker_stale
+    if cfg.auth and not esta_logado(request):
+        return {"ok": ok}
     return {
-        "ok": worker_alive and not worker_stale,
+        "ok": ok,
         "worker_alive": worker_alive,
         "seconds_since_last_loop": stale,
         "laco_mais_atrasado": nome,

@@ -501,20 +501,6 @@ def test_sistema_usa_a_mesma_tabela_das_cadeias(web):
     assert "modelo-aposentado" not in page
 
 
-def test_pagina_mostra_os_segredos_em_texto(web):
-    """Nothing hidden (the panel sits behind Tailscale): the key and token show
-    in full, with their source."""
-    client, app = web
-    with app.state.sf() as s:
-        set_settings(s, {"gemini_api_key": "AIza-chave-visivel"})
-        set_setting(s, "telegram_token", "123:token-visivel")
-        s.commit()
-    page = client.get("/system").text
-    assert 'value="AIza-chave-visivel"' in page
-    assert 'value="123:token-visivel"' in page
-    assert "deixe vazio para manter" not in page
-
-
 def test_salvar_telegram_nao_toca_em_campo_de_outra_secao(web):
     """Each /system section has its own form: saving the bot does not send (and
     cannot erase) the ops chat fields."""

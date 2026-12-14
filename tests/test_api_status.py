@@ -231,7 +231,7 @@ def test_configuracao_mantem_os_formularios_e_o_aviso_de_secao_nao_salva(web):
         "Telegram: chat de ops",
     ):
         assert f'data-secao="{secao}"' in corpo
-    assert 'name="orig_gemini_api_key"' in corpo
+    assert 'name="gemini_api_key"' in corpo
     assert "/system/telegram/topico" in corpo and "/system/telegram/test" in corpo
 
 

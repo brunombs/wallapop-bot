@@ -32,6 +32,6 @@
 
 <div class="sub-bloco">
   <h2>Backups {{ dica("backups") }}</h2>
-  <form method="post" action="/system/backup"><button>Fazer backup agora</button></form>
+  <form method="post" action="/system/backup">{{ csrf() }}<button>Fazer backup agora</button></form>
   <ul class="limpa">{% for b in backups %}<li>{{ b.name }}</li>{% else %}<li class="vazio-msg">nenhum backup ainda</li>{% endfor %}</ul>
 </div>

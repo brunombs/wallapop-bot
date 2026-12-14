@@ -1,6 +1,14 @@
 // Small panel behaviours, no framework. Every page also works without JS.
+var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
+
 (function () {
   "use strict";
+
+  // Inline handlers are blocked by the CSP, so confirmations are declared as data.
+  document.addEventListener("submit", function (ev) {
+    var pergunta = ev.target.getAttribute("data-confirm");
+    if (pergunta && !window.confirm(pergunta)) ev.preventDefault();
+  });
 
   // Flash message: auto-hide and drop ?msg= from the URL so a reload does not repeat it.
   var flash = document.querySelector(".flash");
@@ -51,27 +59,6 @@
   window.addEventListener("beforeunload", function (ev) {
     var pendente = secoes.some(function (f) { return f.dataset.sujo && !f.dataset.enviando; });
     if (pendente) { ev.preventDefault(); ev.returnValue = ""; }
-  });
-
-  // Copy buttons next to secrets.
-  document.querySelectorAll("[data-copiar]").forEach(function (botao) {
-    botao.addEventListener("click", function () {
-      var alvo = document.getElementById(botao.dataset.copiar);
-      if (!alvo) return;
-      var texto = alvo.value || alvo.textContent || "";
-      var feito = function () {
-        var antes = botao.textContent;
-        botao.textContent = "copiado";
-        setTimeout(function () { botao.textContent = antes; }, 1200);
-      };
-      if (navigator.clipboard && window.isSecureContext) {
-        navigator.clipboard.writeText(texto).then(feito);
-      } else {
-        alvo.select && alvo.select();
-        document.execCommand("copy");
-        feito();
-      }
-    });
   });
 })();
 
@@ -210,7 +197,7 @@
   function enviar(form, corpo) {
     var opcoes = {
       method: "POST", credentials: "same-origin",
-      headers: { "Accept": "application/json" }
+      headers: { "Accept": "application/json", "X-CSRF-Token": TOKEN }
     };
     if (corpo) {
       opcoes.headers["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8";
@@ -445,7 +432,7 @@
     status(form, "salvando…", "");
     fetch(form.getAttribute("action"), {
       method: "POST", credentials: "same-origin",
-      headers: { "Accept": "application/json",
+      headers: { "Accept": "application/json", "X-CSRF-Token": TOKEN,
                  "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
       body: new URLSearchParams(new FormData(form)).toString()
     }).then(function (r) {

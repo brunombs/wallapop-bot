@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ "Entrar" if modo == "login" else "Primeiro acesso" }} · Wallapop Bot</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main class="acesso">
+  <p class="brand"><span class="dot"></span><span class="nome">Wallapop Bot</span></p>
+  <h1>{{ "Entrar" if modo == "login" else "Primeiro acesso" }}</h1>
+  {% if erro %}<div role="alert" class="flash erro">{{ erro }}</div>{% endif %}
+  {% if sem_https %}<p class="hint atencao">Conexão sem HTTPS: a senha trafega em claro. Use uma VPN ou um proxy com HTTPS.</p>{% endif %}
+  <form class="card" method="post" action="{{ '/login' if modo == 'login' else '/setup/conta' }}">
+    {{ csrf() }}
+    {% if modo == "conta" %}
+    <div class="campo">
+      <label for="token">Token de instalação</label>
+      <input id="token" name="token" class="segredo" required autocomplete="off" spellcheck="false">
+      <div class="ajuda">Está no log do bot: <code>docker compose logs bot</code></div>
+    </div>
+    {% endif %}
+    <div class="campo">
+      <label for="usuario">Usuário</label>
+      <input id="usuario" name="usuario" value="{{ usuario }}" required autocomplete="username" autocapitalize="none" spellcheck="false">
+    </div>
+    <div class="campo">
+      <label for="senha">Senha</label>
+      {% if modo == "conta" %}
+      <input id="senha" name="senha" type="password" required minlength="{{ senha_minima }}" autocomplete="new-password">
+      <div class="ajuda">Pelo menos {{ senha_minima }} caracteres.</div>
+      {% else %}
+      <input id="senha" name="senha" type="password" required autocomplete="current-password">
+      {% endif %}
+    </div>
+    {% if modo == "conta" %}
+    <div class="campo">
+      <label for="confirmacao">Repita a senha</label>
+      <input id="confirmacao" name="confirmacao" type="password" required autocomplete="new-password">
+    </div>
+    {% endif %}
+    <button type="submit" class="primario">{{ "Entrar" if modo == "login" else "Criar conta" }}</button>
+  </form>
+  {% if modo == "login" %}
+  <p class="ajuda">Esqueceu a senha? No servidor: <code>docker compose exec bot python -m app.cli redefinir-senha</code></p>
+  {% endif %}
+</main>
+</body>
+</html>

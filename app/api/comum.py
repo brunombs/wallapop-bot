@@ -8,9 +8,12 @@ from urllib.parse import quote
 from fastapi import Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from jinja2 import pass_context
+from markupsafe import Markup
 
 from app.api.glossario import dica, ha
 from app.api.menu import resumo_do_menu
+from app.api.seguranca import CAMPO, token_csrf
 from app.models import ProviderState
 from app.preferencias import CONJUNTOS
 
@@ -21,6 +24,16 @@ templates.env.globals["dica"] = dica
 templates.env.globals["menu"] = resumo_do_menu
 templates.env.globals["conjuntos_de_regras"] = CONJUNTOS
 templates.env.filters["ha"] = ha
+
+
+@pass_context
+def _campo_csrf(context) -> Markup:
+    token = token_csrf(context["request"])
+    return Markup('<input type="hidden" name="{}" value="{}">').format(CAMPO, token)
+
+
+templates.env.globals["csrf"] = _campo_csrf
+templates.env.globals["token_csrf"] = token_csrf
 
 
 def _mil(n) -> str:
@@ -43,6 +56,14 @@ ROTULOS_ORIGEM = {
     "padrao": "padrao do codigo",
     None: "nao definido",
 }
+
+
+def mascarar(valor: str) -> str:
+    """What the panel shows of a saved secret: its end, never the whole value."""
+    valor = (valor or "").strip()
+    if not valor:
+        return ""
+    return "…" + valor[-4:] if len(valor) >= 12 else "…"
 
 
 def _sf(request: Request):
@@ -121,7 +142,9 @@ def _cotas_das_cadeias(session, cfg) -> tuple[list[dict], str | None]:
 async def _formulario(request: Request) -> dict[str, str]:
     """The whole POST body as a dict of strings."""
     form = await request.form()
-    return {chave: valor for chave, valor in form.items() if isinstance(valor, str)}
+    return {
+        chave: valor for chave, valor in form.items() if isinstance(valor, str) and chave != CAMPO
+    }
 
 
 def _numero(

@@ -67,7 +67,7 @@
           {% if l.status == "gone" %}<span class="badge">fora do ar</span>{% endif %}
         </div>
       </details>
-      <form class="r-form" method="post" action="/calados/{{ x.id }}">
+      <form class="r-form" method="post" action="/calados/{{ x.id }}">{{ csrf() }}
         <input type="hidden" name="volta" value="{{ volta_base }}#s{{ x.id }}">
         <label class="check r-devia"><input type="checkbox" name="devia_avisar" value="1" {% if x.devia_avisar %}checked{% endif %}> devia ter avisado</label>
         <div class="r-atalhos" hidden>
