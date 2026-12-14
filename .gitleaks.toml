@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known false positives in tests"
+# Fake API key used to check that error messages hide it.
+regexes = ['''SEGREDO123''']
+# Wallapop pagination cursor: an encoded search, not a credential.
+paths = ['''tests/fixtures/search_page_full\.json''']

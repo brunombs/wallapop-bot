@@ -5,29 +5,23 @@ on:
     branches: [main]
   pull_request:
 
-# Um push novo cancela o run anterior do mesmo ramo. O runner e um so
-# (self-hosted): sem isto, uma sequencia de commits enfileira runs ja
-# obsoletos na frente do que interessa. Mesmo raciocinio do ci.yml do OLX.
+# A new push cancels the previous run of the same branch.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   testes:
     name: Testes
-    # arm64, porque e a arquitetura da producao (VPS arm64, desde
-    # 04/09/2026): curl_cffi embrulha uma libcurl compilada POR ARQUITETURA,
-    # entao testar em outra exercitaria codigo de maquina que a producao
-    # nunca executa. Ate 24/11/2026 isto pedia amd64 (a servidor-amd64), que
-    # ficou desligada e deixava o CI na fila para sempre. Se a producao
-    # voltar para o servidor amd64, esta linha volta junto.
-    runs-on: [self-hosted, arm64]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      # O proprio script builda o alvo "test" do Dockerfile e roda a suite
-      # com --network=none - mais isolado que reproduzir venv+banco a mao,
-      # de graca, porque o projeto ja resolveu isso sozinho.
+      # The "test" stage of the Dockerfile has ruff and pytest; the suite runs
+      # with --network=none, so it never reaches the real Wallapop API.
       - name: Linter e formatacao (ruff)
         run: |
           docker build --target test --tag wallapop-bot:test .
@@ -36,3 +30,17 @@ jobs:
 
       - name: Rodar a suite via Docker (scripts/test-docker.sh)
         run: ./scripts/test-docker.sh -v
+
+  segredos:
+    name: Segredos (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Scans the whole history, not just the last commit.
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            git /repo --config /repo/.gitleaks.toml --redact --no-banner -v

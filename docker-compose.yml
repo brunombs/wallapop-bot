@@ -2,7 +2,7 @@ services:
   bot:
     # Built from this checkout. To use a published image instead, replace
     # `build: .` with a line like this one (not available yet):
-    # image: ghcr.io/<owner>/<repository>:v1.0.0
+    # image: ghcr.io/brunombs/wallapop-bot:v1.0.0
     build: .
     restart: unless-stopped
     # Optional file: the bot starts without it. See .env.example.

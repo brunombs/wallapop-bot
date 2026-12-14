@@ -1,142 +1,18 @@
 name: Publicar imagem no GHCR
 
+# Release image for people who run their own instance: one multi-architecture
+# tag `vX.Y.Z` plus `latest`, published when a `v*` tag is pushed. Runs on a
+# GitHub-hosted runner, with arm64 emulated by QEMU.
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  # Botao "Run workflow" na aba Actions: publica UMA arquitetura sob demanda,
-  # para republicar so uma delas sem precisar de um commit novo. Ele constroi
-  # o commit na PONTA do ramo ou da etiqueta escolhida; para um commit
-  # antigo, crie antes um ramo apontando para ele.
-  workflow_dispatch:
-    inputs:
-      arquitetura:
-        description: "Arquitetura a publicar"
-        type: choice
-        options: [amd64, arm64]
-        default: amd64
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  publicar:
-    # A version tag pushed to the repository is handled by `versao` below.
-    if: github.event_name != 'push' || github.ref_type != 'tag'
-
-    # Matriz de arquitetura desde 04/09/2026 (Fase 11 do repositorio infra).
-    # Ate aqui este arquivo construia so amd64, porque o bot rodava numa
-    # maquina so (a servidor-amd64) - e ele rodava la por causa de uma frase que
-    # atravessou tres fases sem nunca ter sido medida: "IP de datacenter e o
-    # primeiro sinal que um site usa para bloquear". Em 04/09/2026 ela foi
-    # medida com o cliente real do projeto (curl_cffi impersonando chrome),
-    # saindo pelo IP residencial e pelo IP da VPS no mesmo minuto: /search,
-    # /items, /users e /users/stats deram 200 nos dois, com o mesmo primeiro
-    # item. O bot passa a rodar na vps-arm64, que e arm64 - sem esta
-    # matriz o docker compose de la falharia no pull.
-    #
-    # O trabalho continua dizendo O QUE PRECISA - a arquitetura -, e nao ONDE
-    # FICA - o apelido da maquina: `arm64`, e nao `vps`. E a decisao 4 da
-    # spec da Fase 7a, e ela e o que faz a matriz caber aqui sem reescrever
-    # nada: bastou trocar o valor fixo pela variavel.
-    #
-    # Cada arquitetura leva o SEU runner desde 24/11/2026:
-    # - arm64: o runner self-hosted da VPS arm64, onde o bot roda.
-    # - amd64: o runner hospedado pelo GitHub (ubuntu-latest, sempre x86_64,
-    #   entao a imagem continua nativa, sem emulacao). Ate aqui o amd64
-    #   dependia do runner da servidor-amd64, que ficou desligada: o trabalho
-    #   passava 24 h na fila e o run inteiro terminava "cancelado", mesmo com
-    #   o arm64 publicado. Custa ~2 min da cota do plano Free por push.
-    # O push publica as DUAS; o botao manual publica so a escolhida.
-    strategy:
-      # Uma arquitetura que falha nao cancela a outra: com fail-fast, um erro
-      # so de dependencia no arm64 apagaria tambem o amd64 que ja ia sair, e
-      # a apolice de reversao (ver o comentario do sufixo) morreria junto.
-      fail-fast: false
-      matrix:
-        arch: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.arquitetura) || '["amd64", "arm64"]') }}
-
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-latest' || fromJSON('["self-hosted", "arm64"]') }}
-
-    permissions:
-      contents: read
-      # Publicar no GHCR com o GITHUB_TOKEN automatico, que vale so para este
-      # repositorio e expira ao fim do trabalho. Nenhum token pessoal aqui: o
-      # token pessoal serve so para a MAQUINA baixar, e para isso
-      # read:packages basta.
-      packages: write
-
-    steps:
-      - uses: actions/checkout@v4
-
-      # O driver padrao do Docker nao sabe exportar cache, e a construcao
-      # falharia com "Cache export is not supported for the docker driver".
-      - name: Preparar o construtor
-        uses: docker/setup-buildx-action@v3
-
-      - name: Login no GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Definir as marcas da imagem
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          # O sufixo sai da matriz, e nunca da mao: e ele que faz a MESMA
-          # linha de `wallapop_versao` no repositorio infra servir as duas
-          # maquinas, porque cada uma completa a etiqueta com a arquitetura
-          # que os fatos do Ansible dizem que ela tem.
-          #
-          # O -amd64 CONTINUA sendo publicado em todo push mesmo com o bot
-          # rodando so na VPS, e isso e deliberado: e a apolice de reversao
-          # da Fase 11. Se for preciso trazer o bot de volta para a
-          # servidor-amd64, a etiqueta -amd64 DAQUELE MESMO commit ja existe no
-          # GHCR, e a volta e trocar linhas de arquivo - nao construir uma
-          # imagem nova, sob pressao, no pior momento possivel.
-          flavor: |
-            suffix=-${{ matrix.arch }}
-          # Sem "latest" de proposito: a regra 3 do projeto e versao fixa.
-          tags: |
-            type=sha,format=short
-            type=semver,pattern={{version}}
-
-      - name: Construir e publicar
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          # O Dockerfile e MULTI-ESTAGIO (base -> test / production). Sem
-          # este campo, o build-push-action constroi o ULTIMO estagio do
-          # arquivo por padrao - que aqui ate e "production" (e o ultimo
-          # declarado), mas deixar implicito e apostar numa ordem que pode
-          # mudar o dia em que alguem acrescentar um estagio novo depois de
-          # "production". Explicito nao custa nada e nao quebra em silencio.
-          target: production
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          # O scope nomeado por arquitetura nao e enfeite: sem ele os dois
-          # trabalhos gravam sob a MESMA chave, cada execucao sobrescreve o
-          # cache da outra arquitetura, e os dois ficam frios para sempre.
-          cache-from: type=gha,scope=${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
-
-      - name: Mostrar o que foi publicado
-        run: |
-          echo "### Imagem publicada" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          echo "${{ steps.meta.outputs.tags }}" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-
-  # Release image for people who run their own instance: one multi-architecture
-  # tag `vX.Y.Z` plus `latest`. Runs on a GitHub-hosted runner, with arm64
-  # emulated by QEMU, so it does not depend on any self-hosted machine.
   versao:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
 
     permissions:

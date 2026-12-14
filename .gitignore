@@ -20,5 +20,5 @@ secret_key
 .idea/
 .vscode/
 
-# Artefatos locais do brainstorming visual
+# Worktrees do git
 .worktrees/

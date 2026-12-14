@@ -21,7 +21,7 @@ Aplicación que vigila tus búsquedas de Wallapop España, guarda los anuncios e
 Necesitas [Git](https://git-scm.com/) y [Docker](https://docs.docker.com/get-docker/) con Compose 2.24 o posterior.
 
 ```bash
-git clone <URL-del-repositorio> wallapop-bot
+git clone https://github.com/brunombs/wallapop-bot.git wallapop-bot
 ```
 
 ```bash

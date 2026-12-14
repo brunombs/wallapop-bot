@@ -21,7 +21,7 @@ An app that watches your Wallapop Spain searches, keeps the listings in its own 
 You need [Git](https://git-scm.com/) and [Docker](https://docs.docker.com/get-docker/) with Compose 2.24 or later.
 
 ```bash
-git clone <repository-URL> wallapop-bot
+git clone https://github.com/brunombs/wallapop-bot.git wallapop-bot
 ```
 
 ```bash
