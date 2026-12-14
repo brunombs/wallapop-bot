@@ -56,6 +56,7 @@ def _iniciar_estado(app: FastAPI, cfg: Config, sf) -> None:
     app.state.pool = None
     app.state.client_factory = None
     app.state.send_test_fn = None
+    app.state.telegram_http = None
     app.state.ia_pool_fn = None
     app.state.ia_test_last = 0.0  # cooldown for the AI test button
     app.state.tentativas = auth.Tentativas()
@@ -67,6 +68,7 @@ def _montar_telas(app: FastAPI) -> None:
         rotas_acesso,
         rotas_anuncios,
         rotas_arquivo,
+        rotas_assistente,
         rotas_cadastro,
         rotas_local,
         rotas_revisao,
@@ -87,6 +89,8 @@ def _montar_telas(app: FastAPI) -> None:
         rotas_sistema,
         rotas_revisao,
         rotas_acesso,
+        # After `rotas_acesso`: its `/setup/{passo}` would shadow `/setup/conta`.
+        rotas_assistente,
     ):
         app.include_router(tela.router)
     static_dir = Path(__file__).parent / "static"

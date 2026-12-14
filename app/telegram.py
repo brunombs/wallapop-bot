@@ -31,6 +31,7 @@ from app.models import Analysis, Listing, Notification, PricePoint, Search, Sell
 from app.preferencias import Avaliacao, avaliar, distancia_km
 from app.settings_store import get_setting, set_setting
 from app.silencios import MOTIVO_CONTA_APAGADA, registrar_silencio
+from app.telegram_setup import anotar_chats
 from app.vendedores import VALIDADE_DIAS
 
 log = logging.getLogger(__name__)
@@ -964,6 +965,7 @@ class CommandPoller(threading.Thread):
         if not updates:
             return
         with self._sf() as s:
+            anotar_chats(s, updates)
             for update in updates:
                 message = update.get("message") or {}
                 text = (message.get("text") or "").strip()

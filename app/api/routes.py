@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 
-from app import busca_local, limites
+from app import assistente, busca_local, limites
 from app.api.comum import _redirect, _responder, _sf, quer_json, templates
 from app.api.glossario import DICAS, ha
 from app.api.rotas_topicos import _topico_a_fechar
@@ -21,8 +21,10 @@ router = APIRouter()
 
 
 @router.get("/")
-def root():
-    return RedirectResponse("/searches", status_code=303)
+def root(request: Request):
+    with _sf(request)() as s:
+        destino = assistente.inicio(s)
+    return RedirectResponse(destino, status_code=303)
 
 
 JANELA_ALERTAS = timedelta(days=7)

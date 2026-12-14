@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import func, select
 
-from app import espaco, limites, municipios
+from app import assistente, espaco, limites, municipios
 from app.api.comum import (
     ROTULOS_ORIGEM,
     _cotas_das_cadeias,
@@ -211,6 +211,7 @@ def system_page(request: Request, msg: str = ""):
         envios = _envios_e_falhas(s)
         seller_usage, seller_limit = _cota_de_vendedores(s)
         telegram = _campos_do_telegram(s)
+        idioma = assistente.idioma(s)
         quotas, erro_cadeia = _cotas_das_cadeias(s, cfg)
     pendente_s = _segundos_desde(fila["tg_mais_velha"], agora)
     worker = request.app.state.worker
@@ -236,6 +237,8 @@ def system_page(request: Request, msg: str = ""):
             "quotas": quotas,
             "erro_cadeia": erro_cadeia,
             "telegram": telegram,
+            "idiomas": assistente.IDIOMAS,
+            "idioma": idioma,
             "chave_gemini": mascarar(cfg.gemini_api_key),
             "cfg": cfg,
             "proxy_wallapop": proxy_sem_senha(cfg.wallapop_proxy),
@@ -353,51 +356,52 @@ def _aplicar_cidade(enviados: dict[str, str]) -> None:
         enviados["centro_nome"] = ""
 
 
-@router.post("/system/ia")
-def save_ia(
-    request: Request,
-    gemini_api_key: str | None = Form(None),
-    limpar_gemini_api_key: bool = Form(False),
-    gemini_analyze_models: str | None = Form(None),
-    centro_nome: str | None = Form(None),
-    center_lat: str | None = Form(None),
-    center_lon: str | None = Form(None),
-    form: dict = Depends(_formulario),
-):
+def salvar_config_ia(request: Request, form: dict[str, str]) -> tuple[bool, str]:
+    """Save the AI and center fields present in `form`; returns (ok, message)."""
     enviados = _campos_alterados(
         form,
         {
-            "gemini_analyze_models": gemini_analyze_models,
-            "centro_nome": centro_nome,
-            "center_lat": center_lat,
-            "center_lon": center_lon,
+            campo: form.get(campo)
+            for campo in ("gemini_analyze_models", "centro_nome", "center_lat", "center_lon")
         },
     )
     try:
         _validar_ia(enviados)
         _aplicar_cidade(enviados)
     except ValueError as exc:
-        return _redirect("/system", f"Erro: {exc}")
+        return False, f"Erro: {exc}"
     # A blank secret never overwrites the saved one; only the checkbox clears it.
-    chave = (gemini_api_key or "").strip()
-    if limpar_gemini_api_key:
+    chave = form.get("gemini_api_key", "").strip()
+    if form.get("limpar_gemini_api_key"):
         enviados["gemini_api_key"] = ""
     elif chave and not _intocado(form, "gemini_api_key", chave):
         enviados["gemini_api_key"] = chave
     with _sf(request)() as s:
         valores = _o_que_muda(s, request.app.state.cfg, enviados)
         if not valores:
-            return _redirect(
-                "/system",
-                "Nada mudou na configuracao de IA: nenhum campo desta secao foi alterado.",
-            )
+            return True, "Nada mudou na configuracao de IA: nenhum campo desta secao foi alterado."
         set_settings(s, valores)
     salvos = [
         ROTULOS_IA[campo] + (" (apagada)" if not valores[campo] else "")
         for campo in ROTULOS_IA
         if campo in valores
     ]
-    return _redirect("/system", f"Salvo na IA: {_lista_do_que_salvou(salvos)}.")
+    return True, f"Salvo na IA: {_lista_do_que_salvou(salvos)}."
+
+
+@router.post("/system/ia")
+def save_ia(request: Request, form: dict = Depends(_formulario)):
+    _ok, msg = salvar_config_ia(request, form)
+    return _redirect("/system", msg)
+
+
+@router.post("/system/idioma")
+def save_idioma(request: Request, idioma: str = Form("")):
+    if idioma not in assistente.IDIOMAS:
+        return _redirect("/system", f"Erro: idioma desconhecido: {idioma}")
+    with _sf(request)() as s:
+        set_settings(s, {assistente.CHAVE_IDIOMA: idioma})
+    return _redirect("/system", "Idioma salvo.")
 
 
 def _cadeia_normalizada(texto: str) -> str:
@@ -407,6 +411,10 @@ def _cadeia_normalizada(texto: str) -> str:
 
 @router.post("/system/ia/test")
 def test_ia(request: Request):
+    return _redirect("/system", executar_teste_ia(request))
+
+
+def executar_teste_ia(request: Request) -> str:
     """Make a real AI call with the current keys and report which model answered."""
     from app.ai.providers import AllProvidersExhausted, MalformedResponse, pool_efetivo
 
@@ -416,16 +424,14 @@ def test_ia(request: Request):
     ultimo = getattr(request.app.state, "ia_test_last", 0.0) or 0.0
     if agora - ultimo < IA_TEST_COOLDOWN_S:
         faltam = int(IA_TEST_COOLDOWN_S - (agora - ultimo)) + 1
-        return _redirect(
-            "/system", f"Espere {faltam}s para testar de novo (cada teste gasta cota dos modelos)."
-        )
+        return f"Espere {faltam}s para testar de novo (cada teste gasta cota dos modelos)."
     pool_fn = request.app.state.ia_pool_fn or (
         lambda: pool_efetivo(_sf(request), request.app.state.cfg)
     )
     pool = pool_fn()
     chain = pool.chain_analyze
     if not chain:
-        return _redirect("/system", "Configure a chave do Gemini antes de testar.")
+        return "Configure a chave do Gemini antes de testar."
     request.app.state.ia_test_last = agora
     try:
         _dados, modelo = pool.complete_json(
@@ -439,15 +445,11 @@ def test_ia(request: Request):
             # An invalid key lands here (401 rotates the chain like a 5xx), so
             # report it as a key problem rather than exhausted quota.
             detalhe = ", ".join(f"{modelo} ({motivo})" for modelo, motivo in falhas.items())
-            return _redirect(
-                "/system", f"Teste falhou: o provedor recusou a chamada, confira a chave. {detalhe}"
-            )
-        return _redirect(
-            "/system", "Teste falhou: a cota de hoje acabou em todos os provedores configurados."
-        )
+            return f"Teste falhou: o provedor recusou a chamada, confira a chave. {detalhe}"
+        return "Teste falhou: a cota de hoje acabou em todos os provedores configurados."
     except MalformedResponse as exc:
-        return _redirect("/system", f"Teste falhou: resposta invalida de {exc.model}.")
-    return _redirect("/system", f"Teste OK: {modelo} respondeu.")
+        return f"Teste falhou: resposta invalida de {exc.model}."
+    return f"Teste OK: {modelo} respondeu."
 
 
 @router.post("/system/notifications/{notification_id}/resolve")

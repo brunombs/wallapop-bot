@@ -19,6 +19,13 @@
 
 <datalist id="municipios"></datalist>
 
+{% if not linhas %}
+<div class="card primeira-vez">
+  <p>Nenhuma busca ainda. O assistente configura a IA, o Telegram e a primeira busca em 4 passos curtos.</p>
+  <a class="btn primario" href="/setup">Abrir o assistente</a>
+</div>
+{% endif %}
+
 <!-- New search -->
 <section class="nova" id="nova" aria-labelledby="nova-t">
   <h2 id="nova-t">Nova busca</h2>
@@ -88,7 +95,7 @@
 </section>
 
 <!-- Search list -->
-<ul class="lista-linhas b-lista" id="lista-buscas">
+<ul class="lista-linhas b-lista" id="lista-buscas"{% if not linhas %} hidden{% endif %}>
 {% for l in linhas %}{% set s = l.s %}{% set d = l.d %}
   <li class="b" data-id="{{ s.id }}" data-nome="{{ s.name|lower }}">
     <div class="b-linha">
@@ -203,7 +210,6 @@
   </li>
 {% endfor %}
 </ul>
-{% if not linhas %}<p class="vazio-msg" id="lista-vazia">Nenhuma busca ainda. Use "+ Nova busca".</p>{% endif %}
 <p class="vazio-msg" id="sem-resultado" hidden>Nenhuma busca com esse nome.</p>
 
 {% if arquivadas %}

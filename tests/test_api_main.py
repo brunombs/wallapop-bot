@@ -7,6 +7,7 @@ import httpx
 from app.api.main import create_app
 from app.db import utcnow
 from app.worker import WATCHDOG_STALE_S
+from tests.factories import make_search
 
 
 def test_health_sem_worker_responde_que_nao_esta_ok(web):
@@ -46,7 +47,10 @@ def test_health_fica_nao_saudavel_com_heartbeat_velho(web):
 
 
 def test_raiz_redireciona_para_buscas(web):
-    client, _app = web
+    client, app = web
+    with app.state.sf() as s:
+        make_search(s)
+        s.commit()
     resp = client.get("/", follow_redirects=False)
     assert resp.status_code in (302, 303, 307)
     assert resp.headers["location"] == "/searches"

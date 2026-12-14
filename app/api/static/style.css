@@ -522,3 +522,29 @@ ul.limpa li:last-child { border-bottom: 0; }
   .sistema .com-botao input { min-width: 0; flex: 1 1 160px; }
   .sistema .rodape-form .o-que { flex: 1 1 100%; }
 }
+
+/* Setup wizard and the unfinished setup notice */
+.incompleta { margin: 0; padding: 6px 24px; border-bottom: 1px solid var(--linha); color: var(--suave); font-size: 13px; }
+.incompleta a { margin-left: 6px; white-space: nowrap; }
+.assistente { max-width: 520px; margin: 0 auto; }
+.assistente .passos { margin-top: -10px; }
+.subnav a[aria-current=step] { color: var(--texto); border-bottom-color: var(--ambar); }
+.assistente h1 { margin-bottom: 12px; }
+.assistente .hint { margin: 0 0 12px; }
+.assistente .flash { margin-bottom: 14px; }
+.assistente details.secao { background: var(--bg); }
+.passo-acoes { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--linha); }
+.passo-fora { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.grupos { border: 0; margin: 0 0 12px; padding: 0; min-width: 0; }
+.grupos legend { padding: 0; font-size: 13px; color: var(--suave); margin-bottom: 4px; }
+.grupos .check { flex-wrap: nowrap; }
+.grupos .grupo { min-width: 0; overflow-wrap: anywhere; }
+.grupos > .ajuda { margin: 0 0 8px; }
+.grupos details.secao { margin: 8px 0 0; }
+.previa { margin-bottom: 12px; }
+.previa p { margin: 0 0 4px; }
+.previa ul.limpa li { font-family: var(--sans); font-size: 13px; }
+/* The "?" is taller than the text; keeps side by side fields aligned */
+.assistente .campo > label { min-height: 24px; }
+.primeira-vez { display: flex; gap: 12px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.primeira-vez p { margin: 0; flex: 1 1 280px; }

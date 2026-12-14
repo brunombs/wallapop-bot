@@ -1,0 +1,16 @@
+<datalist id="municipios"></datalist>
+<form class="card" method="post" action="/setup/regiao">{{ csrf() }}
+  <div class="campo">
+    <label for="idioma">Idioma</label>
+    <select id="idioma" name="idioma">
+      {% for chave, nome in idiomas.items() %}<option value="{{ chave }}"{% if chave == idioma %} selected{% endif %}>{{ nome }}</option>{% endfor %}
+    </select>
+    <div class="ajuda">Por enquanto o painel está só em português; a escolha fica guardada para a tradução.</div>
+  </div>
+  <div class="campo">
+    <label for="centro_nome">Sua cidade {{ dica("centro") }}</label>
+    <input id="centro_nome" name="centro_nome" list="municipios" value="{{ centro_nome }}" placeholder="digite e escolha da lista" autocomplete="off">
+    <div class="ajuda">Municípios da Espanha. Vazio vale Madrid.</div>
+  </div>
+  <button type="submit" class="primario">Salvar e continuar</button>
+</form>

@@ -177,6 +177,19 @@
 
 {% call secao("configuracao", "Configuração") %}
   <p class="hint">Cada bloco tem o próprio Salvar, que grava só aquele bloco. Os valores mostrados são os que valem agora, com a origem ao lado. {{ dica("origem") }}</p>
+  <p class="hint">Prefere passo a passo? <a href="/setup/regiao">Refazer o assistente</a>.</p>
+
+  <h2>Idioma</h2>
+  <form class="card" method="post" action="/system/idioma" data-secao="Idioma">{{ csrf() }}
+    <div class="campo">
+      <label for="idioma">Idioma</label>
+      <select id="idioma" name="idioma">
+        {% for chave, nome in idiomas.items() %}<option value="{{ chave }}"{% if chave == idioma %} selected{% endif %}>{{ nome }}</option>{% endfor %}
+      </select>
+      <div class="ajuda">Por enquanto o painel está só em português; a escolha fica guardada para a tradução.</div>
+    </div>
+    {{ rodape("Salvar idioma", "o idioma") }}
+  </form>
 
   <h2>Gemini</h2>
   <form class="card" method="post" action="/system/ia" data-secao="Gemini">{{ csrf() }}

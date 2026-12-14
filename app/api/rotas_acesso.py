@@ -118,7 +118,7 @@ def criar_conta(
         return _ir("/login")
     request.app.state.token_instalacao = None
     auth.abrir_sessao(request, linha)
-    return _ir("/searches")
+    return _ir("/setup")
 
 
 @router.post("/logout")

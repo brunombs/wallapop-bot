@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from urllib.parse import quote
 
@@ -11,15 +12,29 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 from markupsafe import Markup
 
+from app import assistente
 from app.api.glossario import dica, ha
 from app.api.menu import resumo_do_menu
 from app.api.seguranca import CAMPO, token_csrf
 from app.models import ProviderState
 from app.preferencias import CONJUNTOS
 
+log = logging.getLogger(__name__)
+
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
+def _configuracao_incompleta(request: Request) -> list[tuple[str, str]]:
+    """Missing setup steps, for the line at the top of every page."""
+    try:
+        with request.app.state.sf() as s:
+            return assistente.faltando(s, request.app.state.cfg)
+    except Exception:
+        log.exception("painel: nao consegui ler a configuracao")
+        return []
+
+
+templates.env.globals["configuracao_incompleta"] = _configuracao_incompleta
 templates.env.globals["dica"] = dica
 templates.env.globals["menu"] = resumo_do_menu
 templates.env.globals["conjuntos_de_regras"] = CONJUNTOS

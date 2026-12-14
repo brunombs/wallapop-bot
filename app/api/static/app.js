@@ -315,10 +315,10 @@ var TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content ||
     if (ev.key === "Escape") { abreNova(false); btnNova.focus(); }
   });
 
-  // Start closed unless there are no searches or the URL has ?nova=1.
+  // Start closed unless the URL has ?nova=1; an empty list points to the wizard.
   painel.hidden = true;
   Array.prototype.forEach.call(lista.querySelectorAll(".b-detalhe"), function (d) { d.hidden = true; });
-  if (linhas().length === 0 || /[?&]nova=1/.test(window.location.search)) {
+  if (/[?&]nova=1/.test(window.location.search)) {
     painel.hidden = false;
     btnNova.setAttribute("aria-expanded", "true");
     btnNova.textContent = "× Fechar";

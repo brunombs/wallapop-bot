@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from fastapi import APIRouter, Form, Request
 
@@ -48,8 +48,8 @@ def _cidade_do_form(texto: str) -> dict:
     return {"centro_nome": m.rotulo, "centro_lat": m.lat, "centro_lon": m.lon}
 
 
-def _previa_da_url(request: Request, url: str, cidade: dict) -> tuple[dict, int]:
-    """API params of the URL and the item count of its first page."""
+def previa_da_url(request: Request, url: str, cidade: dict) -> tuple[dict, list[dict]]:
+    """API params of the URL and the items of its first page."""
     with _sf(request)() as s:
         # The effective regional center is stored in api_params.
         cfg = config_efetiva(s, request.app.state.cfg)
@@ -59,7 +59,7 @@ def _previa_da_url(request: Request, url: str, cidade: dict) -> tuple[dict, int]
         )
     params = search_url_to_params(url, cfg=cfg)
     items, _token = _client(request).search_page(params_for_sweep(params, incremental=True))
-    return params, len(items)
+    return params, items
 
 
 def _gravar_busca(request: Request, busca: Search) -> int:
@@ -87,6 +87,88 @@ def _criar_local_junto(
     return " " + msg_local if ok else f" A versao local nao foi criada: {msg_local}"
 
 
+@dataclass
+class NovaBusca:
+    """What the creation forms send, before validation."""
+
+    name: str
+    url: str
+    profile_key: str = ""
+    chat_id: str = ""
+    min_score: int = 70
+    interval_minutes: int = 5
+    price_drop_pct: int = 10
+    teto_eur: str = ""
+    margem_pct: int = 25
+    variantes_permitidas: str = ""
+    regras: str = ""
+    bloquear_vendedor_suspeito: bool = False
+    sensor: bool = False
+    notify_backlog: bool = False
+    criar_local: bool = False
+    raio_km: str = str(busca_local.RAIO_PADRAO_KM)
+    cidade: str = ""
+
+
+def erro_antes_da_previa(nova: NovaBusca) -> str | None:
+    """Problems found without calling Wallapop."""
+    # No default profile: a generic search would alert on any model under the cap.
+    if not nova.profile_key:
+        return "Escolha o tipo de produto. A busca nao foi criada."
+    if erro := _erro_de_opcoes(nova.profile_key, nova.regras, nova.margem_pct):
+        return erro
+    try:
+        _teto_do_form(nova.teto_eur)
+    except ValueError:
+        return f"Teto invalido: {nova.teto_eur}"
+    # Validate the local radius before saving anything.
+    if nova.criar_local and busca_local.raio_valido(nova.raio_km) is None:
+        return f"Raio invalido: {nova.raio_km} (km)"
+    return None
+
+
+def criar_busca(request: Request, nova: NovaBusca) -> tuple[bool, str]:
+    """Validate, preview and save a search; returns (created, message)."""
+    if erro := erro_antes_da_previa(nova):
+        return False, erro
+    try:
+        local_da_busca = _cidade_do_form(nova.cidade)
+    except ValueError as exc:
+        return False, str(exc)
+    try:
+        params, anuncios = previa_da_url(request, nova.url, local_da_busca)
+    except (ValueError, WallapopError) as exc:
+        return False, f"Erro: {exc}"
+    busca = Search(
+        name=nova.name.strip(),
+        url=nova.url.strip(),
+        api_params=json.dumps(params, ensure_ascii=False),
+        chat_id=nova.chat_id.strip(),
+        min_score=min(max(nova.min_score, 0), 100),
+        interval_minutes=min(max(nova.interval_minutes, 1), 525_600),
+        price_drop_pct=nova.price_drop_pct,
+        profile_key=nova.profile_key,
+        teto_eur=_teto_do_form(nova.teto_eur),
+        margem_pct=nova.margem_pct,
+        variantes_permitidas=nova.variantes_permitidas.strip(),
+        regras=nova.regras,
+        bloquear_vendedor_suspeito=nova.bloquear_vendedor_suspeito,
+        notify_enabled=not nova.sensor,
+        notify_backlog=nova.notify_backlog,
+        **local_da_busca,
+    )
+    search_id = _gravar_busca(request, busca)
+    # Outside the session: no network calls inside an open transaction.
+    _abrir_topico_da_busca(_sf(request), search_id)
+    recado = (
+        f"Busca criada, {len(anuncios)} anuncios na primeira pagina. "
+        "Baseline comeca no proximo ciclo."
+    )
+    if nova.criar_local:
+        recado += _criar_local_junto(request, search_id, nova.name, nova.raio_km, nova.teto_eur)
+    return True, recado
+
+
 @router.post("/searches")
 def create_search(
     request: Request,
@@ -108,54 +190,27 @@ def create_search(
     raio_km: str = Form(str(busca_local.RAIO_PADRAO_KM)),
     cidade: str = Form(""),
 ):
-    # No default profile: a generic search would alert on any model under the cap.
-    if not profile_key:
-        return _redirect("/searches", "Escolha o tipo de produto. A busca nao foi criada.")
-    erro = _erro_de_opcoes(profile_key, regras, margem_pct)
-    if erro:
-        return _redirect("/searches", erro)
-    try:
-        teto = _teto_do_form(teto_eur)
-    except ValueError:
-        return _redirect("/searches", f"Teto invalido: {teto_eur}")
-    # Validate the local radius before saving anything.
-    if criar_local and busca_local.raio_valido(raio_km) is None:
-        return _redirect("/searches", f"Raio invalido: {raio_km} (km)")
-    try:
-        local_da_busca = _cidade_do_form(cidade)
-    except ValueError as exc:
-        return _redirect("/searches", str(exc))
-    try:
-        params, n_anuncios = _previa_da_url(request, url, local_da_busca)
-    except (ValueError, WallapopError) as exc:
-        return _redirect("/searches", f"Erro: {exc}")
-    busca = Search(
-        name=name.strip(),
-        url=url.strip(),
-        api_params=json.dumps(params, ensure_ascii=False),
-        chat_id=chat_id.strip(),
-        min_score=min(max(min_score, 0), 100),
-        interval_minutes=min(max(interval_minutes, 1), 525_600),
+    nova = NovaBusca(
+        name=name,
+        url=url,
+        chat_id=chat_id,
+        min_score=min_score,
+        interval_minutes=interval_minutes,
         price_drop_pct=price_drop_pct,
         profile_key=profile_key,
-        teto_eur=teto,
+        teto_eur=teto_eur,
         margem_pct=margem_pct,
-        variantes_permitidas=variantes_permitidas.strip(),
+        variantes_permitidas=variantes_permitidas,
         regras=regras,
         bloquear_vendedor_suspeito=bloquear_vendedor_suspeito,
-        notify_enabled=not sensor,
+        sensor=sensor,
         notify_backlog=notify_backlog,
-        **local_da_busca,
+        criar_local=criar_local,
+        raio_km=raio_km,
+        cidade=cidade,
     )
-    search_id = _gravar_busca(request, busca)
-    # Outside the session: no network calls inside an open transaction.
-    _abrir_topico_da_busca(_sf(request), search_id)
-    recado = (
-        f"Busca criada, {n_anuncios} anuncios na primeira pagina. Baseline comeca no proximo ciclo."
-    )
-    if criar_local:
-        recado += _criar_local_junto(request, search_id, name, raio_km, teto_eur)
-    return _redirect("/searches", recado)
+    _ok, msg = criar_busca(request, nova)
+    return _redirect("/searches", msg)
 
 
 def _topico_do_formulario(bruto: str) -> int | None:

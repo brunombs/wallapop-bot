@@ -26,6 +26,8 @@
   {% endif %}
 </header>
 {% if not request.app.state.cfg.auth %}<p class="sem-login">sem login: use só atrás de VPN ou em localhost</p>{% endif %}
+{% set falta = configuracao_incompleta(request) %}
+{% if falta and not caminho.startswith('/setup') %}<p class="incompleta">configuração incompleta: falta {{ falta|map(attribute=1)|join(" e ") }} <a href="/setup/{{ falta[0][0] }}">continuar →</a></p>{% endif %}
 {% if msg %}<div class="flash-wrap"><div role="status" data-tipo="{{ 'erro' if msg.startswith('Erro') or 'falhou' in msg or 'Nao deu' in msg else 'ok' }}" class="flash"><span>{{ msg }}</span><button type="button" class="fechar" aria-label="Fechar aviso">×</button></div></div>{% endif %}
 <main id="conteudo">{% block content %}{% endblock %}</main>
 </body>
