@@ -15,7 +15,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import OperationalError
 
-from app import limites
+from app import i18n, limites
 from app.ai.portao import explica_alvo, teto_e_margem, traseira_trincada
 from app.ai.vendedor import (
     DESCONHECIDO,
@@ -25,8 +25,10 @@ from app.ai.vendedor import (
     idade_em_dias,
     precisa_das_vendas,
 )
+from app.assistente import no_idioma_do_dono
 from app.centro import Centro, centro_efetivo
 from app.db import today_madrid, utcnow
+from app.i18n import N_, _, ngettext
 from app.models import Analysis, Listing, Notification, PricePoint, Search, Seller
 from app.preferencias import Avaliacao, avaliar, distancia_km
 from app.settings_store import get_setting, set_setting
@@ -160,11 +162,11 @@ def send_test(token: str, chat_id: str, http=None) -> tuple[bool, str]:
         http,
         token,
         "sendMessage",
-        {"chat_id": chat_id, "text": "Teste do bot Wallapop: funcionou."},
+        {"chat_id": chat_id, "text": _("Teste do bot Wallapop: funcionou.")},
     )
     if data.get("ok"):
-        return True, "mensagem enviada"
-    return False, str(data.get("description") or "falha desconhecida")
+        return True, _("mensagem enviada")
+    return False, str(data.get("description") or _("falha desconhecida"))
 
 
 def defeitos_extraidos(analysis: Analysis) -> list:
@@ -188,12 +190,16 @@ def _emoji(score: int | None) -> str:
 DESCONTO_SUSPEITO = 0.40
 
 
+def _preco(valor: float) -> str:
+    return _("%(valor)s€", valor=f"{valor:.0f}")
+
+
 def linha_da_traseira(search: Search, listing: Listing, analysis: Analysis) -> str | None:
     """For an iPhone with cracked back glass, the lower price cap that applies."""
     if search.teto_eur is None or not traseira_trincada(search, listing, analysis):
         return None
     teto, _margem = teto_e_margem(search, listing, analysis)
-    return f"⚠️ Traseira trincada: seu teto cai para {teto:.0f}€"
+    return _("⚠️ Traseira trincada: seu teto cai para %(teto)s", teto=_preco(teto))
 
 
 def _linha_da_ficha(analysis: Analysis) -> str | None:
@@ -207,7 +213,7 @@ def _linha_da_ficha(analysis: Analysis) -> str | None:
         partes.append(f"{gb / 1024:.0f} TB" if gb >= 1024 else f"{gb:.0f} GB")
     bateria = dados.get("battery_health_pct")
     if isinstance(bateria, (int, float)) and 0 < bateria <= 100:
-        partes.append(f"bateria {bateria:.0f}%")
+        partes.append(_("bateria %(pct)s%%", pct=f"{bateria:.0f}"))
     return " · ".join(partes) or None
 
 
@@ -223,46 +229,65 @@ def linha_do_vendedor(
     veredito, _motivo = avalia_vendedor(seller, quando or agora)
     if veredito == DESCONHECIDO:
         if seller is not None and seller.situacao == "sumiu":
-            return "⚠️ Vendedor: conta não existe mais"
+            return _("⚠️ Vendedor: conta não existe mais")
         if seller is not None and seller.situacao == "ok":
             if seller.registrado_em is not None:
-                return (
-                    f"Vendedor: conta criada em {seller.registrado_em:%d/%m/%Y}, "
-                    "vendas indisponíveis"
+                return _(
+                    "Vendedor: conta criada em %(data)s, vendas indisponíveis",
+                    data=i18n.data_dia(seller.registrado_em),
                 )
-            return "Vendedor: informações incompletas"
-        return "Vendedor: não foi possível consultar"
+            return _("Vendedor: informações incompletas")
+        return _("Vendedor: não foi possível consultar")
     partes = []
     if veredito == SUSPEITO:
-        idade = idade_em_dias(seller.registrado_em, agora)
-        dias = max(0, int(idade))
-        ha_quanto = "hoje" if dias == 0 else f"ha {dias} dia{'s' if dias > 1 else ''}"
-        partes.append(f"conta criada {ha_quanto} ({seller.registrado_em:%d/%m/%Y})")
+        dias = max(0, int(idade_em_dias(seller.registrado_em, agora)))
+        data = i18n.data_dia(seller.registrado_em)
+        if dias == 0:
+            partes.append(_("conta criada hoje (%(data)s)", data=data))
+        else:
+            partes.append(
+                ngettext(
+                    "conta criada ha %(num)s dia (%(data)s)",
+                    "conta criada ha %(num)s dias (%(data)s)",
+                    dias,
+                    data=data,
+                )
+            )
         if seller.vendas == 0:
-            partes.append("nenhuma venda")
+            partes.append(_("nenhuma venda"))
         elif seller.vendas is not None:
-            partes.append(f"{seller.vendas} venda{'s' if seller.vendas > 1 else ''}")
+            partes.append(_vendas(seller.vendas))
+        modelo = _("⚠️ Vendedor: %(detalhes)s")
     else:
-        partes.append(f"desde {seller.registrado_em:%m/%Y}")
+        partes.append(_("desde %(mes)s", mes=f"{seller.registrado_em:%m/%Y}"))
         if seller.vendas is not None:
-            partes.append(f"{seller.vendas} vendas")
+            partes.append(_vendas(seller.vendas))
         if seller.nota:
-            partes.append(f"nota {seller.nota:.1f}")
-    prefixo = "⚠️ Vendedor" if veredito == SUSPEITO else "Vendedor"
-    return f"{prefixo}: " + ", ".join(partes)
+            nota = f"{seller.nota:.1f}"
+            if i18n.idioma_atual() == "es":
+                nota = i18n.decimal(seller.nota)
+            partes.append(_("nota %(nota)s", nota=nota))
+        modelo = _("Vendedor: %(detalhes)s")
+    return modelo % {"detalhes": ", ".join(partes)}
+
+
+def _vendas(quantas: int) -> str:
+    return ngettext("%(num)s venda", "%(num)s vendas", quantas)
 
 
 def _linhas_das_regras(score: int | None, regras: Avaliacao) -> list[str]:
     """How the search's score was built, plus mileage and distance."""
     partes = ", ".join(f"{rotulo} {pontos:+d}" for rotulo, pontos in regras.itens)
-    ajuste = f"suas regras {regras.ajuste:+d}"
-    conta = ajuste if score is None else f"preço {score} · {ajuste}"
+    ajuste = _("suas regras %(ajuste)s", ajuste=f"{regras.ajuste:+d}")
+    conta = (
+        ajuste if score is None else _("preço %(score)s · %(ajuste)s", score=score, ajuste=ajuste)
+    )
     linhas = [html.escape(f"{conta}: {partes}" if partes else conta)]
     fatos = []
     if regras.km_rodados is not None:
-        fatos.append(f"{regras.km_rodados:,} km rodados".replace(",", "."))
+        fatos.append(_("%(km)s km rodados", km=i18n.inteiro(regras.km_rodados)))
     if regras.distancia_km is not None:
-        fatos.append(f"a {regras.distancia_km} km de você")
+        fatos.append(_("a %(km)s km de você", km=regras.distancia_km))
     if fatos:
         linhas.append(" · ".join(fatos))
     return linhas
@@ -270,11 +295,11 @@ def _linhas_das_regras(score: int | None, regras: Avaliacao) -> list[str]:
 
 # Condition labels; unknown is omitted, and parts/severe defects never alert.
 ESTADOS = {
-    "novo": "novo",
-    "excelente": "como novo",
-    "bom": "bom estado",
-    "regular": "estado regular",
-    "defeito_leve": "defeito leve",
+    "novo": N_("novo"),
+    "excelente": N_("como novo"),
+    "bom": N_("bom estado"),
+    "regular": N_("estado regular"),
+    "defeito_leve": N_("defeito leve"),
 }
 
 # Close enough to see in person; beyond this, distance is not shown.
@@ -296,7 +321,7 @@ def _linha_do_modelo(listing: Listing, analysis: Analysis) -> str | None:
             partes.append(html.escape(rotulo))
     estado = ESTADOS.get(analysis.condition or "")
     if estado:
-        partes.append(estado)
+        partes.append(_(estado))
     ficha = _linha_da_ficha(analysis)
     if ficha:
         partes.append(ficha)
@@ -305,12 +330,16 @@ def _linha_do_modelo(listing: Listing, analysis: Analysis) -> str | None:
 
 def _linha_de_mercado(listing: Listing, analysis: Analysis) -> str:
     """Price and the median it was scored against."""
-    linha = f"<b>{listing.price:.0f}€</b>"
+    linha = f"<b>{_preco(listing.price)}</b>"
     if analysis.ref_price is None or analysis.discount_pct is None:
         return linha
     pct = round(analysis.discount_pct * 100)
-    lado = "abaixo" if pct >= 0 else "acima"
-    return f"{linha} · {abs(pct)}% {lado} da mediana ({analysis.ref_price:.0f}€)"
+    modelo = (
+        _("%(preco)s · %(pct)s%% abaixo da mediana (%(mediana)s)")
+        if pct >= 0
+        else _("%(preco)s · %(pct)s%% acima da mediana (%(mediana)s)")
+    )
+    return modelo % {"preco": linha, "pct": abs(pct), "mediana": _preco(analysis.ref_price)}
 
 
 def _linha_de_distancia(
@@ -323,7 +352,7 @@ def _linha_de_distancia(
     if distancia is None or distancia > RAIO_PESSOAL_KM:
         return None
     lugar = html.escape(listing.city) + ", " if listing.city else ""
-    return f"📍 {lugar}a {distancia} km: dá para ver pessoalmente"
+    return _("📍 %(lugar)sa %(km)s km: dá para ver pessoalmente", lugar=lugar, km=distancia)
 
 
 def render_alert(
@@ -346,8 +375,8 @@ def render_alert(
     nota = analysis.score if regras is None else regras.nota(analysis.score)
     lines = []
     if realert:
-        lines.append("🔻 PRECO CAIU")
-    placar = "sem nota" if nota is None else f"{nota}/100"
+        lines.append(_("🔻 PRECO CAIU"))
+    placar = _("sem nota") if nota is None else f"{nota}/100"
     lines.append(
         f"{_emoji(nota)} <b>{placar}</b> "
         f'<a href="{html.escape(listing.web_url, quote=True)}">{title}</a>'
@@ -357,15 +386,18 @@ def render_alert(
     if modelo:
         lines.append(modelo)
     if reason == "price_drop" and prev_price:
-        lines.append(f"Baixou de {prev_price:.0f}€ para {listing.price:.0f}€")
+        antes, agora = _preco(prev_price), _preco(listing.price)
+        lines.append(_("Baixou de %(antes)s para %(agora)s", antes=antes, agora=agora))
     traseira = linha_da_traseira(search, listing, analysis)
     if traseira:
         lines.append(traseira)
     if analysis.discount_pct is not None and analysis.discount_pct >= DESCONTO_SUSPEITO:
-        lines.append("⚠️ Muito abaixo do mercado: confira defeito escondido ou golpe antes de pagar")
+        lines.append(
+            _("⚠️ Muito abaixo do mercado: confira defeito escondido ou golpe antes de pagar")
+        )
     defects = [str(d) for d in (defeitos_extraidos(analysis) or [])]
     if defects:
-        lines.append("Defeitos: " + html.escape("; ".join(defects)))
+        lines.append(_("Defeitos: %(lista)s", lista=html.escape("; ".join(defects))))
     if regras is not None:
         lines.extend(_linhas_das_regras(analysis.score, regras))
     distancia = _linha_de_distancia(listing, regras, centro)
@@ -590,17 +622,18 @@ def enqueue_alert(
     if _barrar_alerta(session, listing, analysis, search, existing, realert, erro_vendedor):
         return
     centro = centro_efetivo(session, search)
-    text = render_alert(
-        listing,
-        analysis,
-        reason,
-        search,
-        prev_price=prev,
-        realert=realert,
-        seller=vendedor,
-        seller_error_kind=erro_vendedor,
-        centro=centro,
-    )
+    with no_idioma_do_dono(session):
+        text = render_alert(
+            listing,
+            analysis,
+            reason,
+            search,
+            prev_price=prev,
+            realert=realert,
+            seller=vendedor,
+            seller_error_kind=erro_vendedor,
+            centro=centro,
+        )
     aviso = _reservar_aviso(session, listing, search, chat_id=chat_id, reason=reason, text=text)
     if aviso is None:
         return
@@ -638,31 +671,49 @@ def notify_ops(session, text: str, rotina: bool = False) -> bool:
 
 
 def build_status_text(session, quotas: list[dict]) -> str:
+    with no_idioma_do_dono(session):
+        return _texto_do_status(session, quotas)
+
+
+def _texto_do_status(session, quotas: list[dict]) -> str:
     searches = session.execute(select(Search).where(Search.archived.is_(False))).scalars().all()
     backlog = session.execute(
         select(func.count()).select_from(Analysis).where(Analysis.status == "pending")
     ).scalar()
-    lines = ["<b>Status do bot Wallapop</b>"]
+    lines = [f"<b>{_('Status do bot Wallapop')}</b>"]
     for search in searches:
-        state = "ativa" if search.active else "pausada"
         last = (
-            search.last_incremental_at.strftime("%d/%m %H:%M")
+            i18n.data_curta(search.last_incremental_at)
             if search.last_incremental_at
-            else "nunca"
+            else _("nunca")
         )
-        lines.append(f"- {html.escape(search.name)}: {state}, ultima varredura {last} UTC")
-    lines.append(f"Fila de IA: {backlog} pendentes")
+        lines.append(
+            _(
+                "- %(nome)s: %(estado)s, ultima varredura %(quando)s UTC",
+                nome=html.escape(search.name),
+                estado=_("ativa") if search.active else _("pausada"),
+                quando=last,
+            )
+        )
+    lines.append(_("Fila de IA: %(num)s pendentes", num=backlog))
     for quota in quotas:
-        lines.append(f"- {quota['model']}: {quota['used']}/{quota['rpd']} hoje")
+        lines.append(
+            _(
+                "- %(modelo)s: %(usado)s/%(limite)s hoje",
+                modelo=quota["model"],
+                usado=quota["used"],
+                limite=quota["rpd"],
+            )
+        )
     freio = limites.estado_freio(session)
-    freio_txt = f"Autofreio: {freio['fator']}%"
+    freio_txt = _("Autofreio: %(fator)s%%", fator=freio["fator"])
     if freio["critico"]:
-        freio_txt += " (critico)"
+        freio_txt += " " + _("(critico)")
     lines.append(freio_txt)
     recusas = session.execute(
         select(func.count()).select_from(Analysis).where(Analysis.is_product.is_(False))
     ).scalar()
-    lines.append(f"Recusas da IA: {recusas}")
+    lines.append(_("Recusas da IA: %(num)s", num=recusas))
     return "\n".join(lines)
 
 
@@ -818,11 +869,17 @@ class TelegramSender(threading.Thread):
             row.status = "failed"
             if row.reason != "ops":
                 # No ops alert for an ops row, to avoid a loop.
-                notify_ops(
-                    session,
-                    f"Telegram recusou {MAX_TENTATIVAS_RECUSADAS} vezes o "
-                    f"alerta {row.id} ({erro}); desisti dele.",
-                )
+                with no_idioma_do_dono(session):
+                    notify_ops(
+                        session,
+                        _(
+                            "Telegram recusou %(vezes)s vezes o alerta %(id)s (%(erro)s); "
+                            "desisti dele.",
+                            vezes=MAX_TENTATIVAS_RECUSADAS,
+                            id=row.id,
+                            erro=erro,
+                        ),
+                    )
         else:
             row.status = "pending"
 
@@ -920,16 +977,18 @@ class TelegramSender(threading.Thread):
         if get_setting(session, chave) == today_madrid():
             return
         set_setting(session, chave, today_madrid())
-        notify_ops(
-            session,
-            (
-                f"O topico {notification.topic_id} do chat {notification.chat_id} "
-                f"nao aceita mensagem (fechado ou apagado): os alertas que iam "
-                f"para la estao sendo descartados. As outras buscas do mesmo grupo "
-                f"seguem normais. Reabra o topico no Telegram, ou aponte a busca "
-                f"para outro no painel."
-            ),
-        )
+        with no_idioma_do_dono(session):
+            notify_ops(
+                session,
+                _(
+                    "O topico %(topico)s do chat %(chat)s nao aceita mensagem (fechado ou "
+                    "apagado): os alertas que iam para la estao sendo descartados. As outras "
+                    "buscas do mesmo grupo seguem normais. Reabra o topico no Telegram, ou "
+                    "aponte a busca para outro no painel.",
+                    topico=notification.topic_id,
+                    chat=notification.chat_id,
+                ),
+            )
 
 
 class CommandPoller(threading.Thread):

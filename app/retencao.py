@@ -18,9 +18,11 @@ from math import ceil
 from sqlalchemy import and_, delete, func, null, or_, select, update
 from sqlalchemy.orm import Session
 
-from app import espaco
+from app import espaco, i18n
+from app.assistente import no_idioma_do_dono
 from app.config import Config
 from app.db import devolver_paginas, utcnow
+from app.i18n import _
 from app.models import (
     Analysis,
     Listing,
@@ -292,9 +294,9 @@ def guardiao_de_teto(session: Session, cfg: Config) -> PassagemDoTeto:
 
 def _tamanho_legivel(b: int) -> str:
     """Exact byte count followed by a rounded unit."""
-    exato = f"{b:,}".replace(",", ".")
+    exato = i18n.inteiro(b)
     if b >= 1024 * espaco.MB:
-        return f"{exato} bytes ({b / (1024 * espaco.MB):.1f} GB)".replace(".", ",", 1)
+        return f"{exato} bytes ({i18n.decimal(b / (1024 * espaco.MB))} GB)"
     return f"{exato} bytes ({b / espaco.MB:.0f} MB)"
 
 
@@ -306,31 +308,31 @@ def _avisar_virada_de_faixa(session: Session, faixa_agora: str, banco: int, cfg:
     set_setting(session, espaco.CHAVE_FAIXA_VIGENTE, faixa_agora)
     if anterior is None:
         return  # first measurement, not a change
-    if faixa_agora == "atencao":
-        notify_ops(
-            session,
-            (
-                f"🟡 Banco de dados em {_tamanho_legivel(banco)}, acima da faixa de "
-                f"atencao ({_tamanho_legivel(cfg.alerta_banco_mb * espaco.MB)}). "
-                f"Nada e apagado por isto. O teto e "
-                f"{_tamanho_legivel(cfg.teto_banco_mb * espaco.MB)}."
-            ),
-        )
-    elif faixa_agora == "alerta":
-        notify_ops(
-            session,
-            (
-                f"🔴 Banco de dados em {_tamanho_legivel(banco)}, acima do teto de "
-                f"{_tamanho_legivel(cfg.teto_banco_mb * espaco.MB)}. A partir de "
-                f"agora o bot apaga o acervo mais antigo, do mais velho para o mais "
-                f"novo, ate uma vez por dia. Nenhum anuncio com menos de "
-                f"{espaco.piso_de_seguranca(cfg)} dias e tocado, e a varredura "
-                f"continua normalmente."
-            ),
-        )
-    else:
-        # Back to normal: report recovery too.
-        notify_ops(session, f"🟢 Banco de dados de volta ao normal: {_tamanho_legivel(banco)}.")
+    with no_idioma_do_dono(session):
+        if faixa_agora == "atencao":
+            texto = _(
+                "🟡 Banco de dados em %(banco)s, acima da faixa de atencao (%(faixa)s). "
+                "Nada e apagado por isto. O teto e %(teto)s.",
+                banco=_tamanho_legivel(banco),
+                faixa=_tamanho_legivel(cfg.alerta_banco_mb * espaco.MB),
+                teto=_tamanho_legivel(cfg.teto_banco_mb * espaco.MB),
+            )
+        elif faixa_agora == "alerta":
+            texto = _(
+                "🔴 Banco de dados em %(banco)s, acima do teto de %(teto)s. A partir de "
+                "agora o bot apaga o acervo mais antigo, do mais velho para o mais novo, "
+                "ate uma vez por dia. Nenhum anuncio com menos de %(dias)s dias e tocado, "
+                "e a varredura continua normalmente.",
+                banco=_tamanho_legivel(banco),
+                teto=_tamanho_legivel(cfg.teto_banco_mb * espaco.MB),
+                dias=espaco.piso_de_seguranca(cfg),
+            )
+        else:
+            # Back to normal: report recovery too.
+            texto = _(
+                "🟢 Banco de dados de volta ao normal: %(banco)s.", banco=_tamanho_legivel(banco)
+            )
+        notify_ops(session, texto)
 
 
 def faxina_de_espaco(session: Session, cfg: Config) -> None:
@@ -351,30 +353,34 @@ def faxina_de_espaco(session: Session, cfg: Config) -> None:
 
     passagem = guardiao_de_teto(session, cfg)
     if passagem.apagados:
-        notify_ops(
-            session,
-            (
-                f"🧹 Espaco: {passagem.apagados} anuncios antigos apagados para o "
-                f"banco voltar ao teto ({_tamanho_legivel(passagem.banco_bytes)} "
-                f"contra {_tamanho_legivel(passagem.teto_bytes)}). So acervo "
-                f"inativo com mais de {espaco.piso_de_seguranca(cfg)} dias, do mais "
-                f"velho para o mais novo. A varredura nao parou."
-            ),
-            rotina=True,
-        )
+        with no_idioma_do_dono(session):
+            notify_ops(
+                session,
+                _(
+                    "🧹 Espaco: %(num)s anuncios antigos apagados para o banco voltar ao "
+                    "teto (%(banco)s contra %(teto)s). So acervo inativo com mais de "
+                    "%(dias)s dias, do mais velho para o mais novo. A varredura nao parou.",
+                    num=passagem.apagados,
+                    banco=_tamanho_legivel(passagem.banco_bytes),
+                    teto=_tamanho_legivel(passagem.teto_bytes),
+                    dias=espaco.piso_de_seguranca(cfg),
+                ),
+                rotina=True,
+            )
     if passagem.piso_bloqueou and not espaco.em_repouso(
         session, espaco.CHAVE_AVISO_DO_PISO, REPOUSO_HORAS
     ):
         espaco.carimbar(session, espaco.CHAVE_AVISO_DO_PISO)
-        notify_ops(
-            session,
-            (
-                f"⚠️ Espaco: o banco esta em "
-                f"{_tamanho_legivel(passagem.banco_bytes)}, acima do teto, e nao ha "
-                f"mais acervo antigo o bastante para apagar (o piso e "
-                f"{espaco.piso_de_seguranca(cfg)} dias, e abaixo dele o que se "
-                f"perde e a regua que compara os precos). A varredura continua. "
-                f"Aumente o teto no painel ou libere disco."
-            ),
-        )
+        with no_idioma_do_dono(session):
+            notify_ops(
+                session,
+                _(
+                    "⚠️ Espaco: o banco esta em %(banco)s, acima do teto, e nao ha mais "
+                    "acervo antigo o bastante para apagar (o piso e %(dias)s dias, e abaixo "
+                    "dele o que se perde e a regua que compara os precos). A varredura "
+                    "continua. Aumente o teto no painel ou libere disco.",
+                    banco=_tamanho_legivel(passagem.banco_bytes),
+                    dias=espaco.piso_de_seguranca(cfg),
+                ),
+            )
     session.commit()

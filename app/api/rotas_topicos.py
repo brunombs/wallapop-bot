@@ -129,7 +129,7 @@ def criar_topico_de_ops(request: Request, qual: str = Form(...)):
 
     `qual` is "error_topic_id" or "rotina_topic_id".
     """
-    nomes = {"error_topic_id": "Alarmes", "rotina_topic_id": "Rotina"}
+    nomes = {"error_topic_id": _("Alarmes"), "rotina_topic_id": _("Rotina")}
     if qual not in nomes:
         return _redirect("/system", _("Topico desconhecido."))
     with _sf(request)() as s:

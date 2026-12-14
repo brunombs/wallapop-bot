@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,11 +19,20 @@ FIM = "fim"
 CHAVE_PASSO = "setup_passo"
 CHAVE_IDIOMA = "idioma"
 IDIOMAS = {"es": "Español", "pt-BR": "Português (Brasil)", "en": "English"}
-IDIOMA_PADRAO = i18n.PADRAO
 
 
 def idioma(session: Session) -> str:
-    return get_setting(session, CHAVE_IDIOMA) or IDIOMA_PADRAO
+    return get_setting(session, CHAVE_IDIOMA) or i18n.PADRAO
+
+
+@contextmanager
+def no_idioma_do_dono(session: Session) -> Iterator[None]:
+    """Translate in the chosen language: for text written by the bot's threads.
+
+    The language lives in a context variable, so each thread sees only its own.
+    """
+    with i18n.usando(idioma(session)):
+        yield
 
 
 def passo_atual(session: Session) -> str:

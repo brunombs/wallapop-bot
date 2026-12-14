@@ -19,6 +19,7 @@ from sqlalchemy import func, select
 
 from app import avisos_coleta, fotos, limites, retencao
 from app.ai.analyze import process_pending, repontuar_pendentes
+from app.assistente import no_idioma_do_dono
 from app.config import Config
 from app.config_dinamica import assinatura_de_config, config_efetiva
 from app.db import now_madrid, today_madrid, utcnow
@@ -28,6 +29,7 @@ from app.fila_vendedores import (
     processar_fila_vendedores,
     segundos_ate_proximo_vendedor,
 )
+from app.i18n import N_, _
 from app.models import Analysis, Search
 from app.settings_store import get_setting, set_setting
 from app.sweeps import (
@@ -594,7 +596,8 @@ class Worker(threading.Thread):
         except WallapopSchemaError as exc:
             self._alert_once(
                 "schema_alert_date",
-                f"Wallapop mudou o formato da API, preciso de manutencao: {exc}",
+                N_("Wallapop mudou o formato da API, preciso de manutencao: %(erro)s"),
+                erro=exc,
             )
         except WallapopError as exc:
             log.warning(aviso_indisponivel, search_id, exc)
@@ -632,12 +635,15 @@ class Worker(threading.Thread):
                 # The block pause is the cause; this alert would only confuse it.
                 return
             estado = limites.estado_freio(s)
-            notify_ops(
-                s,
-                f"Teto de paginas esgotado nesta janela (freio em "
-                f"{estado['fator']}%): nenhuma varredura, e portanto "
-                f"nenhum alerta, ate a janela virar.",
-            )
+            with no_idioma_do_dono(s):
+                notify_ops(
+                    s,
+                    _(
+                        "Teto de paginas esgotado nesta janela (freio em %(fator)s%%): "
+                        "nenhuma varredura, e portanto nenhum alerta, ate a janela virar.",
+                        fator=estado["fator"],
+                    ),
+                )
             s.commit()
         self._teto_notificado = True
         log.warning("teto de paginas esgotado nesta janela, nenhuma varredura")
@@ -708,13 +714,13 @@ class Worker(threading.Thread):
         """Alert at 80% and 100% once per threshold, day and request type."""
         especificacoes = (
             (
-                "Detalhes",
+                N_("Detalhes"),
                 limites.CHAVE_DETALHES_DIA,
                 limites.resta_detalhes,
                 "alerta_uso_detalhes_dia",
             ),
             (
-                "Vendedores",
+                N_("Vendedores"),
                 limites.CHAVE_VENDEDORES_DIA,
                 limites.resta_vendedores,
                 "alerta_uso_vendedores_dia",
@@ -734,21 +740,31 @@ class Worker(threading.Thread):
                 atingidas = [faixa for faixa in (80, 100) if percentual >= faixa]
                 if not atingidas:
                     continue
-                marca, _, anterior = get_setting(s, chave_alerta).partition("|")
+                marca, _sep, anterior = get_setting(s, chave_alerta).partition("|")
                 anterior_num = int(anterior) if anterior.isdigit() else 0
                 ultima = anterior_num if marca == dia else 0
                 for faixa in atingidas:
                     if faixa <= ultima:
                         continue
-                    if faixa == 100:
-                        sufixo = "; o teto foi esgotado"
-                    elif percentual >= 100:
-                        sufixo = "; faixa ultrapassada neste ciclo"
-                    else:
-                        sufixo = "; ainda ha margem"
-                    enfileirado = notify_ops(
-                        s, f"{rotulo} do Wallapop em {faixa}% ({usado}/{teto}){sufixo}."
-                    )
+                    with no_idioma_do_dono(s):
+                        if faixa == 100:
+                            sufixo = _("o teto foi esgotado")
+                        elif percentual >= 100:
+                            sufixo = _("faixa ultrapassada neste ciclo")
+                        else:
+                            sufixo = _("ainda ha margem")
+                        enfileirado = notify_ops(
+                            s,
+                            _(
+                                "%(tipo)s do Wallapop em %(faixa)s%% (%(usado)s/%(teto)s); "
+                                "%(situacao)s.",
+                                tipo=_(rotulo),
+                                faixa=faixa,
+                                usado=usado,
+                                teto=teto,
+                                situacao=sufixo,
+                            ),
+                        )
                     if enfileirado:
                         set_setting(s, chave_alerta, f"{dia}|{faixa}")
                     elif (chave_alerta, dia, faixa) not in self._sem_canal_logado:
@@ -782,21 +798,25 @@ class Worker(threading.Thread):
         if vivas and len(mudas) == len(vivas):
             if not self._feed_mudo_notificado:
                 with self._sf() as s:
-                    notify_ops(
-                        s,
-                        "🪦 o feed emudeceu: 3 varreduras seguidas sem "
-                        "nenhum item; o contrato da API pode ter mudado",
-                    )
+                    with no_idioma_do_dono(s):
+                        notify_ops(
+                            s,
+                            _(
+                                "🪦 o feed emudeceu: 3 varreduras seguidas sem nenhum item; "
+                                "o contrato da API pode ter mudado"
+                            ),
+                        )
                     s.commit()
                 self._feed_mudo_notificado = True
         elif not mudas:
             self._feed_mudo_notificado = False
 
-    def _alert_once(self, key: str, text: str, rotina: bool = False) -> None:
+    def _alert_once(self, key: str, mensagem: str, rotina: bool = False, **valores) -> None:
         with self._sf() as s:
             if get_setting(s, key) == today_madrid():
                 return
-            notify_ops(s, text, rotina=rotina)
+            with no_idioma_do_dono(s):
+                notify_ops(s, _(mensagem, **valores), rotina=rotina)
             set_setting(s, key, today_madrid())
             s.commit()
 
@@ -819,9 +839,12 @@ class Worker(threading.Thread):
         if backlog and backlog >= self.cfg_efetiva.ai_backlog_alert:
             self._alert_once(
                 "backlog_alert_date",
-                f"Fila de IA com {backlog} anuncios pendentes (cotas esgotadas?). "
-                f"Nada se perde, processo quando renovar.",
+                N_(
+                    "Fila de IA com %(num)s anuncios pendentes (cotas esgotadas?). "
+                    "Nada se perde, processo quando renovar."
+                ),
                 rotina=True,
+                num=backlog,
             )
 
     def _maybe_backup(self) -> None:

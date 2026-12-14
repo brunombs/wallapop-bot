@@ -1,7 +1,8 @@
 """Panel translations: gettext catalogs and the language of the current request.
 
-The source texts are in Portuguese. Outside a panel request nothing is
-translated, so logs and Telegram alerts keep the source text.
+The source texts are in Portuguese. The language is set per panel request and,
+for Telegram messages, with `assistente.no_idioma_do_dono`; anywhere else (logs)
+the source text comes out.
 """
 
 from __future__ import annotations
@@ -82,6 +83,16 @@ def lista(itens: list[str]) -> str:
 def decimal(valor: float, casas: int = 1) -> str:
     texto = f"{valor:.{casas}f}"
     return texto if _idioma.get() == "en" else texto.replace(".", ",")
+
+
+def inteiro(valor: int) -> str:
+    """An integer with the thousands separator of the current language."""
+    texto = f"{valor:,}"
+    return texto if _idioma.get() == "en" else texto.replace(",", ".")
+
+
+def data_dia(quando: datetime) -> str:
+    return quando.strftime("%d %b %Y" if _idioma.get() == "en" else "%d/%m/%Y")
 
 
 def data_curta(quando: datetime) -> str:

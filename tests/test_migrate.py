@@ -8,7 +8,7 @@ from alembic import command
 import app.migrate as migrate_module
 from app.db import make_engine, make_session_factory
 from app.migrate import _cfg, run_migrations  # _cfg builds the project's Alembic config
-from app.models import Base
+from app.models import Base, Notification, Setting
 from tests.factories import make_listing, make_search
 
 
@@ -675,3 +675,54 @@ def test_034_acrescenta_as_colunas_sem_perder_linhas(tmp_path):
     command.upgrade(_cfg(engine), "034")
     with sqlite3.connect(db) as con:
         assert con.execute("select n, tokens_cache, anuncios from ai_uso").fetchall() == [(1, 0, 0)]
+
+
+def _banco_na_037(tmp_path, popular):
+    """A database at revision 037, filled by `popular(session)`."""
+    db = str(tmp_path / "antigo.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "037")
+    with make_session_factory(engine)() as s:
+        popular(s)
+        s.commit()
+    return db, engine
+
+
+def _idioma_gravado(db: str) -> str | None:
+    with sqlite3.connect(db) as con:
+        linha = con.execute("select value from settings where key = 'idioma'").fetchone()
+    return linha[0] if linha else None
+
+
+def _aviso_antigo(s):
+    s.add(Notification(chat_id="-1", reason="ops", text="antigo"))
+
+
+@pytest.mark.parametrize("popular", [make_search, _aviso_antigo], ids=["busca", "aviso"])
+def test_038_instalacao_com_dados_continua_em_portugues(tmp_path, popular):
+    db, engine = _banco_na_037(tmp_path, popular)
+    run_migrations(engine, str(tmp_path / "backups"))
+    assert _idioma_gravado(db) == "pt-BR"
+
+
+def test_038_banco_vazio_fica_com_o_padrao(tmp_path):
+    db, engine = _banco_na_037(tmp_path, lambda s: None)
+    run_migrations(engine, str(tmp_path / "backups"))
+    assert _idioma_gravado(db) is None
+
+
+def test_038_banco_novo_fica_com_o_padrao(tmp_path):
+    db = str(tmp_path / "novo.db")
+    run_migrations(make_engine(db), str(tmp_path / "backups"))
+    assert _idioma_gravado(db) is None
+
+
+@pytest.mark.parametrize(("escolhido", "esperado"), [("es", "es"), ("", "pt-BR")])
+def test_038_respeita_o_idioma_ja_escolhido(tmp_path, escolhido, esperado):
+    def popular(s):
+        make_search(s)
+        s.add(Setting(key="idioma", value=escolhido))
+
+    db, engine = _banco_na_037(tmp_path, popular)
+    run_migrations(engine, str(tmp_path / "backups"))
+    assert _idioma_gravado(db) == esperado

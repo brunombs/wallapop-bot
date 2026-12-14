@@ -10,6 +10,7 @@ from sqlalchemy.orm import aliased
 
 from app.ai.analyze import motivo_do_silencio
 from app.ai.vendedor import DIAS_DE_CONTA_NOVA
+from app.assistente import no_idioma_do_dono
 from app.centro import centro_efetivo
 from app.db import utcnow
 from app.models import Analysis, Listing, Notification, Search, Seller
@@ -83,17 +84,19 @@ def _apply_result(sf, notification_id: int, result: ResultadoVendedor, agora: da
             registrar_silencio(s, listing, search, analysis, motivo)
         else:
             seller = s.get(Seller, listing.seller_id) if listing.seller_id else None
-            row.text = render_alert(
-                listing,
-                analysis,
-                row.reason,
-                search,
-                seller=seller,
-                prev_price=_previous_price(s, listing.id),
-                realert=row.text.startswith("🔻 PRECO CAIU"),
-                seller_error_kind=row.seller_error_kind,
-                centro=centro_efetivo(s, search),
-            )
+            with no_idioma_do_dono(s):
+                row.text = render_alert(
+                    listing,
+                    analysis,
+                    row.reason,
+                    search,
+                    seller=seller,
+                    prev_price=_previous_price(s, listing.id),
+                    # The mark, not the words: the language may have changed.
+                    realert=row.text.startswith("🔻"),
+                    seller_error_kind=row.seller_error_kind,
+                    centro=centro_efetivo(s, search),
+                )
             row.price_at = listing.price
             row.score = analysis.score
             row.status = "pending"

@@ -13,7 +13,7 @@ from math import asin, cos, radians, sin, sqrt
 
 from app import veiculo_fatos as f
 from app.centro import Centro
-from app.i18n import N_
+from app.i18n import N_, _
 
 
 @dataclass(frozen=True)
@@ -43,13 +43,13 @@ CONJUNTOS: dict[str, Regras] = {
             f.TRES_PORTAS: "3 portas",
         },
         pontos={
-            f.EMBREAGEM: ("embreagem trocada", 8),
-            f.CORRENTE: ("corrente trocada", 8),
-            f.FACTURA: ("factura", 5),
-            f.ITV_RECENTE: ("ITV recém-passada", 6),
-            f.ITV_EM_VIGOR: ("ITV em vigor", 4),
-            f.PNEUS: ("pneus novos", 4),
-            f.ITV_PENDENTE: ("ITV por fazer", -8),
+            f.EMBREAGEM: (N_("embreagem trocada"), 8),
+            f.CORRENTE: (N_("corrente trocada"), 8),
+            f.FACTURA: (N_("factura"), 5),
+            f.ITV_RECENTE: (N_("ITV recém-passada"), 6),
+            f.ITV_EM_VIGOR: (N_("ITV em vigor"), 4),
+            f.PNEUS: (N_("pneus novos"), 4),
+            f.ITV_PENDENTE: (N_("ITV por fazer"), -8),
         },
         teto_bonus=20,
         km_rodados=((250_000, -10), (200_000, -5)),
@@ -111,15 +111,17 @@ def avaliar(search, listing, analysis, centro: Centro | None = None) -> Avaliaca
         attrs.get("portas"),
     )
 
-    itens = [regras.pontos[fato] for fato in regras.pontos if fato in achados]
-    bonus = min(regras.teto_bonus, sum(p for _, p in itens if p > 0))
-    ajuste = bonus + sum(p for _, p in itens if p < 0)
+    itens = [
+        (_(rotulo), pontos) for fato, (rotulo, pontos) in regras.pontos.items() if fato in achados
+    ]
+    bonus = min(regras.teto_bonus, sum(p for _rotulo, p in itens if p > 0))
+    ajuste = bonus + sum(p for _rotulo, p in itens if p < 0)
 
     rodados = _numero(attrs.get("km"))
     if rodados is not None:
         for limite, pontos in regras.km_rodados:
             if rodados > limite:
-                itens.append((f"mais de {limite // 1000} mil km", pontos))
+                itens.append((_("mais de %(mil)s mil km", mil=limite // 1000), pontos))
                 ajuste += pontos
                 break
 
@@ -129,8 +131,12 @@ def avaliar(search, listing, analysis, centro: Centro | None = None) -> Avaliaca
         distancia = round(distancia_km(centro.ponto, (lat, lon)))
         pontos = next((p for ate, p in regras.distancia if distancia <= ate), regras.alem)
         if pontos:
-            lugar = f"de {centro.nome}" if centro.nome else "do centro"
-            itens.append((f"{distancia} km {lugar}", pontos))
+            rotulo = (
+                _("%(km)s km de %(lugar)s", km=distancia, lugar=centro.nome)
+                if centro.nome
+                else _("%(km)s km do centro", km=distancia)
+            )
+            itens.append((rotulo, pontos))
             ajuste += pontos
 
     return Avaliacao(

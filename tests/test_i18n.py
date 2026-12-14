@@ -174,7 +174,7 @@ def test_texto_sem_traducao_cai_no_original(web, espanhol):
 
 
 def test_fora_de_um_pedido_o_texto_e_o_original():
-    """The worker threads send Telegram alerts, which are not translated yet."""
+    """Logs and tests: only a request or `no_idioma_do_dono` picks a language."""
     assert i18n._("Buscas") == "Buscas"
 
 

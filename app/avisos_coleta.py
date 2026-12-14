@@ -13,7 +13,9 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.assistente import no_idioma_do_dono
 from app.db import MADRID
+from app.i18n import _
 from app.settings_store import get_setting, set_setting
 from app.telegram import notify_ops
 
@@ -59,11 +61,18 @@ def avisar_pausa(db: Session, exc: Exception, ate: datetime, nivel: int, agora: 
         # Counted from the last clean sweep, the real start of the silence.
         desde = _ler(db, CHAVE_ULTIMA_OK) or agora
         _gravar(db, CHAVE_PARADA_DESDE, desde)
-    notify_ops(
-        db,
-        f"Wallapop bloqueou ({exc}). Coleta pausada ate {hora_de_madri(ate)} (Madri), "
-        f"{nivel}a pausa seguida, parada ha {formatar_duracao(agora - desde)}",
-    )
+    with no_idioma_do_dono(db):
+        notify_ops(
+            db,
+            _(
+                "Wallapop bloqueou (%(erro)s). Coleta pausada ate %(hora)s (Madri), "
+                "%(nivel)sa pausa seguida, parada ha %(duracao)s",
+                erro=exc,
+                hora=hora_de_madri(ate),
+                nivel=nivel,
+                duracao=formatar_duracao(agora - desde),
+            ),
+        )
 
 
 def registrar_varredura_ok(db: Session, agora: datetime) -> None:
@@ -71,18 +80,24 @@ def registrar_varredura_ok(db: Session, agora: datetime) -> None:
     bloqueada_desde = _ler(db, CHAVE_PARADA_DESDE)
     avisada_em = _ler(db, CHAVE_AVISO_PARADA)
     ultima = _ler(db, CHAVE_ULTIMA_OK)
-    if bloqueada_desde is not None:
-        notify_ops(
-            db,
-            "Wallapop voltou a responder: varredura concluida. "
-            f"Coleta ficou parada por {formatar_duracao(agora - bloqueada_desde)}",
-        )
-    elif avisada_em is not None and ultima is not None:
-        notify_ops(
-            db,
-            "Varreduras voltaram ao normal. "
-            f"Ficaram paradas por {formatar_duracao(agora - ultima)}",
-        )
+    with no_idioma_do_dono(db):
+        if bloqueada_desde is not None:
+            notify_ops(
+                db,
+                _(
+                    "Wallapop voltou a responder: varredura concluida. "
+                    "Coleta ficou parada por %(duracao)s",
+                    duracao=formatar_duracao(agora - bloqueada_desde),
+                ),
+            )
+        elif avisada_em is not None and ultima is not None:
+            notify_ops(
+                db,
+                _(
+                    "Varreduras voltaram ao normal. Ficaram paradas por %(duracao)s",
+                    duracao=formatar_duracao(agora - ultima),
+                ),
+            )
     if bloqueada_desde is not None:
         _gravar(db, CHAVE_PARADA_DESDE, None)
     if avisada_em is not None:
@@ -104,9 +119,13 @@ def verificar_coleta_parada(db: Session, agora: datetime, ha_buscas: bool) -> No
     ultimo_aviso = _ler(db, CHAVE_AVISO_PARADA)
     if ultimo_aviso is not None and agora - ultimo_aviso < REPETIR_AVISO:
         return
-    notify_ops(
-        db,
-        f"Nenhuma varredura ha {formatar_duracao(parado)}. Confira o status no painel "
-        "(bloqueio, cota ou erro de rede).",
-    )
+    with no_idioma_do_dono(db):
+        notify_ops(
+            db,
+            _(
+                "Nenhuma varredura ha %(duracao)s. Confira o status no painel "
+                "(bloqueio, cota ou erro de rede).",
+                duracao=formatar_duracao(parado),
+            ),
+        )
     _gravar(db, CHAVE_AVISO_PARADA, agora)

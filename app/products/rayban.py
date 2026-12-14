@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from app.i18n import _
 from app.products import senales_es
 from app.products.base import ProductProfile, register, texto_forte
 from app.products.canon import para_inteiro as _to_int
@@ -169,7 +170,7 @@ def _label(variant_key: str | None) -> str:
     """Human label of the variant for notifications."""
     m = _CHAVE_RX.match(variant_key or "")
     if m is None:
-        return "Ray-Ban Meta nao identificado"
+        return _("Ray-Ban Meta nao identificado")
     ger, armacao = m.groups()
     nome = f"Ray-Ban Meta gen {ger}"
     return f"{nome} {armacao.title()}" if armacao else nome

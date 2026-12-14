@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from app.i18n import N_, _
 from app.products import senales_es
 from app.products.base import ProductProfile, register
 from app.products.canon import para_inteiro as _to_int
@@ -141,7 +142,7 @@ def _build_keys(data: dict):
 
 
 # Shown in notifications; keys stay ASCII.
-_MATERIAL_HUMANO = {"aluminio": "alumínio", "titanio": "titânio"}
+_MATERIAL_HUMANO = {"aluminio": N_("alumínio"), "titanio": N_("titânio")}
 _CONECTIVIDADE_HUMANA = {"gps": "GPS", "cell": "Cellular"}
 
 
@@ -164,14 +165,14 @@ def _label(variant_key: str | None) -> str:
     """Human label of a variant or fallback key."""
     m = _CHAVE_RX.match(variant_key or "")
     if m is None:
-        return "Apple Watch nao identificado"
+        return _("Apple Watch nao identificado")
     linha, ger, caixa, material, conectividade = m.groups()
     nome = _nome(f"{_PREFIXO}_{linha}_{ger}")
     if caixa is None:
         return nome
     return (
         f"{nome} {caixa}mm "
-        f"{_MATERIAL_HUMANO.get(material, material)} "
+        f"{_(_MATERIAL_HUMANO.get(material, material))} "
         f"{_CONECTIVIDADE_HUMANA.get(conectividade, conectividade)}"
     )
 

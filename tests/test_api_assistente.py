@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import municipios
+from app import i18n, municipios
 from app.api.main import create_app
 from app.models import Search
 from app.settings_store import get_setting, set_setting
@@ -96,7 +96,8 @@ def test_regiao_grava_idioma_e_cidade(painel):
     assert _lido(app, "setup_passo") == "ia"
 
 
-def test_idioma_vem_em_espanhol(painel):
+def test_idioma_vem_em_espanhol(painel, monkeypatch):
+    monkeypatch.setattr(i18n, "PADRAO", "es")  # the product default
     client, _app = painel
     html = client.get("/setup/regiao").text
     assert re.search(r'<option value="es" selected', html)

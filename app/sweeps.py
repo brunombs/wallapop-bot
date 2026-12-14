@@ -18,8 +18,10 @@ from app.ai.analyze import (
     reavaliar_anuncio,
     veredito_em_sql,
 )
+from app.assistente import no_idioma_do_dono
 from app.config import Config
 from app.db import utcnow
+from app.i18n import _
 from app.models import Analysis, Listing, ListingSearch, PricePoint, Search
 from app.products import get_profile
 from app.products.base import (
@@ -835,14 +837,19 @@ def _cursor_gravado(
             VALIDADE_DO_CURSOR_H,
             paginas,
         )
-        notify_ops(
-            session,
-            f'A varredura completa de "{search.name}" passou de '
-            f"{VALIDADE_DO_CURSOR_H}h sem terminar ({paginas} paginas "
-            f"lidas) e esta recomecando do topo. Enquanto isso ela nao "
-            f"marca anuncio vendido. Convem aumentar o teto de paginas "
-            f"ou estreitar a busca.",
-        )
+        with no_idioma_do_dono(session):
+            notify_ops(
+                session,
+                _(
+                    'A varredura completa de "%(nome)s" passou de %(horas)sh sem terminar '
+                    "(%(paginas)s paginas lidas) e esta recomecando do topo. Enquanto isso "
+                    "ela nao marca anuncio vendido. Convem aumentar o teto de paginas ou "
+                    "estreitar a busca.",
+                    nome=search.name,
+                    horas=VALIDADE_DO_CURSOR_H,
+                    paginas=paginas,
+                ),
+            )
         return None, agora, 0
     return token, inicio, int(dados.get("paginas") or 0)
 

@@ -33,11 +33,10 @@ def test_menu_nao_tem_mais_perfis(web):
     assert 'href="/profiles"' not in page.text
 
 
-def test_nova_busca_avisa_que_perfil_novo_e_feito_no_codigo(web):
+def test_nova_busca_nao_cita_nada_interno_do_dono(web):
     client, _app = web
     page = client.get("/searches")
-    assert "a aba Perfis saiu" in page.text
-    assert "mude o código" in page.text
+    assert "mude o código" not in page.text
 
 
 def test_sistema_mostra_saude_de_cada_perfil(web):
@@ -54,7 +53,7 @@ def test_sistema_mostra_saude_de_cada_perfil(web):
     assert page.status_code == 200
     texto = page.text
     assert "<table>" in texto
-    assert "mude o código" in texto
+    assert "mude o código" not in texto
     # one row per code profile, even with zero counts
     for nome in ("iPhone", "MacBook", "iPad", "Ray-Ban"):
         assert nome in texto

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-14 17:31+0100\n"
+"POT-Creation-Date: 2026-12-14 17:56+0100\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pt_BR\n"
@@ -34,6 +34,18 @@ msgstr ""
 
 #, python-format
 msgid "%(inicio)s e %(fim)s"
+msgstr ""
+
+#, python-format
+msgid "%(km)s km de %(lugar)s"
+msgstr ""
+
+#, python-format
+msgid "%(km)s km do centro"
+msgstr ""
+
+#, python-format
+msgid "%(km)s km rodados"
 msgstr ""
 
 #, python-format
@@ -87,7 +99,21 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, python-format
+msgid "%(num)s venda"
+msgid_plural "%(num)s vendas"
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-format
 msgid "%(pct)s%% do teto do banco"
+msgstr ""
+
+#, python-format
+msgid "%(preco)s · %(pct)s%% abaixo da mediana (%(mediana)s)"
+msgstr ""
+
+#, python-format
+msgid "%(preco)s · %(pct)s%% acima da mediana (%(mediana)s)"
 msgstr ""
 
 #, python-format
@@ -95,7 +121,15 @@ msgid "%(s)ss entre chamadas"
 msgstr ""
 
 #, python-format
+msgid "%(tipo)s do Wallapop em %(faixa)s%% (%(usado)s/%(teto)s); %(situacao)s."
+msgstr ""
+
+#, python-format
 msgid "%(usado)s MB de %(teto)s MB"
+msgstr ""
+
+#, python-format
+msgid "%(valor)s€"
 msgstr ""
 
 #, python-format
@@ -108,6 +142,9 @@ msgstr ""
 msgid "(apagada)"
 msgstr ""
 
+msgid "(critico)"
+msgstr ""
+
 msgid "(tem aviso)"
 msgstr ""
 
@@ -116,6 +153,14 @@ msgid "+ %(tokens)s raciocínio"
 msgstr ""
 
 msgid "+ Nova busca"
+msgstr ""
+
+#, python-format
+msgid "- %(modelo)s: %(usado)s/%(limite)s hoje"
+msgstr ""
+
+#, python-format
+msgid "- %(nome)s: %(estado)s, ultima varredura %(quando)s UTC"
 msgstr ""
 
 msgid "15 dias"
@@ -169,8 +214,8 @@ msgid ""
 msgstr ""
 
 msgid ""
-"A saúde de cada perfil de produto. Para criar ou remover um perfil, mude o "
-"código (vira código, com testes)."
+"A saúde de cada perfil de produto. Criar ou remover um perfil é mudança "
+"no código, com testes."
 msgstr ""
 
 msgid "A senha do bot do Telegram, criada no BotFather. Sem ela nada é enviado."
@@ -178,6 +223,14 @@ msgstr ""
 
 #, python-format
 msgid "A senha precisa de pelo menos %(n)s caracteres."
+msgstr ""
+
+#, python-format
+msgid ""
+"A varredura completa de \"%(nome)s\" passou de %(horas)sh sem terminar "
+"(%(paginas)s paginas lidas) e esta recomecando do topo. Enquanto isso ela"
+" nao marca anuncio vendido. Convem aumentar o teto de paginas ou "
+"estreitar a busca."
 msgstr ""
 
 msgid ""
@@ -205,6 +258,9 @@ msgid ""
 msgstr ""
 
 msgid "Aguardando vendedor"
+msgstr ""
+
+msgid "Alarmes"
 msgstr ""
 
 msgid "Alerta do banco (MB)"
@@ -309,6 +365,9 @@ msgstr ""
 msgid "Apagar o tópico"
 msgstr ""
 
+msgid "Apple Watch nao identificado"
+msgstr ""
+
 #, python-format
 msgid "Arquivadas (%(n)s)"
 msgstr ""
@@ -341,6 +400,10 @@ msgstr ""
 msgid "Autofreio"
 msgstr ""
 
+#, python-format
+msgid "Autofreio: %(fator)s%%"
+msgstr ""
+
 msgid "Avançado"
 msgstr ""
 
@@ -355,6 +418,10 @@ msgid "Backup criado: %(nome)s"
 msgstr ""
 
 msgid "Backups"
+msgstr ""
+
+#, python-format
+msgid "Baixou de %(antes)s para %(agora)s"
 msgstr ""
 
 msgid "Banco"
@@ -805,6 +872,16 @@ msgstr ""
 msgid "Fila de IA"
 msgstr ""
 
+#, python-format
+msgid ""
+"Fila de IA com %(num)s anuncios pendentes (cotas esgotadas?). Nada se "
+"perde, processo quando renovar."
+msgstr ""
+
+#, python-format
+msgid "Fila de IA: %(num)s pendentes"
+msgstr ""
+
 msgid "Fila do Telegram"
 msgstr ""
 
@@ -873,6 +950,15 @@ msgid ""
 msgstr ""
 
 msgid "IA"
+msgstr ""
+
+msgid "ITV em vigor"
+msgstr ""
+
+msgid "ITV por fazer"
+msgstr ""
+
+msgid "ITV recém-passada"
 msgstr ""
 
 msgid "Id do chat"
@@ -1055,6 +1141,12 @@ msgstr ""
 msgid "Nenhuma outra análise."
 msgstr ""
 
+#, python-format
+msgid ""
+"Nenhuma varredura ha %(duracao)s. Confira o status no painel (bloqueio, "
+"cota ou erro de rede)."
+msgstr ""
+
 msgid ""
 "No Telegram, cada busca tem um tópico próprio no grupo (uma conversa "
 "separada só com os alertas dela). O que fazer com ele?"
@@ -1157,6 +1249,14 @@ msgid ""
 "montada para comparar preços."
 msgstr ""
 
+#, python-format
+msgid ""
+"O topico %(topico)s do chat %(chat)s nao aceita mensagem (fechado ou "
+"apagado): os alertas que iam para la estao sendo descartados. As outras "
+"buscas do mesmo grupo seguem normais. Reabra o topico no Telegram, ou "
+"aponte a busca para outro no painel."
+msgstr ""
+
 msgid "O topico nao pode ser encerrado (veja o log)."
 msgstr ""
 
@@ -1176,11 +1276,6 @@ msgstr ""
 msgid ""
 "O tópico do fórum onde os alertas desta busca caem. Vazio = herda o "
 "tópico global. 0 = raiz do grupo, fora de tópicos."
-msgstr ""
-
-msgid ""
-"Obs.: desde 24/11 a aba Perfis saiu. Para criar ou remover um tipo de "
-"produto, mude o código."
 msgstr ""
 
 msgid "Os alertas chegam num grupo do Telegram, enviados por um bot seu."
@@ -1329,7 +1424,14 @@ msgstr ""
 msgid "Raio invalido: %(valor)s (km)"
 msgstr ""
 
+msgid "Ray-Ban Meta nao identificado"
+msgstr ""
+
 msgid "Ray-Ban Meta sem estojo, com lente, haste ou funcao com defeito"
+msgstr ""
+
+#, python-format
+msgid "Recusas da IA: %(num)s"
 msgstr ""
 
 msgid "Recusas por motivo"
@@ -1408,6 +1510,9 @@ msgstr[1] ""
 msgid "Revisão"
 msgstr ""
 
+msgid "Rotina"
+msgstr ""
+
 msgid "Sair"
 msgstr ""
 
@@ -1483,6 +1588,9 @@ msgstr ""
 msgid "Situação"
 msgstr ""
 
+msgid "Status do bot Wallapop"
+msgstr ""
+
 msgid "Sua cidade"
 msgstr ""
 
@@ -1501,6 +1609,10 @@ msgstr ""
 msgid ""
 "Tamanho do banco de dados contra o teto. Faixa: ok, atenção (passou do "
 "aviso) ou alerta (passou do teto, o bot faz faxina)."
+msgstr ""
+
+#, python-format
+msgid "Telegram recusou %(vezes)s vezes o alerta %(id)s (%(erro)s); desisti dele."
 msgstr ""
 
 msgid "Telegram: bot e grupo principal"
@@ -1532,6 +1644,9 @@ msgstr ""
 msgid "Teste OK: %(modelo)s respondeu."
 msgstr ""
 
+msgid "Teste do bot Wallapop: funcionou."
+msgstr ""
+
 #, python-format
 msgid "Teste falhou: %(detalhe)s"
 msgstr ""
@@ -1548,6 +1663,12 @@ msgid "Teste falhou: resposta invalida de %(modelo)s."
 msgstr ""
 
 msgid "Teto"
+msgstr ""
+
+#, python-format
+msgid ""
+"Teto de paginas esgotado nesta janela (freio em %(fator)s%%): nenhuma "
+"varredura, e portanto nenhum alerta, ate a janela virar."
 msgstr ""
 
 msgid "Teto do banco (MB)"
@@ -1676,7 +1797,28 @@ msgid ""
 "quebrada (URL ou filtro)."
 msgstr ""
 
+#, python-format
+msgid "Varreduras voltaram ao normal. Ficaram paradas por %(duracao)s"
+msgstr ""
+
 msgid "Vazias seguidas"
+msgstr ""
+
+#, python-format
+msgid "Vendedor: %(detalhes)s"
+msgstr ""
+
+#, python-format
+msgid "Vendedor: conta criada em %(data)s, vendas indisponíveis"
+msgstr ""
+
+msgid "Vendedor: informações incompletas"
+msgstr ""
+
+msgid "Vendedor: não foi possível consultar"
+msgstr ""
+
+msgid "Vendedores"
 msgstr ""
 
 msgid "Ver a prévia"
@@ -1699,10 +1841,30 @@ msgid ""
 " criado de novo."
 msgstr ""
 
+#, python-format
+msgid ""
+"Wallapop bloqueou (%(erro)s). Coleta pausada ate %(hora)s (Madri), "
+"%(nivel)sa pausa seguida, parada ha %(duracao)s"
+msgstr ""
+
+#, python-format
+msgid "Wallapop mudou o formato da API, preciso de manutencao: %(erro)s"
+msgstr ""
+
+#, python-format
+msgid ""
+"Wallapop voltou a responder: varredura concluida. Coleta ficou parada por"
+" %(duracao)s"
+msgstr ""
+
 msgid "Worker"
 msgstr ""
 
 msgid "Zona de perigo"
+msgstr ""
+
+#, python-format
+msgid "a %(km)s km de você"
 msgstr ""
 
 msgid "a URL precisa ser de uma busca (caminho /search)"
@@ -1749,6 +1911,9 @@ msgstr ""
 msgid "agora %(preco)s€"
 msgstr ""
 
+msgid "ainda ha margem"
+msgstr ""
+
 msgid "alerta"
 msgstr ""
 
@@ -1765,6 +1930,9 @@ msgid "alertas enviados"
 msgstr ""
 
 msgid "algum valor está inválido"
+msgstr ""
+
+msgid "alumínio"
 msgstr ""
 
 msgid "anuncio fora do ar"
@@ -1795,6 +1963,9 @@ msgstr ""
 msgid "atenção"
 msgstr ""
 
+msgid "ativa"
+msgstr ""
+
 msgid "ativos"
 msgstr ""
 
@@ -1809,11 +1980,18 @@ msgid "baseline em andamento"
 msgstr ""
 
 #, python-format
+msgid "bateria %(pct)s%%"
+msgstr ""
+
+#, python-format
 msgid "bloqueada até %(quando)s"
 msgstr ""
 
 #, python-format
 msgid "bloqueada, nível %(nivel)s, até %(quando)s"
+msgstr ""
+
+msgid "bom estado"
 msgstr ""
 
 msgid "bom negócio"
@@ -1886,8 +2064,21 @@ msgstr ""
 msgid "comentário removido"
 msgstr ""
 
+msgid "como novo"
+msgstr ""
+
 #, python-format
 msgid "configuração incompleta: falta %(partes)s"
+msgstr ""
+
+#, python-format
+msgid "conta criada ha %(num)s dia (%(data)s)"
+msgid_plural "conta criada ha %(num)s dias (%(data)s)"
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-format
+msgid "conta criada hoje (%(data)s)"
 msgstr ""
 
 msgid "conta do vendedor apagada"
@@ -1899,7 +2090,13 @@ msgstr ""
 msgid "corpo grande demais"
 msgstr ""
 
+msgid "corrente trocada"
+msgstr ""
+
 msgid "cota do dia"
+msgstr ""
+
+msgid "defeito leve"
 msgstr ""
 
 msgid "descartado"
@@ -1912,6 +2109,10 @@ msgid "descartado pelas regras da busca"
 msgstr ""
 
 msgid "desconhecido"
+msgstr ""
+
+#, python-format
+msgid "desde %(mes)s"
 msgstr ""
 
 #, python-format
@@ -1933,10 +2134,16 @@ msgstr ""
 msgid "direta"
 msgstr ""
 
+msgid "embreagem trocada"
+msgstr ""
+
 msgid "envio nao esta incerto"
 msgstr ""
 
 msgid "escolha…"
+msgstr ""
+
+msgid "estado regular"
 msgstr ""
 
 msgid "ex: -1001234567890"
@@ -1949,6 +2156,15 @@ msgid "ex: iPhone 13 Pro"
 msgstr ""
 
 msgid "ex: iphone_12_pro*, !*mini*"
+msgstr ""
+
+msgid "factura"
+msgstr ""
+
+msgid "faixa ultrapassada neste ciclo"
+msgstr ""
+
+msgid "falha desconhecida"
 msgstr ""
 
 msgid "faz uma prévia no Wallapop antes de gravar"
@@ -2033,6 +2249,13 @@ msgstr ""
 msgid "longitude do centro"
 msgstr ""
 
+#, python-format
+msgid "mais de %(mil)s mil km"
+msgstr ""
+
+msgid "mensagem enviada"
+msgstr ""
+
 msgid "modelo errado"
 msgstr ""
 
@@ -2088,11 +2311,21 @@ msgstr ""
 msgid "nenhuma recusa registrada"
 msgstr ""
 
+msgid "nenhuma venda"
+msgstr ""
+
 msgid "nota"
 msgstr ""
 
 #, python-format
+msgid "nota %(nota)s"
+msgstr ""
+
+#, python-format
 msgid "nota ≥ %(nota)s"
+msgstr ""
+
+msgid "novo"
 msgstr ""
 
 msgid "nunca"
@@ -2152,6 +2385,9 @@ msgstr ""
 msgid "o servidor respondeu %(status)s"
 msgstr ""
 
+msgid "o teto foi esgotado"
+msgstr ""
+
 msgid "o teto não pode ser negativo"
 msgstr ""
 
@@ -2179,6 +2415,9 @@ msgstr ""
 msgid "pecas, conserto, so foto ou procura"
 msgstr ""
 
+msgid "pneus novos"
+msgstr ""
+
 msgid "preco abaixo do teto"
 msgstr ""
 
@@ -2190,6 +2429,10 @@ msgstr ""
 
 #, python-format
 msgid "preco simbolico: abaixo de 10% do teto"
+msgstr ""
+
+#, python-format
+msgid "preço %(score)s · %(ajuste)s"
 msgstr ""
 
 msgid "preço não compensa"
@@ -2324,6 +2567,10 @@ msgstr ""
 msgid "sim"
 msgstr ""
 
+#, python-format
+msgid "suas regras %(ajuste)s"
+msgstr ""
+
 msgid "sucata: score 0"
 msgstr ""
 
@@ -2347,6 +2594,9 @@ msgid "teto da busca %(teto)s€"
 msgstr ""
 
 msgid "titulo sem a palavra do produto"
+msgstr ""
+
+msgid "titânio"
 msgstr ""
 
 msgid "todas as buscas"
@@ -2488,5 +2738,66 @@ msgid "← voltar"
 msgstr ""
 
 msgid "● alterações não salvas"
+msgstr ""
+
+#, python-format
+msgid ""
+"⚠️ Espaco: o banco esta em %(banco)s, acima do teto, e nao ha mais acervo"
+" antigo o bastante para apagar (o piso e %(dias)s dias, e abaixo dele o "
+"que se perde e a regua que compara os precos). A varredura continua. "
+"Aumente o teto no painel ou libere disco."
+msgstr ""
+
+msgid ""
+"⚠️ Muito abaixo do mercado: confira defeito escondido ou golpe antes de "
+"pagar"
+msgstr ""
+
+#, python-format
+msgid "⚠️ Traseira trincada: seu teto cai para %(teto)s"
+msgstr ""
+
+#, python-format
+msgid "⚠️ Vendedor: %(detalhes)s"
+msgstr ""
+
+msgid "⚠️ Vendedor: conta não existe mais"
+msgstr ""
+
+#, python-format
+msgid "📍 %(lugar)sa %(km)s km: dá para ver pessoalmente"
+msgstr ""
+
+#, python-format
+msgid ""
+"🔴 Banco de dados em %(banco)s, acima do teto de %(teto)s. A partir de "
+"agora o bot apaga o acervo mais antigo, do mais velho para o mais novo, "
+"ate uma vez por dia. Nenhum anuncio com menos de %(dias)s dias e tocado, "
+"e a varredura continua normalmente."
+msgstr ""
+
+msgid "🔻 PRECO CAIU"
+msgstr ""
+
+#, python-format
+msgid ""
+"🟡 Banco de dados em %(banco)s, acima da faixa de atencao (%(faixa)s). "
+"Nada e apagado por isto. O teto e %(teto)s."
+msgstr ""
+
+#, python-format
+msgid "🟢 Banco de dados de volta ao normal: %(banco)s."
+msgstr ""
+
+#, python-format
+msgid ""
+"🧹 Espaco: %(num)s anuncios antigos apagados para o banco voltar ao teto "
+"(%(banco)s contra %(teto)s). So acervo inativo com mais de %(dias)s dias,"
+" do mais velho para o mais novo. A varredura nao parou."
+msgstr ""
+
+msgid ""
+"🪦 o feed emudeceu: 3 varreduras seguidas sem nenhum item; o contrato da "
+"API pode ter mudado"
 msgstr ""
 
