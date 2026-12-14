@@ -1,13 +1,30 @@
 services:
   bot:
+    # Built from this checkout. To use a published image instead, replace
+    # `build: .` with a line like this one (not available yet):
+    # image: ghcr.io/<owner>/<repository>:v1.0.0
     build: .
-    restart: always
-    env_file: .env
+    restart: unless-stopped
+    # Optional file: the bot starts without it. See .env.example.
+    env_file:
+      - path: .env
+        required: false
     environment:
-      TZ: Europe/Madrid
+      TZ: ${TZ:-Europe/Madrid}
     ports:
-      # padrao seguro: so localhost. Na VPS com Tailscale, troque para
-      # "IP_DO_TAILSCALE:8000:8000" (veja o README, secao Deploy).
-      - "127.0.0.1:8000:8000"
+      # Localhost only. To reach the panel from other devices, put a VPN or an
+      # HTTPS proxy in front of it (see the README).
+      - "127.0.0.1:${PORT:-8000}:8000"
     volumes:
       - ./data:/app/data
+    mem_limit: 512m
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import json, sys, urllib.request; sys.exit(0 if json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=8)).get('ok') else 1)"
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
+      retries: 5

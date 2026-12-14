@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-14 17:56+0100\n"
+"POT-Creation-Date: 2026-12-14 19:30+0100\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pt_BR\n"
@@ -1281,9 +1281,6 @@ msgstr ""
 msgid "Os alertas chegam num grupo do Telegram, enviados por um bot seu."
 msgstr ""
 
-msgid "Os avisos do Telegram ainda saem só em português."
-msgstr ""
-
 msgid "Os parametros da busca de origem estao ilegiveis."
 msgstr ""
 
@@ -1374,6 +1371,9 @@ msgstr ""
 
 msgid "Produtos (geral)"
 msgstr ""
+
+msgid "Projeto independente, sem vínculo com o Wallapop."
+msgstr "Projeto independente, sem vínculo com o Wallapop."
 
 msgid "Pular este passo"
 msgstr ""
@@ -1946,6 +1946,9 @@ msgstr ""
 
 msgid "anuncio sem preco utilizavel"
 msgstr ""
+
+msgid "análise"
+msgstr "análise"
 
 #, python-format
 msgid "anúncios de %(nome)s"

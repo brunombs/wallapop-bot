@@ -32,5 +32,6 @@
 {% if falta and not caminho.startswith('/setup') %}<p class="incompleta">{{ _("configuração incompleta: falta %(partes)s") % {"partes": lista(falta|map(attribute=1)|list)} }} <a href="/setup/{{ falta[0][0] }}">{{ _("continuar →") }}</a></p>{% endif %}
 {% if msg %}<div class="flash-wrap"><div role="status" data-tipo="{{ 'erro' if request.query_params.get('erro') else 'ok' }}" class="flash"><span>{{ msg }}</span><button type="button" class="fechar" aria-label="{{ _("Fechar aviso") }}">×</button></div></div>{% endif %}
 <main id="conteudo">{% block content %}{% endblock %}</main>
+<footer class="aviso-legal">{{ _("Projeto independente, sem vínculo com o Wallapop.") }}</footer>
 </body>
 </html>

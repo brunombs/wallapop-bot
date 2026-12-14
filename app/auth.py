@@ -171,5 +171,5 @@ def token_de_instalacao(sf) -> str | None:
         if dono(s) is not None:
             return None
     token = secrets.token_urlsafe(16)
-    log.warning("Primeiro acesso: crie a conta no painel com o token de instalacao: %s", token)
+    log.warning("First access: create the account in the panel. INSTALL TOKEN: %s", token)
     return token

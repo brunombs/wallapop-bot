@@ -5,7 +5,6 @@
     <select id="idioma" name="idioma">
       {% for chave, nome in idiomas.items() %}<option value="{{ chave }}"{% if chave == idioma %} selected{% endif %}>{{ nome }}</option>{% endfor %}
     </select>
-    <div class="ajuda">{{ _("Os avisos do Telegram ainda saem só em português.") }}</div>
   </div>
   <div class="campo">
     <label for="centro_nome">{{ _("Sua cidade") }} {{ dica("centro") }}</label>

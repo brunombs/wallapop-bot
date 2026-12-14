@@ -3,6 +3,7 @@
   "timeout": _("tempo esgotado"), "rede": _("rede"), "cota_dia": _("cota do dia"),
   "http_429_minuto": _("limite por minuto"), "malformada": _("resposta inválida"),
   "cortada": _("resposta cortada"), "sem_texto": _("sem texto")} %}
+{% set rotulo_cadeia = {"analise": _("análise")} %}
 {% if erro_cadeia %}<p class="erro-txt">{{ _("Cadeia invalida no banco: %(erro)s") % {"erro": erro_cadeia} }}</p>{% endif %}
 <div class="table-wrap fixa">
 <table>
@@ -14,7 +15,7 @@
 <tr>
   <td><span class="mono">{{ q.model }}</span>
     <div class="meta">{{ q.provider }} · {{ _("%(s)ss entre chamadas") % {"s": q.interval_s|decimal(1)} }}{% if q.pensamento %} · {{ _("raciocinio %(nivel)s") % {"nivel": q.pensamento} }}{% endif %}</div></td>
-  <td>{% for c in q.cadeias %}<span class="badge info">{{ c }}</span> {% endfor %}</td>
+  <td>{% for c in q.cadeias %}<span class="badge info">{{ rotulo_cadeia.get(c, c) }}</span> {% endfor %}</td>
   <td class="num">{{ q.used }}/{{ q.rpd }}</td>
   <td><div class="barra {{ 'bad' if pct >= 100 else ('warn' if pct >= 80) }}" title="{{ pct }}%"><span style="width:{{ [pct, 100]|min }}%"></span></div>
       <div class="meta">{{ pct }}%</div></td>

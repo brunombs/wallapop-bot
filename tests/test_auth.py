@@ -180,7 +180,7 @@ def test_token_de_instalacao_sai_no_log_so_sem_conta(cfg, caplog):
     with caplog.at_level(logging.WARNING):
         app = create_app(cfg, start_threads=False)
     token = app.state.token_instalacao
-    assert token and token in caplog.text
+    assert token and f"INSTALL TOKEN: {token}" in caplog.text
 
     with app.state.sf() as s:
         auth.criar_dono(s, USUARIO, SENHA)

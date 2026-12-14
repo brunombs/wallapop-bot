@@ -22,6 +22,9 @@ env:
 
 jobs:
   publicar:
+    # A version tag pushed to the repository is handled by `versao` below.
+    if: github.event_name != 'push' || github.ref_type != 'tag'
+
     # Matriz de arquitetura desde 04/09/2026 (Fase 11 do repositorio infra).
     # Ate aqui este arquivo construia so amd64, porque o bot rodava numa
     # maquina so (a servidor-amd64) - e ele rodava la por causa de uma frase que
@@ -121,6 +124,63 @@ jobs:
           # cache da outra arquitetura, e os dois ficam frios para sempre.
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+
+      - name: Mostrar o que foi publicado
+        run: |
+          echo "### Imagem publicada" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.meta.outputs.tags }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  # Release image for people who run their own instance: one multi-architecture
+  # tag `vX.Y.Z` plus `latest`. Runs on a GitHub-hosted runner, with arm64
+  # emulated by QEMU, so it does not depend on any self-hosted machine.
+  versao:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparar o emulador
+        uses: docker/setup-qemu-action@v3
+
+      - name: Preparar o construtor
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login no GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Definir as marcas da imagem
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # `latest` follows stable versions only (not `v1.0.0-rc1`).
+          flavor: |
+            latest=auto
+          tags: |
+            type=semver,pattern=v{{version}}
+
+      - name: Construir e publicar
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: production
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=versao
+          cache-to: type=gha,mode=max,scope=versao
 
       - name: Mostrar o que foi publicado
         run: |
