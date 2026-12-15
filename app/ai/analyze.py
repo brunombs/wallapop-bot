@@ -13,13 +13,14 @@ from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import aliased
 
 from app.ai.extract import extract_batch
-from app.ai.portao import explica_alvo
+from app.ai.portao import _defeitos_extraidos, explica_alvo
 from app.ai.providers import AllProvidersExhausted
 from app.ai.score import SCORE_VERSION, rescore, score_analysis
 from app.centro import centro_efetivo
 from app.config import Config
 from app.db import utcnow
 from app.i18n import N_
+from app.lixo import motivo_do_anuncio
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
 from app.products.base import (
     VEREDITO_FORA_DO_ESCOPO,
@@ -612,6 +613,12 @@ def _pontuar_cada_um(sf, cfg: Config, ids: list[int], pontuar, heartbeat=None) -
             if listing is None:
                 continue
             pontuar(s, cfg, listing, analysis)
+            listing.lixo = motivo_do_anuncio(
+                listing.title,
+                listing.description,
+                analysis.profile_key,
+                _defeitos_extraidos(analysis),
+            )
             s.commit()
 
 

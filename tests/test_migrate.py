@@ -726,3 +726,29 @@ def test_038_respeita_o_idioma_ja_escolhido(tmp_path, escolhido, esperado):
     db, engine = _banco_na_037(tmp_path, popular)
     run_migrations(engine, str(tmp_path / "backups"))
     assert _idioma_gravado(db) == esperado
+
+
+def test_039_marca_o_lixo_dos_anuncios_que_ja_existem(tmp_path):
+    db = str(tmp_path / "lixo.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "038")
+    with sqlite3.connect(db) as con:
+        agora = "2026-01-01 00:00:00"
+        for id_, descricao in (("a", "se vende para piezas"), ("b", "impecable")):
+            con.execute(
+                "INSERT INTO listings (id, title, description, price, currency, attrs, "
+                "reserved, refurbished, discarded, detail_fetched, views, favorites, web_url, "
+                "status, first_seen_at, last_seen_at) "
+                "VALUES (?, 'iPhone', ?, 100, 'EUR', '{}', 0, 0, 0, 0, 0, 0, '', 'active', ?, ?)",
+                (id_, descricao, agora, agora),
+            )
+            con.execute(
+                "INSERT INTO analyses (listing_id, trigger, status, attempts, extracted, "
+                "profile_key, verdict, risk_flags, confirm_count, created_at) "
+                "VALUES (?, 'new', 'done', 0, '{}', 'iphone', '', '[]', 0, ?)",
+                (id_, agora),
+            )
+    command.upgrade(_cfg(engine), "head")
+    with sqlite3.connect(db) as con:
+        lixo = dict(con.execute("SELECT id, lixo FROM listings"))
+    assert lixo["a"] and lixo["b"] is None

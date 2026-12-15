@@ -578,3 +578,13 @@ class TestExigeEnvioNoFunil:
             s.add(analysis)
             s.commit()
             assert motivo_do_silencio(s, listing, busca, analysis) is not None
+
+
+def test_analise_pronta_grava_o_lixo_do_anuncio(sf, cfg):
+    _sid, junk = _pendente(sf, description="Se vende para piezas")
+    _sid, limpo = _pendente(sf, description="Impecable")
+    pool = FakePool([[_extraido(junk), _extraido(limpo)]])
+    process_pending(sf, pool, cfg, enqueue=EnqueueRecorder(), pontuar=nota_fixa(90))
+    with sf() as s:
+        assert s.get(Listing, junk).lixo
+        assert s.get(Listing, limpo).lixo is None

@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import re
 
+from app.teclado import falha_de_teclado
+from app.tela import PERFIS_COM_TELA, problema_de_tela
+
 _PECAS = (
     r"\bpara\s+(?:piezas|repuestos?|despiece)\b"
     # "libre de golpes o piezas cambiadas" is praise
@@ -89,4 +92,23 @@ def motivo_de_lixo(titulo: str | None, descricao: str | None) -> str | None:
                 antes = texto[max(0, achado.start() - 25) : achado.start()]
                 if not _NEGACAO.search(antes):
                     return motivo
+    return None
+
+
+def motivo_do_anuncio(
+    titulo: str | None, descricao: str | None, perfil: str | None, defeitos=()
+) -> str | None:
+    """Why the listing itself is junk (text rules the gate applies), or None.
+
+    Stored in `listings.lixo` so the listings page can filter in SQL. Price and
+    seller signals are not here: they depend on the search or change over time.
+    """
+    motivo = motivo_de_lixo(titulo, descricao)
+    if motivo:
+        return motivo
+    textos = (titulo, descricao, *defeitos)
+    if perfil in PERFIS_COM_TELA and problema_de_tela(*textos):
+        return "tela com problema"
+    if perfil == "macbook" and falha_de_teclado(*textos):
+        return "teclado com falha"
     return None
