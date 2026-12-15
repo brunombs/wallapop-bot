@@ -7,8 +7,10 @@ from datetime import datetime, timedelta
 from urllib.parse import urlencode, urlparse
 
 from fastapi import APIRouter, Request
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, exists, func, or_, select
 
+from app.ai.portao import PISO_DO_TETO
+from app.ai.vendedor import SUSPEITO
 from app.api.comum import _redirect, _sf, templates
 from app.db import utcnow
 from app.i18n import N_, _
@@ -19,6 +21,7 @@ from app.models import (
     Notification,
     PricePoint,
     Search,
+    Seller,
 )
 from app.telegram import defeitos_extraidos
 
@@ -75,31 +78,22 @@ def _ultima_nota(corr):
     )
 
 
-def consulta_de_anuncios(
-    *,
-    search_id: int = 0,
-    status: str = "",
-    min_score: int = 0,
-    q: str = "",
-    dias: int = 7,
-    pagina: int = 0,
-):
-    """Build the list query without running it (used by the query plan test).
-
-    Selects columns only, since `raw` and `detail_raw` are ~8 KB per row, and
-    applies LIMIT before the score and price drop subqueries.
-    """
-    inner = select(
-        Listing.id,
-        Listing.title,
-        Listing.price,
-        Listing.image_url,
-        Listing.reserved,
-        Listing.discarded,
-        Listing.city,
-        Listing.status,
-        Listing.first_seen_at,
+def _e_lixo():
+    """Probable junk: junk text, a symbolic price for a search, or a suspect seller."""
+    preco_simbolico = exists().where(
+        ListingSearch.listing_id == Listing.id,
+        Search.id == ListingSearch.search_id,
+        Search.teto_eur.is_not(None),
+        Listing.price < Search.teto_eur * PISO_DO_TETO,
     )
+    vendedor_suspeito = exists().where(Seller.id == Listing.seller_id, Seller.veredito == SUSPEITO)
+    return or_(Listing.lixo.is_not(None), preco_simbolico, vendedor_suspeito)
+
+
+def _filtrar(
+    inner, *, search_id: int, status: str, min_score: int, q: str, dias: int, sem_lixo: bool
+):
+    """The listing filters shared by the page query and the hidden count."""
     if dias:
         inner = inner.where(Listing.first_seen_at >= utcnow() - timedelta(days=dias))
     if search_id:
@@ -115,6 +109,45 @@ def consulta_de_anuncios(
         inner = inner.where(Listing.title.icontains(q, autoescape=True))
     if min_score:
         inner = inner.where(_ultima_nota(Listing.id) >= min_score)
+    if sem_lixo:
+        inner = inner.where(~_e_lixo())
+    return inner
+
+
+def consulta_de_anuncios(
+    *,
+    search_id: int = 0,
+    status: str = "",
+    min_score: int = 0,
+    q: str = "",
+    dias: int = 7,
+    sem_lixo: bool = False,
+    pagina: int = 0,
+):
+    """Build the list query without running it (used by the query plan test).
+
+    Selects columns only, since `raw` and `detail_raw` are ~8 KB per row, and
+    applies LIMIT before the score and price drop subqueries.
+    """
+    inner = _filtrar(
+        select(
+            Listing.id,
+            Listing.title,
+            Listing.price,
+            Listing.image_url,
+            Listing.reserved,
+            Listing.discarded,
+            Listing.city,
+            Listing.status,
+            Listing.first_seen_at,
+        ),
+        search_id=search_id,
+        status=status,
+        min_score=min_score,
+        q=q,
+        dias=dias,
+        sem_lixo=sem_lixo,
+    )
     pg = (
         inner.order_by(Listing.first_seen_at.desc())
         .limit(POR_PAGINA + 1)
@@ -137,15 +170,36 @@ def pagina_de_anuncios(
     min_score: int = 0,
     q: str = "",
     dias: int = 7,
+    sem_lixo: bool = False,
     pagina: int = 0,
 ):
     """One page as `(rows, has_next)`; fetches one extra row instead of a COUNT."""
     linhas = session.execute(
         consulta_de_anuncios(
-            search_id=search_id, status=status, min_score=min_score, q=q, dias=dias, pagina=pagina
+            search_id=search_id,
+            status=status,
+            min_score=min_score,
+            q=q,
+            dias=dias,
+            sem_lixo=sem_lixo,
+            pagina=pagina,
         )
     ).all()
     return linhas[:POR_PAGINA], len(linhas) > POR_PAGINA
+
+
+def contar_ocultos(session, *, search_id=0, status="", min_score=0, q="", dias=7, **_) -> int:
+    """Listings the other filters keep that the junk filter hides."""
+    consulta = _filtrar(
+        select(func.count()).select_from(Listing),
+        search_id=search_id,
+        status=status,
+        min_score=min_score,
+        q=q,
+        dias=dias,
+        sem_lixo=False,
+    ).where(_e_lixo())
+    return session.execute(consulta).scalar_one()
 
 
 def _inteiro(valor, padrao: int, maximo: int | None = None) -> int:
@@ -170,7 +224,9 @@ def _url_da_lista(filtros: dict, **troca) -> str:
     return "/listings?" + urlencode(partes)
 
 
-def _filtros_do_pedido(search_id: str, status: str, min_score: str, q: str, dias: str) -> dict:
+def _filtros_do_pedido(
+    search_id: str, status: str, min_score: str, q: str, dias: str, sem_lixo: str = ""
+) -> dict:
     """Query string values made safe, in the shape `pagina_de_anuncios` takes."""
     return {
         "search_id": _inteiro(search_id, 0),
@@ -178,6 +234,7 @@ def _filtros_do_pedido(search_id: str, status: str, min_score: str, q: str, dias
         "min_score": _inteiro(min_score, 0, maximo=100),
         "q": q.strip()[:100],
         "dias": _inteiro(dias, 7) if dias.strip() in {"0", "7", "15", "30"} else 7,
+        "sem_lixo": 1 if sem_lixo.strip() == "1" else 0,
     }
 
 
@@ -190,9 +247,10 @@ def listings_page(
     min_score: str = "",
     q: str = "",
     dias: str = "",
+    sem_lixo: str = "",
     pagina: str = "",
 ):
-    filtros = _filtros_do_pedido(search_id, status, min_score, q, dias)
+    filtros = _filtros_do_pedido(search_id, status, min_score, q, dias, sem_lixo)
     pagina = _inteiro(pagina, 0, maximo=_PAGINA_MAXIMA)
     with _sf(request)() as s:
         searches = s.execute(
@@ -200,7 +258,10 @@ def listings_page(
             .where(Search.archived.is_(False))
             .order_by(Search.created_at)
         ).all()
-        rows, tem_proxima = pagina_de_anuncios(s, **filtros, pagina=pagina)
+        rows, tem_proxima = pagina_de_anuncios(
+            s, **{**filtros, "sem_lixo": bool(filtros["sem_lixo"])}, pagina=pagina
+        )
+        ocultos = contar_ocultos(s, **filtros) if filtros["sem_lixo"] else 0
     return templates.TemplateResponse(
         request=request,
         name="listings.html",
@@ -212,11 +273,21 @@ def listings_page(
             **filtros,
             "pagina": pagina,
             "tem_proxima": tem_proxima,
-            "filtrado": any(filtros[k] for k in ("search_id", "status", "min_score", "q")),
+            "ocultos": ocultos,
+            "filtrado": any(
+                filtros[k] for k in ("search_id", "status", "min_score", "q", "sem_lixo")
+            ),
             "url_anterior": (_url_da_lista(filtros, pagina=pagina - 1) if pagina else ""),
             "url_proxima": (_url_da_lista(filtros, pagina=pagina + 1) if tem_proxima else ""),
             "url_limpar": _url_da_lista(
-                {"search_id": 0, "status": "", "min_score": 0, "q": "", "dias": filtros["dias"]}
+                {
+                    "search_id": 0,
+                    "status": "",
+                    "min_score": 0,
+                    "q": "",
+                    "sem_lixo": 0,
+                    "dias": filtros["dias"],
+                }
             ),
         },
     )

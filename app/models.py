@@ -143,6 +143,9 @@ class Listing(Base):
     image_url: Mapped[str | None] = mapped_column(default=None)
     status: Mapped[str] = mapped_column(default="active")  # active | gone
     discarded: Mapped[bool] = mapped_column(default=False)
+    # Why the text itself is junk (parts, wanted ad, broken screen...), set when
+    # an analysis is scored; NULL when clean or not yet analyzed.
+    lixo: Mapped[str | None] = mapped_column(default=None)
     detail_fetched: Mapped[bool] = mapped_column(default=False)
     posted_at: Mapped[datetime | None] = mapped_column(default=None)
     first_seen_at: Mapped[datetime] = mapped_column(default=utcnow)

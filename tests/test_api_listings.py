@@ -466,3 +466,70 @@ def test_migracao_035_cria_e_desfaz_os_dois_indices(tmp_path):
         nomes = {r[0] for r in con.execute("select name from sqlite_master where type='index'")}
     assert "ix_listings_first_seen" not in nomes
     assert "ix_analyses_listing_status_id" not in nomes
+
+
+def _anuncios_de_lixo(s, busca):
+    """One listing per kind of junk, plus a normal one."""
+    from app.models import Seller
+
+    s.add(Seller(id="golpista", veredito="suspeito"))
+    s.add(Seller(id="antigo", veredito="ok"))
+    busca.teto_eur = 300.0
+    make_listing(s, busca, title="Normal", price=250.0, seller_id="antigo")
+    make_listing(s, busca, title="Pecas", price=250.0, lixo="vendido para pecas ou conserto")
+    make_listing(s, busca, title="So foto", price=250.0, lixo="so a foto ou a caixa")
+    make_listing(s, busca, title="Procuro", price=250.0, lixo="anuncio de quem quer comprar")
+    make_listing(s, busca, title="Tela", price=250.0, lixo="tela com problema")
+    make_listing(s, busca, title="Teclado", price=250.0, lixo="teclado com falha")
+    make_listing(s, busca, title="Simbolico", price=1.0)
+    make_listing(s, busca, title="Suspeito", price=250.0, seller_id="golpista")
+    s.commit()
+
+
+def test_esconder_lixo_tira_cada_tipo_e_so_ele(web):
+    client, app = web
+    with app.state.sf() as s:
+        _anuncios_de_lixo(s, make_search(s))
+    todos = set(_titulos(client.get("/listings")))
+    assert todos == {
+        "Normal",
+        "Pecas",
+        "So foto",
+        "Procuro",
+        "Tela",
+        "Teclado",
+        "Simbolico",
+        "Suspeito",
+    }
+    pagina = client.get("/listings?sem_lixo=1")
+    assert _titulos(pagina) == ["Normal"]
+    assert "7 ocultos" in pagina.text
+    assert 'name="sem_lixo" value="1" checked' in pagina.text
+    assert "ocultos" not in client.get("/listings").text
+
+
+def test_preco_simbolico_vale_para_o_teto_da_busca_do_anuncio(web):
+    client, app = web
+    with app.state.sf() as s:
+        sem_teto = make_search(s, teto_eur=None)
+        make_listing(s, sem_teto, title="Barato sem teto", price=1.0)
+        s.commit()
+    assert _titulos(client.get("/listings?sem_lixo=1")) == ["Barato sem teto"]
+
+
+def test_ocultos_respeita_os_outros_filtros(web):
+    client, app = web
+    with app.state.sf() as s:
+        _anuncios_de_lixo(s, make_search(s))
+    pagina = client.get("/listings?sem_lixo=1&q=pecas")
+    assert _titulos(pagina) == []
+    assert "1 ocultos" in pagina.text
+
+
+def test_motivo_do_anuncio_pelo_texto_e_perfil():
+    from app.lixo import motivo_do_anuncio
+
+    assert motivo_do_anuncio("iPhone 13", "se vende para piezas", "iphone")
+    assert motivo_do_anuncio("iPhone 13", "pantalla rota", "iphone") == "tela com problema"
+    assert motivo_do_anuncio("iPhone 13", "pantalla rota", "generico") is None
+    assert motivo_do_anuncio("iPhone 13", "impecable", "iphone") is None

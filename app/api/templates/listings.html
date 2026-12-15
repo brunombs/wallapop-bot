@@ -3,7 +3,7 @@
 {% block content %}
 {# Works without JS; with JS some filters submit on change. #}
 <div class="anuncios-topo">
-  <h1>{{ _("Anúncios") }} <span class="total">{{ _("%(n)s nesta página") % {"n": rows|length} }}{% if pagina %} · {{ _("página %(n)s") % {"n": pagina + 1} }}{% endif %}</span></h1>
+  <h1>{{ _("Anúncios") }} <span class="total">{{ _("%(n)s nesta página") % {"n": rows|length} }}{% if pagina %} · {{ _("página %(n)s") % {"n": pagina + 1} }}{% endif %}{% if sem_lixo %} · {{ _("%(n)s ocultos") % {"n": ocultos} }}{% endif %}</span></h1>
 </div>
 
 <form method="get" action="/listings" class="a-filtros" id="a-filtros">
@@ -28,7 +28,7 @@
       {% if filtrado %}<a class="btn" href="{{ url_limpar }}">{{ _("Limpar") }}</a>{% endif %}
     </div>
   </div>
-  <details class="secao a-mais"{% if status or min_score %} open{% endif %}>
+  <details class="secao a-mais"{% if status or min_score or sem_lixo %} open{% endif %}>
     <summary>{{ _("Mais filtros") }}</summary>
     <div class="corpo campos">
       <div class="campo"><label for="f-status">{{ _("Situação") }}</label>
@@ -39,6 +39,8 @@
         </select></div>
       <div class="campo"><label for="f-score">{{ _("Nota mínima") }} {{ dica("score") }}</label>
         <input id="f-score" name="min_score" type="number" inputmode="numeric" min="0" max="100" value="{{ min_score or '' }}"></div>
+      <div class="campo"><label class="check"><input type="checkbox" name="sem_lixo" value="1" {% if sem_lixo %}checked{% endif %}> {{ _("Esconder provável lixo") }}</label>
+        <small>{{ _("Peças ou conserto, só foto, quem quer comprar, tela ou teclado com defeito, preço simbólico e vendedor suspeito.") }}</small></div>
     </div>
   </details>
 </form>

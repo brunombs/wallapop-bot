@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-14 19:30+0100\n"
+"POT-Creation-Date: 2026-12-15 16:20+0100\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -69,6 +69,10 @@ msgstr "%(n)s k"
 #, python-format
 msgid "%(n)s nesta página"
 msgstr "%(n)s on this page"
+
+#, python-format
+msgid "%(n)s ocultos"
+msgstr "%(n)s hidden"
 
 #, python-format
 msgid "%(num)s alerta · 7 dias"
@@ -913,6 +917,9 @@ msgstr ""
 "Choosing a city fills in the coordinates. Editing them by hand clears the"
 " city name."
 
+msgid "Esconder provável lixo"
+msgstr "Hide likely junk"
+
 msgid "Espaço em disco"
 msgstr "Disk space"
 
@@ -1520,6 +1527,11 @@ msgstr "Profiles"
 
 msgid "Período"
 msgstr "Period"
+
+msgid ""
+"Peças ou conserto, só foto, quem quer comprar, tela ou teclado com "
+"defeito, preço simbólico e vendedor suspeito."
+msgstr "Parts or repair, photo only, wanted ads, broken screen or keyboard, symbolic price and suspicious seller."
 
 msgid "Poda de payload (dias)"
 msgstr "Raw data pruning (days)"
