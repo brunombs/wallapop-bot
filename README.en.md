@@ -140,7 +140,7 @@ Everything that is yours lives in `data/`: database, photos, backups and the ses
 
 ## Contributing
 
-Contributions are welcome: translations, new product profiles and fixes. Read [CONTRIBUTING.md](CONTRIBUTING.md); starter tasks are labelled `good first issue`.
+How to set up, run the tests and add a product profile: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Legal notice
 

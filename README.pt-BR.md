@@ -140,7 +140,7 @@ Tudo o que é seu está na pasta `data/`: banco, fotos, backups e a chave de ses
 
 ## Contribuir
 
-Contribuições são bem-vindas: traduções, perfis de produto novos e correções. Leia o [CONTRIBUTING.md](CONTRIBUTING.md) (em espanhol e inglês); as tarefas para começar têm a etiqueta `good first issue`.
+Como preparar o ambiente, rodar os testes e criar um perfil: [CONTRIBUTING.md](CONTRIBUTING.md) (em espanhol e inglês).
 
 ## Aviso legal
 

@@ -140,7 +140,7 @@ Todo lo tuyo está en la carpeta `data/`: base de datos, fotos, copias y la clav
 
 ## Contribuir
 
-Las contribuciones son bienvenidas: traducciones, perfiles de producto nuevos y correcciones. Lee [CONTRIBUTING.md](CONTRIBUTING.md); las tareas para empezar llevan la etiqueta `good first issue`.
+Cómo preparar el entorno, correr los tests y añadir un perfil: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Aviso legal
 

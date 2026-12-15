@@ -6,7 +6,7 @@
 
 ## Español
 
-Gracias por echar una mano. Para empezar, busca las tareas con la etiqueta `good first issue`. Para cambios grandes, abre antes una sugerencia y lo hablamos.
+Para cambios grandes, abre antes una issue.
 
 ### Preparar el entorno
 
@@ -81,7 +81,7 @@ Como ejemplo corto, mira `app/products/rayban.py` y `tests/test_rayban.py`.
 
 ## English
 
-Thanks for helping. Start with the tasks labelled `good first issue`. For larger changes, open a feature request first so we can talk it over.
+For larger changes, open an issue first.
 
 ### Setup
 
