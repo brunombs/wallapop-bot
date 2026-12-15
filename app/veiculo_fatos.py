@@ -8,7 +8,9 @@ text, is on topic and is not negated. Silence never counts against a listing.
 from __future__ import annotations
 
 import re
-import unicodedata
+from datetime import UTC, datetime
+
+from app.products.base import titulo_comparavel as normalizar
 
 # facts that drop the listing
 IMPORTADO = "importado"
@@ -111,11 +113,11 @@ _PADROES: dict[str, tuple[str, ...]] = {
     ),
     ITV_EM_VIGOR: (
         r"\bitv\s+(?:en vigor|al dia|vigente|favorable|pasada|hasta|valida)",
-        r"\bitv\s+" + _G + r"{0,20}?\b20(?:2[6-9]|3\d)\b",
         r"proxima\s+itv\b",
     ),
 }
 _RX = {fato: tuple(re.compile(p) for p in ps) for fato, ps in _PADROES.items()}
+_ITV_ANO_RX = re.compile(r"\bitv\s+" + _G + r"{0,20}?\b(20\d{2})\b")
 
 # Words that negate the fact when they precede it in the same clause.
 _NEGACAO = r"\b(?:no|nunca|sin|jamas|ni)\b"
@@ -159,12 +161,6 @@ _PORTAS_3 = re.compile(r"\b(?:3|tres)\s?(?:p\b|puertas|pts\b)")
 _PORTAS_5 = re.compile(r"\b(?:5|cinco)\s?(?:p\b|puertas|pts\b)")
 
 
-def normalizar(texto: str | None) -> str:
-    """Lowercase without accents, keeping line breaks."""
-    sem = unicodedata.normalize("NFKD", texto or "")
-    return sem.encode("ascii", "ignore").decode().lower()
-
-
 def _frase_antes(texto: str, inicio: int) -> str:
     return re.split(r"[.,;\n*•|!?]", texto[max(0, inicio - 30) : inicio])[-1]
 
@@ -176,12 +172,20 @@ def _afirmado(fato: str, texto: str, achado: re.Match[str]) -> bool:
     return not (fato in _COM_RESSALVA and _RESSALVA.search(achado.group()))
 
 
-def _fatos_do_texto(texto: str) -> set[str]:
-    return {
+def _fatos_do_texto(texto: str, ano_atual: int | None = None) -> set[str]:
+    achados = {
         fato
         for fato, padroes in _RX.items()
         if any(_afirmado(fato, texto, m) for rx in padroes for m in rx.finditer(texto))
     }
+    if ITV_EM_VIGOR not in achados:
+        ano_ref = datetime.now(UTC).year if ano_atual is None else ano_atual
+        if any(
+            int(m.group(1)) >= ano_ref and _afirmado(ITV_EM_VIGOR, texto, m)
+            for m in _ITV_ANO_RX.finditer(texto)
+        ):
+            achados.add(ITV_EM_VIGOR)
+    return achados
 
 
 def _posicao_do_trecho(trecho: object, texto: str) -> re.Match[str] | None:

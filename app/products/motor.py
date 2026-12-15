@@ -112,7 +112,7 @@ class Motor:
         variante = self.canon(data.get("variante"), ordenar=False)
         # The variant must not repeat the coarse key: the AI sometimes returns the whole
         # key in this field, splitting one product into many tiny variants.
-        if variante and self.prefixo.rstrip("_") in variante.split("_"):
+        if variante and variante.startswith(self.prefixo):
             # It carries the profile prefix, so it is a copied key, possibly of another
             # variant. Drop it whole and fall back to the coarse level.
             variante = ""

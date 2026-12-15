@@ -10,38 +10,16 @@ from app.products.base import ProductProfile, register
 from app.products.canon import Vocabulario
 from app.products.motor import Motor
 
-_SINONIMOS = {
-    "serie1": "serie_1",
-    "series_1": "serie_1",
-    "serie_uno": "serie_1",
-    "f20": "serie_1",
-    "f21": "serie_1",
-    "serie_1_serie_1": "serie_1",
-    "114_d": "114d",
-    "114d_114d": "114d",
-    "114_i": "114i",
-    "114i_114i": "114i",
-    "116_d": "116d",
-    "116d_116d": "116d",
-    "116_i": "116i",
-    "116i_116i": "116i",
-    "118_d": "118d",
-    "118d_118d": "118d",
-    "118_i": "118i",
-    "118i_118i": "118i",
-    "120_d": "120d",
-    "120d_120d": "120d",
-    "120_i": "120i",
-    "120i_120i": "120i",
-    "125_d": "125d",
-    "125d_125d": "125d",
-    "125_i": "125i",
-    "125i_125i": "125i",
-    "128_ti": "128ti",
-    "128ti_128ti": "128ti",
-    "140_i": "140i",
-    "140i_140i": "140i",
-}
+_SINONIMOS: dict[str, str] = {}
+_REGRAS: tuple[tuple[re.Pattern[str], object], ...] = (
+    # "serie1" / "series 1" -> "serie_1" for any numeric series
+    (re.compile(r"(?<![a-z0-9])series?_?(\d+)(?![a-z0-9])"), r"serie_\1"),
+    # "116 d", "200 cdi", "128 ti" -> "116d", "200cdi", "128ti"
+    (
+        re.compile(r"(?<![a-z0-9])(\d{3})_(d|i|e|ti|tdi|tsi|tfsi|cdi|hdi|dci)(?![a-z0-9])"),
+        r"\1\2",
+    ),
+)
 _RUIDO = frozenset(
     {
         "gris",
@@ -89,9 +67,11 @@ _ACOMPANHA = frozenset(
 _MOTOR = Motor(
     prefixo="veiculo_",
     vocabulario=Vocabulario(
-        {**g._SINONIMOS, **_SINONIMOS}, g._REGRAS, frozenset({*g._RUIDO, *_RUIDO})
+        {**g.SINONIMOS_BASE, **_SINONIMOS},
+        g.REGRAS_BASE + _REGRAS,
+        frozenset({*g.RUIDO_BASE, *_RUIDO}),
     ),
-    acompanha=frozenset({*g._ACOMPANHA, *_ACOMPANHA}),
+    acompanha=frozenset({*g.ACOMPANHA_BASE, *_ACOMPANHA}),
 )
 
 # Narrower than the generic one: a broken AC does not condemn a car.
@@ -120,10 +100,10 @@ _PROMPT_RULES = """\
 - `is_target`: false quando o anuncio vender somente pieza, recambio, despiece, rejilla, retrovisor, llanta, parrilla, faro, paragolpes, aleron, difusor, espejo, volante, asiento, escape, emblema ou qualquer outra peca/acessorio, mesmo que o titulo tambem diga o modelo e um ano.
 - Os anuncios estao em ESPANHOL (Wallapop, Espanha).
 - `marca`: o fabricante do veiculo, uma palavra quando possivel.
-- `modelo`: a familia comercial sem motorizacao, ano, carroceria ou acabamento. Para BMW Serie 1, use "serie 1". F20 e F21 tambem significam "serie 1".
-- `variante`: SOMENTE motorizacao e ano que o vendedor declarar, nesta ordem. Exemplos: "118i 2018", "116d 2017", "140i 2019". Se declarar so um dos dois, inclua somente esse. Se nao declarar nenhum, OMITA o campo.
+- `modelo`: a familia comercial sem motorizacao, ano, carroceria ou acabamento (ex: "golf", "serie 1", "ibiza", "mt 07"). Ignore codigos internos de chassi.
+- `variante`: SOMENTE motorizacao e ano que o vendedor declarar, nesta ordem. Exemplos: "1.6 tdi 2018", "118i 2018", "1.4 tsi 2017". Se declarar so um dos dois, inclua somente esse. Se nao declarar nenhum, OMITA o campo.
 - NAO invente motorizacao nem ano. Titulo e descricao mandam; campos estruturados do Wallapop sao fracos e podem estar errados.
-- Cor, quilometragem, cambio, combustivel, numero de portas, carroceria, Pack M, Sport, LCI, equipamento e acabamento NAO entram em `variante`. Quilometragem e acabamento explicam dispersao residual de cerca de 11%, mas coloca-los na chave fragmentaria os comparaveis.
+- Cor, quilometragem, cambio, combustivel, numero de portas, carroceria, equipamento e acabamento NAO entram em `variante`, para nao fragmentar os comparaveis.
 - O que acompanha a venda (llaves, libro de mantenimiento, historial, factura, ruedas extra) NAO entra em `variante` nem em outro campo.
 - FATOS (carro ou moto). Em cada campo `trecho_*`, copie do titulo ou da descricao o pedaco EXATO, curto, que afirma o fato. OMITA o campo se o anuncio nao afirmar: silencio nao e "nao".
   `trecho_importado`: veiculo importado de outro pais. "nacional" e "no importado" NAO.

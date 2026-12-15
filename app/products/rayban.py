@@ -11,6 +11,7 @@ import unicodedata
 from app.i18n import _
 from app.products import senales_es
 from app.products.base import ProductProfile, register, texto_forte
+from app.products.canon import negado_perto
 from app.products.canon import para_inteiro as _to_int
 from app.products.canon import texto_comparavel as _texto
 
@@ -274,28 +275,15 @@ def _out_of_scope(titulo: str | None) -> bool:
     return bool(_TITULO_FORA_RX.search(_texto(titulo)))
 
 
-# Both Portuguese and Spanish negations, since the AI may answer in either.
-_NEGACAO_DE_MODELO_RX = re.compile(
-    r"n[ãa]?o\s+existe|inexistente|n[ãa]?o\s+(?:foi\s+|fue\s+)?lan[çcz]ad"
-)
-# Max distance between mention and negation for it to be about the mention.
-_PERTO = 40
-
-
 def _denied_spec(data: dict) -> str | None:
     """A catalog generation the AI rejected as non-existent."""
     if data.get("is_target"):
         return None
     for item in data.get("inconsistencies") or []:
         texto = _texto_pausado(str(item))
-        neg = _NEGACAO_DE_MODELO_RX.search(texto)
-        if not neg:
-            continue
         # no negation guard: the sentence is a negation
         for ger, m in _mencoes_de_geracao(texto, guarda_negacao=False):
-            if ger < _GEN_MIN:
-                continue
-            if min(abs(m.start() - neg.end()), abs(neg.start() - m.end())) <= _PERTO:
+            if ger >= _GEN_MIN and negado_perto(texto, m.start(), m.end()):
                 return f"{_PREFIXO}_{ger}"
     return None
 

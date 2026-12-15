@@ -43,12 +43,20 @@ def _perfil():
     "dados, esperado",
     [
         (
-            {"marca": "BMW", "modelo": "Serie 1 F20", "variante": "118i 2018 gris"},
+            {"marca": "BMW", "modelo": "Serie 1", "variante": "118i 2018 gris"},
             ("veiculo_bmw_serie_1_118i_2018", "veiculo_bmw_serie_1"),
         ),
         (
             {"marca": "BMW", "modelo": "serie1", "variante": "116 d 5 puertas 2013"},
             ("veiculo_bmw_serie_1_116d_2013_5", "veiculo_bmw_serie_1"),
+        ),
+        (
+            {"marca": "Volkswagen", "modelo": "Golf", "variante": "1.6 tdi 2018"},
+            ("veiculo_volkswagen_golf_1_2018_6_tdi", "veiculo_volkswagen_golf"),
+        ),
+        (
+            {"marca": "Mercedes", "modelo": "Clase A", "variante": "200 cdi 2017"},
+            ("veiculo_mercedes_clase_a_200cdi_2017", "veiculo_mercedes_clase_a"),
         ),
         (
             {"marca": "Yamaha", "modelo": "MT 07", "variante": "2015"},
@@ -135,23 +143,19 @@ def test_sinonimos_nao_repetem_tokens_ao_encontrar_frase_maior_ou_valor():
 
 
 @pytest.mark.parametrize(
-    "grafia",
+    "grafia,esperado",
     [
-        "serie 1",
-        "serie 1 f20",
-        "serie 1 F21",
-        "f20 serie 1",
-        "f20",
-        "f21",
-        "serie 1 f20 lci",
-        "serie1 f20",
-        "Serie 1 F20/F21",
+        ("serie 1", "veiculo_bmw_serie_1"),
+        ("serie1", "veiculo_bmw_serie_1"),
+        ("series 1", "veiculo_bmw_serie_1"),
+        ("serie 3", "veiculo_bmw_serie_3"),
+        ("serie3", "veiculo_bmw_serie_3"),
     ],
 )
-def test_grafias_de_serie_1_com_f20_e_f21_nao_fragmentam(grafia):
+def test_grafias_genericas_de_series_convergem(grafia, esperado):
     _, grossa, _ = _perfil().build_keys({"marca": "BMW", "modelo": grafia})
 
-    assert grossa == "veiculo_bmw_serie_1"
+    assert grossa == esperado
 
 
 @pytest.mark.parametrize("cor", ["gris", "blanco", "negro"])

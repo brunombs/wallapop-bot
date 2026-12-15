@@ -6,6 +6,7 @@ import re
 
 from app.products import senales_es
 from app.products.base import ProductProfile, register
+from app.products.canon import negado_perto
 from app.products.canon import para_inteiro as _to_int
 
 # The catalog is a rule, not a table, so a new generation works without edits.
@@ -252,6 +253,14 @@ ou "en la trasera"), porque valem coisas diferentes.
 "altavoz bajo".
   * Aparelho molhado, oxidado, que no enciende, ou vendido para piezas.
   * "solo caja" (vende so a caixa), "replica"/"clon", "solo cambio" (so troca).
+  * Observacao: "solo eSIM" NAO e defeito.
+- CAMPOS ESTRUTURADOS DE ESTADO (so preencha quando o texto indicar):
+  * `tela`: "ok", "arranhada" (so riscos esteticos), "danificada" (trincada, picazo, mancha, linhas, pixel morto, tactil nao funciona), "trocada_terceiros" (nao original, generica, incell, compatible, sin true tone, ou trocada sem citar Apple), "trocada_apple" (trocada na Apple/SAT oficial), ou "desconhecido".
+  * `traseira_trincada`: true se a tampa/cristal traseiro estiver trincado ou quebrado.
+  * `vidro_trincado_sem_lado`: true se citar vidro/cristal trincado ou estallado sem esclarecer se e frente ou traseira.
+  * `camera_ou_face_id`: true se Face ID ou alguma camera/lente tiver defeito ou vidro da lente quebrado.
+  * `bloqueado`: true se tiver iCloud, operadora, IMEI ou MDM bloqueado.
+  * `bateria_trocada`: true se a bateria foi trocada por peca nao original ou compativel.
 - Registre em `inconsistencies` divergencias entre titulo, descricao e campos \
 estruturados (ex: titulo "13 Pro" mas campo diz "13")."""
 
@@ -260,6 +269,22 @@ _EXTRA_FIELDS = {
     "storage_gb": {"type": "integer"},
     "battery_health_pct": {"type": "integer"},
     "color": {"type": "string"},
+    "tela": {
+        "type": "string",
+        "enum": [
+            "ok",
+            "arranhada",
+            "danificada",
+            "trocada_terceiros",
+            "trocada_apple",
+            "desconhecido",
+        ],
+    },
+    "traseira_trincada": {"type": "boolean"},
+    "vidro_trincado_sem_lado": {"type": "boolean"},
+    "camera_ou_face_id": {"type": "boolean"},
+    "bloqueado": {"type": "boolean"},
+    "bateria_trocada": {"type": "boolean"},
 }
 
 
@@ -440,14 +465,6 @@ def _score_penalty(ext: dict) -> float:
     return total
 
 
-# The negation must be near the model to refer to it. Both Portuguese and
-# Spanish forms, since the AI may answer in either.
-_NEGACAO_DE_MODELO_RX = re.compile(
-    r"n[ãa]?o\s+existe|inexistente|n[ãa]?o\s+(?:foi\s+|fue\s+)?lan[çcz]ad"
-)
-_PERTO = 40
-
-
 def _denied_spec(data: dict) -> str | None:
     """A catalog model the AI rejected as non-existent."""
     if data.get("is_target"):
@@ -460,11 +477,8 @@ def _denied_spec(data: dict) -> str | None:
     alvo = re.compile(rf"\b{sig}\b")
     for item in data.get("inconsistencies") or []:
         texto = str(item).lower()
-        neg = _NEGACAO_DE_MODELO_RX.search(texto)
-        if not neg:
-            continue
         for m in alvo.finditer(texto):
-            if min(abs(m.start() - neg.end()), abs(neg.start() - m.end())) <= _PERTO:
+            if negado_perto(texto, m.start(), m.end()):
                 return modelo
     return None
 

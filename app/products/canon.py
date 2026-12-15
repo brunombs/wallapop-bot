@@ -47,6 +47,22 @@ def tem_eco(token: str, texto_canon: str) -> bool:
     return f"_{token}_" in f"_{texto_canon}_"
 
 
+# Both Portuguese and Spanish negations, since the AI may answer in either.
+_NEGACAO_DE_MODELO_RX = re.compile(
+    r"n[ãa]?o\s+existe|inexistente|n[ãa]?o\s+(?:foi\s+|fue\s+)?lan[çcz]ad"
+)
+# Max distance between a catalog mention and a denial for it to refer to the mention.
+_PERTO_NEGACAO = 40
+
+
+def negado_perto(texto: str, inicio: int, fim: int, perto: int = _PERTO_NEGACAO) -> bool:
+    """True when any model-denial phrase sits within `perto` chars of `[inicio, fim]`."""
+    return any(
+        min(abs(inicio - neg.end()), abs(neg.start() - fim)) <= perto
+        for neg in _NEGACAO_DE_MODELO_RX.finditer(texto)
+    )
+
+
 class Vocabulario:
     """Synonyms, rules and noise words of one profile."""
 

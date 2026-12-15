@@ -53,6 +53,7 @@ def saude(db: Session) -> dict[str, dict]:
             "com_chave": 0,
             "com_referencia": 0,
             "repontuando": 0,
+            "sem_palavra": 0,
         }
     for chave, analisados, com_chave, com_referencia, repontuando, sem_palavra in linhas:
         item = saida.setdefault(
@@ -63,6 +64,7 @@ def saude(db: Session) -> dict[str, dict]:
                 "com_chave": 0,
                 "com_referencia": 0,
                 "repontuando": 0,
+                "sem_palavra": 0,
             },
         )
         # dropped by the title check, no detail or AI call

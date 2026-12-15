@@ -142,6 +142,12 @@ _ACOMPANHA = frozenset(
 # "lector" stays out of this set (PS5 Digital).
 
 
+# Public base sets reused by specialized open-catalog profiles (e.g. `veiculo`).
+SINONIMOS_BASE = _SINONIMOS
+REGRAS_BASE = _REGRAS
+RUIDO_BASE = _RUIDO
+ACOMPANHA_BASE = _ACOMPANHA
+
 # The prefix keeps keys from colliding across profiles.
 _MOTOR = Motor(
     prefixo="gen_", vocabulario=Vocabulario(_SINONIMOS, _REGRAS, _RUIDO), acompanha=_ACOMPANHA

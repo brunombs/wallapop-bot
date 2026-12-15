@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from app.products.base import ProductProfile, register
+from app.products.canon import negado_perto
 from app.products.canon import para_inteiro as _to_int
 
 FAMILIES = {"air", "pro", "macbook", "neo"}  # "macbook" = 12" or unidentified
@@ -100,7 +101,7 @@ _POLEGADAS = (12, 13, 14, 15, 16)
 # Assumed size per family, the cheapest one.
 _BASE_POLEGADA = {"air": 13, "pro": 14, "macbook": 12, "neo": 13}
 
-_SSD_SOLO = {128, 256, 512, 1024, 2048}
+_SSD_SOLO = {128, 256, 512, 1024, 2048, 4096, 8192}
 
 
 def polegadas_validas(family: str | None, chip: str | None) -> tuple[int, ...] | None:
@@ -369,6 +370,19 @@ _EXTRA_FIELDS = {
     "ssd_gb": {"type": "integer"},
     "screen_inches": {"type": "number"},
     "battery_cycles": {"type": "integer"},
+    "tela": {
+        "type": "string",
+        "enum": [
+            "ok",
+            "arranhada",
+            "danificada",
+            "trocada_terceiros",
+            "trocada_apple",
+            "desconhecido",
+        ],
+    },
+    "bloqueado": {"type": "boolean"},
+    "teclado_com_falha": {"type": "boolean"},
 }
 
 
@@ -448,9 +462,8 @@ def _ssd_solto_rx(valor: int) -> re.Pattern[str]:
 
 def _num_evidence(value, strong: str, weak: str, is_ssd: bool) -> int | None:
     """RAM/SSD canonical value if the text echoes it, else None."""
-    try:
-        n = int(float(value))
-    except (TypeError, ValueError):
+    n = _to_int(value)
+    if n is None or n <= 0:
         return None
     canon = _snap_ssd(n) if is_ssd else n
     # the echo may use the LLM's number (1000) or the canonical one
@@ -461,7 +474,11 @@ def _num_evidence(value, strong: str, weak: str, is_ssd: bool) -> int | None:
             return canon  # "8/256" form
         if is_ssd and v in _SSD_SOLO and _ssd_solto_rx(v).search(strong):
             return canon  # bare 256/512 are neither a year nor a screen size
-    if is_ssd and canon in (1024, 2048) and re.search(rf"\b{canon // 1024}\s*tb\b", strong):
+    if (
+        is_ssd
+        and canon in (1024, 2048, 4096, 8192)
+        and re.search(rf"\b{canon // 1024}\s*tb\b", strong)
+    ):
         return canon
     return None
 
@@ -647,11 +664,6 @@ def _unknown_spec(data: dict) -> str | None:
     return None
 
 
-# Both Portuguese and Spanish negations, since the AI may answer in either.
-_NEGACAO_RX = re.compile(r"n[ãa]?o\s+existe|inexistente|n[ãa]?o\s+(?:foi\s+|fue\s+)?lan[çcz]ad")
-# Max distance between chip and negation for it to be about the chip.
-_PERTO = 40
-
 # Chip mention in the AI's complaint; the suffix is greedy.
 _CHIP_MENCAO_RX = re.compile(r"\ba18(?:[\s\-]*pro)?\b|\bm[1-9]\d?(?:[\s\-]*(?:pro|max))?\b")
 
@@ -662,14 +674,11 @@ def _denied_spec(data: dict) -> str | None:
         return None
     for item in data.get("inconsistencies") or []:
         texto = str(item).lower()
-        neg = _NEGACAO_RX.search(texto)
-        if not neg:
-            continue
         for m in _CHIP_MENCAO_RX.finditer(texto):
             chip = normalize_chip(m.group(0))
             if chip in (None, "intel"):
                 continue
-            if min(abs(m.start() - neg.end()), abs(neg.start() - m.end())) <= _PERTO:
+            if negado_perto(texto, m.start(), m.end()):
                 return chip
     return None
 

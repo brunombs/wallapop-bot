@@ -9,6 +9,7 @@ import re
 
 from app.products import senales_es
 from app.products.base import ProductProfile, register
+from app.products.canon import negado_perto
 from app.products.canon import para_inteiro as _to_int
 from app.products.canon import texto_comparavel as _texto
 
@@ -65,7 +66,8 @@ _CHIP_RX = re.compile(r"\bm([1-9]\d?)\b")
 _ANO_RX = re.compile(r"\b(20\d{2})\b")
 # "m4" and "2021" do not match for lack of a word boundary.
 _GERACAO_RX = re.compile(r"\b(\d{1,2})\s*a?\b")
-# Inches and storage would be read as a generation ("Air 11 pulgadas").
+# Inches and storage would be read as a generation ("Air 11 pulgadas", "Air 11\"").
+_POLEGADAS_ASPA_RX = re.compile(r"\b\d{1,2}(?:[.,]\d)?\s*(?:\"|″|''|”)")
 _RUIDO_NUMERICO_RX = re.compile(
     r"\b\d{1,2}(?:\s+\d)?\s*(?:pulgadas?|pulg|inch(?:es)?)\b"
     r"|\b\d{2,4}\s*gb\b|\b\d\s*tb\b"
@@ -82,7 +84,10 @@ def _limpar(t: str) -> str:
 
 def _parse_modelo(model: str | None) -> tuple[str, int | str | None] | None:
     """Text -> (line, generation or chip) without judging scope, or None if not an iPad."""
-    t = _limpar(_texto(model))
+    bruto = (model or "").strip()
+    if len(bruto) >= 2 and bruto[0] == bruto[-1] and bruto[0] in "\"'":
+        bruto = bruto[1:-1]
+    t = _limpar(_texto(_POLEGADAS_ASPA_RX.sub(" ", bruto)))
     if not t:
         return None
     if not re.search(r"\bipad\b", t) and not re.match(r"^(air|mini|pro)\b", t):
@@ -287,6 +292,18 @@ _EXTRA_FIELDS = {
     "cellular": {"type": "boolean"},
     # Extracted but kept out of the key (see the module docstring).
     "screen_inches": {"type": "number"},
+    "tela": {
+        "type": "string",
+        "enum": [
+            "ok",
+            "arranhada",
+            "danificada",
+            "trocada_terceiros",
+            "trocada_apple",
+            "desconhecido",
+        ],
+    },
+    "bloqueado": {"type": "boolean"},
 }
 
 
@@ -391,14 +408,6 @@ def _out_of_scope(titulo: str | None) -> bool:
     return bool(_TITULO_FORA_RX.search(t)) and not _TITULO_DENTRO_RX.search(t)
 
 
-# Both Portuguese and Spanish negations, since the AI may answer in either.
-_NEGACAO_DE_MODELO_RX = re.compile(
-    r"n[ãa]?o\s+existe|inexistente|n[ãa]?o\s+(?:foi\s+|fue\s+)?lan[çcz]ad"
-)
-# Max distance between model and negation for it to be about the model.
-_PERTO = 40
-
-
 def _denied_spec(data: dict) -> str | None:
     """A catalog model the AI rejected as non-existent."""
     if data.get("is_target"):
@@ -409,11 +418,8 @@ def _denied_spec(data: dict) -> str | None:
     alvo = _eco_rx(modelo)
     for item in data.get("inconsistencies") or []:
         texto = _texto(str(item))
-        neg = _NEGACAO_DE_MODELO_RX.search(texto)
-        if not neg:
-            continue
         for m in alvo.finditer(texto):
-            if min(abs(m.start() - neg.end()), abs(neg.start() - m.end())) <= _PERTO:
+            if negado_perto(texto, m.start(), m.end()):
                 return modelo
     return None
 

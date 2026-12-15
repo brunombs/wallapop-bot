@@ -11,6 +11,7 @@ import unicodedata
 from app.i18n import N_, _
 from app.products import senales_es
 from app.products.base import ProductProfile, register
+from app.products.canon import negado_perto
 from app.products.canon import para_inteiro as _to_int
 from app.products.canon import texto_comparavel as _texto
 
@@ -217,6 +218,18 @@ _EXTRA_FIELDS = {
     "caixa_mm": {"type": "integer"},
     "material": {"type": "string", "enum": ["aluminio", "titanio", "unknown"]},
     "cellular": {"type": "boolean"},
+    "tela": {
+        "type": "string",
+        "enum": [
+            "ok",
+            "arranhada",
+            "danificada",
+            "trocada_terceiros",
+            "trocada_apple",
+            "desconhecido",
+        ],
+    },
+    "bloqueado": {"type": "boolean"},
 }
 
 
@@ -521,14 +534,6 @@ def _out_of_scope(titulo: str | None) -> bool:
     return bool(_TITULO_FORA_RX.search(t)) and not _TITULO_DENTRO_RX.search(t)
 
 
-# Both Portuguese and Spanish negations, since the AI may answer in either.
-_NEGACAO_DE_MODELO_RX = re.compile(
-    r"n[ãa]?o\s+existe|inexistente|n[ãa]?o\s+(?:foi\s+|fue\s+)?lan[çcz]ad"
-)
-# Max distance between model and negation for it to be about the model.
-_PERTO = 40
-
-
 def _denied_spec(data: dict) -> str | None:
     """A catalog model the AI rejected as non-existent."""
     if data.get("is_target"):
@@ -539,11 +544,8 @@ def _denied_spec(data: dict) -> str | None:
     alvo = _eco_rx(modelo)
     for item in data.get("inconsistencies") or []:
         texto = _texto(str(item))
-        neg = _NEGACAO_DE_MODELO_RX.search(texto)
-        if not neg:
-            continue
         for m in alvo.finditer(texto):
-            if min(abs(m.start() - neg.end()), abs(neg.start() - m.end())) <= _PERTO:
+            if negado_perto(texto, m.start(), m.end()):
                 return modelo
     return None
 
