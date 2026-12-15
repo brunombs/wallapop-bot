@@ -11,7 +11,7 @@ pot=app/locale/messages.pot
 
 case "${1:-}" in
     atualizar)
-        "$pybabel" extract -F babel.cfg --no-location --sort-output --omit-header -o "$pot" app
+        "$pybabel" extract -F scripts/babel.cfg --no-location --sort-output --omit-header -o "$pot" app
         for idioma in es pt_BR en; do
             if [ -f "app/locale/$idioma/LC_MESSAGES/messages.po" ]; then
                 "$pybabel" update -i "$pot" -d app/locale -l "$idioma" \

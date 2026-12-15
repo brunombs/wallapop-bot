@@ -1,0 +1,19 @@
+# Tool settings only; dependencies live in requirements*.txt.
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "SIM", "I"]
+# E501: the formatter handles code length.
+# B008: Form(...) and Depends(...) as defaults is how FastAPI works.
+# SIM103: a guard with `return False` reads better than a negated condition.
+ignore = ["E501", "B008", "SIM103"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -m 'not smoke'"
+markers = ["smoke: calls real APIs (run by hand with -m smoke)"]
+filterwarnings = ["ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning"]

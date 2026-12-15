@@ -43,4 +43,4 @@ jobs:
       - name: gitleaks
         run: |
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
-            git /repo --config /repo/.gitleaks.toml --redact --no-banner -v
+            git /repo --config /repo/.github/gitleaks.toml --redact --no-banner -v

@@ -1,10 +1,10 @@
-**Español** · [Português](README.pt-BR.md) · [English](README.en.md)
+**Español** · [Português](docs/README.pt-BR.md) · [English](docs/README.en.md)
 
 # Wallapop Bot
 
-Aplicación que vigila tus búsquedas de Wallapop España, guarda los anuncios en una base de datos propia, puntúa cada uno como oportunidad de compra para revender y te avisa por Telegram solo cuando merece la pena. Se instala en tu ordenador o en un servidor tuyo, se configura desde el navegador y es para una sola persona. El panel y las alertas están en español, portugués e inglés.
+Vigila tus búsquedas de Wallapop España, puntúa cada anuncio como oportunidad de compra para revender y te avisa por Telegram cuando merece la pena. Es para una sola persona, corre en tu máquina o en tu servidor y se configura desde el navegador. Panel y alertas en español, portugués e inglés.
 
-> Proyecto independiente, sin vínculo con Wallapop. Lee el [aviso legal](#aviso-legal) antes de usarlo.
+> Proyecto independiente, sin vínculo con Wallapop. Lee el [aviso legal](#aviso-legal).
 
 ![Asistente de primer uso](docs/imagens/asistente.gif)
 
@@ -18,133 +18,71 @@ Aplicación que vigila tus búsquedas de Wallapop España, guarda los anuncios e
 
 ## Instalación
 
-Necesitas [Git](https://git-scm.com/) y [Docker](https://docs.docker.com/get-docker/) con Compose 2.24 o posterior.
+Requiere Docker con Compose 2.24 o posterior.
 
 ```bash
-git clone https://github.com/brunombs/wallapop-bot.git wallapop-bot
-```
-
-```bash
+git clone https://github.com/brunombs/wallapop-bot.git
 cd wallapop-bot
-```
-
-```bash
 docker compose up -d
 ```
 
-La primera vez tarda un poco porque construye la imagen. No hace falta editar ningún archivo. El panel queda en <http://localhost:8000>, accesible solo desde la propia máquina.
+El panel queda en <http://localhost:8000>.
 
 ## Primer acceso
 
-1. Mira el token de instalación en el log, en la línea `INSTALL TOKEN:`:
-
-   ```bash
-   docker compose logs bot
-   ```
-
-2. Abre <http://localhost:8000> y crea tu cuenta con ese token. Mientras no haya cuenta, cada reinicio genera un token nuevo: usa el último.
-3. El asistente te lleva por cuatro pasos, y cualquiera se puede saltar:
-
-| Paso | Qué pide |
-|---|---|
-| Región | idioma y ciudad de referencia (para las distancias) |
-| IA | una clave de [Google AI Studio](https://aistudio.google.com/apikey) (Gemini tiene cuota gratuita) |
-| Telegram | el token de un bot creado con [@BotFather](https://t.me/BotFather) y el grupo donde llegan las alertas |
-| Búsqueda | la dirección de una búsqueda hecha en es.wallapop.com, con sus filtros |
-
-Sin clave de IA el bot recoge anuncios pero no los puntúa. Sin Telegram, todo se ve en el panel.
+Crea tu cuenta con el token que aparece en `docker compose logs bot` (línea `INSTALL TOKEN:`; si reinicias antes de crearla, vale el último). Después, un asistente pide idioma y ciudad, una clave de [Google AI Studio](https://aistudio.google.com/apikey) (Gemini tiene cuota gratuita), un bot de Telegram creado con [@BotFather](https://t.me/BotFather) y la URL de una búsqueda de es.wallapop.com. Sin IA, el bot recoge pero no puntúa; sin Telegram, todo queda en el panel.
 
 ## Cómo funciona
 
 ```mermaid
 flowchart LR
-    A[Barrido de la búsqueda] --> B[La IA extrae<br>atributos]
-    B --> C[Nota<br>determinista]
-    C --> D{Filtro<br>de avisos}
+    A[Barrido] --> B[IA extrae atributos]
+    B --> C[Nota por reglas]
+    C --> D{Filtro}
     D -->|pasa| E[Telegram]
-    D -->|no pasa| F[Queda en el panel]
+    D -->|no pasa| F[Panel]
 ```
 
-- **Barrido.** La primera lectura de una búsqueda guarda todo sin avisar: es el historial de precios. Después se revisan los anuncios nuevos cada pocos minutos, y una vez al día todo, para detectar bajadas y ventas.
-- **Extracción.** El modelo de IA solo lee el anuncio y devuelve datos (modelo, capacidad, defectos). No pone la nota.
-- **Nota.** Se calcula con reglas, comparando el precio con la mediana recortada de los anuncios parecidos que ya están en tu base de datos.
-- **Filtro.** Sin IA: descarta lo que se vende para piezas, los anuncios de solo foto, quien busca comprar, pantallas con problemas en iPhone, iPad, Watch y MacBook, y lo que no cumple tus reglas (precio máximo, distancia).
-- **Aviso.** A tu grupo de Telegram, con foto, precio frente a la referencia, defectos y datos del vendedor.
+La primera lectura de una búsqueda no avisa: sirve de historial de precios. A partir de ahí entran los anuncios nuevos cada pocos minutos, y una vez al día se revisa todo para ver bajadas y ventas.
 
-Hay perfiles para iPhone, iPad, MacBook, Apple Watch, Ray-Ban Meta y vehículos, y uno genérico para el resto.
+La IA solo extrae datos del anuncio (modelo, capacidad, defectos). La nota sale del código, comparando el precio con la mediana recortada de anuncios parecidos de tu propia base. Antes de avisar, un filtro sin IA descarta piezas, anuncios de solo foto, gente que busca comprar, pantallas dañadas en productos Apple y lo que no cumple tus reglas de precio y distancia.
 
-Por dentro es un solo proceso en Python: FastAPI y plantillas Jinja para el panel, varios hilos para la recogida, la IA y Telegram, y SQLite como base de datos.
+Hay perfiles para iPhone, iPad, MacBook, Apple Watch, Ray-Ban Meta y vehículos, y uno genérico. Por dentro es un único proceso Python con FastAPI, Jinja, varios hilos y SQLite.
 
 ## Configuración
 
-Casi todo se configura en el panel (**Sistema** y cada búsqueda) y se guarda en tu base de datos. El archivo `.env` es opcional y solo tiene infraestructura: copia [`.env.example`](.env.example) a `.env` si quieres cambiar algo.
+Casi todo se ajusta en el panel y se guarda en la base de datos. El `.env` es opcional y solo cubre infraestructura (puerto, zona horaria, login, proxy); las variables están explicadas en [`.env.example`](.env.example).
 
-| Variable | Para qué | Por defecto |
-|---|---|---|
-| `PORT` | puerto del panel en tu máquina | `8000` |
-| `TZ` | zona horaria | `Europe/Madrid` |
-| `AUTH` | `off` quita el inicio de sesión (solo tras una VPN o en localhost) | `on` |
-| `SECRET_KEY` | firma la cookie de sesión | se genera en `data/secret_key` |
-| `LOG_LEVEL` | detalle del log | `INFO` |
-| `WALLAPOP_PROXY` | proxy HTTP para las peticiones a Wallapop | vacío |
+La lista de municipios viene de [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
-Tras cambiar `.env`, ejecuta `docker compose up -d`.
+## Acceso desde fuera
 
-La lista de municipios (`app/data/municipios_es.csv`) sale de [GeoNames](https://www.geonames.org/), con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+El panel escucha solo en `127.0.0.1` y no trae HTTPS. Para usarlo desde el móvil, pon algo delante: `tailscale serve --bg 8000`, un Caddy con `reverse_proxy 127.0.0.1:8000` o un Cloudflare Tunnel. No lo publiques en `0.0.0.0` en un servidor con IP pública.
 
-## Acceso desde fuera (HTTPS)
-
-El puerto solo escucha en `127.0.0.1`, y así debe seguir: el bot habla HTTP y no trae HTTPS. Para entrar desde el móvil u otro equipo, pon delante una de estas opciones:
-
-- **Tailscale** (red privada, la más sencilla): `tailscale serve --bg 8000`.
-- **Caddy** (dominio propio, certificado automático):
-
-  ```
-  bot.example.com {
-      reverse_proxy 127.0.0.1:8000
-  }
-  ```
-
-- **Cloudflare Tunnel** (sin abrir puertos): crea un túnel cuyo nombre público apunte a `http://localhost:8000`.
-
-No publiques el puerto en `0.0.0.0` en un servidor con IP pública: la contraseña y la cookie viajarían sin cifrar.
-
-## Actualizar y hacer copias de seguridad
-
-Actualizar (las migraciones de la base de datos se aplican solas, con una copia previa):
+## Actualizar y copias de seguridad
 
 ```bash
 git pull
-```
-
-```bash
 docker compose up -d --build
 ```
 
-Todo lo tuyo está en la carpeta `data/`: base de datos, fotos, copias y la clave de sesión. **Es información sensible**, porque las claves de Gemini y Telegram se guardan ahí sin cifrar.
+Las migraciones se aplican solas al arrancar, con copia previa.
 
-- El bot hace una copia diaria en `data/backups` (conserva las últimas 3); también hay un botón en **Sistema**.
-- Para restaurar: `docker compose down`, copia el archivo elegido sobre `data/wallapop.db`, borra `data/wallapop.db-wal` y `data/wallapop.db-shm` si existen, y `docker compose up -d`.
-- En Linux los archivos de `data/` pertenecen a `root`: puede que necesites `sudo`.
+Todo está en `data/`, incluidas las claves de Gemini y Telegram sin cifrar, así que trátala como sensible. Hay una copia diaria en `data/backups` (se guardan 3) y un botón en Sistema. Para restaurar, para el contenedor, copia el archivo elegido sobre `data/wallapop.db`, borra los `-wal` y `-shm` si existen y vuelve a arrancar.
 
-## Solución de problemas
+## Problemas comunes
 
-| Síntoma | Qué pasa y qué hacer |
-|---|---|
-| Wallapop responde 403 y no entra ningún anuncio | Suele pasar en servidores de centros de datos: Wallapop bloquea sus direcciones IP. Ejecuta el bot en una conexión doméstica o envía su tráfico por un proxy tuyo con `WALLAPOP_PROXY`. |
-| Aviso de bloqueo (403 o 429) | El bot pausa la recogida, espera cada vez más y vuelve solo. No reduzcas los intervalos. |
-| Contraseña olvidada | `docker compose exec bot python -m app.cli redefinir-senha` |
-| No llegan alertas | Revisa en **Sistema** la clave de IA, el token y el grupo. La primera lectura de una búsqueda nunca avisa. |
-| La cola de IA crece | Se acabó la cuota diaria. Se procesa sola cuando se renueva; no se pierde nada. |
-| El contenedor sale como `unhealthy` | Mira `docker compose logs bot`. Si el proceso se atasca más de 10 minutos, se cierra y Docker lo vuelve a arrancar. |
+- **403 desde el primer barrido:** Wallapop bloquea muchas IP de centros de datos. Usa una conexión doméstica o un proxy con `WALLAPOP_PROXY`.
+- **Avisos de bloqueo (403/429) de vez en cuando:** el bot pausa y vuelve solo. No bajes los intervalos.
+- **No llegan alertas:** revisa IA y Telegram en Sistema. Recuerda que la primera lectura nunca avisa.
+- **La cola de IA crece:** se agotó la cuota diaria; sigue cuando se renueva.
+- **Contraseña olvidada:** `docker compose exec bot python -m app.cli redefinir-senha`.
 
-## Contribuir
-
-Cómo preparar el entorno, correr los tests y añadir un perfil: [CONTRIBUTING.md](CONTRIBUTING.md).
+Para desarrollar y correr los tests, mira [CONTRIBUTING](.github/CONTRIBUTING.md).
 
 ## Aviso legal
 
-Este proyecto no está afiliado, patrocinado ni aprobado por Wallapop. Usa una API no oficial que puede cambiar o dejar de funcionar. Automatizar consultas puede ir contra los términos de uso del sitio: léelos y decide tú. **Lo usas bajo tu propia cuenta y riesgo.** Respeta los datos de las personas que anuncian: son para tu uso, no para republicarlos.
+Sin afiliación con Wallapop. Usa una API no oficial que puede cambiar en cualquier momento, y automatizar consultas puede ir contra los términos del sitio: léelos y decide tú. Lo usas bajo tu cuenta y riesgo. Los datos de quien anuncia son para tu uso, no para republicarlos.
 
 ## Licencia
 
