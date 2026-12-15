@@ -18,7 +18,7 @@ from uuid import uuid4
 from sqlalchemy import func, select
 
 from app import avisos_coleta, fotos, limites, retencao
-from app.ai.analyze import _fila_pendente, process_pending, repontuar_pendentes
+from app.ai.analyze import fila_pendente, process_pending, repontuar_pendentes
 from app.assistente import no_idioma_do_dono
 from app.config import Config
 from app.config_dinamica import assinatura_de_config, config_efetiva
@@ -320,7 +320,7 @@ class Worker(threading.Thread):
             return True
         lote = max(1, self.cfg_efetiva.ai_batch_size)
         with self._sf() as s:
-            prontas = _fila_pendente().with_only_columns(Analysis.created_at)
+            prontas = fila_pendente().with_only_columns(Analysis.created_at)
             datas = list(s.execute(prontas.order_by(Analysis.created_at).limit(lote)).scalars())
         if not datas or len(datas) >= lote:
             return True

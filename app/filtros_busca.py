@@ -106,7 +106,7 @@ DEFINICOES: tuple[DefinicaoFiltro, ...] = (
     DefinicaoFiltro(
         chave="bloquear_outro_idioma",
         tipo="bool",
-        rotulo=N_("Calar anúncio em outro idioma"),
+        rotulo=N_("Calar anúncio em italiano"),
         perfis=None,
         padrao=True,
         padrao_por_perfil={"veiculo": False},
@@ -244,7 +244,7 @@ _DESCRICAO_PROMPT = {
     ),
     "bloquear_teclado": "true para bloquear teclado/trackpad/Touch ID com falha, false para aceitar",
     "bloquear_contato_externo": "true para bloquear anuncios com WhatsApp/telefone/Telegram/Bizum, false para aceitar",
-    "bloquear_outro_idioma": "true para bloquear anuncios em outro idioma (ex: italiano), false para aceitar",
+    "bloquear_outro_idioma": "true para bloquear anuncios em italiano, false para aceitar",
     "bloquear_profissional": "true para bloquear lojas/vendedores profissionais, false para aceitar",
 }
 

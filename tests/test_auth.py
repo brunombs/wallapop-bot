@@ -176,6 +176,26 @@ def test_acertar_zera_a_contagem(anonimo):
     assert entrar(client, senha="errada").status_code == 401
 
 
+def test_x_forwarded_for_falso_nao_dribla_limite_de_tentativas(anonimo):
+    client, _app = anonimo
+    token = token_csrf(client, "/login")
+    for i in range(5):
+        resp = client.post(
+            "/login",
+            data={"usuario": USUARIO, "senha": "errada", "csrf_token": token},
+            headers={"X-Forwarded-For": f"203.0.113.{i + 1}"},
+            follow_redirects=False,
+        )
+        assert resp.status_code == 401
+    bloqueado = client.post(
+        "/login",
+        data={"usuario": USUARIO, "senha": SENHA, "csrf_token": token},
+        headers={"X-Forwarded-For": "203.0.113.99"},
+        follow_redirects=False,
+    )
+    assert bloqueado.status_code == 429
+
+
 def test_token_de_instalacao_sai_no_log_so_sem_conta(cfg, caplog):
     with caplog.at_level(logging.WARNING):
         app = create_app(cfg, start_threads=False)

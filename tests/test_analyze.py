@@ -420,7 +420,7 @@ def test_um_lote_nunca_mistura_perfis(sf, cfg):
 
 
 def test_fila_justa_divide_o_ciclo_entre_os_perfis_com_trabalho(sf, cfg):
-    from app.ai.analyze import _fila_pendente
+    from app.ai.analyze import fila_pendente
 
     with sf() as s:
         for chave, quantos in (("iphone", 6), ("rayban", 2)):
@@ -437,7 +437,7 @@ def test_fila_justa_divide_o_ciclo_entre_os_perfis_com_trabalho(sf, cfg):
                 )
         s.commit()
     with sf() as s:
-        escolhidas = fila_por_perfil(s, _fila_pendente(), [Analysis.created_at, Analysis.id], 4)
+        escolhidas = fila_por_perfil(s, fila_pendente(), [Analysis.created_at, Analysis.id], 4)
         perfis = [a.profile_key for a in escolhidas]
     assert len(escolhidas) == 4
     # the large search does not monopolize: the small one gets its share
@@ -473,7 +473,7 @@ def test_em_dia_de_fila_cada_chamada_sai_cheia(sf, cfg):
 
 
 def test_fila_pendente_so_entrega_anuncio_com_envio_true(sf):
-    from app.ai.analyze import _fila_pendente
+    from app.ai.analyze import fila_pendente
 
     with sf() as s:
         search = make_search(s, profile_key="iphone")
@@ -489,7 +489,7 @@ def test_fila_pendente_so_entrega_anuncio_com_envio_true(sf):
             )
         s.commit()
     with sf() as s:
-        escolhidas = s.execute(_fila_pendente()).scalars().all()
+        escolhidas = s.execute(fila_pendente()).scalars().all()
         envios = [s.get(Listing, a.listing_id).shipping for a in escolhidas]
         assert envios == [True]
 
@@ -506,7 +506,7 @@ class TestExigeEnvioNoFunil:
     """
 
     def test_fila_aceita_carro_de_busca_que_dispensa_envio(self, sf):
-        from app.ai.analyze import _fila_pendente
+        from app.ai.analyze import fila_pendente
 
         with sf() as s:
             busca = make_search(s, profile_key="generico")
@@ -520,10 +520,10 @@ class TestExigeEnvioNoFunil:
                 )
             )
             s.commit()
-            assert len(s.execute(_fila_pendente()).scalars().all()) == 1
+            assert len(s.execute(fila_pendente()).scalars().all()) == 1
 
     def test_fila_continua_barrando_quem_exige_envio(self, sf):
-        from app.ai.analyze import _fila_pendente
+        from app.ai.analyze import fila_pendente
 
         with sf() as s:
             busca = make_search(s)  # exige_envio=True
@@ -536,7 +536,7 @@ class TestExigeEnvioNoFunil:
                 )
             )
             s.commit()
-            assert s.execute(_fila_pendente()).scalars().all() == []
+            assert s.execute(fila_pendente()).scalars().all() == []
 
     def test_should_notify_alerta_carro_sem_envio(self, sf):
 

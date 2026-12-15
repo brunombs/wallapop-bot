@@ -8,39 +8,41 @@ from __future__ import annotations
 
 import re
 
+from app.products.base import titulo_comparavel
+
 # Matches phone-like digit runs (7 to 14 digits with spaces, dashes or dots),
 # avoiding prices and storage numbers by requiring contact context nearby.
 _TELEFONE = r"(?:\+?\d[\d\s.\-]{6,16}\d)"
 
 _APP_MENSAGEM = r"(?:what\s*s?\s*a?p+p?|wasap|watsap|wsp|telegram)"
 
-# Off-platform contact: messaging app paired with a number, handle, or contact
-# verb. Plain mentions like "funciona llamadas, WhatsApp, redes" pass.
+# Patterns run on accent-stripped lowercase text (`titulo_comparavel`).
+# Off-platform contact: messaging app paired with a number, handle, or explicit
+# contact verb. Casual mentions ("probado en WhatsApp", "uso solo whatsapp",
+# "por whatsapp no contesto", "acepto bizum en mano") must pass.
 _CONTATO_APP_NUMERO = re.compile(
     rf"\b{_APP_MENSAGEM}\b[^.\n]{{0,24}}{_TELEFONE}"
     rf"|{_TELEFONE}[^.\n]{{0,20}}\b{_APP_MENSAGEM}\b"
 )
 _CONTATO_APP_VERBO = re.compile(
-    rf"(?:escrib\w*|habl\w*|contact\w*|llam\w*|env[íi]\w*|pregunt\w*|atiend\w*"
-    rf"|atenci[óo]n|solo|s[óo]lo|mi|por|al|en|v[íi]a)\s+"
-    rf"(?:me\s+)?(?:por\s+|al\s+|a\s+|en\s+)?\b{_APP_MENSAGEM}\b"
+    rf"\b(?:escrib\w*|habl\w*|contact\w*|llam\w*|envi(?:a|ame|ar|arme|en|o)\b"
+    rf"|atiend\w*|atencion|manda\w*)\s+"
+    rf"(?:me\s+)?(?:por|al|a|via)\s+\b{_APP_MENSAGEM}\b"
     rf"|\b{_APP_MENSAGEM}\s*[:/\-]\s*(?:@[\w.]+|\+?\d{{6,}})"
     r"|\bt\.me/[\w_]+"
 )
 _CONTATO_TEL_EXPLICITO = re.compile(
-    rf"(?:\btlf\.?|\btel[ée]fono|\bllam(?:a|ar|ame|en)\b|\bescr[íi]b(?:e|eme|ir)\s+al\b)"
+    rf"(?:\btlf\.?|\btelefono|\bllam(?:a|ar|ame|arme|en)\b"
+    rf"|\bescrib(?:e|eme|ir|irme)\s+al\b|\bcontact(?:a|ar|ame|arme)\s+al\b)"
     rf"[^.\n]{{0,15}}{_TELEFONE}"
 )
-_BIZUM_EXTERNO = re.compile(
-    r"\b(?:pago\s+(?:solo\s+|s[óo]lo\s+)?(?:por\s+)?bizum"
-    r"|solo\s+bizum|s[óo]lo\s+bizum|acepto\s+bizum|bizum\s+directo)\b"
-)
+# "no dudes en llamarme" is an invitation, not a negation.
+_NEGACAO_ANTES = re.compile(r"\b(?:no(?!\s+dudes?\b)|nunca|tampoco|ni)\b[^.,;!?\n]{0,20}$")
 
 _REGRAS_CONTATO = (
     _CONTATO_APP_NUMERO,
     _CONTATO_APP_VERBO,
     _CONTATO_TEL_EXPLICITO,
-    _BIZUM_EXTERNO,
 )
 
 # Distinct Italian markers common in cross-border scam templates on Wallapop ES.
@@ -71,19 +73,20 @@ _MIN_MARCADORES_IDIOMA = 2
 def contato_externo(*textos: str | None) -> str | None:
     """Return the matched off-platform contact snippet, or None."""
     for texto in textos:
-        baixo = (texto or "").lower()
+        baixo = titulo_comparavel(texto)
         if not baixo:
             continue
         for regra in _REGRAS_CONTATO:
-            achado = regra.search(baixo)
-            if achado:
-                return " ".join(achado.group(0).split())
+            for achado in regra.finditer(baixo):
+                antes = baixo[max(0, achado.start() - 25) : achado.start()]
+                if not _NEGACAO_ANTES.search(antes):
+                    return " ".join(achado.group(0).split())
     return None
 
 
 def idioma_estrangeiro(*textos: str | None) -> str | None:
     """Return the detected non-Spanish template language, or None."""
-    junto = "\n".join((t or "").lower() for t in textos if t)
+    junto = "\n".join(titulo_comparavel(t) for t in textos if t)
     if not junto:
         return None
     pontos = sum(1 for rx in _MARCADORES_ITALIANO if rx.search(junto))

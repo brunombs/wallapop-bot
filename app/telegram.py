@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import threading
-import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -165,22 +165,49 @@ def _limpar_token(texto) -> str:
     return _TOKEN_NA_URL_RE.sub("/bot***/", str(texto or ""))[:300]
 
 
+_TAG_HTML_RE = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*>")
+
+
+def _cortar_html(texto: str, limite: int) -> str:
+    """Truncate Telegram HTML to `limite` chars without splitting or leaving tags open."""
+    if len(texto) <= limite:
+        return texto
+    # Prefer a line break only when it keeps most of the message.
+    corte = texto[:limite]
+    quebra = corte.rfind("\n")
+    if quebra > limite // 2:
+        corte = corte[:quebra]
+    while True:
+        # Strip a half-cut tag (`<a href=...`) or HTML entity (`&am`) at the tail.
+        corte = re.sub(r"<[^>]*$", "", corte)
+        corte = re.sub(r"&[a-zA-Z0-9#]*$", "", corte)
+        abertas: list[str] = []
+        for m in _TAG_HTML_RE.finditer(corte):
+            fechando, nome = m.group(1), m.group(2).lower()
+            if not fechando:
+                abertas.append(nome)
+            elif nome in abertas:
+                # Close back to the matching opening tag.
+                idx = len(abertas) - 1 - abertas[::-1].index(nome)
+                del abertas[idx:]
+        fecho = "".join(f"</{t}>" for t in reversed(abertas))
+        if len(corte) + len(fecho) <= limite:
+            return corte + fecho
+        sobra = len(corte) + len(fecho) - limite
+        if sobra >= len(corte):
+            return ""
+        corte = corte[:-sobra]
+
+
 def send_test(token: str, chat_id: str, http=None) -> tuple[bool, str]:
-    if http is not None:
+    ctx = nullcontext(http) if http is not None else httpx.Client(timeout=30)
+    with ctx as client:
         data = _api(
-            http,
+            client,
             token,
             "sendMessage",
             {"chat_id": chat_id, "text": _("Teste do bot Wallapop: funcionou.")},
         )
-    else:
-        with httpx.Client(timeout=30) as client:
-            data = _api(
-                client,
-                token,
-                "sendMessage",
-                {"chat_id": chat_id, "text": _("Teste do bot Wallapop: funcionou.")},
-            )
     if data.get("ok"):
         return True, _("mensagem enviada")
     return False, str(data.get("description") or _("falha desconhecida"))
@@ -777,7 +804,7 @@ def recover_interrupted_deliveries(sf) -> int:
 
 
 class TelegramSender(threading.Thread):
-    def __init__(self, sf, http=None, sleep=time.sleep, stop_event=None):
+    def __init__(self, sf, http=None, sleep=None, stop_event=None):
         super().__init__(daemon=True, name="telegram-sender")
         self._sf = sf
         self._owns_http = http is None
@@ -792,7 +819,7 @@ class TelegramSender(threading.Thread):
             self._http.close()
 
     def _aguardar(self, segundos: float) -> None:
-        if self._sleep is time.sleep:
+        if self._sleep is None:
             self.stop_event.wait(segundos)
         else:
             self._sleep(segundos)
@@ -1008,7 +1035,7 @@ class TelegramSender(threading.Thread):
             _com_topico(
                 {
                     "chat_id": notification.chat_id,
-                    "text": notification.text[:4096],
+                    "text": _cortar_html(notification.text, 4096),
                     "parse_mode": "HTML",
                 },
                 notification.topic_id,

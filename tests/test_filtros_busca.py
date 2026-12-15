@@ -59,9 +59,15 @@ def test_ia_estruturada_barra_tela_danificada_mesmo_sem_regex():
     assert explica_alvo(*cenario) == (False, MOTIVO_TELA)
 
 
-def test_ia_estruturada_aceita_tela_trocada_na_apple():
-    cenario = _cenario(descricao="Pantalla cambiada", extracted={"tela": "trocada_apple"})
-    assert explica_alvo(*cenario)[0] is True
+def test_tela_trocada_na_apple_passa_quando_comprovada_no_texto():
+    comprovada = _cenario(
+        descricao="Pantalla cambiada en Apple Store con factura",
+        extracted={"tela": "trocada_apple"},
+    )
+    assert explica_alvo(*comprovada)[0] is True
+
+    sem_prova = _cenario(descricao="Pantalla cambiada", extracted={"tela": "trocada_apple"})
+    assert explica_alvo(*sem_prova) == (False, MOTIVO_TELA)
 
 
 def test_desligar_filtro_de_tela_na_busca_deixa_passar():
@@ -128,6 +134,23 @@ def test_ia_estruturada_barra_pecas_contato_e_idioma():
     assert explica_alvo(*_cenario(extracted={"idioma": "it"})) == (
         False,
         MOTIVO_IDIOMA_ESTRANGEIRO,
+    )
+    # Catalan, Galician and English listings in Spain must not be muted.
+    for idioma in ("ca", "gl", "en", "es"):
+        assert explica_alvo(*_cenario(extracted={"idioma": idioma}))[0] is True
+
+
+def test_lixo_nao_marca_contato_nem_idioma_para_nao_sujar_mediana():
+    from app.lixo import motivo_do_anuncio
+
+    assert motivo_do_anuncio("iPhone 15", "Escribeme por WhatsApp 612 345 678", "iphone") is None
+    assert (
+        motivo_do_anuncio(
+            "iPhone 15",
+            "Condizioni perfette garanzia apple scatola e caricabatterie",
+            "iphone",
+        )
+        is None
     )
 
 

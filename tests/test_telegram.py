@@ -817,3 +817,25 @@ def test_sender_pula_aviso_que_saiu_da_fila_antes_da_reserva(sf, monkeypatch):
 
     assert sender.step() == 0
     assert http.calls == []
+
+
+def test_cortar_html_preserva_tags_e_entidades():
+    from app.telegram import _cortar_html
+
+    assert _cortar_html("<b>curto</b>", 50) == "<b>curto</b>"
+    # Multi-line cuts on newline boundary when possible
+    linhas = "<b>linha 1</b>\n<i>linha 2</i>\n<b>linha 3 muito longa</b>"
+    assert _cortar_html(linhas, 30) == "<b>linha 1</b>\n<i>linha 2</i>"
+    # Single long formatted line closes open tags without exceeding limit
+    cortado = _cortar_html('<b><a href="https://ex.com">texto longo demais</a></b>', 38)
+    assert len(cortado) <= 38
+    assert cortado.endswith("</a></b>")
+    assert "<a" not in cortado.split("</a>")[1]
+    # Half-cut tag at boundary is stripped cleanly
+    assert _cortar_html("abc<b>def</b>", 5) == "abc"
+    # Early newline does not discard most of the body
+    quebra_cedo = "a\n" + "<b>" + "x" * 100 + "</b>"
+    resultado = _cortar_html(quebra_cedo, 40)
+    assert len(resultado) <= 40
+    assert len(resultado) > 25
+    assert resultado.endswith("</b>")

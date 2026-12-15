@@ -45,7 +45,7 @@ flowchart LR
 
 La primera lectura de una búsqueda no avisa: sirve de historial de precios. A partir de ahí entran los anuncios nuevos cada pocos minutos, y una vez al día se revisa todo para ver bajadas y ventas.
 
-La IA solo extrae datos del anuncio (modelo, capacidad, defectos). La nota sale del código, comparando el precio con la mediana recortada de anuncios parecidos de tu propia base. Antes de avisar, un filtro sin IA descarta piezas, anuncios de solo foto, gente que busca comprar, pantallas dañadas en productos Apple y lo que no cumple tus reglas de precio y distancia.
+La IA solo extrae datos del anuncio (modelo, capacidad, estado, defectos, señales de estafa). La nota sale del código, comparando el precio con la mediana recortada de anuncios parecidos de tu propia base. Antes de avisar, un filtro determinista combina reglas de texto con esos atributos y los filtros configurados en cada búsqueda para descartar piezas, anuncios de solo foto, gente que busca comprar, pantallas dañadas en productos Apple, intentos de contacto fuera de la plataforma y lo que no cumple tus reglas de precio y distancia.
 
 Hay perfiles para iPhone, iPad, MacBook, Apple Watch, Ray-Ban Meta y vehículos, y uno genérico. Por dentro es un único proceso Python con FastAPI, Jinja, varios hilos y SQLite.
 
