@@ -265,6 +265,7 @@ function t(texto, valores) {
     });
   }
   lista.addEventListener("change", function (ev) {
+    if (ev.target.classList && ev.target.classList.contains("filtro-texto-ia")) return;
     var form = ev.target.closest("form.editar");
     if (form) salvar(form);
   });
@@ -380,6 +381,87 @@ function t(texto, valores) {
   var formNova = painel.querySelector("form"), sujo = document.getElementById("nb-sujo");
   formNova.addEventListener("input", function () { sujo.textContent = t("● alterações não salvas"); });
   formNova.addEventListener("submit", function () { sujo.textContent = ""; });
+
+  // Per-search filter visibility by product profile and AI translation helper.
+  var padroesFiltros = JSON.parse((document.getElementById("filtros-padrao") || {}).textContent || "{}");
+  function atualizarFiltrosDoForm(form, aplicarPadrao) {
+    var sel = form.querySelector('select[name="profile_key"]');
+    var pk = sel ? sel.value : "";
+    var def = padroesFiltros[pk] || padroesFiltros.generico || {};
+    Array.prototype.forEach.call(form.querySelectorAll(".filtro-item"), function (item) {
+      var perfis = item.dataset.perfis ? item.dataset.perfis.split(",") : [];
+      var vis = !perfis.length || !pk || perfis.indexOf(pk) !== -1;
+      item.hidden = !vis;
+      if (aplicarPadrao && vis) {
+        var inp = item.querySelector("input");
+        if (!inp || !inp.name || inp.name.indexOf("filtro_") !== 0) return;
+        var chave = inp.name.slice(7);
+        if (!(chave in def)) return;
+        if (inp.type === "checkbox") inp.checked = Boolean(def[chave]);
+        else inp.value = def[chave] == null ? "" : String(def[chave]);
+      }
+    });
+  }
+  perfil.addEventListener("change", function () { atualizarFiltrosDoForm(formNova, true); });
+  atualizarFiltrosDoForm(formNova, false);
+  Array.prototype.forEach.call(lista.querySelectorAll("form.editar"), function (f) {
+    var sel = f.querySelector('select[name="profile_key"]');
+    if (sel) sel.addEventListener("change", function () { atualizarFiltrosDoForm(f, false); });
+    atualizarFiltrosDoForm(f, false);
+  });
+
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target.closest && ev.target.closest(".btn-traduzir-filtros");
+    if (!btn) return;
+    var form = btn.closest("form");
+    if (!form) return;
+    var caixa = form.querySelector(".filtro-texto-ia");
+    var saida = form.querySelector(".filtro-ia-status");
+    var salvarBtn = form.querySelector(".btn-salvar-filtros");
+    var sel = form.querySelector('select[name="profile_key"]');
+    var texto = caixa ? caixa.value.trim() : "";
+    if (!texto) {
+      if (saida) saida.textContent = t("Escreva o que deseja filtrar antes de traduzir.");
+      return;
+    }
+    btn.disabled = true;
+    if (saida) saida.textContent = t("Traduzindo…");
+    var corpo = new URLSearchParams({
+      profile_key: (sel && sel.value) || "generico",
+      texto: texto
+    }).toString();
+    fetch("/searches/traduzir-filtros", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Accept": "application/json",
+        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "X-CSRF-Token": TOKEN
+      },
+      body: corpo
+    }).then(function (r) {
+      return r.json().then(function (j) { return { http: r.status, json: j }; },
+                           function () { return { http: r.status, json: null }; });
+    }).then(function (res) {
+      if (res.json && res.json.ok && res.json.filtros) {
+        Object.keys(res.json.filtros).forEach(function (chave) {
+          var inp = form.querySelector('[name="filtro_' + chave + '"]');
+          if (!inp) return;
+          var val = res.json.filtros[chave];
+          if (inp.type === "checkbox") inp.checked = Boolean(val);
+          else inp.value = val == null ? "" : String(val);
+        });
+        if (salvarBtn) salvarBtn.hidden = false;
+        if (saida) saida.textContent = res.json.msg || t("Filtros preenchidos. Confira os campos e salve.");
+      } else {
+        if (saida) saida.textContent = motivo(res);
+      }
+    }, function () {
+      if (saida) saida.textContent = t("não salvou: sem conexão com o servidor");
+    }).then(function () {
+      btn.disabled = false;
+    });
+  });
 
   // The browser may restore the fields on back navigation.
   sugerir();

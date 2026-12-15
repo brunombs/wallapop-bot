@@ -162,57 +162,6 @@ def test_ciclo_acorda_a_espera_por_comparaveis(sf, cfg):
         assert s.query(Notification).filter_by(listing_id=alvo_id).count() == 1
 
 
-def test_feedback_humano_nao_altera_score_nem_decisao_do_worker(sf, cfg):
-    """Human feedback is diagnostic and never changes score or decision."""
-    from tests.factories import make_comparaveis
-    from tests.test_analyze import PAYLOAD_IPHONE
-
-    with sf() as s:
-        search = make_search(
-            s,
-            profile_key="iphone",
-            min_score=70,
-            last_incremental_at=utcnow(),
-            full_sweep_done_at=utcnow(),
-        )
-        ids = []
-        for veredito in (None, "ruim"):
-            listing = make_listing(s, search, price=320.0)
-            ids.append(listing.id)
-            s.add(
-                Analysis(
-                    listing_id=listing.id,
-                    trigger="new",
-                    status="done",
-                    profile_key="iphone",
-                    is_product=True,
-                    score=None,
-                    ref_kind="none",
-                    extracted=PAYLOAD_IPHONE,
-                    variant_key="iphone_13_pro_128",
-                    confidence=1.0,
-                    human_verdict=veredito,
-                    human_note="nao compraria" if veredito else None,
-                    evaluated_at=utcnow() if veredito else None,
-                    evaluation_score=65 if veredito else None,
-                    evaluation_min_score=70 if veredito else None,
-                )
-            )
-        make_comparaveis(s, search, [380.0, 400.0, 400.0, 420.0, 400.0])
-        s.commit()
-
-    worker, _t = make_worker(sf, cfg)
-    worker.loop_once()
-
-    with sf() as s:
-        analyses = s.query(Analysis).filter(Analysis.listing_id.in_(ids)).all()
-        assert {analysis.score for analysis in analyses} == {84}
-        assert s.query(Notification).filter(Notification.listing_id.in_(ids)).count() == 2
-        avaliada = next(a for a in analyses if a.human_verdict == "ruim")
-        assert avaliada.evaluation_score == 65
-        assert avaliada.evaluation_min_score == 70
-
-
 def test_incremental_due_ganha_ruido_por_busca_e_ciclo(sf, cfg):
     """Jitter spreads searches out without changing the average interval."""
     from app import limites

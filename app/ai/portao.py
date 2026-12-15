@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from fnmatch import fnmatchcase
 
 from app.aparelho import (
@@ -13,6 +14,8 @@ from app.aparelho import (
     vidro_sem_lado,
     vidro_trincado,
 )
+from app.filtros_busca import filtros_efetivos
+from app.golpe import contato_externo, idioma_estrangeiro
 from app.i18n import N_
 from app.lixo import motivo_de_lixo
 from app.preferencias import avaliar
@@ -31,7 +34,12 @@ MOTIVO_CAMERA = N_("Face ID ou camera com defeito (iPhone)")
 MOTIVO_TRASEIRA_ABAIXO = N_("traseira trincada, abaixo do teto reduzido")
 MOTIVO_TRASEIRA_BANDA = N_("traseira trincada, na banda reduzida")
 MOTIVO_TRASEIRA_ACIMA = N_("traseira trincada, acima do teto reduzido")
+MOTIVO_TRASEIRA_BLOQUEADA = N_("traseira trincada (bloqueada na busca)")
+MOTIVO_BATERIA_TROCADA = N_("bateria trocada nao original")
+MOTIVO_BATERIA_BAIXA = N_("saude da bateria abaixo do minimo da busca")
 MOTIVO_GOLPE = N_("preco de golpe: menos da metade da mediana (iPhone caro)")
+MOTIVO_CONTATO_EXTERNO = N_("contato fora da plataforma (WhatsApp ou telefone)")
+MOTIVO_IDIOMA_ESTRANGEIRO = N_("anuncio em outro idioma (nao espanhol)")
 MOTIVO_BLOQUEIO = N_("iCloud, operadora, IMEI ou MDM bloqueado")
 MOTIVO_TECLADO = N_("MacBook com teclado, trackpad ou Touch ID com falha")
 MOTIVO_OCULOS = N_("Ray-Ban Meta sem estojo, com lente, haste ou funcao com defeito")
@@ -59,12 +67,38 @@ GOLPE_DESCONTO = 0.45
 GOLPE_MEDIANA_MINIMA = 400
 
 
+_BATERIA_TROCADA_RX = re.compile(
+    r"bater[íi]a\s+(?:reci[ée]n\s+)?(?:cambiad|sustituid|reemplazad|no\s+original"
+    r"|gen[ée]ric|compatib|nueva\s+compatib)"
+    r"|aviso\s+de\s+pieza\s+desconocida[^.\n]{0,25}bater[íi]a"
+)
+
+
+def _extraido(analysis) -> dict:
+    try:
+        dados = json.loads(analysis.extracted or "{}")
+    except (AttributeError, TypeError, ValueError):
+        return {}
+    return dados if isinstance(dados, dict) else {}
+
+
+def _bateria_trocada(ext: dict, textos: tuple) -> bool:
+    if ext.get("bateria_trocada") is True:
+        return True
+    if "bateria_cambiada" in (ext.get("flags") or ()):
+        return True
+    return any(_BATERIA_TROCADA_RX.search((t or "").lower()) for t in textos)
+
+
 def traseira_trincada(search, listing, analysis) -> str | None:
     if listing is None or analysis is None:
         return None
     perfil = analysis.profile_key or getattr(search, "profile_key", None)
     if perfil != "iphone":
         return None
+    ext = _extraido(analysis)
+    if ext.get("traseira_trincada") is True:
+        return "traseira_trincada"
     return vidro_trincado(listing.title, listing.description, *_defeitos_extraidos(analysis))
 
 
@@ -125,29 +159,66 @@ def casa_variante(texto: str | None, variant_key, fallback_key) -> bool:
     return any(fnmatchcase(chave, p) for p in positivos)
 
 
-def _motivo_do_aparelho(search, perfil, listing, defeitos, traseira) -> str | None:
+def _motivo_do_aparelho(search, perfil, listing, ext, defeitos, traseira, filtros) -> str | None:
     """Declared damage or lock that rules the device out at any price."""
     textos = (listing.title, listing.description, *defeitos)
+    tela_ia = ext.get("tela")
 
-    # A damaged or replaced front screen is never worth it, however cheap.
-    if perfil in PERFIS_COM_TELA and problema_de_tela(*textos):
-        return MOTIVO_TELA
+    # A damaged or replaced front screen is blocked unless disabled per search.
+    if perfil in PERFIS_COM_TELA and filtros["bloquear_tela"]:
+        if tela_ia in ("danificada", "trocada_terceiros"):
+            return MOTIVO_TELA
+        if tela_ia != "trocada_apple" and problema_de_tela(*textos):
+            return MOTIVO_TELA
 
     # iPhone: cracked glass without a side may be the screen. A declared cracked
-    # back only lowers the ceiling, so without a ceiling it is rejected too.
-    if perfil == "iphone" and (vidro_sem_lado(*textos) or (traseira and search.teto_eur is None)):
-        return MOTIVO_VIDRO
+    # back can be blocked outright or lower the ceiling (when a ceiling exists).
+    if perfil == "iphone":
+        if filtros["bloquear_tela"] and (
+            ext.get("vidro_trincado_sem_lado") is True or vidro_sem_lado(*textos)
+        ):
+            return MOTIVO_VIDRO
+        if traseira:
+            if filtros["bloquear_traseira"]:
+                return MOTIVO_TRASEIRA_BLOQUEADA
+            if search.teto_eur is None:
+                return MOTIVO_VIDRO
 
-    if perfil == "iphone" and camera_ou_face_id(*textos):
+    if (
+        perfil == "iphone"
+        and filtros["bloquear_camera_face_id"]
+        and (ext.get("camera_ou_face_id") is True or camera_ou_face_id(*textos))
+    ):
         return MOTIVO_CAMERA
 
     # Apple devices locked to an account, carrier or MDM cannot be resold.
-    if perfil in PERFIS_APPLE and bloqueio(*textos):
+    if (
+        perfil in PERFIS_APPLE
+        and filtros["bloquear_bloqueio_apple"]
+        and (ext.get("bloqueado") is True or bloqueio(*textos))
+    ):
         return MOTIVO_BLOQUEIO
+
+    if perfil == "iphone" and filtros["bloquear_bateria_trocada"] and _bateria_trocada(ext, textos):
+        return MOTIVO_BATERIA_TROCADA
+
+    bateria_min = filtros["bateria_min_pct"]
+    if perfil == "iphone" and bateria_min is not None:
+        saude = ext.get("battery_health_pct")
+        if (
+            isinstance(saude, (int, float))
+            and not isinstance(saude, bool)
+            and 0 < saude < bateria_min
+        ):
+            return MOTIVO_BATERIA_BAIXA
 
     # MacBook keyboard, trackpad and Touch ID are tied to the chassis or board:
     # no cheap repair.
-    if perfil == "macbook" and falha_de_teclado(*textos):
+    if (
+        perfil == "macbook"
+        and filtros["bloquear_teclado"]
+        and (ext.get("teclado_com_falha") is True or falha_de_teclado(*textos))
+    ):
         return MOTIVO_TECLADO
 
     if perfil == "rayban" and veto_de_oculos(*textos):
@@ -212,9 +283,10 @@ def _julgar_pelo_teto(search, listing, analysis, limiar_ok, traseira) -> tuple[b
     if listing.price <= teto * (1 + margem / 100):
         abaixo_da_mediana = analysis.discount_pct is not None and analysis.discount_pct > 0
         # Without a median there is nothing to judge by, so alert and let the
-        # user decide; a missed deal is worse than an extra alert.
+        # user decide; a missed deal is worse than an extra alert. Defective
+        # items with unknown repair cost do not get this free pass.
         sem_mediana = analysis.score is None and analysis.discount_pct is None
-        if sem_mediana and not traseira:
+        if sem_mediana and not traseira and analysis.condition != "defeito_leve":
             return True, MOTIVO_BANDA_SEM_NOTA
         if not (limiar_ok or abaixo_da_mediana):
             return False, MOTIVO_BANDA_NAO
@@ -234,13 +306,35 @@ def explica_alvo(search, listing, analysis, centro=None) -> tuple[bool, str]:
         return False, MOTIVO_DESCARTADO
 
     perfil = analysis.profile_key or search.profile_key
+    ext = _extraido(analysis)
     defeitos = _defeitos_extraidos(analysis)
     traseira = traseira_trincada(search, listing, analysis)
+    filtros = filtros_efetivos(search, perfil)
 
     # The order matters: the first reason found is the one reported.
-    motivo = _motivo_do_aparelho(search, perfil, listing, defeitos, traseira)
-    if motivo is None and motivo_de_lixo(listing.title, listing.description):
+    motivo = _motivo_do_aparelho(search, perfil, listing, ext, defeitos, traseira, filtros)
+    if motivo is None and (
+        ext.get("para_pecas") is True or motivo_de_lixo(listing.title, listing.description)
+    ):
         motivo = MOTIVO_LIXO
+    if (
+        motivo is None
+        and filtros["bloquear_contato_externo"]
+        and (
+            ext.get("contato_externo") is True
+            or contato_externo(listing.title, listing.description)
+        )
+    ):
+        motivo = MOTIVO_CONTATO_EXTERNO
+    if (
+        motivo is None
+        and filtros["bloquear_outro_idioma"]
+        and (
+            ext.get("idioma") not in (None, "", "es")
+            or idioma_estrangeiro(listing.title, listing.description)
+        )
+    ):
+        motivo = MOTIVO_IDIOMA_ESTRANGEIRO
     motivo = (
         motivo
         or _motivo_da_variante(search, perfil, listing, analysis)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import and_, delete, or_
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.ai.portao import teto_e_margem
@@ -24,6 +24,7 @@ MOTIVO_RESERVADO = N_("anuncio reservado")
 MOTIVO_SUMIU = N_("anuncio fora do ar")
 MOTIVO_VENDEDOR_SUSPEITO = N_("vendedor suspeito (conta nova)")
 MOTIVO_CONTA_APAGADA = N_("conta do vendedor apagada")
+MOTIVO_PROFISSIONAL = N_("anuncio de loja ou vendedor profissional")
 MOTIVO_SEM_DESTINO = N_("busca sem chat de destino")
 MOTIVO_JA_NA_FILA = N_("alerta ja na fila")
 MOTIVO_MESMO_PRECO = N_("ja avisado neste preco")
@@ -97,13 +98,26 @@ def registrar_silencio(session, listing, search, analysis, motivo) -> bool:
     return True
 
 
+_LOTE_SILENCIOS = 1000
+
+
 def apagar_silencios_velhos(session) -> int:
-    """Delete old unreviewed silences, without committing."""
+    """Delete old unreviewed silences in batches, without committing."""
     corte = utcnow() - timedelta(days=DIAS_DO_SILENCIO)
-    return session.execute(
-        delete(Silencio).where(
-            Silencio.atualizado_em < corte,
-            Silencio.comentario.is_(None),
-            Silencio.devia_avisar.is_(None),
-        )
-    ).rowcount
+    total = 0
+    while True:
+        ids = session.scalars(
+            select(Silencio.id)
+            .where(
+                Silencio.atualizado_em < corte,
+                Silencio.comentario.is_(None),
+                Silencio.devia_avisar.is_(None),
+            )
+            .limit(_LOTE_SILENCIOS)
+        ).all()
+        if not ids:
+            break
+        total += session.execute(delete(Silencio).where(Silencio.id.in_(ids))).rowcount
+        if len(ids) < _LOTE_SILENCIOS:
+            break
+    return total

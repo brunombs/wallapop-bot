@@ -265,7 +265,7 @@ def test_na_banda_a_nota_da_busca_decide():
 
 def test_alerta_mostra_a_conta_da_nota_km_e_distancia():
     search, listing, analysis = _carro("embrague nuevo", _em(PERTO, km=210_000))
-    analysis.condition, analysis.risk_flags, analysis.verdict = "bom", "[]", ""
+    analysis.condition, analysis.verdict = "bom", ""
     listing.views, listing.favorites = 0, 0
     listing.web_url = "https://es.wallapop.com/item/x"
     texto = render_alert(listing, analysis, "new", search, centro=CENTRO)
@@ -417,10 +417,16 @@ def test_migracao_cria_regras_e_tira_o_perfil_do_banco(tmp_path):
             valores,
         )
 
+    command.upgrade(_cfg(engine), "027")
+    with sqlite3.connect(caminho) as con:
+        assert con.execute("select count(*) from custom_profiles").fetchone() == (0,)
+        assert "regras" in [c[1] for c in con.execute("pragma table_info(searches)")]
+
     run_migrations(engine, str(tmp_path / "backups"))
 
     with sqlite3.connect(caminho) as con:
-        assert con.execute("select count(*) from custom_profiles").fetchone() == (0,)
+        tabelas = {r[0] for r in con.execute("select name from sqlite_master where type='table'")}
+        assert "custom_profiles" not in tabelas
         assert "regras" in [c[1] for c in con.execute("pragma table_info(searches)")]
 
 

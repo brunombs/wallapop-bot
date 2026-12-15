@@ -208,7 +208,7 @@ def revisao_page(request: Request, dias: int = 30, msg: str = ""):
     with _sf(request)() as s:
         por_busca = revisao.resumo_por_busca(s, dias=dias)
         por_motivo = revisao.resumo_por_motivo(s, dias=dias)
-        totais = revisao.totais_do_resumo(s, dias=dias)
+        totais = revisao.totais_do_resumo(s, dias=dias, linhas=por_busca)
     arquivos, tamanho = fotos.uso_em_disco(request.app.state.cfg)
     return templates.TemplateResponse(
         request=request,

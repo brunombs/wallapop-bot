@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, replace
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import JSONResponse
 
-from app import busca_local, municipios
+from app import busca_local, filtros_busca, municipios
 from app.api.comum import _redirect, _responder, _sf, quer_json
 from app.api.rotas_local import _client, _criar_local, _teto_do_form
 from app.api.rotas_topicos import _abrir_topico_da_busca
@@ -91,6 +93,10 @@ def _criar_local_junto(
     )
 
 
+async def _ler_form(request: Request):
+    return await request.form()
+
+
 @dataclass
 class NovaBusca:
     """What the creation forms send, before validation."""
@@ -106,6 +112,7 @@ class NovaBusca:
     margem_pct: int = 25
     variantes_permitidas: str = ""
     regras: str = ""
+    filtros: str = ""
     bloquear_vendedor_suspeito: bool = False
     sensor: bool = False
     notify_backlog: bool = False
@@ -150,12 +157,13 @@ def criar_busca(request: Request, nova: NovaBusca) -> tuple[bool, str]:
         chat_id=nova.chat_id.strip(),
         min_score=min(max(nova.min_score, 0), 100),
         interval_minutes=min(max(nova.interval_minutes, 1), 525_600),
-        price_drop_pct=nova.price_drop_pct,
+        price_drop_pct=max(1, nova.price_drop_pct),
         profile_key=nova.profile_key,
         teto_eur=_teto_do_form(nova.teto_eur),
         margem_pct=nova.margem_pct,
         variantes_permitidas=nova.variantes_permitidas.strip(),
         regras=nova.regras,
+        filtros=nova.filtros,
         bloquear_vendedor_suspeito=nova.bloquear_vendedor_suspeito,
         notify_enabled=not nova.sensor,
         notify_backlog=nova.notify_backlog,
@@ -165,7 +173,7 @@ def criar_busca(request: Request, nova: NovaBusca) -> tuple[bool, str]:
     # Outside the session: no network calls inside an open transaction.
     _abrir_topico_da_busca(_sf(request), search_id)
     recado = ngettext(
-        "Busca criada, %(num)s anuncios na primeira pagina. Baseline comeca no proximo ciclo.",
+        "Busca criada, %(num)s anuncio na primeira pagina. Baseline comeca no proximo ciclo.",
         "Busca criada, %(num)s anuncios na primeira pagina. Baseline comeca no proximo ciclo.",
         len(anuncios),
     )
@@ -194,7 +202,9 @@ def create_search(
     criar_local: bool = Form(False),
     raio_km: str = Form(str(busca_local.RAIO_PADRAO_KM)),
     cidade: str = Form(""),
+    form=Depends(_ler_form),
 ):
+    filtros = filtros_busca.extrair_do_formulario(form, profile_key) or ""
     nova = NovaBusca(
         name=name,
         url=url,
@@ -207,6 +217,7 @@ def create_search(
         margem_pct=margem_pct,
         variantes_permitidas=variantes_permitidas,
         regras=regras,
+        filtros=filtros,
         bloquear_vendedor_suspeito=bloquear_vendedor_suspeito,
         sensor=sensor,
         notify_backlog=notify_backlog,
@@ -320,6 +331,7 @@ def update_search(
     telegram_topic_id: str = Form(""),
     raio_km: str | None = Form(None),
     cidade: str | None = Form(None),
+    form=Depends(_ler_form),
 ):
     def recusa(msg: str, status: int | None = None):
         return _responder(request, "/searches", msg, ok=False, status=status)
@@ -344,7 +356,7 @@ def update_search(
         "chat_id": chat_id.strip(),
         "min_score": min(max(min_score, 0), 100),
         "interval_minutes": min(max(interval_minutes, 1), 525_600),
-        "price_drop_pct": price_drop_pct,
+        "price_drop_pct": max(1, price_drop_pct),
         # Plain checkbox: the form always sends it, so missing means unchecked.
         "bloquear_vendedor_suspeito": bloquear_vendedor_suspeito,
         # Applies to new listings only; existing ones keep the profile of the
@@ -354,6 +366,9 @@ def update_search(
         "notify_backlog": notify_backlog,
     }
     campos |= _opcionais_enviados(teto_eur, teto, margem_pct, variantes_permitidas, regras)
+    filtros = filtros_busca.extrair_do_formulario(form, profile_key)
+    if filtros is not None:
+        campos["filtros"] = filtros
     with _sf(request)() as s:
         search = s.get(Search, search_id)
         if search is None:
@@ -409,7 +424,12 @@ def _erro_estrito(
 def _teto_bruto(valor: str) -> int | None:
     """Like `_teto_do_form`, without clamping at zero."""
     v = (valor or "").strip().replace(",", ".")
-    return int(float(v)) if v else None
+    if not v:
+        return None
+    numero = float(v)
+    if not math.isfinite(numero):
+        raise ValueError("teto nao finito")
+    return int(numero)
 
 
 def _mudar_cidade(session, search: Search, cidade: dict, cfg) -> None:
@@ -435,3 +455,64 @@ def _muda_o_raio(search: Search, raio: int) -> None:
         return
     _mudar_params(search, distance_in_km=str(raio))
     search.url = busca_local.url_com_raio(search.url, raio)
+
+
+@router.post("/searches/traduzir-filtros")
+def traduzir_filtros(
+    request: Request,
+    profile_key: str = Form("generico"),
+    texto: str = Form(""),
+):
+    """Translate natural-language preferences into structured filter overrides."""
+    from app.ai.providers import AllProvidersExhausted, MalformedResponse, pool_efetivo
+
+    if not _profile_key_valida(profile_key):
+        return JSONResponse(
+            {"ok": False, "msg": _("Tipo de produto desconhecido: %(tipo)s", tipo=profile_key)},
+            status_code=400,
+        )
+    if not texto.strip():
+        return JSONResponse(
+            {"ok": False, "msg": _("Descreva o que você quer filtrar antes de traduzir.")},
+            status_code=400,
+        )
+    worker = getattr(request.app.state, "worker", None)
+    pool_fn = request.app.state.ia_pool_fn
+    if pool_fn is not None:
+        pool = pool_fn()
+    elif worker is not None:
+        pool = worker.pool
+    else:
+        pool = pool_efetivo(_sf(request), request.app.state.cfg)
+    if not pool.chain_analyze:
+        return JSONResponse(
+            {"ok": False, "msg": _("Configure a chave do Gemini em Sistema antes de usar a IA.")},
+            status_code=400,
+        )
+    try:
+        filtros = filtros_busca.traduzir_texto(pool, profile_key, texto)
+    except AllProvidersExhausted:
+        return JSONResponse(
+            {"ok": False, "msg": _("A IA não está disponível agora (cota ou erro no provedor).")},
+            status_code=503,
+        )
+    except MalformedResponse:
+        return JSONResponse(
+            {"ok": False, "msg": _("A IA devolveu uma resposta inválida. Tente reformular.")},
+            status_code=502,
+        )
+    if not filtros:
+        return JSONResponse(
+            {
+                "ok": False,
+                "msg": _("Nenhum filtro conhecido foi identificado nesse texto."),
+            },
+            status_code=200,
+        )
+    return JSONResponse(
+        {
+            "ok": True,
+            "filtros": filtros,
+            "msg": _("Filtros preenchidos. Confira os campos e salve."),
+        }
+    )

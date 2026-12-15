@@ -47,7 +47,6 @@ def _analise(listing, **kw):
         score=80,
         ref_kind="exact",
         extracted="{}",
-        risk_flags="[]",
     )
     dados.update(kw)
     return Analysis(listing_id=listing.id, trigger="new", **dados)

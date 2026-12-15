@@ -108,5 +108,4 @@ def make_unsaved_analysis(anuncio) -> Analysis:
         score=85,
         verdict="otimo preco",
         extracted=json.dumps({}),
-        risk_flags="[]",
     )

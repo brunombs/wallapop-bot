@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from math import ceil
 
-from sqlalchemy import and_, delete, func, null, or_, select, update
+from sqlalchemy import and_, delete, exists, func, null, or_, select, update
 from sqlalchemy.orm import Session
 
 from app import espaco, i18n
@@ -29,7 +29,6 @@ from app.models import (
     ListingSearch,
     Notification,
     PricePoint,
-    SegundaOlhada,
     Silencio,
 )
 from app.settings_store import set_setting
@@ -114,7 +113,7 @@ def podar_payloads(
 
 # Tables referencing `listings`. A test compares this with the schema's foreign
 # keys, so a new table cannot be forgotten.
-SATELITES = (PricePoint, Analysis, Notification, ListingSearch, SegundaOlhada, Silencio)
+SATELITES = (PricePoint, Analysis, Notification, ListingSearch, Silencio)
 
 
 def apagar_anuncios(session: Session, alvo) -> int:
@@ -208,11 +207,47 @@ def _criterio_da_retencao(cfg: Config):
     )
 
 
+def _criterio_dos_pulados(cfg: Config):
+    """Inactive listings explicitly skipped (never accepted as a product) purge sooner."""
+    corte = utcnow() - timedelta(days=max(1, cfg.retencao_pulados_dias))
+    pulado = exists().where(
+        Analysis.listing_id == Listing.id,
+        Analysis.status == "skipped",
+    )
+    aceito = exists().where(
+        Analysis.listing_id == Listing.id,
+        Analysis.status == "done",
+        Analysis.is_product.is_(True),
+    )
+    return (
+        _inativo(),
+        Listing.last_seen_at < corte,
+        pulado,
+        ~aceito,
+        _fora_da_revisao(),
+    )
+
+
+def aplicar_retencao_pulados(
+    session: Session, cfg: Config, maximo: int | None = MAX_RETENCAO_POR_RODADA
+) -> int:
+    """Delete expired inactive out-of-scope listings that never feed medians."""
+    n = apagar_em_lotes(session, _criterio_dos_pulados(cfg), Listing.last_seen_at, maximo)
+    if n:
+        log.info(
+            "retencao: %d anuncios pulados apagados (inativos ha mais de %d dias)",
+            n,
+            cfg.retencao_pulados_dias,
+        )
+    return n
+
+
 def aplicar_retencao(
     session: Session, cfg: Config, maximo: int | None = MAX_RETENCAO_POR_RODADA
 ) -> int:
     """Delete expired inactive listings, oldest first."""
     n = apagar_em_lotes(session, _criterio_da_retencao(cfg), Listing.last_seen_at, maximo)
+    n += aplicar_retencao_pulados(session, cfg, None if maximo is None else max(0, maximo - n))
     espaco.carimbar(session, espaco.CHAVE_ULTIMA_RETENCAO)
     session.commit()
     if n:
@@ -249,7 +284,7 @@ def guardiao_de_teto(session: Session, cfg: Config) -> PassagemDoTeto:
     """
     banco = espaco.tamanho_do_banco(cfg.db_path)
     teto = cfg.teto_banco_mb * espaco.MB
-    if banco < teto:
+    if banco <= teto:
         return PassagemDoTeto(banco_bytes=banco, teto_bytes=teto, acima_do_teto=False)
     if espaco.em_repouso(session, espaco.CHAVE_ULTIMA_PASSAGEM_TETO, REPOUSO_HORAS):
         return PassagemDoTeto(

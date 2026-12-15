@@ -39,6 +39,9 @@ _COMMON_FIELDS = {
     "defects": {"type": "array", "items": {"type": "string"}},
     "inconsistencies": {"type": "array", "items": {"type": "string"}},
     "confidence": {"type": "number"},
+    "contato_externo": {"type": "boolean"},
+    "idioma": {"type": "string", "enum": ["es", "it", "en", "pt", "fr", "outro"]},
+    "para_pecas": {"type": "boolean"},
 }
 
 _SYSTEM_PROMPT = "Voce responde exclusivamente com JSON valido, sem texto fora dele."
@@ -58,6 +61,12 @@ estruturado MENOS ESPECIFICO que o titulo NAO e divergencia: "PlayStation 5" no 
 campo com "PlayStation 5 Slim" no titulo e o titulo REFINANDO o campo, e o certo e \
 ficar calado. Nunca escreva aqui que voce conseguiu decidir entre as fontes: se voce \
 decidiu, nao havia contradicao. Havendo contradicao real, reduza tambem a `confidence`.
+- `contato_externo`: true somente se o vendedor pedir contato ou pagamento fora do Wallapop \
+(numero de WhatsApp/telefone, Telegram, Bizum, site externo). Mencao normal a uso do aparelho \
+("funciona WhatsApp") e false.
+- `idioma`: idioma principal do texto do anuncio ("es", "it", "en", "pt", "fr" ou "outro").
+- `para_pecas`: true se for vendido para pecas/despiece, nao ligar/nao funcionar, for so foto/caixa \
+vazia, replica/clone ou anuncio de quem quer comprar ("compro/busco").
 - NAO invente valores. Omita campos que nao conseguir determinar."""
 
 

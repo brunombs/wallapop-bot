@@ -171,9 +171,10 @@ def resumo_por_motivo(session, dias=30) -> dict:
     return {"enviados": [tuple(r) for r in env], "calados": [tuple(r) for r in cal]}
 
 
-def totais_do_resumo(session, dias=30) -> dict:
+def totais_do_resumo(session, dias=30, *, linhas: list[dict] | None = None) -> dict:
     """Totals shown at the top of the summary."""
-    linhas = resumo_por_busca(session, dias=dias)
+    if linhas is None:
+        linhas = resumo_por_busca(session, dias=dias)
     return {
         "enviados": sum(b["enviados"] for b in linhas),
         "nao_revisados": sum(b["enviados"] - b["comentados"] for b in linhas),
@@ -190,7 +191,7 @@ def _iso(d):
     return d.isoformat() if d else None
 
 
-def _busca_dict(b: Search) -> dict:
+def busca_dict(b: Search) -> dict:
     return {
         "id": b.id,
         "nome": b.name,
@@ -207,7 +208,7 @@ def _buscas_exportadas(session, search_id) -> list[dict]:
     q = select(Search).order_by(Search.id)
     if search_id:
         q = q.where(Search.id == search_id)
-    return [_busca_dict(b) for b in session.execute(q).scalars().all()]
+    return [busca_dict(b) for b in session.execute(q).scalars().all()]
 
 
 def _enviado_dict(n: Notification, lst: Listing | None, b: Search | None) -> dict:

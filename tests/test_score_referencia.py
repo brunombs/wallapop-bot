@@ -97,6 +97,9 @@ class TestReferencePrices:
             _comparavel(s, busca, price=300.0, variant_key=self._KEY)
             _comparavel(s, busca, price=999.0, variant_key=self._KEY, discarded=True)
             _comparavel(s, busca, price=888.0, variant_key=self._KEY, is_product=False)
+            lixo = _comparavel(s, busca, price=150.0, variant_key=self._KEY)
+            lixo.lixo = "tela com problema"
+            s.flush()
             assert self._chamar(s, cfg=cfg) == [300.0]
 
     def test_outro_perfil_nao_conta(self, sf, cfg):

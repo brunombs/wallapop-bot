@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 
 from fastapi import APIRouter, Form, Request
 from sqlalchemy import select
@@ -37,7 +38,10 @@ def _teto_do_form(valor: str) -> int | None:
     v = (valor or "").strip().replace(",", ".")
     if not v:
         return None
-    return max(int(float(v)), 0)
+    numero = float(v)
+    if not math.isfinite(numero):
+        raise ValueError("teto nao finito")
+    return max(int(numero), 0)
 
 
 @router.get("/municipios")
@@ -108,6 +112,7 @@ def _criar_local(
             margem_pct=origem.margem_pct,
             variantes_permitidas=origem.variantes_permitidas,
             regras=origem.regras,
+            filtros=origem.filtros,
             centro_nome=origem.centro_nome,
             centro_lat=origem.centro_lat,
             centro_lon=origem.centro_lon,

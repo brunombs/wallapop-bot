@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-15 16:20+0100\n"
+"POT-Creation-Date: 2026-12-15 22:29+0000\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pt_BR\n"
@@ -176,6 +176,9 @@ msgstr ""
 msgid "7 dias"
 msgstr ""
 
+msgid "A IA devolveu uma resposta inválida. Tente reformular."
+msgstr ""
+
 msgid ""
 "A IA disse que o anúncio não é o produto do perfil (acessório, outro "
 "modelo, peça)."
@@ -184,6 +187,9 @@ msgstr ""
 msgid ""
 "A IA lê cada anúncio e tira os dados (modelo, defeitos). A chave do "
 "Gemini tem cota grátis."
+msgstr ""
+
+msgid "A IA não está disponível agora (cota ou erro no provedor)."
 msgstr ""
 
 msgid ""
@@ -215,6 +221,13 @@ msgstr ""
 msgid ""
 "A mediana de preço dos anúncios da mesma variante, que é a régua da nota."
 " n = quantos anúncios entraram na conta."
+msgstr ""
+
+msgid ""
+"A primeira leitura completa da busca. Ela grava tudo o que já está à "
+"venda SEM alertar, para que só anúncios novos, publicados depois, virem "
+"alerta. Enquanto a baseline não termina, a busca aparece como \"baseline "
+"pendente\"."
 msgstr ""
 
 msgid ""
@@ -440,6 +453,9 @@ msgstr ""
 msgid "Baseline sera refeita no proximo ciclo."
 msgstr ""
 
+msgid "Bateria mínima (%)"
+msgstr ""
+
 msgid "Batida"
 msgstr ""
 
@@ -476,7 +492,7 @@ msgstr ""
 
 #, python-format
 msgid ""
-"Busca criada, %(num)s anuncios na primeira pagina. Baseline comeca no "
+"Busca criada, %(num)s anuncio na primeira pagina. Baseline comeca no "
 "proximo ciclo."
 msgid_plural ""
 "Busca criada, %(num)s anuncios na primeira pagina. Baseline comeca no "
@@ -542,6 +558,33 @@ msgid "Calados comentados"
 msgstr ""
 
 msgid "Calados por motivo"
+msgstr ""
+
+msgid "Calar Face ID ou câmera com defeito"
+msgstr ""
+
+msgid "Calar anúncio em outro idioma"
+msgstr ""
+
+msgid "Calar bateria trocada não original"
+msgstr ""
+
+msgid "Calar contato fora da plataforma (WhatsApp ou telefone)"
+msgstr ""
+
+msgid "Calar iCloud, operadora, IMEI ou MDM bloqueado"
+msgstr ""
+
+msgid "Calar lojas e vendedores profissionais"
+msgstr ""
+
+msgid "Calar teclado, trackpad ou Touch ID com falha"
+msgstr ""
+
+msgid "Calar tela trincada, com defeito ou trocada"
+msgstr ""
+
+msgid "Calar traseira trincada (em vez de baixar o teto)"
 msgstr ""
 
 msgid "Calar vendedor suspeito"
@@ -632,6 +675,9 @@ msgid "Configuração"
 msgstr ""
 
 msgid "Configure a chave do Gemini antes de testar."
+msgstr ""
+
+msgid "Configure a chave do Gemini em Sistema antes de usar a IA."
 msgstr ""
 
 msgid "Configure token e chat antes de testar."
@@ -729,6 +775,12 @@ msgid ""
 "que o anúncio afirma."
 msgstr ""
 
+msgid "Descreva o que você quer filtrar antes de traduzir."
+msgstr ""
+
+msgid "Descrever filtros com IA"
+msgstr ""
+
 msgid "Descrição"
 msgstr ""
 
@@ -821,6 +873,9 @@ msgstr ""
 msgid "Esconder provável lixo"
 msgstr ""
 
+msgid "Escreva o que deseja filtrar antes de traduzir."
+msgstr ""
+
 msgid "Espaço em disco"
 msgstr ""
 
@@ -904,6 +959,12 @@ msgstr ""
 msgid ""
 "Filtro de modelos aceitos, pela chave da variante. * é curinga e ! "
 "exclui. Ex.: iphone_13_pro*, !*mini*. Vazio = qualquer variante."
+msgstr ""
+
+msgid "Filtros do anúncio"
+msgstr ""
+
+msgid "Filtros preenchidos. Confira os campos e salve."
 msgstr ""
 
 msgid ""
@@ -1127,6 +1188,9 @@ msgid "Nenhum calado sem revisão com esses filtros."
 msgstr ""
 
 msgid "Nenhum calado sem revisão."
+msgstr ""
+
+msgid "Nenhum filtro conhecido foi identificado nesse texto."
 msgstr ""
 
 msgid ""
@@ -1546,6 +1610,9 @@ msgstr ""
 msgid "Salvar e continuar"
 msgstr ""
 
+msgid "Salvar filtros"
+msgstr ""
+
 msgid "Salvar idioma"
 msgstr ""
 
@@ -1754,6 +1821,12 @@ msgstr ""
 msgid "Total remoto"
 msgstr ""
 
+msgid "Traduzindo…"
+msgstr ""
+
+msgid "Traduzir"
+msgstr ""
+
 msgid "Tópico"
 msgstr ""
 
@@ -1947,6 +2020,12 @@ msgstr ""
 msgid "alumínio"
 msgstr ""
 
+msgid "anuncio de loja ou vendedor profissional"
+msgstr ""
+
+msgid "anuncio em outro idioma (nao espanhol)"
+msgstr ""
+
 msgid "anuncio fora do ar"
 msgstr ""
 
@@ -1996,6 +2075,9 @@ msgstr ""
 
 #, python-format
 msgid "bateria %(pct)s%%"
+msgstr ""
+
+msgid "bateria trocada nao original"
 msgstr ""
 
 #, python-format
@@ -2099,6 +2181,9 @@ msgstr ""
 msgid "conta do vendedor apagada"
 msgstr ""
 
+msgid "contato fora da plataforma (WhatsApp ou telefone)"
+msgstr ""
+
 msgid "continuar →"
 msgstr ""
 
@@ -2171,6 +2256,9 @@ msgid "ex: iPhone 13 Pro"
 msgstr ""
 
 msgid "ex: iphone_12_pro*, !*mini*"
+msgstr ""
+
+msgid "ex: sem tela trincada, bateria acima de 82%, sem lojas"
 msgstr ""
 
 msgid "factura"
@@ -2524,6 +2612,9 @@ msgstr ""
 msgid "salvo:"
 msgstr ""
 
+msgid "saude da bateria abaixo do minimo da busca"
+msgstr ""
+
 #, python-format
 msgid "saúde: %(estado)s"
 msgstr ""
@@ -2547,6 +2638,9 @@ msgid "sem login: use só atrás de VPN ou em localhost"
 msgstr ""
 
 msgid "sem motivo declarado"
+msgstr ""
+
+msgid "sem mínimo"
 msgstr ""
 
 msgid "sem nome"
@@ -2637,6 +2731,9 @@ msgstr ""
 
 #, python-format
 msgid "total %(n)s"
+msgstr ""
+
+msgid "traseira trincada (bloqueada na busca)"
 msgstr ""
 
 msgid "traseira trincada, abaixo do teto reduzido"

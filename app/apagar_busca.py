@@ -12,9 +12,10 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, exists, or_, select
+from sqlalchemy.orm import aliased
 
-from app.db import utcnow
+from app.db import devolver_paginas, utcnow
 from app.models import (
     Analysis,
     Listing,
@@ -22,11 +23,10 @@ from app.models import (
     Notification,
     PricePoint,
     Search,
-    SegundaOlhada,
     Seller,
     Silencio,
 )
-from app.revisao import _busca_dict, texto_limpo
+from app.revisao import busca_dict, texto_limpo
 
 # SQLite caps the number of bound parameters per query.
 _LOTE = 500
@@ -148,7 +148,7 @@ def arquivar_comentarios(session, familia: list[int]) -> str | None:
     dados = {
         "gerado_em": agora.isoformat(),
         "motivo": "busca apagada",
-        "buscas": [_busca_dict(b) for b in buscas],
+        "buscas": [busca_dict(b) for b in buscas],
         "enviados": [_item_enviado(n, lst, srch) for n, lst, srch in alertas],
         "calados_marcados": [_item_calado(x, lst, srch) for x, lst, srch in calados],
     }
@@ -156,22 +156,21 @@ def arquivar_comentarios(session, familia: list[int]) -> str | None:
 
 
 def _anuncios_exclusivos(session, familia: list[int]) -> list:
-    """Listings no search outside the family covers."""
-    da_familia = set(
+    """Listings no search outside the family covers, computed in SQL."""
+    outro = aliased(ListingSearch)
+    nao_fora = ~exists().where(
+        outro.listing_id == ListingSearch.listing_id, outro.search_id.not_in(familia)
+    )
+    return list(
         session.execute(
-            select(ListingSearch.listing_id).where(ListingSearch.search_id.in_(familia))
+            select(ListingSearch.listing_id)
+            .where(ListingSearch.search_id.in_(familia), nao_fora)
+            .distinct()
+            .order_by(ListingSearch.listing_id)
         )
         .scalars()
         .all()
     )
-    de_fora = set(
-        session.execute(
-            select(ListingSearch.listing_id).where(ListingSearch.search_id.not_in(familia))
-        )
-        .scalars()
-        .all()
-    )
-    return sorted(da_familia - de_fora)
 
 
 def _vendedores_dos_anuncios(session, anuncios: list) -> list:
@@ -204,7 +203,6 @@ def _apagar_dependentes(session, familia: list[int], exclusivos: list, r: Apagad
         r.silencios += session.execute(
             delete(Silencio).where(Silencio.listing_id.in_(lote))
         ).rowcount
-        session.execute(delete(SegundaOlhada).where(SegundaOlhada.listing_id.in_(lote)))
         r.analises += session.execute(
             delete(Analysis).where(Analysis.listing_id.in_(lote))
         ).rowcount
@@ -252,4 +250,6 @@ def apagar_busca(session, search_id: int) -> Apagado | None:
     session.execute(delete(Search).where(Search.id.in_(familia[1:])))
     session.execute(delete(Search).where(Search.id == search_id))
     session.commit()
+    if exclusivos:
+        devolver_paginas(session)
     return r

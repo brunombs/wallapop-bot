@@ -694,11 +694,26 @@ def _idioma_gravado(db: str) -> str | None:
     return linha[0] if linha else None
 
 
+def _busca_antiga(s):
+    from sqlalchemy import text
+
+    s.execute(
+        text(
+            "INSERT INTO searches (name, url, api_params, chat_id, interval_minutes, "
+            "min_score, margem_pct, variantes_permitidas, regras, centro_nome, "
+            "bloquear_vendedor_suspeito, price_drop_pct, notify_enabled, notify_backlog, "
+            "profile_key, active, archived, baseline_done, block_level, created_at) "
+            "VALUES ('antiga', 'https://es.wallapop.com/search?keywords=x', '{}', '', 5, "
+            "70, 25, '', '', '', 1, 10, 1, 0, 'generico', 1, 0, 1, 0, '2026-12-01 00:00:00')"
+        )
+    )
+
+
 def _aviso_antigo(s):
     s.add(Notification(chat_id="-1", reason="ops", text="antigo"))
 
 
-@pytest.mark.parametrize("popular", [make_search, _aviso_antigo], ids=["busca", "aviso"])
+@pytest.mark.parametrize("popular", [_busca_antiga, _aviso_antigo], ids=["busca", "aviso"])
 def test_038_instalacao_com_dados_continua_em_portugues(tmp_path, popular):
     db, engine = _banco_na_037(tmp_path, popular)
     run_migrations(engine, str(tmp_path / "backups"))
@@ -720,7 +735,7 @@ def test_038_banco_novo_fica_com_o_padrao(tmp_path):
 @pytest.mark.parametrize(("escolhido", "esperado"), [("es", "es"), ("", "pt-BR")])
 def test_038_respeita_o_idioma_ja_escolhido(tmp_path, escolhido, esperado):
     def popular(s):
-        make_search(s)
+        _busca_antiga(s)
         s.add(Setting(key="idioma", value=escolhido))
 
     db, engine = _banco_na_037(tmp_path, popular)
@@ -781,3 +796,29 @@ def test_039_marca_o_lixo_em_mais_de_um_lote(tmp_path):
     with sqlite3.connect(db) as con:
         marcados = {r[0] for r in con.execute("SELECT id FROM listings WHERE lixo IS NOT NULL")}
     assert marcados == {id_ for id_ in ids if int(id_) % 3 == 0}
+
+
+def test_041_remove_tabelas_e_colunas_legadas(tmp_path):
+    db = str(tmp_path / "legado.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "040")
+    command.upgrade(_cfg(engine), "head")
+    with sqlite3.connect(db) as con:
+        tabelas = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert "segunda_olhada" not in tabelas
+        assert "custom_profiles" not in tabelas
+        assert "profile_overrides" not in tabelas
+        cols_listings = {c[1] for c in con.execute("PRAGMA table_info(listings)")}
+        assert "model_key" not in cols_listings
+        cols_analyses = {c[1] for c in con.execute("PRAGMA table_info(analyses)")}
+        assert not (
+            {
+                "human_verdict",
+                "deal_confirmed",
+                "risk_flags",
+                "confirm_count",
+            }
+            & cols_analyses
+        )
+        cols_notifications = {c[1] for c in con.execute("PRAGMA table_info(notifications)")}
+        assert "juiz_no_envio" not in cols_notifications

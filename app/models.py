@@ -58,6 +58,8 @@ class Search(Base):
     origem_id: Mapped[int | None] = mapped_column(default=None)
     # Rule set key from `app/preferencias.py`. Empty means no rules.
     regras: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    # Declarative per-search filter overrides JSON (`app/filtros_busca.py`).
+    filtros: Mapped[str] = mapped_column(Text, default="", server_default="")
     # City of this search (see `app.centro`). Without coordinates the instance's is used.
     centro_nome: Mapped[str] = mapped_column(String(120), default="", server_default="")
     centro_lat: Mapped[float | None] = mapped_column(default=None)
@@ -126,11 +128,11 @@ class Listing(Base):
     currency: Mapped[str] = mapped_column(default="EUR")
     attrs: Mapped[str] = mapped_column(default="{}")  # JSON brand/model/etc
     # Raw API payloads, kept for reprocessing: `raw` is the search item
-    # (written once) and `detail_raw` the detail response.
-    raw: Mapped[str | None] = mapped_column(Text, default=None)
-    detail_raw: Mapped[str | None] = mapped_column(Text, default=None)
+    # (written once) and `detail_raw` the detail response. Deferred so bulk
+    # listing queries do not load ~8 KB per row into RAM.
+    raw: Mapped[str | None] = mapped_column(Text, default=None, deferred=True)
+    detail_raw: Mapped[str | None] = mapped_column(Text, default=None, deferred=True)
     detail_fetched_at: Mapped[datetime | None] = mapped_column(default=None)
-    model_key: Mapped[str | None] = mapped_column(default=None)
     condition: Mapped[str | None] = mapped_column(default=None)
     shipping: Mapped[bool | None] = mapped_column(default=None)  # None = unknown
     refurbished: Mapped[bool] = mapped_column(default=False)
@@ -153,7 +155,6 @@ class Listing(Base):
 
 
 Index("ix_listings_status", Listing.status)
-Index("ix_listings_model_key", Listing.model_key)
 # The partial indexes cover only rows that still have raw payloads to prune.
 Index("ix_listings_status_first_seen", Listing.status, Listing.first_seen_at)
 Index("ix_listings_first_seen", Listing.first_seen_at)
@@ -270,20 +271,7 @@ class Analysis(Base):
     discount_pct: Mapped[float | None] = mapped_column(default=None)
     score: Mapped[int | None] = mapped_column(default=None)
     score_version: Mapped[int | None] = mapped_column(default=None)
-    # Unused manual review fields, kept for compatibility.
-    human_verdict: Mapped[str | None] = mapped_column(String(4), default=None)
-    human_note: Mapped[str | None] = mapped_column(Text, default=None)
-    evaluated_at: Mapped[datetime | None] = mapped_column(default=None)
-    evaluation_score: Mapped[int | None] = mapped_column(default=None)
-    evaluation_min_score: Mapped[int | None] = mapped_column(default=None)
-    # Unused; kept so an older image can run without a migration.
-    deal_confirmed: Mapped[bool | None] = mapped_column(default=None)
-    confirm_reason: Mapped[str | None] = mapped_column(Text, default=None)
-    confirm_model: Mapped[str | None] = mapped_column(default=None)
-    confirmed_at: Mapped[datetime | None] = mapped_column(default=None)
-    confirm_count: Mapped[int] = mapped_column(default=0)
     verdict: Mapped[str] = mapped_column(Text, default="")
-    risk_flags: Mapped[str] = mapped_column(Text, default="[]")  # JSON list[str]
     provider: Mapped[str | None] = mapped_column(default=None)
     error: Mapped[str | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
@@ -338,8 +326,6 @@ class Notification(Base):
     seller_attempts: Mapped[int] = mapped_column(default=0)
     seller_error_kind: Mapped[str | None] = mapped_column(String(32), default=None)
     telegram_message_id: Mapped[int | None] = mapped_column(default=None)
-    # Unused (see `Analysis.deal_confirmed`).
-    juiz_no_envio: Mapped[str | None] = mapped_column(String(12), default=None)
     # Manual review in the panel. `motivo` is why the alert passed (`explica_alvo`).
     motivo: Mapped[str | None] = mapped_column(default=None)
     comentario: Mapped[str | None] = mapped_column(Text, default=None)
@@ -418,33 +404,6 @@ class AiUso(Base):
     ultimo_em: Mapped[datetime | None] = mapped_column(default=None)
 
 
-class SegundaOlhada(Base):
-    """Unused table, kept so an older image can run without a migration.
-
-    The purge still deletes its rows. `analysis_id` has no FK so rows can be
-    deleted in any order.
-    """
-
-    __tablename__ = "segunda_olhada"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    listing_id: Mapped[str] = mapped_column(ForeignKey("listings.id"))
-    analysis_id: Mapped[int]
-    status: Mapped[str] = mapped_column(String(8))
-    tentativas: Mapped[int] = mapped_column(default=0)
-    modelo: Mapped[str | None] = mapped_column(default=None)
-    fotos: Mapped[int] = mapped_column(default=0)
-    achados: Mapped[str] = mapped_column(Text, default="[]")  # JSON
-    motivos: Mapped[str] = mapped_column(default="")
-    resumo: Mapped[str] = mapped_column(Text, default="")
-    versao: Mapped[int] = mapped_column(server_default=text("1"))
-    olhado_at: Mapped[datetime] = mapped_column(default=utcnow)
-
-
-Index("ix_segunda_olhada_analysis_id", SegundaOlhada.analysis_id, unique=True)
-Index("ix_segunda_olhada_listing_id", SegundaOlhada.listing_id)
-
-
 class Setting(Base):
     __tablename__ = "settings"
 
@@ -462,40 +421,3 @@ class Owner(Base):
     senha_hash: Mapped[str]
     criado_em: Mapped[datetime] = mapped_column(default=utcnow)
     senha_trocada_em: Mapped[datetime] = mapped_column(default=utcnow)
-
-
-class CustomProfile(Base):
-    """Unused table of panel-defined profiles; stays empty."""
-
-    __tablename__ = "custom_profiles"
-
-    key: Mapped[str] = mapped_column(String(12), primary_key=True)
-    display_name: Mapped[str]
-    display_name_plural: Mapped[str | None] = mapped_column(default=None)
-    noun: Mapped[str | None] = mapped_column(default=None)
-    prompt_rules: Mapped[str | None] = mapped_column(Text, default=None)
-    sinonimos: Mapped[str | None] = mapped_column(Text, default=None)
-    ruido: Mapped[str | None] = mapped_column(Text, default=None)
-    acompanha: Mapped[str | None] = mapped_column(Text, default=None)
-    ref_price_floor_eur: Mapped[int | None] = mapped_column(default=None)
-    example_url: Mapped[str | None] = mapped_column(Text, default=None)
-    ativo: Mapped[bool] = mapped_column(default=True)
-    created_at: Mapped[datetime] = mapped_column(default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
-    created_by: Mapped[str | None] = mapped_column(default=None)
-
-
-class ProfileOverride(Base):
-    """Unused table of profile overrides; stays empty."""
-
-    __tablename__ = "profile_overrides"
-
-    profile_key: Mapped[str] = mapped_column(String(12), primary_key=True)
-    display_name: Mapped[str | None] = mapped_column(default=None)
-    display_name_plural: Mapped[str | None] = mapped_column(default=None)
-    example_url: Mapped[str | None] = mapped_column(Text, default=None)
-    prompt_rules: Mapped[str | None] = mapped_column(Text, default=None)
-    ref_price_floor_eur: Mapped[int | None] = mapped_column(default=None)
-    prompt_blocks: Mapped[str | None] = mapped_column(Text, default=None)
-    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
-    updated_by: Mapped[str | None] = mapped_column(default=None)

@@ -19,6 +19,7 @@ from app.ai.score import SCORE_VERSION, rescore, score_analysis
 from app.centro import centro_efetivo
 from app.config import Config
 from app.db import utcnow
+from app.filtros_busca import filtros_efetivos
 from app.i18n import N_
 from app.lixo import motivo_do_anuncio
 from app.models import Analysis, Listing, ListingSearch, Notification, Search
@@ -29,9 +30,11 @@ from app.products.base import (
 )
 from app.silencios import (
     MOTIVO_ANTES_DA_BASELINE,
+    MOTIVO_CONTA_APAGADA,
     MOTIVO_DESCARTADO_NA_MAO,
     MOTIVO_JA_NA_FILA,
     MOTIVO_MESMO_PRECO,
+    MOTIVO_PROFISSIONAL,
     MOTIVO_RESERVADO,
     MOTIVO_SEM_DESTINO,
     MOTIVO_SEM_ENVIO,
@@ -214,23 +217,32 @@ def _analise_pode_notificar_busca(session, analysis: Analysis, search: Search) -
     return vinculo is not None and not vinculo.discovered_in_baseline
 
 
-def _vendedor_liberado(session, listing: Listing, search: Search) -> bool:
-    """Suspicious-seller filter, on by default for every search.
+def _motivo_do_vendedor(session, listing: Listing, search: Search) -> str | None:
+    """Block deleted accounts always, and suspicious new accounts when enabled.
 
-    Judged at the listing date, not from `Seller.veredito`, so the verdict does
-    not change as the account ages. Unknown never silences: collection is best
-    effort and a network failure must not lose an alert.
+    Age is judged at the listing date, not from `Seller.veredito`, so the
+    verdict does not change as the account ages. Unknown never silences.
     """
-    if not search.bloquear_vendedor_suspeito:
-        return True
     if listing.seller_id is None:
-        return True
+        return None
     from app.ai.vendedor import SUSPEITO, avalia_vendedor, data_do_anuncio
     from app.models import Seller
 
     vendedor = session.get(Seller, listing.seller_id)
+    if vendedor is not None and vendedor.situacao == "sumiu":
+        return MOTIVO_CONTA_APAGADA
+    if (
+        vendedor is not None
+        and vendedor.tipo == "professional"
+        and filtros_efetivos(search)["bloquear_profissional"]
+    ):
+        return MOTIVO_PROFISSIONAL
+    if not search.bloquear_vendedor_suspeito:
+        return None
     quando = data_do_anuncio(listing) or utcnow()
-    return avalia_vendedor(vendedor, quando)[0] != SUSPEITO
+    if avalia_vendedor(vendedor, quando)[0] == SUSPEITO:
+        return MOTIVO_VENDEDOR_SUSPEITO
+    return None
 
 
 def _motivo_do_estado(listing: Listing, search: Search) -> str | None:
@@ -292,8 +304,9 @@ def motivo_do_silencio(session, listing: Listing, search: Search, analysis: Anal
     ok, motivo = explica_alvo(search, listing, analysis, centro_efetivo(session, search))
     if not ok:
         return motivo
-    if not _vendedor_liberado(session, listing, search):
-        return MOTIVO_VENDEDOR_SUSPEITO
+    motivo_vendedor = _motivo_do_vendedor(session, listing, search)
+    if motivo_vendedor is not None:
+        return motivo_vendedor
     # Ask the router, not `search.chat_id`: an empty chat_id is normal (global
     # chat, per-search topic). Local import avoids a cycle with app.telegram.
     from app.telegram import resolve_route

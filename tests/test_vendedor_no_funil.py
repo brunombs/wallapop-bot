@@ -42,7 +42,6 @@ def _analise(listing, **kw):
         verdict="",
         condition="bom",
         extracted="{}",
-        risk_flags="[]",
     )
     dados.update(kw)
     return Analysis(listing_id=listing.id, trigger="new", **dados)
@@ -163,7 +162,6 @@ def _comparavel(s, search, price, seller_id, profile_key="iphone"):
             condition="bom",
             variant_key="ps5_slim",
             extracted="{}",
-            risk_flags="[]",
         )
     )
     s.commit()
@@ -176,12 +174,52 @@ def test_mediana_ignora_o_anuncio_de_vendedor_suspeito(sf):
         search = make_search(s)
         _comparavel(s, search, 400.0, "vbom")
         _comparavel(s, search, 150.0, "visca")
+        _comparavel(s, search, 140.0, "vsumiu")
         _vendedor(s, "vbom", dias=2969, vendas=45, veredito="ok")
         _vendedor(s, "visca", dias=1, vendas=0, veredito="suspeito")
+        _vendedor(s, "vsumiu", situacao="sumiu", veredito="desconhecido")
         precos = reference_prices(
             s, Config(), "ps5_slim", Analysis.variant_key, "outro", "iphone", ("bom",)
         )
     assert precos == [400.0]
+
+
+def test_conta_apagada_cala_mesmo_com_trava_de_suspeito_desligada(sf):
+    with sf() as s:
+        search = make_search(s, bloquear_vendedor_suspeito=False)
+        listing = make_listing(s, search, price=300.0)
+        listing.seller_id = "vsumiu"
+        _vendedor(s, "vsumiu", situacao="sumiu", veredito="desconhecido")
+        assert (
+            motivo_do_silencio(s, listing, search, _analise(listing)) == "conta do vendedor apagada"
+        )
+
+
+def test_conta_apagada_barra_realerta_mesmo_com_notificacao_existente(sf):
+    from app.db import utcnow
+    from app.models import Notification
+    from app.telegram import enqueue_alert
+
+    with sf() as s:
+        search = make_search(s)
+        listing = make_listing(s, search, price=300.0, seller_id="vsumiu")
+        _vendedor(s, "vsumiu", situacao="sumiu", veredito="desconhecido", visto_em=utcnow())
+        analysis = _analise(listing)
+        s.add(analysis)
+        s.add(
+            Notification(
+                listing_id=listing.id,
+                search_id=search.id,
+                chat_id="123",
+                reason="new",
+                text="old",
+                status="filtered",
+            )
+        )
+        s.commit()
+        enqueue_alert(s, listing, analysis, "price_drop", search, realert=True)
+        s.commit()
+        assert s.query(Notification).one().status == "filtered"
 
 
 def test_mediana_mantem_o_anuncio_de_vendedor_desconhecido(sf):

@@ -18,6 +18,44 @@
 </div>
 
 <datalist id="municipios"></datalist>
+<script id="filtros-padrao" type="application/json">{{ filtros_padrao|tojson }}</script>
+
+{% macro bloco_filtros(prefixo, perfil_atual, valores, mostrar_salvar=false) %}
+<details class="secao secao-filtros">
+  <summary>{{ _("Filtros do anúncio") }}</summary>
+  <div class="corpo">
+    <input type="hidden" name="filtros_enviados" value="1">
+    <div class="filtros-lista">
+      {% for f in definicoes_filtros %}
+      {% set perfis_csv = f.perfis|sort|join(",") if f.perfis is not none else "" %}
+      {% set visivel = (not perfis_csv) or (not perfil_atual) or (perfil_atual in f.perfis) %}
+      {% if f.tipo == "bool" %}
+      <label class="check filtro-item" data-perfis="{{ perfis_csv }}"{% if not visivel %} hidden{% endif %}>
+        <input type="checkbox" name="filtro_{{ f.chave }}" value="1" {{ "checked" if valores.get(f.chave) else "" }}>
+        {{ _(f.rotulo) }}
+      </label>
+      {% elif f.tipo == "int" %}
+      <div class="campo filtro-item" data-perfis="{{ perfis_csv }}"{% if not visivel %} hidden{% endif %}>
+        <label for="{{ prefixo }}-f-{{ f.chave }}">{{ _(f.rotulo) }}</label>
+        <input id="{{ prefixo }}-f-{{ f.chave }}" name="filtro_{{ f.chave }}" type="number" inputmode="numeric" min="{{ f.minimo }}" max="{{ f.maximo }}" value="{{ '' if valores.get(f.chave) is none else valores.get(f.chave) }}" placeholder="{{ _('sem mínimo') }}">
+      </div>
+      {% endif %}
+      {% endfor %}
+    </div>
+    <div class="campo filtro-tradutor">
+      <label for="{{ prefixo }}-ia-filtros">{{ _("Descrever filtros com IA") }}</label>
+      <div class="acoes">
+        <input id="{{ prefixo }}-ia-filtros" type="text" class="filtro-texto-ia" placeholder="{{ _('ex: sem tela trincada, bateria acima de 82%, sem lojas') }}" autocomplete="off">
+        <button type="button" class="pequeno btn-traduzir-filtros">{{ _("Traduzir") }}</button>
+        {% if mostrar_salvar %}
+        <button type="submit" class="pequeno primario btn-salvar-filtros" hidden>{{ _("Salvar filtros") }}</button>
+        {% endif %}
+      </div>
+      <span class="ajuda filtro-ia-status" role="status" aria-live="polite"></span>
+    </div>
+  </div>
+</details>
+{% endmacro %}
 
 {% set confirma_apagar = _("Apagar esta busca de vez?\n\nSai do banco: a busca, os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram.\n\nNão tem volta. Para só esconder, use Arquivar.") %}
 {% set confirma_apagar_local = _("Apagar esta busca de vez?\n\nSai do banco: a busca e a versão local dela, os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram.\n\nNão tem volta. Para só esconder, use Arquivar.") %}
@@ -87,6 +125,7 @@
         <label class="check"><input type="checkbox" name="notify_backlog"> {{ _("Notificar acervo") }} {{ dica("acervo") }} <span class="ajuda">{{ _("alerta também o que já está à venda quando a busca nasce") }}</span></label>
       </div>
     </details>
+    {{ bloco_filtros("nb", "", filtros_padrao.get("generico", {})) }}
 
     <div class="rodape-form">
       <button type="submit" class="primario">{{ _("Criar e validar") }}</button>
@@ -167,6 +206,7 @@
             </div>
           </div>
         </details>
+        {{ bloco_filtros("e" ~ s.id, s.profile_key, filtros_por_busca.get(s.id, {}), true) }}
         <noscript><button type="submit" class="primario">{{ _("Salvar") }}</button></noscript>
       </form>
 

@@ -40,6 +40,9 @@ TEXTOS_JS = (
     N_("comentário removido"),
     N_("Carregando…"),
     N_("Não carregou. Feche e abra de novo, ou use o link:"),
+    N_("Escreva o que deseja filtrar antes de traduzir."),
+    N_("Traduzindo…"),
+    N_("Filtros preenchidos. Confira os campos e salve."),
 )
 
 # Plural pairs, extracted from the templates that pass them to `ngettext`.

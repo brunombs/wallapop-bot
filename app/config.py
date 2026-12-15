@@ -18,8 +18,9 @@ class Config:
     full_sweep_hour: int = 7
     ai_budget_per_cycle: int = 10
     # Listings per extraction call. Provider quotas are per request, so batching
-    # stretches them; above ~10 the lite models start dropping listings.
-    ai_batch_size: int = 8
+    # stretches them; keeping batches around 5-6 avoids truncation and missed
+    # items on lite models with structured schemas.
+    ai_batch_size: int = 6
     ai_backlog_alert: int = 50
     gemini_api_key: str = ""
     # Chain format: model:requests_per_day:interval_s[:reasoning]. The interval
@@ -38,12 +39,16 @@ class Config:
     teto_banco_mb: int = 5000
     alerta_banco_mb: int = 4000
     retencao_dias: int = 120
+    retencao_pulados_dias: int = 14
     poda_payload_dias: int = 7
     # Lower bound for retention; env only, so the price reference window cannot
     # be wiped from the panel.
     piso_retencao_dias: int = 90
     ref_window_days: int = 90
     ref_min_samples: int = 5
+    # Cap per-variant sample size to the newest observations so active markets
+    # stay current and queries stay bounded.
+    ref_max_samples: int = 150
     log_level: str = "INFO"
     # HTTP proxy for every Wallapop request (API and image CDN), e.g.
     # http://100.x.y.z:8888. Wallapop answers 403 to datacenter IP ranges, so a
@@ -73,7 +78,7 @@ def load_config() -> Config:
         detail_budget_per_cycle=_get("DETAIL_BUDGET_PER_CYCLE", 20, int),
         full_sweep_hour=_get("FULL_SWEEP_HOUR", 7, int),
         ai_budget_per_cycle=_get("AI_BUDGET_PER_CYCLE", 10, int),
-        ai_batch_size=_get("AI_BATCH_SIZE", 8, int),
+        ai_batch_size=_get("AI_BATCH_SIZE", 6, int),
         ai_backlog_alert=_get("AI_BACKLOG_ALERT", 50, int),
         gemini_api_key=_get("GEMINI_API_KEY", "", str),
         gemini_analyze_models=_get("GEMINI_ANALYZE_MODELS", Config.gemini_analyze_models, str),
@@ -83,10 +88,12 @@ def load_config() -> Config:
         teto_banco_mb=_get("TETO_BANCO_MB", 5000, int),
         alerta_banco_mb=_get("ALERTA_BANCO_MB", 4000, int),
         retencao_dias=_get("RETENCAO_DIAS", 120, int),
+        retencao_pulados_dias=_get("RETENCAO_PULADOS_DIAS", 14, int),
         poda_payload_dias=_get("PODA_PAYLOAD_DIAS", 7, int),
         piso_retencao_dias=_get("PISO_RETENCAO_DIAS", 90, int),
         ref_window_days=_get("REF_WINDOW_DAYS", 90, int),
         ref_min_samples=_get("REF_MIN_SAMPLES", 5, int),
+        ref_max_samples=_get("REF_MAX_SAMPLES", 150, int),
         log_level=_get("LOG_LEVEL", "INFO", str),
         wallapop_proxy=_get("WALLAPOP_PROXY", "", str),
         auth=os.environ.get("AUTH", "").strip().lower() != "off",

@@ -12,7 +12,6 @@ from app.models import (
     Notification,
     PricePoint,
     Search,
-    SegundaOlhada,
     Seller,
     Silencio,
 )
@@ -35,8 +34,6 @@ def _cenario(s):
         s.add(Analysis(listing_id=anuncio.id, trigger="new"))
         s.add(PricePoint(listing_id=anuncio.id, price=100.0))
     s.flush()
-    analise = s.query(Analysis).filter_by(listing_id=so_ps5.id).one()
-    s.add(SegundaOlhada(listing_id=so_ps5.id, analysis_id=analise.id, status="ok"))
     s.add_all(
         [
             Notification(
@@ -69,7 +66,6 @@ def test_apaga_busca_familia_e_o_que_e_so_dela(sf):
         }
         assert {a.listing_id for a in s.query(Analysis).all()} == {dividido, do_iphone}
         assert s.query(PricePoint).count() == 2
-        assert s.query(SegundaOlhada).count() == 0
         # only the iPhone notice is left
         assert [(n.listing_id, n.search_id) for n in s.query(Notification).all()] == [
             (dividido, iphone)

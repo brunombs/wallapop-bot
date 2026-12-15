@@ -8,11 +8,11 @@ from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 
-from app import assistente, busca_local, limites
+from app import assistente, busca_local, filtros_busca, limites
 from app.api.comum import _redirect, _responder, _sf, quer_json, templates
 from app.api.glossario import DICAS, ha
 from app.api.rotas_topicos import _topico_a_fechar
-from app.centro import centro_efetivo
+from app.centro import centro_da_instancia, centro_da_propria_busca
 from app.db import MADRID, utcnow
 from app.i18n import _, data_curta, ngettext
 from app.models import Notification, Search
@@ -124,9 +124,10 @@ def searches_page(request: Request, msg: str = ""):
         )
         alertas = alertas_7_dias(s)
         linhas = [{"s": x, "d": dados_da_busca(s, x, alertas.get(x.id, 0))} for x in searches]
+        centro_instancia = centro_da_instancia(s, request.app.state.cfg)
         nomes_locais = {
             x.id: busca_local.nome_sugerido(
-                x.name, centro_efetivo(s, x, request.app.state.cfg).nome
+                x.name, (centro_da_propria_busca(x) or centro_instancia).nome
             )
             for x in searches
             if x.origem_id is None
@@ -134,6 +135,11 @@ def searches_page(request: Request, msg: str = ""):
     # Searches that already have a live local sibling get no "create local" button.
     com_local = {x.origem_id for x in searches if x.origem_id is not None}
     raios = {x.id: busca_local.raio_de(x.api_params) for x in searches if x.origem_id is not None}
+    filtros_por_busca = {x.id: filtros_busca.filtros_efetivos(x) for x in searches}
+    filtros_padrao = {
+        p.key: {d.chave: d.valor_padrao(p.key) for d in filtros_busca.DEFINICOES}
+        for p in all_profiles()
+    }
     return templates.TemplateResponse(
         request=request,
         name="searches.html",
@@ -147,6 +153,9 @@ def searches_page(request: Request, msg: str = ""):
             "nomes_locais": nomes_locais,
             "raio_padrao": busca_local.RAIO_PADRAO_KM,
             "intervalo_local": busca_local.INTERVALO_PADRAO_MIN,
+            "definicoes_filtros": filtros_busca.DEFINICOES,
+            "filtros_por_busca": filtros_por_busca,
+            "filtros_padrao": filtros_padrao,
         },
     )
 

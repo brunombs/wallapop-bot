@@ -10,7 +10,7 @@ import logging
 import statistics
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.ai.extract import derive, payload
@@ -24,7 +24,7 @@ from app.products.base import EXCLUDED_CONDITIONS
 logger = logging.getLogger(__name__)
 
 # Bump when the curve or rules change: analyses with an older version get rescored.
-SCORE_VERSION = 8
+SCORE_VERSION = 9
 
 # Discount -> base score. Deep discounts are suspicious unless the evidence is
 # strong (`_strong_evidence`), which selects the trusted curve.
@@ -125,33 +125,38 @@ def reference_prices(
     piso = get_profile(profile_key).ref_price_floor_eur
     if isinstance(conditions, str):
         conditions = (conditions,)
-    rows = (
-        session.execute(
-            select(Listing.price)
-            .join(Analysis, Analysis.listing_id == Listing.id)
+    consulta = (
+        select(Listing.price)
+        .join(Analysis, Analysis.listing_id == Listing.id)
+        .where(
+            key_col == key,
+            Analysis.id == _ULTIMA_ANALISE,
+            # Keys of different profiles could collide; never mix products.
+            Analysis.profile_key == profile_key,
+            Analysis.is_product.is_(True),
+            # Defective devices must not pull down a healthy device's median.
+            Analysis.condition.in_(conditions),
+            Analysis.condition.not_in(EXCLUDED_CONDITIONS),
+            Listing.price.is_not(None),
+            Listing.price > piso,  # skip symbolic prices
+            Listing.first_seen_at > cutoff,
+            Listing.id != exclude_listing_id,
+            Listing.discarded.is_(False),
+            Listing.lixo.is_(None),
+            # Bait prices from suspicious or deleted accounts would drag the median down.
+            ~select(Seller.id)
             .where(
-                key_col == key,
-                Analysis.id == _ULTIMA_ANALISE,
-                # Keys of different profiles could collide; never mix products.
-                Analysis.profile_key == profile_key,
-                Analysis.is_product.is_(True),
-                # Defective devices must not pull down a healthy device's median.
-                Analysis.condition.in_(conditions),
-                Analysis.condition.not_in(EXCLUDED_CONDITIONS),
-                Listing.price.is_not(None),
-                Listing.price > piso,  # skip symbolic prices
-                Listing.first_seen_at > cutoff,
-                Listing.id != exclude_listing_id,
-                Listing.discarded.is_(False),
-                # Bait prices from suspicious sellers would drag the median down.
-                ~select(Seller.id)
-                .where(Seller.id == Listing.seller_id, Seller.veredito == SUSPEITO)
-                .exists(),
+                Seller.id == Listing.seller_id,
+                or_(Seller.veredito == SUSPEITO, Seller.situacao == "sumiu"),
             )
+            .exists(),
         )
-        .scalars()
-        .all()
     )
+    if cfg.ref_max_samples > 0:
+        consulta = consulta.order_by(Listing.first_seen_at.desc(), Listing.id.desc()).limit(
+            cfg.ref_max_samples
+        )
+    rows = session.execute(consulta).scalars().all()
     return list(rows)
 
 
@@ -345,9 +350,8 @@ def score_analysis(session: Session, cfg: Config, listing: Listing, analysis: An
         analysis.ref_count = 0
         analysis.discount_pct = None
         analysis.score = None
-        # NOT NULL columns: empty string and empty JSON list.
+        # NOT NULL column: empty string.
         analysis.verdict = ""
-        analysis.risk_flags = "[]"
         analysis.score_version = SCORE_VERSION
         analysis.scored_at = utcnow()
         return
