@@ -17,7 +17,7 @@ from tests.test_tela import _cenario
         "Contacto por Telegram @vendedor_falso",
         "Mas info en t.me/tienda_fake",
         "Telefono 611 22 33 44",
-        "Pago solo por Bizum directo",
+        "Hablame por WhatsApp",
     ],
 )
 def test_contato_externo_e_detectado(texto):
@@ -29,6 +29,13 @@ def test_contato_externo_e_detectado(texto):
     [
         "El movil funciona correctamente para llamadas, WhatsApp, redes, navegacion",
         "Ideal para usar WhatsApp e Instagram",
+        "Probado en WhatsApp",
+        "Sin problemas en WhatsApp",
+        "uso solo whatsapp",
+        "Por whatsapp no contesto",
+        "No atiendo por WhatsApp, solo chat de Wallapop",
+        "acepto bizum",
+        "Solo bizum en mano",
         "iPhone 15 Pro Max 256GB bateria 88% ciclo 340",
         "Se vende con caja y factura de Apple 2025",
         "",

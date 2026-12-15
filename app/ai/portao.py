@@ -39,7 +39,7 @@ MOTIVO_BATERIA_TROCADA = N_("bateria trocada nao original")
 MOTIVO_BATERIA_BAIXA = N_("saude da bateria abaixo do minimo da busca")
 MOTIVO_GOLPE = N_("preco de golpe: menos da metade da mediana (iPhone caro)")
 MOTIVO_CONTATO_EXTERNO = N_("contato fora da plataforma (WhatsApp ou telefone)")
-MOTIVO_IDIOMA_ESTRANGEIRO = N_("anuncio em outro idioma (nao espanhol)")
+MOTIVO_IDIOMA_ESTRANGEIRO = N_("anuncio em italiano")
 MOTIVO_BLOQUEIO = N_("iCloud, operadora, IMEI ou MDM bloqueado")
 MOTIVO_TECLADO = N_("MacBook com teclado, trackpad ou Touch ID com falha")
 MOTIVO_OCULOS = N_("Ray-Ban Meta sem estojo, com lente, haste ou funcao com defeito")
@@ -165,11 +165,12 @@ def _motivo_do_aparelho(search, perfil, listing, ext, defeitos, traseira, filtro
     tela_ia = ext.get("tela")
 
     # A damaged or replaced front screen is blocked unless disabled per search.
-    if perfil in PERFIS_COM_TELA and filtros["bloquear_tela"]:
-        if tela_ia in ("danificada", "trocada_terceiros"):
-            return MOTIVO_TELA
-        if tela_ia != "trocada_apple" and problema_de_tela(*textos):
-            return MOTIVO_TELA
+    if (
+        perfil in PERFIS_COM_TELA
+        and filtros["bloquear_tela"]
+        and (tela_ia in ("danificada", "trocada_terceiros") or problema_de_tela(*textos))
+    ):
+        return MOTIVO_TELA
 
     # iPhone: cracked glass without a side may be the screen. A declared cracked
     # back can be blocked outright or lower the ceiling (when a ceiling exists).
@@ -329,10 +330,7 @@ def explica_alvo(search, listing, analysis, centro=None) -> tuple[bool, str]:
     if (
         motivo is None
         and filtros["bloquear_outro_idioma"]
-        and (
-            ext.get("idioma") not in (None, "", "es")
-            or idioma_estrangeiro(listing.title, listing.description)
-        )
+        and (ext.get("idioma") == "it" or idioma_estrangeiro(listing.title, listing.description))
     ):
         motivo = MOTIVO_IDIOMA_ESTRANGEIRO
     motivo = (

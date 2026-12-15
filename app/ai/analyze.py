@@ -172,7 +172,7 @@ def envio_dispensado_em_sql():
     )
 
 
-def _fila_pendente():
+def fila_pendente():
     """Analyses ready for a batch: detail fetched, or waited too long for it.
 
     The shipping filter must match the one in `sweeps.enfileirar_analise`.
@@ -743,7 +743,7 @@ def process_pending(
         feitos += _fechar_repeticoes(s, heartbeat=heartbeat)
         escolhidas = fila_por_perfil(
             s,
-            _fila_pendente(),
+            fila_pendente(),
             # Newest first: good offers vanish in minutes. Failed ones go last.
             [Analysis.attempts, Analysis.created_at.desc(), Analysis.id.desc()],
             limit,

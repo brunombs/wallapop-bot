@@ -14,16 +14,17 @@ _TELEFONE = r"(?:\+?\d[\d\s.\-]{6,16}\d)"
 
 _APP_MENSAGEM = r"(?:what\s*s?\s*a?p+p?|wasap|watsap|wsp|telegram)"
 
-# Off-platform contact: messaging app paired with a number, handle, or contact
-# verb. Plain mentions like "funciona llamadas, WhatsApp, redes" pass.
+# Off-platform contact: messaging app paired with a number, handle, or explicit
+# contact verb. Casual mentions ("probado en WhatsApp", "uso solo whatsapp",
+# "por whatsapp no contesto", "acepto bizum en mano") must pass.
 _CONTATO_APP_NUMERO = re.compile(
     rf"\b{_APP_MENSAGEM}\b[^.\n]{{0,24}}{_TELEFONE}"
     rf"|{_TELEFONE}[^.\n]{{0,20}}\b{_APP_MENSAGEM}\b"
 )
 _CONTATO_APP_VERBO = re.compile(
-    rf"(?:escrib\w*|habl\w*|contact\w*|llam\w*|env[íi]\w*|pregunt\w*|atiend\w*"
-    rf"|atenci[óo]n|solo|s[óo]lo|mi|por|al|en|v[íi]a)\s+"
-    rf"(?:me\s+)?(?:por\s+|al\s+|a\s+|en\s+)?\b{_APP_MENSAGEM}\b"
+    rf"\b(?:escrib\w*|habl\w*|contact\w*|llam\w*|env[íi](?:a|ame|ar|en|o)\b"
+    rf"|atiend\w*|atenci[óo]n|manda\w*)\s+"
+    rf"(?:me\s+)?(?:por|al|a|v[íi]a)\s+\b{_APP_MENSAGEM}\b"
     rf"|\b{_APP_MENSAGEM}\s*[:/\-]\s*(?:@[\w.]+|\+?\d{{6,}})"
     r"|\bt\.me/[\w_]+"
 )
@@ -31,16 +32,12 @@ _CONTATO_TEL_EXPLICITO = re.compile(
     rf"(?:\btlf\.?|\btel[ée]fono|\bllam(?:a|ar|ame|en)\b|\bescr[íi]b(?:e|eme|ir)\s+al\b)"
     rf"[^.\n]{{0,15}}{_TELEFONE}"
 )
-_BIZUM_EXTERNO = re.compile(
-    r"\b(?:pago\s+(?:solo\s+|s[óo]lo\s+)?(?:por\s+)?bizum"
-    r"|solo\s+bizum|s[óo]lo\s+bizum|acepto\s+bizum|bizum\s+directo)\b"
-)
+_NEGACAO_ANTES = re.compile(r"\b(?:no|nunca|tampoco|ni)\b[^.,;!?\n]{0,20}$")
 
 _REGRAS_CONTATO = (
     _CONTATO_APP_NUMERO,
     _CONTATO_APP_VERBO,
     _CONTATO_TEL_EXPLICITO,
-    _BIZUM_EXTERNO,
 )
 
 # Distinct Italian markers common in cross-border scam templates on Wallapop ES.
@@ -75,9 +72,10 @@ def contato_externo(*textos: str | None) -> str | None:
         if not baixo:
             continue
         for regra in _REGRAS_CONTATO:
-            achado = regra.search(baixo)
-            if achado:
-                return " ".join(achado.group(0).split())
+            for achado in regra.finditer(baixo):
+                antes = baixo[max(0, achado.start() - 25) : achado.start()]
+                if not _NEGACAO_ANTES.search(antes):
+                    return " ".join(achado.group(0).split())
     return None
 
 

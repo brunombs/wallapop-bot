@@ -45,7 +45,7 @@ flowchart LR
 
 The first read of a search sends no alerts: it becomes the price history. After that, new listings come in every few minutes, and once a day the bot rereads everything to catch price drops and sales.
 
-The AI only pulls data out of the listing (model, storage, defects). The score is computed in code, comparing the price with the trimmed median of similar listings in your own database. Before alerting, a filter with no AI drops parts-only sales, photo-only listings, buy requests, damaged screens on Apple products and anything outside your price and distance rules.
+The AI only pulls data out of the listing (model, storage, condition, defects, scam signals). The score is computed in code, comparing the price with the trimmed median of similar listings in your own database. Before alerting, a deterministic gate combines text rules with those extracted attributes and each search's filters to drop parts-only sales, photo-only listings, buy requests, damaged screens on Apple products, off-platform contact attempts and anything outside your price and distance rules.
 
 There are profiles for iPhone, iPad, MacBook, Apple Watch, Ray-Ban Meta and vehicles, plus a generic one. Under the hood it is one Python process with FastAPI, Jinja, a few threads and SQLite.
 
