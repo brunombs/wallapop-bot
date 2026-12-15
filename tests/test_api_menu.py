@@ -273,7 +273,7 @@ def test_erro_de_banco_vira_desconhecido_sem_500(web):
     app.state.sf = quebrado
     app.state.menu_cache = None
     res = menu.resumo_do_menu(SimpleNamespace(app=app))
-    assert res == {"nivel": "desconhecido", "problemas": [], "sem_revisao": 0}
+    assert res == {"nivel": "desconhecido", "problemas": [], "sem_revisao": 0, "detalhes": []}
 
 
 def test_pagina_abre_mesmo_com_menu_quebrado(web, monkeypatch):

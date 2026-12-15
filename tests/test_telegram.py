@@ -583,6 +583,7 @@ def test_sender_sem_token_nao_faz_nada(sf):
 def test_status_e_command_poller(sf):
     with sf() as s:
         set_setting(s, "telegram_token", "tok")
+        set_setting(s, "telegram_chat_id", "-42")
         make_search(s, name="iphone 13 pro")
         s.commit()
         status = build_status_text(s, [{"model": "m1", "used": 3, "rpd": 500}])
@@ -591,7 +592,11 @@ def test_status_e_command_poller(sf):
 
     updates = {
         "ok": True,
-        "result": [{"update_id": 7, "message": {"text": "/status", "chat": {"id": -42}}}],
+        "result": [
+            {"update_id": 7, "message": {"text": "/status", "chat": {"id": -42}}},
+            # Stranger chat must be ignored when an authorized chat is configured.
+            {"update_id": 8, "message": {"text": "/status", "chat": {"id": -999}}},
+        ],
     }
     poller = CommandPoller(sf, quotas_fn=lambda: [], http=FakeHttp([_R(updates)]))
     poller.step()
@@ -599,7 +604,36 @@ def test_status_e_command_poller(sf):
         n = s.query(Notification).filter_by(reason="ops").one()
         assert n.chat_id == "-42"
         assert "Status do bot" in n.text
-        assert get_setting(s, "tg_offset") == "7"
+        assert get_setting(s, "tg_offset") == "8"
+
+
+def test_sender_nao_trava_se_notificacao_for_apagada_em_voo(sf):
+    """Deleting a search while an alert is in flight must not stall TelegramSender."""
+    with sf() as s:
+        set_setting(s, "telegram_token", "tok")
+        search = make_search(s)
+        listing = make_listing(s, search)
+        n = Notification(
+            listing_id=listing.id, search_id=search.id, chat_id="-1", reason="new", text="hi"
+        )
+        s.add(n)
+        s.commit()
+        nid = n.id
+
+    class DeleteMidFlight(FakeHttp):
+        def post(self, url, json=None):
+            with sf() as s:
+                s.delete(s.get(Notification, nid))
+                s.commit()
+            return super().post(url, json=json)
+
+    sender = TelegramSender(
+        sf,
+        http=DeleteMidFlight([_R({"ok": True, "result": {"message_id": 77}})]),
+        sleep=lambda _s: None,
+    )
+    assert sender.step() == 1
+    assert sender._confirmed_http == {}
 
 
 def test_status_do_telegram_resume_freio_e_silencio_contavel(sf):

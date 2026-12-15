@@ -98,6 +98,14 @@ def _montar_telas(app: FastAPI) -> None:
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
 
+class _IgnorarHealth(logging.Filter):
+    """Drop routine 200 /health polls from uvicorn access logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        return not ('"GET /health ' in msg and " 200" in msg)
+
+
 def create_app(cfg: Config | None = None, start_threads: bool | None = None) -> FastAPI:
     cfg = cfg or load_config()
     logging.basicConfig(level=cfg.log_level)
@@ -105,6 +113,9 @@ def create_app(cfg: Config | None = None, start_threads: bool | None = None) -> 
     # Gemini API key.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
+    acesso = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, _IgnorarHealth) for f in acesso.filters):
+        acesso.addFilter(_IgnorarHealth())
     engine = make_engine(cfg.db_path)
     run_migrations(engine, cfg.backup_dir)
     sf = make_session_factory(engine)
@@ -121,6 +132,9 @@ def create_app(cfg: Config | None = None, start_threads: bool | None = None) -> 
         stop.set()
         for thread in threads:
             thread.join(timeout=10)
+            fechar = getattr(thread, "fechar", None)
+            if callable(fechar):
+                fechar()
 
     # The generated API docs are plain routes, which `exigir_dono` would not cover.
     app = FastAPI(

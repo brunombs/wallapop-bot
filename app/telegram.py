@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import json
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -156,14 +157,30 @@ def _com_topico(payload: dict, topico) -> dict:
     return {**payload, "message_thread_id": thread} if thread else payload
 
 
+_TOKEN_NA_URL_RE = re.compile(r"/bot[^/\s'\"]+/")
+
+
+def _limpar_token(texto) -> str:
+    """Strip any Telegram bot token that httpx error messages may embed in a URL."""
+    return _TOKEN_NA_URL_RE.sub("/bot***/", str(texto or ""))[:300]
+
+
 def send_test(token: str, chat_id: str, http=None) -> tuple[bool, str]:
-    http = http or httpx.Client(timeout=30)
-    data = _api(
-        http,
-        token,
-        "sendMessage",
-        {"chat_id": chat_id, "text": _("Teste do bot Wallapop: funcionou.")},
-    )
+    if http is not None:
+        data = _api(
+            http,
+            token,
+            "sendMessage",
+            {"chat_id": chat_id, "text": _("Teste do bot Wallapop: funcionou.")},
+        )
+    else:
+        with httpx.Client(timeout=30) as client:
+            data = _api(
+                client,
+                token,
+                "sendMessage",
+                {"chat_id": chat_id, "text": _("Teste do bot Wallapop: funcionou.")},
+            )
     if data.get("ok"):
         return True, _("mensagem enviada")
     return False, str(data.get("description") or _("falha desconhecida"))
@@ -519,7 +536,7 @@ def _barrar_alerta(
     if existing is not None and existing.status == "sent" and not realert:
         # Already sent: only a real price drop (`realert`) speaks again.
         return True
-    if erro_vendedor == "not_found" and existing is None:
+    if erro_vendedor == "not_found":
         # Deleted account: the listing is dead or a removed scam.
         log.info("Vendedor sumiu; alerta de %s nao enfileirado", listing.id)
         registrar_silencio(session, listing, search, analysis, MOTIVO_CONTA_APAGADA)
@@ -528,7 +545,14 @@ def _barrar_alerta(
 
 
 def _reservar_aviso(
-    session, listing: Listing, search: Search, *, chat_id: str, reason: str, text: str
+    session,
+    listing: Listing,
+    search: Search,
+    *,
+    chat_id: str,
+    reason: str,
+    text: str,
+    realert: bool = False,
 ) -> Notification | None:
     """The pair's row, ready to be filled, or None if it must be left alone."""
     # Reserve the row first: the AI loop and the sweep run in separate threads
@@ -552,10 +576,13 @@ def _reservar_aviso(
         == 1
     )
     existing = _aviso_do_par(session, listing, search, recarregar=True)
-    if not reservada and existing.status in ("waiting_seller", "sending", "delivery_unknown"):
-        # A rescore must not reset the seller wait or requeue an in-flight or
-        # ambiguous delivery.
-        return None
+    if not reservada:
+        if existing.status in ("waiting_seller", "sending", "delivery_unknown"):
+            # A rescore must not reset the seller wait or requeue an in-flight or
+            # ambiguous delivery.
+            return None
+        if existing.status == "sent" and not realert:
+            return None
     return existing
 
 
@@ -634,7 +661,9 @@ def enqueue_alert(
             seller_error_kind=erro_vendedor,
             centro=centro,
         )
-    aviso = _reservar_aviso(session, listing, search, chat_id=chat_id, reason=reason, text=text)
+    aviso = _reservar_aviso(
+        session, listing, search, chat_id=chat_id, reason=reason, text=text, realert=realert
+    )
     if aviso is None:
         return
     _preencher_aviso(
@@ -751,11 +780,22 @@ class TelegramSender(threading.Thread):
     def __init__(self, sf, http=None, sleep=time.sleep, stop_event=None):
         super().__init__(daemon=True, name="telegram-sender")
         self._sf = sf
+        self._owns_http = http is None
         self._http = http or httpx.Client(timeout=30)
         self._sleep = sleep
         self._confirmed_http: dict[int, int | None] = {}
         self.stop_event = stop_event or threading.Event()
         self.last_beat_at = None  # read by the Watchdog
+
+    def fechar(self) -> None:
+        if self._owns_http:
+            self._http.close()
+
+    def _aguardar(self, segundos: float) -> None:
+        if self._sleep is time.sleep:
+            self.stop_event.wait(segundos)
+        else:
+            self._sleep(segundos)
 
     def _bater(self) -> None:
         self.last_beat_at = utcnow()
@@ -792,10 +832,10 @@ class TelegramSender(threading.Thread):
             sent += enviado
             if retry_after:
                 # Capped so a long retry_after cannot trip the watchdog.
-                self._sleep(min(float(retry_after), RETRY_AFTER_MAX_S))
+                self._aguardar(min(float(retry_after), RETRY_AFTER_MAX_S))
                 self._bater()
                 return sent
-            self._sleep(SEND_SPACING_S)
+            self._aguardar(SEND_SPACING_S)
         return sent
 
     def _proximos_pendentes(self) -> tuple[str | None, list[int]]:
@@ -844,6 +884,8 @@ class TelegramSender(threading.Thread):
     def _persist_refusal(self, notification_id: int, data: dict, retry_after) -> None:
         with self._sf() as s:
             row = s.get(Notification, notification_id)
+            if row is None:
+                return
             if retry_after:
                 row.status = "pending"
             else:
@@ -898,6 +940,8 @@ class TelegramSender(threading.Thread):
     def _commit_sent_once(self, notification_id: int, message_id: int | None) -> None:
         with self._sf() as s:
             row = s.get(Notification, notification_id)
+            if row is None:
+                return
             row.status = "sent"
             row.telegram_message_id = message_id
             row.sent_at = utcnow()
@@ -917,21 +961,23 @@ class TelegramSender(threading.Thread):
             except OperationalError as exc:
                 if "database is locked" not in str(exc).lower():
                     raise
-                self._sleep(delay)
+                self._aguardar(delay)
         return False
 
     def _persist_transport_failure(self, notification_id: int, status: str, exc: Exception) -> None:
         with self._sf() as s:
             row = s.get(Notification, notification_id)
+            if row is None:
+                return
             row.status = status
             row.attempts += 1
-            row.error = str(exc)
+            row.error = _limpar_token(exc)
             transition = (row.id, row.status, row.seller_error_kind, row.telegram_message_id)
             s.commit()
             _log_notification_transition(*transition)
 
     def _send(self, token: str, notification: NotificationPayload) -> dict:
-        if notification.photo_url:
+        if notification.photo_url and len(notification.text) <= 1024:
             data = _api(
                 self._http,
                 token,
@@ -947,14 +993,24 @@ class TelegramSender(threading.Thread):
                 ),
                 strict=True,
             )
-            if data.get("ok") or (data.get("parameters") or {}).get("retry_after"):
+            erro = str(data.get("description") or "")
+            if (
+                data.get("ok")
+                or (data.get("parameters") or {}).get("retry_after")
+                or _falha_e_do_topico(erro)
+                or _falha_e_permanente_de_chat(erro)
+            ):
                 return data
         return _api(
             self._http,
             token,
             "sendMessage",
             _com_topico(
-                {"chat_id": notification.chat_id, "text": notification.text, "parse_mode": "HTML"},
+                {
+                    "chat_id": notification.chat_id,
+                    "text": notification.text[:4096],
+                    "parse_mode": "HTML",
+                },
                 notification.topic_id,
             ),
             strict=True,
@@ -996,8 +1052,13 @@ class CommandPoller(threading.Thread):
         super().__init__(daemon=True, name="telegram-commands")
         self._sf = sf
         self._quotas_fn = quotas_fn or (lambda: [])
+        self._owns_http = http is None
         self._http = http or httpx.Client(timeout=40)
         self.stop_event = stop_event or threading.Event()
+
+    def fechar(self) -> None:
+        if self._owns_http:
+            self._http.close()
 
     def run(self) -> None:
         while not self.stop_event.wait(1.0):
@@ -1005,6 +1066,18 @@ class CommandPoller(threading.Thread):
                 self.step()
             except Exception:
                 log.exception("erro no poller de comandos do telegram")
+
+    def _chats_autorizados(self, session) -> set[str]:
+        """Chats allowed to query /status (configured alert/ops/search chats)."""
+        permitidos = {
+            get_setting(session, "telegram_chat_id").strip(),
+            get_setting(session, "error_chat_id").strip(),
+        }
+        buscas = session.execute(
+            select(Search.chat_id).where(Search.archived.is_(False), Search.chat_id != "")
+        ).scalars()
+        permitidos.update(c.strip() for c in buscas if c)
+        return {c for c in permitidos if c}
 
     def step(self) -> None:
         with self._sf() as s:
@@ -1016,7 +1089,11 @@ class CommandPoller(threading.Thread):
             self._http,
             token,
             "getUpdates",
-            {"offset": int(offset) + 1, "timeout": 25, "allowed_updates": ["message"]},
+            {
+                "offset": int(offset) + 1,
+                "timeout": 25,
+                "allowed_updates": ["message", "my_chat_member"],
+            },
         )
         if not data.get("ok"):
             return
@@ -1025,13 +1102,18 @@ class CommandPoller(threading.Thread):
             return
         with self._sf() as s:
             anotar_chats(s, updates)
+            autorizados = self._chats_autorizados(s)
             for update in updates:
                 message = update.get("message") or {}
                 text = (message.get("text") or "").strip()
                 chat_id = str((message.get("chat") or {}).get("id") or "")
                 # Reply in the topic where the command was typed (none for General).
                 topic_id = message.get("message_thread_id")
-                if text.startswith("/status") and chat_id:
+                if (
+                    text.startswith("/status")
+                    and chat_id
+                    and (not autorizados or chat_id in autorizados)
+                ):
                     s.add(
                         Notification(
                             chat_id=chat_id,

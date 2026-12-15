@@ -201,19 +201,25 @@ def _segundos_desde(quando, agora) -> int | None:
 @router.get("/system")
 def system_page(request: Request, msg: str = ""):
     agora = utcnow()
-    saude = saude_agora(request)
     with _sf(request)() as s:
         cfg = config_efetiva(s, request.app.state.cfg)
         origem_bruta = origens(s, request.app.state.cfg)
         origem_ia = {campo: _(ROTULOS_ORIGEM[valor]) for campo, valor in origem_bruta.items()}
         buscas = _por_busca(s, agora, _incrementais_vazias(request))
         fila = _fila_status(s)
-        freio = limites.estado_freio(s)
+        freio = limites.estado_freio(s, agora)
         envios = _envios_e_falhas(s)
         seller_usage, seller_limit = _cota_de_vendedores(s)
         telegram = _campos_do_telegram(s)
         idioma = assistente.idioma(s)
         quotas, erro_cadeia = _cotas_das_cadeias(s, cfg)
+    saude = saude_agora(
+        request,
+        fila=fila,
+        freio=freio,
+        buscas=buscas,
+        incertos=envios["unknown_count"],
+    )
     pendente_s = _segundos_desde(fila["tg_mais_velha"], agora)
     worker = request.app.state.worker
     _laco, batida = _batida_mais_velha(request.app)

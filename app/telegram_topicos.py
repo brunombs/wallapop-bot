@@ -29,9 +29,13 @@ _EMOJI = re.compile(
 def _chamar(token: str, metodo: str, payload: dict, http) -> dict:
     """Call the Bot API without ever raising (`_api` only guards JSON decoding)."""
     try:
-        return _api(http, token, metodo, payload)
-    except Exception:
-        log.warning("Telegram %s falhou (rede?)", metodo, exc_info=True)
+        if http is not None:
+            return _api(http, token, metodo, payload)
+        with httpx.Client(timeout=30) as client:
+            return _api(client, token, metodo, payload)
+    except Exception as exc:
+        # Log type only: httpx exceptions may include the request URL with the token.
+        log.warning("Telegram %s falhou (%s)", metodo, type(exc).__name__)
         return {"ok": False, "description": "falha de rede"}
 
 
@@ -45,7 +49,6 @@ def chat_e_forum(token: str, chat_id: str, http=None) -> bool:
     """True if the chat is a forum. Checked first to avoid a routine error log."""
     if not (token and chat_id):
         return False
-    http = http or httpx.Client(timeout=30)
     data = _chamar(token, "getChat", {"chat_id": chat_id}, http)
     if not data.get("ok"):
         log.warning("getChat recusado para %s: %s", chat_id, data.get("description"))

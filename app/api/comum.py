@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from pathlib import Path
 from urllib.parse import quote
 
@@ -186,6 +187,10 @@ def _numero(
         raise ValueError(
             _("%(campo)s precisa ser um numero ('%(valor)s' nao e)", campo=rotulo, valor=bruto)
         ) from None
+    if not math.isfinite(valor):
+        raise ValueError(
+            _("%(campo)s precisa ser um numero ('%(valor)s' nao e)", campo=rotulo, valor=bruto)
+        )
     fora = (minimo is not None and valor < minimo) or (maximo is not None and valor > maximo)
     if fora:
         raise ValueError(

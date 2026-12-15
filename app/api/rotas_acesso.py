@@ -24,6 +24,9 @@ def _ir(url: str) -> RedirectResponse:
 
 
 def _ip(request: Request) -> str:
+    encaminhado = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if encaminhado:
+        return encaminhado
     return request.client.host if request.client else "?"
 
 

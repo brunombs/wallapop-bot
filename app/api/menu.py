@@ -101,16 +101,22 @@ def _sinais_do_banco(
     return sinais
 
 
-def _calcular(request: Request) -> dict:
+def _calcular_com_dados(
+    request: Request, *, fila=None, freio=None, buscas=None, incertos=None
+) -> dict:
     app = request.app
     agora = utcnow()
     sinais = _sinais_dos_lacos(app, agora)
     with app.state.sf() as s:
-        fila = _fila_status(s)
-        freio = limites.estado_freio(s, agora)
-        buscas = _por_busca(s, agora, {})
+        if fila is None:
+            fila = _fila_status(s)
+        if freio is None:
+            freio = limites.estado_freio(s, agora)
+        if buscas is None:
+            buscas = _por_busca(s, agora, {})
         sem_revisao = _sem_revisao(s, agora)
-        incertos = _contar_incertos(s)
+        if incertos is None:
+            incertos = _contar_incertos(s)
     sinais += _sinais_do_banco(freio, fila, incertos, buscas)
 
     nivel = max((n for n, _frase, _secao in sinais), key=_ORDEM.__getitem__, default="ok")
@@ -124,10 +130,16 @@ def _calcular(request: Request) -> dict:
     }
 
 
-def saude_agora(request: Request) -> dict:
+def _calcular(request: Request) -> dict:
+    return _calcular_com_dados(request)
+
+
+def saude_agora(request: Request, *, fila=None, freio=None, buscas=None, incertos=None) -> dict:
     """Same reading as the menu, without the cache."""
     try:
-        return _calcular(request)
+        return _calcular_com_dados(
+            request, fila=fila, freio=freio, buscas=buscas, incertos=incertos
+        )
     except Exception:
         log.exception("sistema: nao consegui ler a saude")
         return {"nivel": "desconhecido", "problemas": [], "sem_revisao": 0, "detalhes": []}
@@ -151,6 +163,6 @@ def resumo_do_menu(request: Request) -> dict:
         resumo = _calcular(request)
     except Exception:
         log.exception("menu: nao consegui ler a saude")
-        resumo = {"nivel": "desconhecido", "problemas": [], "sem_revisao": 0}
+        resumo = {"nivel": "desconhecido", "problemas": [], "sem_revisao": 0, "detalhes": []}
     estado.menu_cache = (agora, resumo, idioma)
     return resumo

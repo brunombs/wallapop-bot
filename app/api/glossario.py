@@ -21,10 +21,12 @@ DICAS: dict[str, str] = {
         "(varredura incremental, a rápida, que lê só o topo "
         "da lista)."
     ),
-    "baseline": "A primeira leitura completa da busca. Ela grava tudo o que "
-    "já está à venda SEM alertar, para que só anúncios novos, "
-    "publicados depois, virem alerta. Enquanto a baseline não "
-    'termina, a busca aparece como "baseline pendente".',
+    "baseline": N_(
+        "A primeira leitura completa da busca. Ela grava tudo o que "
+        "já está à venda SEM alertar, para que só anúncios novos, "
+        "publicados depois, virem alerta. Enquanto a baseline não "
+        'termina, a busca aparece como "baseline pendente".'
+    ),
     "refazer_baseline": N_(
         "Lê a busca inteira de novo, em silêncio, no próximo "
         "ciclo. Use quando a busca ficou muito tempo parada ou "

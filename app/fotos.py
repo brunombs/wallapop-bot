@@ -46,8 +46,15 @@ def uso_em_disco(cfg) -> tuple[int, int]:
     pasta = pasta_de_fotos(cfg)
     if not pasta.is_dir():
         return (0, 0)
-    arquivos = list(pasta.glob("*.jpg"))
-    return (len(arquivos), sum(a.stat().st_size for a in arquivos))
+    contagem = 0
+    bytes_total = 0
+    for arq in pasta.glob("*.jpg"):
+        try:
+            bytes_total += arq.stat().st_size
+            contagem += 1
+        except FileNotFoundError:
+            continue
+    return (contagem, bytes_total)
 
 
 def _baixar(http, url, destino: Path) -> bool:
@@ -109,9 +116,9 @@ def limpar_fotos(sf, cfg) -> int:
     with sf() as s:
         if espaco.em_repouso(s, CHAVE_ULTIMA_LIMPEZA, 24):
             return 0
-        velhas = (
+        velhas_ids = list(
             s.execute(
-                select(Notification).where(
+                select(Notification.id).where(
                     Notification.foto_status == "ok",
                     Notification.sent_at < agora - timedelta(days=DIAS_DE_FOTO),
                     Notification.comentario.is_(None),
@@ -120,38 +127,43 @@ def limpar_fotos(sf, cfg) -> int:
             .scalars()
             .all()
         )
-        total = 0
-        for n in velhas:
-            try:
-                caminho_da_foto(cfg, n.id).unlink(missing_ok=True)
-            except OSError:
-                continue
-            n.foto_status = "apagada"
-            total += 1
-        s.flush()
+    # Remove files outside any DB write transaction so SQLite is not held locked.
+    apagadas_ids: list[int] = []
+    for nid in velhas_ids:
+        try:
+            caminho_da_foto(cfg, nid).unlink(missing_ok=True)
+        except OSError:
+            continue
+        apagadas_ids.append(nid)
+    total = len(apagadas_ids)
+    with sf() as s:
+        for nid in apagadas_ids:
+            n = s.get(Notification, nid)
+            if n is not None:
+                n.foto_status = "apagada"
+        espaco.carimbar(s, CHAVE_ULTIMA_LIMPEZA)
+        s.commit()
         com_foto = set(
             s.execute(select(Notification.id).where(Notification.foto_status == "ok"))
             .scalars()
             .all()
         )
-        pasta = pasta_de_fotos(cfg)
-        if pasta.is_dir():
-            for arq in list(pasta.glob("*.jpg")):
-                try:
-                    orfao = not arq.stem.isdigit() or int(arq.stem) not in com_foto
-                    if orfao:
-                        arq.unlink(missing_ok=True)
-                        total += 1
-                except OSError:
-                    pass
-            limite = time.time() - TMP_VELHO_S
-            for arq in list(pasta.glob("*.tmp")):
-                try:
-                    if arq.stat().st_mtime < limite:
-                        arq.unlink(missing_ok=True)
-                        total += 1
-                except OSError:
-                    pass
-        espaco.carimbar(s, CHAVE_ULTIMA_LIMPEZA)
-        s.commit()
+    pasta = pasta_de_fotos(cfg)
+    if pasta.is_dir():
+        for arq in list(pasta.glob("*.jpg")):
+            try:
+                orfao = not arq.stem.isdigit() or int(arq.stem) not in com_foto
+                if orfao:
+                    arq.unlink(missing_ok=True)
+                    total += 1
+            except OSError:
+                pass
+        limite = time.time() - TMP_VELHO_S
+        for arq in list(pasta.glob("*.tmp")):
+            try:
+                if arq.stat().st_mtime < limite:
+                    arq.unlink(missing_ok=True)
+                    total += 1
+            except OSError:
+                pass
     return total

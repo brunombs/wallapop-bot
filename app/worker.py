@@ -18,7 +18,7 @@ from uuid import uuid4
 from sqlalchemy import func, select
 
 from app import avisos_coleta, fotos, limites, retencao
-from app.ai.analyze import process_pending, repontuar_pendentes
+from app.ai.analyze import _fila_pendente, process_pending, repontuar_pendentes
 from app.assistente import no_idioma_do_dono
 from app.config import Config
 from app.config_dinamica import assinatura_de_config, config_efetiva
@@ -292,24 +292,40 @@ class Worker(threading.Thread):
         """One round of this thread, skipping AI when it has its own loop."""
         self.loop_once(ia=not self.ia_separada)
 
-    def volta_de_ia(self, heartbeat) -> None:
+    def volta_de_ia(self, heartbeat, *, janela_lote_s: float = 0.0) -> None:
         """One AI round: queue, rescoring and backlog alert.
 
         Config and pool are refreshed by the Wallapop loop (`_sync_config`).
+        When `janela_lote_s` > 0, small ready batches wait briefly so details
+        landing from the same sweep share a single LLM request.
         """
-        with self._etapa("fila de IA"):
-            process_pending(
-                self._sf,
-                self.pool,
-                self.cfg_efetiva,
-                limit=self.cfg_efetiva.ai_budget_per_cycle,
-                heartbeat=heartbeat,
-            )
+        if self._lote_pronto(janela_lote_s):
+            with self._etapa("fila de IA"):
+                process_pending(
+                    self._sf,
+                    self.pool,
+                    self.cfg_efetiva,
+                    limit=self.cfg_efetiva.ai_budget_per_cycle,
+                    heartbeat=heartbeat,
+                )
         heartbeat()
         with self._etapa("repontuacao"):
             self._repontuar(heartbeat)
         heartbeat()
         self._check_backlog()
+
+    def _lote_pronto(self, janela_lote_s: float) -> bool:
+        """True if ready analyses fill a batch or the oldest waited long enough."""
+        if janela_lote_s <= 0:
+            return True
+        lote = max(1, self.cfg_efetiva.ai_batch_size)
+        with self._sf() as s:
+            prontas = _fila_pendente().with_only_columns(Analysis.created_at)
+            datas = list(s.execute(prontas.order_by(Analysis.created_at).limit(lote)).scalars())
+        if not datas or len(datas) >= lote:
+            return True
+        idade_s = (utcnow() - datas[0]).total_seconds()
+        return idade_s >= janela_lote_s
 
     def _heartbeat(self) -> None:
         self.last_loop_at = utcnow()
@@ -895,10 +911,17 @@ class LacoIA(threading.Thread):
     heartbeat, checked by the `Watchdog`.
     """
 
-    def __init__(self, worker: Worker, stop_event=None, intervalo_s: float = 5.0):
+    def __init__(
+        self,
+        worker: Worker,
+        stop_event=None,
+        intervalo_s: float = 5.0,
+        janela_lote_s: float = 25.0,
+    ):
         super().__init__(daemon=True, name="ia")
         self._worker = worker
         self._intervalo_s = intervalo_s
+        self._janela_lote_s = janela_lote_s
         self.stop_event = stop_event or worker.stop_event
         self.last_beat_at: datetime | None = None
 
@@ -913,7 +936,7 @@ class LacoIA(threading.Thread):
         while not self.stop_event.is_set():
             self.bater()
             try:
-                self._worker.volta_de_ia(self.bater)
+                self._worker.volta_de_ia(self.bater, janela_lote_s=self._janela_lote_s)
             except Exception:
                 log.exception("erro inesperado no laco de IA")
             self.bater()
