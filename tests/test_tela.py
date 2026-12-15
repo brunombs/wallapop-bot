@@ -85,6 +85,8 @@ COM_PROBLEMA = [
     "- pantalla de 5.4 pulgadas compatible recién cambiada",
     "Tiene una raja que no afecta a la pantalla, solo cristal",
     "golpe en la zona de abajo a la izquierda que las rayas se han extendido hacia arriba en la pantalla",
+    "Unicamente tiene un pequeño picazo en la parte inferior de la pantalla",
+    "El telefono tiene dos picados en la pantalla y no afecta nada",
 ]
 
 SEM_PROBLEMA = [

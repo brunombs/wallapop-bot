@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 
+from app.golpe import contato_externo, idioma_estrangeiro
 from app.teclado import falha_de_teclado
 from app.tela import PERFIS_COM_TELA, problema_de_tela
 
@@ -111,4 +112,9 @@ def motivo_do_anuncio(
         return "tela com problema"
     if perfil == "macbook" and falha_de_teclado(*textos):
         return "teclado com falha"
+    if perfil != "veiculo":
+        if contato_externo(titulo, descricao):
+            return "contato fora da plataforma"
+        if idioma_estrangeiro(titulo, descricao):
+            return "outro idioma"
     return None

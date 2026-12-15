@@ -187,6 +187,14 @@ def test_traseira_trincada_sem_teto_ainda_cala():
 def test_vidro_sem_dizer_o_lado_cala_porque_pode_ser_a_tela():
     assert explica_alvo(*_cenario(descricao="- cristal roto")) == (False, MOTIVO_VIDRO)
     assert vidro_sem_lado("cristal trasero roto") is None
+    assert vidro_sem_lado("rotura visible en el cristal posterior cerca del modulo") is None
+    assert vidro_sem_lado("pequeña fisura en la esquina superior derecha del cristal") is not None
+    assert (
+        vidro_sem_lado(
+            "Tiene un poco estallado el cristal que casi no se nota aparte lleva protector de pantalla"
+        )
+        is not None
+    )
 
 
 @pytest.mark.parametrize(

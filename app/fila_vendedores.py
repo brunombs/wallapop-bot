@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import aliased
 
 from app.ai.analyze import motivo_do_silencio
@@ -188,8 +188,37 @@ def segundos_ate_proximo_vendedor(sf, agora: datetime | None = None) -> float | 
     return max(0.0, (min(datas) - agora).total_seconds()) if datas else None
 
 
+def _elegivel_backfill(live_sellers, agora: datetime):
+    return (
+        select(Listing.seller_id)
+        .outerjoin(Seller, Seller.id == Listing.seller_id)
+        .where(
+            Listing.status == "active",
+            Listing.discarded.is_(False),
+            Listing.seller_id.is_not(None),
+            Listing.seller_id != "",
+            Listing.seller_id.not_in(live_sellers),
+            or_(
+                Seller.id.is_(None),
+                Seller.visto_em < agora - timedelta(days=VALIDADE_DIAS),
+                and_(
+                    Seller.situacao == "ok",
+                    Seller.vendas.is_(None),
+                    Seller.registrado_em > agora - timedelta(days=DIAS_DE_CONTA_NOVA),
+                ),
+            ),
+        )
+        .order_by(Listing.first_seen_at.desc(), Listing.id)
+        .limit(1)
+    )
+
+
 def backfill_um_vendedor(sf, client, agora: datetime | None = None) -> int:
-    """Fill in one stored seller, after the alert queue."""
+    """Fill in one stored seller, prioritizing in-scope listings that feed medians.
+
+    Skipped or rejected listings are excluded so the daily seller quota is not
+    spent on out-of-scope ads.
+    """
     agora_consulta = agora
     agora = agora or utcnow()
     if segundos_ate_proximo_vendedor(sf, agora) == 0:
@@ -201,28 +230,16 @@ def backfill_um_vendedor(sf, client, agora: datetime | None = None) -> int:
             .join(Notification, Notification.listing_id == live_listing.id)
             .where(Notification.status == "waiting_seller", live_listing.seller_id.is_not(None))
         )
-        seller_id = s.execute(
-            select(Listing.seller_id)
-            .outerjoin(Seller, Seller.id == Listing.seller_id)
-            .where(
-                Listing.status == "active",
-                Listing.discarded.is_(False),
-                Listing.seller_id.is_not(None),
-                Listing.seller_id != "",
-                Listing.seller_id.not_in(live_sellers),
-                or_(
-                    Seller.id.is_(None),
-                    Seller.visto_em < agora - timedelta(days=VALIDADE_DIAS),
-                    and_(
-                        Seller.situacao == "ok",
-                        Seller.vendas.is_(None),
-                        Seller.registrado_em > agora - timedelta(days=DIAS_DE_CONTA_NOVA),
-                    ),
-                ),
-            )
-            .order_by(Listing.first_seen_at.desc(), Listing.id)
-            .limit(1)
-        ).scalar_one_or_none()
+        base = _elegivel_backfill(live_sellers, agora)
+        em_escopo = exists().where(
+            Analysis.listing_id == Listing.id,
+            Analysis.status == "done",
+            Analysis.is_product.is_(True),
+        )
+        seller_id = s.execute(base.where(em_escopo)).scalar_one_or_none()
+        if seller_id is None:
+            sem_analise = ~exists().where(Analysis.listing_id == Listing.id)
+            seller_id = s.execute(base.where(sem_analise)).scalar_one_or_none()
     if seller_id is None:
         return 0
     result = consulta_vendedor(sf, client, seller_id, prioridade="historico", agora=agora_consulta)

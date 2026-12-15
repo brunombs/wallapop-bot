@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from app.aparelho import _negado
+from app.aparelho import negado
 
 _FRASES = re.compile(r"[.!?;,()\n\r•|*]+|\s[-–—]\s|✅|⚠️|❌|📌")
 
@@ -48,6 +48,6 @@ def falha_de_teclado(*textos: str | None) -> str | None:
                     inicio = falha.start() if falha else achado.start()
                     # "no funciona" carries its own "no"; only a negation
                     # before it counts ("sin que falle").
-                    if not _negado(frase, inicio):
+                    if not negado(frase, inicio):
                         return " ".join(frase.split())
     return None

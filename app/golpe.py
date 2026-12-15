@@ -1,0 +1,92 @@
+"""Scam text heuristics: off-platform contact and foreign-language templates.
+
+Pure module: reads only seller text. Designed to complement account-age checks,
+since scammers frequently reuse older compromised accounts.
+"""
+
+from __future__ import annotations
+
+import re
+
+# Matches phone-like digit runs (7 to 14 digits with spaces, dashes or dots),
+# avoiding prices and storage numbers by requiring contact context nearby.
+_TELEFONE = r"(?:\+?\d[\d\s.\-]{6,16}\d)"
+
+_APP_MENSAGEM = r"(?:what\s*s?\s*a?p+p?|wasap|watsap|wsp|telegram)"
+
+# Off-platform contact: messaging app paired with a number, handle, or contact
+# verb. Plain mentions like "funciona llamadas, WhatsApp, redes" pass.
+_CONTATO_APP_NUMERO = re.compile(
+    rf"\b{_APP_MENSAGEM}\b[^.\n]{{0,24}}{_TELEFONE}"
+    rf"|{_TELEFONE}[^.\n]{{0,20}}\b{_APP_MENSAGEM}\b"
+)
+_CONTATO_APP_VERBO = re.compile(
+    rf"(?:escrib\w*|habl\w*|contact\w*|llam\w*|env[íi]\w*|pregunt\w*|atiend\w*"
+    rf"|atenci[óo]n|solo|s[óo]lo|mi|por|al|en|v[íi]a)\s+"
+    rf"(?:me\s+)?(?:por\s+|al\s+|a\s+|en\s+)?\b{_APP_MENSAGEM}\b"
+    rf"|\b{_APP_MENSAGEM}\s*[:/\-]\s*(?:@[\w.]+|\+?\d{{6,}})"
+    r"|\bt\.me/[\w_]+"
+)
+_CONTATO_TEL_EXPLICITO = re.compile(
+    rf"(?:\btlf\.?|\btel[ée]fono|\bllam(?:a|ar|ame|en)\b|\bescr[íi]b(?:e|eme|ir)\s+al\b)"
+    rf"[^.\n]{{0,15}}{_TELEFONE}"
+)
+_BIZUM_EXTERNO = re.compile(
+    r"\b(?:pago\s+(?:solo\s+|s[óo]lo\s+)?(?:por\s+)?bizum"
+    r"|solo\s+bizum|s[óo]lo\s+bizum|acepto\s+bizum|bizum\s+directo)\b"
+)
+
+_REGRAS_CONTATO = (
+    _CONTATO_APP_NUMERO,
+    _CONTATO_APP_VERBO,
+    _CONTATO_TEL_EXPLICITO,
+    _BIZUM_EXTERNO,
+)
+
+# Distinct Italian markers common in cross-border scam templates on Wallapop ES.
+# Requiring at least two avoids false positives from isolated words or typos.
+_MARCADORES_ITALIANO = tuple(
+    re.compile(p)
+    for p in (
+        r"\bspedizion[ei]\b|\bspedire\b",
+        r"\b(?:scatola|scstola)\b",
+        r"\bcaricabatterie\b",
+        r"\bsenza\s+graff[io]\b|\bgraffio\b",
+        r"\bgaranzia\b",
+        r"\bpari\s+a\s+nuovo\b|\bcome\s+nuovo\b",
+        r"\bbatteria\b",
+        r"\bprezzo\b",
+        r"\bcondizioni\s+(?:perfette|ottime|estetiche)\b|\bperfette\s+condizioni\b",
+        r"\britiro\s+in\s+sede\b|\btutta\s+italia\b",
+        r"\bmai\s+riparat[oa]\b",
+        r"\bin\s+dotazione\b",
+        r"\bdisponibili\b|\bal\s+negozio\b",
+        r"\bcolore\b|\bbianco\b|\barancione\b",
+        r"\bnon\s+funziona\b|\bdi\s+seguito\b",
+    )
+)
+_MIN_MARCADORES_IDIOMA = 2
+
+
+def contato_externo(*textos: str | None) -> str | None:
+    """Return the matched off-platform contact snippet, or None."""
+    for texto in textos:
+        baixo = (texto or "").lower()
+        if not baixo:
+            continue
+        for regra in _REGRAS_CONTATO:
+            achado = regra.search(baixo)
+            if achado:
+                return " ".join(achado.group(0).split())
+    return None
+
+
+def idioma_estrangeiro(*textos: str | None) -> str | None:
+    """Return the detected non-Spanish template language, or None."""
+    junto = "\n".join((t or "").lower() for t in textos if t)
+    if not junto:
+        return None
+    pontos = sum(1 for rx in _MARCADORES_ITALIANO if rx.search(junto))
+    if pontos >= _MIN_MARCADORES_IDIOMA:
+        return "it"
+    return None

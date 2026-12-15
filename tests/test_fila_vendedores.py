@@ -578,3 +578,29 @@ def test_texto_liberado_e_metadados_usam_mesmo_preco_e_nota(sf):
         assert "220€" in row.text and "95/100" in row.text
         assert row.price_at == 220
         assert row.score == 95
+
+
+def test_backfill_prioriza_anuncio_aceito_e_ignora_pulado(sf):
+    from app.fila_vendedores import backfill_um_vendedor
+    from app.worker import _ClienteContado
+
+    now = utcnow()
+    with sf() as s:
+        search = make_search(s)
+        pulado = make_listing(s, search, seller_id="v_pulado", first_seen_at=now)
+        s.add(Analysis(listing_id=pulado.id, trigger="new", status="skipped", is_product=False))
+        sem_analise = make_listing(
+            s, search, seller_id="v_novo", first_seen_at=now - timedelta(hours=1)
+        )
+        aceito = make_listing(
+            s, search, seller_id="v_aceito", first_seen_at=now - timedelta(days=2)
+        )
+        s.add(Analysis(listing_id=aceito.id, trigger="new", status="done", is_product=True))
+        s.commit()
+    assert sem_analise.seller_id == "v_novo"
+
+    client = FakeWallapopClient()
+    assert backfill_um_vendedor(sf, _ClienteContado(client, sf), agora=now) == 1
+    assert backfill_um_vendedor(sf, _ClienteContado(client, sf), agora=now) == 1
+    assert backfill_um_vendedor(sf, _ClienteContado(client, sf), agora=now) == 0
+    assert client.seller_calls == ["v_aceito", "v_novo"]

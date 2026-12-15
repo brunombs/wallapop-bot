@@ -86,7 +86,10 @@ def _e_lixo():
         Search.teto_eur.is_not(None),
         Listing.price < Search.teto_eur * PISO_DO_TETO,
     )
-    vendedor_suspeito = exists().where(Seller.id == Listing.seller_id, Seller.veredito == SUSPEITO)
+    vendedor_suspeito = exists().where(
+        Seller.id == Listing.seller_id,
+        or_(Seller.veredito == SUSPEITO, Seller.situacao == "sumiu"),
+    )
     return or_(Listing.lixo.is_not(None), preco_simbolico, vendedor_suspeito)
 
 
@@ -366,7 +369,8 @@ def discard_listing(request: Request, listing_id: str):
         listing.discarded = True
         s.execute(
             delete(Notification).where(
-                Notification.listing_id == listing_id, Notification.status == "pending"
+                Notification.listing_id == listing_id,
+                Notification.status.in_(("pending", "waiting_seller")),
             )
         )
         s.commit()

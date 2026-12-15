@@ -40,6 +40,7 @@ _LISTA = (
 _DANO = (
     r"(?:\brot[oa]s?\b|rotura|estropead|rajad|\braj(?:a|ita)s?\b|agrietad|grieta|estallad"
     r"|quebrad|fisura|\bpartid[oa]|trencad|da[ñn]ad|averiad|despegad|\bgolpe"
+    r"|\bpicaz(?:o|os)\b|\bpicad[oa]s?\b"
     r"|l[íi]neas?\b|franja"
     r"|ra[yl]+a\s+(?:verde|rosa|blanca|vertical|horizontal)|manch(?:a|ita)"
     r"|\blunar(?:es|cito)?\b"
@@ -68,7 +69,8 @@ _REGRAS_DANO = tuple(
     for p in (
         rf"{_TELA}{_LISTA}{_VAO}{_DANO}",
         # problem before screen: "grieta en la esquina de la pantalla"
-        rf"(?:rot[oa]\b|rotura|grieta|fisura|\bgolpe|manch(?:a|ita)|\braj(?:a|ita)\b"
+        rf"(?:rot[oa]\b|rotura|grieta|fisura|\bgolpe|\bpicaz(?:o|os)\b|\bpicad[oa]s?\b"
+        rf"|manch(?:a|ita)|\braj(?:a|ita)\b"
         rf"|\blunar(?:es|cito)?\b|l[íi]nea|franja"
         rf"|punt(?:o|ito)s?\s+(?:negr|oscur|muert|blanc)\w*|p[íi]xel(?:es)?\s+"
         rf"(?:muert|oscur|quemad|negr|blanc|verde|fij)\w*|da[ñn][oó]\b|da[ñn]ad[oa]\s+en)"

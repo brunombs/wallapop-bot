@@ -30,7 +30,7 @@ _NEGACAO = re.compile(
 )
 
 
-def _negado(frase: str, inicio: int) -> bool:
+def negado(frase: str, inicio: int) -> bool:
     return bool(_NEGACAO.search(frase[max(0, inicio - 30) : inicio]))
 
 
@@ -64,9 +64,28 @@ _REGRAS_TRASEIRA = tuple(
         rf"{_TRASEIRA}",
     )
 )
-# Glass with no side, unless the sentence is about the camera or a protector.
-_VIDRO_SEM_LADO = re.compile(rf"(?:cristal|vidrio)\s+(?:est[áa]\s+)?{_DANO}")
-_OUTRO_VIDRO = re.compile(r"c[áa]mara|objetivo|lente|protector|templado|funda|mica|l[áa]mina")
+# Glass with no side, in either order: "cristal estallado" or "fisura en el cristal".
+_OUTRA_PECA_VIDRO = (
+    r"\bpero\b|\baunque\b|c[áa]mara|objetivo|lente|protector|templado|funda|mica|l[áa]mina"
+    r"|traser|atr[áa]s|detr[áa]s|posterior|tapa|espalda"
+)
+_LADO_TRASEIRO = r"\s+(?:de\s+)?(?:traser[ao]|posterior|atr[áa]s|detr[áa]s)"
+_REGRAS_VIDRO_SEM_LADO = (
+    re.compile(rf"(?:cristal|vidrio)(?!{_LADO_TRASEIRO})\s+(?:est[áa]\s+)?{_DANO}"),
+    re.compile(
+        rf"{_DANO}(?:(?!{_OUTRA_PECA_VIDRO})[^\n]){{0,45}}?"
+        rf"(?:cristal|vidrio)\b(?!{_LADO_TRASEIRO})"
+    ),
+)
+# Screen protectors and camera glass mentions are neutralized before matching
+# unspecified glass, so "estallado el cristal aparte lleva protector" still hits.
+_PROTETOR_DE_VIDRO = re.compile(
+    r"(?:protector(?:es)?|l[áa]mina|mica)\s+(?:de\s+(?:la\s+|el\s+)?)?"
+    r"(?:cristal(?:\s+templado)?|vidrio|pantalla|c[áa]mara)"
+    r"|(?:cristal(?:es)?|vidrio)\s+(?:templado|protector|de\s+protecci[óo]n)"
+    r"|(?:cristal|vidrio)\s+(?:de\s+(?:la\s+|las\s+|el\s+)?)?(?:c[áa]maras?|lentes?|objetivos?)"
+)
+_OUTRO_VIDRO = re.compile(r"c[áa]mara|objetivo|lente")
 _ALVO_DANO = re.compile(_DANO)
 # "la rotura es del protector": the glass itself is fine.
 _CULPA_DO_PROTETOR = re.compile(
@@ -93,16 +112,20 @@ def _vidro(textos, traseira: bool, sem_lado: bool) -> str | None:
             if _CULPA_DO_PROTETOR.search(frase):
                 continue
             regras = _REGRAS_TRASEIRA if traseira else ()
-            if sem_lado and not _OUTRO_VIDRO.search(frase):
-                regras = regras + (_VIDRO_SEM_LADO,)
+            frase_vidro = _PROTETOR_DE_VIDRO.sub(" protector ", frase)
+            if sem_lado and not _OUTRO_VIDRO.search(frase_vidro):
+                regras = regras + _REGRAS_VIDRO_SEM_LADO
             for regra in regras:
-                for achado in regra.finditer(frase):
+                alvo_frase = frase_vidro if regra in _REGRAS_VIDRO_SEM_LADO else frase
+                for achado in regra.finditer(alvo_frase):
                     alvo = next(
-                        reversed(list(_ALVO_DANO.finditer(frase, achado.start(), achado.end()))),
+                        reversed(
+                            list(_ALVO_DANO.finditer(alvo_frase, achado.start(), achado.end()))
+                        ),
                         None,
                     )
                     inicio = alvo.start() if alvo else achado.start()
-                    if not _negado(frase, inicio):
+                    if not negado(alvo_frase, inicio):
                         return " ".join(frase.split())
     return None
 
@@ -175,7 +198,7 @@ def camera_ou_face_id(*textos: str | None) -> str | None:
                         None,
                     )
                     inicio = alvo.start() if alvo else achado.start()
-                    if not _negado(frase, inicio):
+                    if not negado(frase, inicio):
                         return " ".join(frase.split())
     return None
 
@@ -242,7 +265,7 @@ def bloqueio(*textos: str | None) -> str | None:
         texto = _LISTA_NEGADA.sub(" ", (texto or "").lower())
         for frase in _FRASES.split(texto):
             for achado in _BLOQUEIO.finditer(frase):
-                if _negado(frase, achado.start()):
+                if negado(frase, achado.start()):
                     continue
                 if _NEGACAO_DEPOIS.match(frase, achado.end()):
                     continue
