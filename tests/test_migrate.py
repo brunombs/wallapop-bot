@@ -752,3 +752,32 @@ def test_039_marca_o_lixo_dos_anuncios_que_ja_existem(tmp_path):
     with sqlite3.connect(db) as con:
         lixo = dict(con.execute("SELECT id, lixo FROM listings"))
     assert lixo["a"] and lixo["b"] is None
+
+
+def test_039_marca_o_lixo_em_mais_de_um_lote(tmp_path):
+    db = str(tmp_path / "lixo_lotes.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "038")
+    agora = "2026-01-01 00:00:00"
+    ids = [f"{i:05d}" for i in range(4500)]
+    with sqlite3.connect(db) as con:
+        con.executemany(
+            "INSERT INTO listings (id, title, description, price, currency, attrs, "
+            "reserved, refurbished, discarded, detail_fetched, views, favorites, web_url, "
+            "status, first_seen_at, last_seen_at) "
+            "VALUES (?, 'iPhone', ?, 100, 'EUR', '{}', 0, 0, 0, 0, 0, 0, '', 'active', ?, ?)",
+            [
+                (id_, "se vende para piezas" if int(id_) % 3 == 0 else "impecable", agora, agora)
+                for id_ in ids
+            ],
+        )
+        con.executemany(
+            "INSERT INTO analyses (listing_id, trigger, status, attempts, extracted, "
+            "profile_key, verdict, risk_flags, confirm_count, created_at) "
+            "VALUES (?, 'new', 'done', 0, '{}', 'iphone', '', '[]', 0, ?)",
+            [(id_, agora) for id_ in ids],
+        )
+    command.upgrade(_cfg(engine), "head")
+    with sqlite3.connect(db) as con:
+        marcados = {r[0] for r in con.execute("SELECT id FROM listings WHERE lixo IS NOT NULL")}
+    assert marcados == {id_ for id_ in ids if int(id_) % 3 == 0}
