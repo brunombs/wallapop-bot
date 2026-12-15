@@ -172,10 +172,10 @@ def _cortar_html(texto: str, limite: int) -> str:
     """Truncate Telegram HTML to `limite` chars without splitting or leaving tags open."""
     if len(texto) <= limite:
         return texto
-    # Reserve enough room for closing tags if we have to cut inside formatted text.
+    # Prefer a line break only when it keeps most of the message.
     corte = texto[:limite]
     quebra = corte.rfind("\n")
-    if quebra > 0:
+    if quebra > limite // 2:
         corte = corte[:quebra]
     while True:
         # Strip a half-cut tag (`<a href=...`) or HTML entity (`&am`) at the tail.

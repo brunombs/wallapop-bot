@@ -284,10 +284,9 @@ def _julgar_pelo_teto(search, listing, analysis, limiar_ok, traseira) -> tuple[b
     if listing.price <= teto * (1 + margem / 100):
         abaixo_da_mediana = analysis.discount_pct is not None and analysis.discount_pct > 0
         # Without a median there is nothing to judge by, so alert and let the
-        # user decide; a missed deal is worse than an extra alert. Defective
-        # items with unknown repair cost do not get this free pass.
+        # user decide; a missed deal is worse than an extra alert.
         sem_mediana = analysis.score is None and analysis.discount_pct is None
-        if sem_mediana and not traseira and analysis.condition != "defeito_leve":
+        if sem_mediana and not traseira:
             return True, MOTIVO_BANDA_SEM_NOTA
         if not (limiar_ok or abaixo_da_mediana):
             return False, MOTIVO_BANDA_NAO

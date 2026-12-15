@@ -139,11 +139,11 @@ class TestOsSeisPassos:
         """Inside the band, a listing with no median still alerts, without a score."""
         assert explica_alvo(*_cenario(400, None, teto=350)) == (True, MOTIVO_BANDA_SEM_NOTA)
 
-    def test_defeito_leve_sem_mediana_nao_ganha_passe_livre_na_banda(self):
-        """A minor defect with unknown repair cost must not bypass the band check."""
+    def test_defeito_leve_sem_mediana_passa_na_banda(self):
+        """Minor defects still alert inside the band when no median is available."""
         search, listing, analysis = _cenario(400, None, teto=350)
         analysis.condition = "defeito_leve"
-        assert explica_alvo(search, listing, analysis) == (False, MOTIVO_BANDA_NAO)
+        assert explica_alvo(search, listing, analysis) == (True, MOTIVO_BANDA_SEM_NOTA)
 
     def test_no_limite_exato_da_banda_ainda_e_banda(self):
         assert explica_alvo(*_cenario(437.50, 85, teto=350))[0] is True
