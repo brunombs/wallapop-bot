@@ -5,12 +5,11 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 FROM base AS test
 COPY requirements.txt requirements-dev.txt ./
 RUN pip install --no-cache-dir -r requirements-dev.txt
-COPY alembic.ini pytest.ini ruff.toml ./
+COPY pyproject.toml ./
 COPY migrations ./migrations
 COPY app ./app
 COPY scripts ./scripts
 COPY tests ./tests
-COPY babel.cfg ./
 CMD ["python", "-m", "pytest"]
 
 # Builds the .mo files, so Babel stays out of the production image.
@@ -22,7 +21,6 @@ RUN pybabel compile -d app/locale
 FROM base AS production
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY alembic.ini .
 COPY migrations ./migrations
 COPY app ./app
 COPY --from=locale /app/app/locale ./app/locale

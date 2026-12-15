@@ -1,0 +1,89 @@
+[Español](../README.md) · [Português](README.pt-BR.md) · **English**
+
+# Wallapop Bot
+
+Watches your Wallapop Spain searches, scores each listing as a buy-to-resell opportunity and pings you on Telegram when one is worth it. It is for a single person, runs on your machine or server and is set up from the browser. Panel and alerts in Spanish, Portuguese and English.
+
+> Independent project, not affiliated with Wallapop. Read the [disclaimer](#disclaimer).
+
+![First-run assistant](imagens/asistente.gif)
+
+| Searches | Scored listing |
+|---|---|
+| ![List of searches](imagens/busquedas.png) | ![Listing detail](imagens/anuncio.png) |
+
+| Listings | System |
+|---|---|
+| ![List of listings](imagens/anuncios.png) | ![System page](imagens/sistema.png) |
+
+## Install
+
+Needs Docker with Compose 2.24 or later.
+
+```bash
+git clone https://github.com/brunombs/wallapop-bot.git
+cd wallapop-bot
+docker compose up -d
+```
+
+The panel is at <http://localhost:8000>.
+
+## First run
+
+Create your account with the token printed by `docker compose logs bot` (line `INSTALL TOKEN:`; if you restart before creating it, use the latest one). An assistant then asks for language and city, a [Google AI Studio](https://aistudio.google.com/apikey) key (Gemini has a free tier), a Telegram bot made with [@BotFather](https://t.me/BotFather) and the URL of a search on es.wallapop.com. Without AI the bot collects but does not score; without Telegram everything stays in the panel.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Sweep] --> B[AI extracts attributes]
+    B --> C[Rule-based score]
+    C --> D{Filter}
+    D -->|passes| E[Telegram]
+    D -->|fails| F[Panel]
+```
+
+The first read of a search sends no alerts: it becomes the price history. After that, new listings come in every few minutes, and once a day the bot rereads everything to catch price drops and sales.
+
+The AI only pulls data out of the listing (model, storage, defects). The score is computed in code, comparing the price with the trimmed median of similar listings in your own database. Before alerting, a filter with no AI drops parts-only sales, photo-only listings, buy requests, damaged screens on Apple products and anything outside your price and distance rules.
+
+There are profiles for iPhone, iPad, MacBook, Apple Watch, Ray-Ban Meta and vehicles, plus a generic one. Under the hood it is one Python process with FastAPI, Jinja, a few threads and SQLite.
+
+## Configuration
+
+Almost everything is set in the panel and stored in the database. The `.env` file is optional and only covers infrastructure (port, time zone, login, proxy); the variables are explained in [`.env.example`](../.env.example).
+
+The list of Spanish towns comes from [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+
+## Remote access
+
+The panel listens on `127.0.0.1` only and has no HTTPS. To use it from your phone, put something in front: `tailscale serve --bg 8000`, Caddy with `reverse_proxy 127.0.0.1:8000`, or a Cloudflare Tunnel. Do not publish it on `0.0.0.0` on a server with a public IP.
+
+## Updates and backups
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Migrations run on startup, after a backup.
+
+Everything lives in `data/`, including the Gemini and Telegram keys in plain text, so treat it as sensitive. There is a daily backup in `data/backups` (the last 3 are kept) and a button under System. To restore, stop the container, copy the chosen file over `data/wallapop.db`, delete the `-wal` and `-shm` files if present and start it again.
+
+## Troubleshooting
+
+- **403 from the first sweep:** Wallapop blocks many data center IPs. Run it on a home connection or through a proxy set in `WALLAPOP_PROXY`.
+- **Occasional block warnings (403/429):** the bot pauses and resumes on its own. Do not shorten the intervals.
+- **No alerts arrive:** check AI and Telegram under System. The first read of a search never alerts.
+- **The AI queue keeps growing:** the daily quota ran out; it resumes when it resets.
+- **Forgot the password:** `docker compose exec bot python -m app.cli redefinir-senha`.
+
+To develop and run the tests, see [CONTRIBUTING](../.github/CONTRIBUTING.md).
+
+## Disclaimer
+
+Not affiliated with Wallapop. It uses an unofficial API that can change at any time, and automated queries may go against the site's terms: read them and decide for yourself. Use it on your own account and at your own risk. Sellers' data is for your use, not for republishing.
+
+## License
+
+[MIT](../LICENSE) © 2026 Bruno Barreto.

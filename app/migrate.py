@@ -22,7 +22,7 @@ PRE_MIGRATION_BACKUP_KEEP = 3
 
 def _cfg(engine) -> AlembicConfig:
     root = Path(__file__).resolve().parent.parent
-    cfg = AlembicConfig(str(root / "alembic.ini"))
+    cfg = AlembicConfig()
     cfg.set_main_option("script_location", str(root / "migrations"))
     cfg.attributes["engine"] = engine
     return cfg
