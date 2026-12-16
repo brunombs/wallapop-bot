@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf-token" content="{{ token_csrf(request) }}">
 <title>{% block titulo %}{{ _("Painel") }}{% endblock %} · Wallapop Bot</title>
+<script src="/static/tema.js"></script>
 <link rel="stylesheet" href="/static/style.css">
 <script type="application/json" id="textos">{{ textos_js()|tojson }}</script>
 <script src="/static/app.js" defer></script>
@@ -15,17 +16,28 @@
 {% set rotulos_saude = {"ok": _("tudo certo"), "atencao": _("atenção"), "problema": _("problema"), "desconhecido": _("sem dado")} %}
 <a class="pular" href="#conteudo">{{ _("Pular para o conteúdo") }}</a>
 <header class="topbar">
-  <a class="brand" href="/searches"><span class="dot"></span><span class="nome">Wallapop Bot</span></a>
-  <nav class="tabs" aria-label="{{ _("Principal") }}">
-    <a href="/searches" {% if caminho.startswith('/searches') %}class="ativo" aria-current="page"{% endif %}>{{ _("Buscas") }}</a>
-    <a href="/listings" {% if caminho.startswith('/listings') %}class="ativo" aria-current="page"{% endif %}>{{ _("Anúncios") }}</a>
-    <a href="/enviados" {% if caminho.startswith(('/enviados', '/calados', '/revisao')) %}class="ativo" aria-current="page"{% endif %}{% if m.sem_revisao %} aria-label="{{ ngettext('Revisar, %(num)s alerta sem comentário', 'Revisar, %(num)s alertas sem comentário', m.sem_revisao) }}"{% endif %}>{{ _("Revisar") }}{% if m.sem_revisao %} <span class="conta">{{ m.sem_revisao }}</span>{% endif %}</a>
-    {% set saude_texto = m.problemas|join('; ') if m.problemas else rotulos_saude[m.nivel] %}
-    <a href="/system" {% if caminho.startswith(('/system', '/status')) %}class="ativo" aria-current="page"{% endif %} title="{{ saude_texto if m.problemas else _('Saúde: %(estado)s') % {'estado': saude_texto} }}" aria-label="{{ _('Sistema, saúde: %(estado)s') % {'estado': saude_texto} }}">{{ _("Sistema") }} <span class="ponto {{ m.nivel }}" aria-hidden="true"></span><span class="vis-oculto">{{ _("saúde: %(estado)s") % {"estado": ngettext("%(num)s aviso", "%(num)s avisos", m.problemas|length) if m.problemas else rotulos_saude[m.nivel]} }}</span></a>
-  </nav>
-  {% if request.app.state.cfg.auth %}
-  <form method="post" action="/logout" class="sair">{{ csrf() }}<button type="submit" class="link">{{ _("Sair") }}</button></form>
-  {% endif %}
+  <div class="topbar-inner">
+    <a class="brand" href="/searches">
+      <svg class="brand-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="nome">Wallapop Bot</span>
+    </a>
+    <nav class="tabs" aria-label="{{ _("Principal") }}">
+      <a href="/searches" {% if caminho.startswith('/searches') %}class="ativo" aria-current="page"{% endif %}>{{ _("Buscas") }}</a>
+      <a href="/listings" {% if caminho.startswith('/listings') %}class="ativo" aria-current="page"{% endif %}>{{ _("Anúncios") }}</a>
+      <a href="/enviados" {% if caminho.startswith(('/enviados', '/calados', '/revisao')) %}class="ativo" aria-current="page"{% endif %}{% if m.sem_revisao %} aria-label="{{ ngettext('Revisar, %(num)s alerta sem comentário', 'Revisar, %(num)s alertas sem comentário', m.sem_revisao) }}"{% endif %}>{{ _("Revisar") }}{% if m.sem_revisao %} <span class="conta">{{ m.sem_revisao }}</span>{% endif %}</a>
+      {% set saude_texto = m.problemas|join('; ') if m.problemas else rotulos_saude[m.nivel] %}
+      <a href="/system" {% if caminho.startswith(('/system', '/status')) %}class="ativo" aria-current="page"{% endif %} title="{{ saude_texto if m.problemas else _('Saúde: %(estado)s') % {'estado': saude_texto} }}" aria-label="{{ _('Sistema, saúde: %(estado)s') % {'estado': saude_texto} }}">{{ _("Sistema") }} <span class="ponto {{ m.nivel }}" aria-hidden="true"></span><span class="vis-oculto">{{ _("saúde: %(estado)s") % {"estado": ngettext("%(num)s aviso", "%(num)s avisos", m.problemas|length) if m.problemas else rotulos_saude[m.nivel]} }}</span></a>
+    </nav>
+    <div class="topbar-acoes">
+      <button type="button" id="btn-tema" class="btn-icone" aria-label="{{ _("Alternar tema") }}" title="{{ _("Alternar tema") }}">
+        <svg class="ico-sol" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg class="ico-lua" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+      {% if request.app.state.cfg.auth %}
+      <form method="post" action="/logout" class="sair">{{ csrf() }}<button type="submit" class="link">{{ _("Sair") }}</button></form>
+      {% endif %}
+    </div>
+  </div>
 </header>
 {% if not request.app.state.cfg.auth %}<p class="sem-login">{{ _("sem login: use só atrás de VPN ou em localhost") }}</p>{% endif %}
 {% set falta = configuracao_incompleta(request) %}

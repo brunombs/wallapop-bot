@@ -161,6 +161,7 @@ function t(texto, valores) {
   function aplicar(li, b) {
     if (!b) return;
     li.dataset.nome = b.nome.toLowerCase();
+    if (b.estado) li.dataset.estado = b.estado;
     li.querySelector(".b-nome").textContent = b.nome;
     li.querySelector(".ponto").className = "ponto " + b.ponto;
     li.querySelector(".b-sr").textContent = b.sr;
@@ -653,5 +654,64 @@ function t(texto, valores) {
           return o;
         }));
       });
+  });
+})();
+
+// Theme toggle (light/dark), persisted in localStorage.
+(function () {
+  "use strict";
+  var btn = document.getElementById("btn-tema");
+  if (!btn) return;
+  var raiz = document.documentElement;
+  var mediaClaro = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)");
+
+  function temaAtual() {
+    if (raiz.dataset.tema === "light" || raiz.dataset.tema === "dark") return raiz.dataset.tema;
+    return mediaClaro && mediaClaro.matches ? "light" : "dark";
+  }
+
+  function atualizarBotao() {
+    var claro = temaAtual() === "light";
+    var rotulo = claro ? t("Mudar para tema escuro") : t("Mudar para tema claro");
+    btn.setAttribute("aria-label", rotulo);
+    btn.setAttribute("title", rotulo);
+  }
+
+  btn.addEventListener("click", function () {
+    var proximo = temaAtual() === "light" ? "dark" : "light";
+    raiz.dataset.tema = proximo;
+    try { localStorage.setItem("tema", proximo); } catch (_) { /* ignore */ }
+    atualizarBotao();
+  });
+  atualizarBotao();
+})();
+
+// Listings view toggle (List OLX mode <-> Card Grid mode), persisted in localStorage.
+(function () {
+  "use strict";
+  var grupo = document.getElementById("a-visao");
+  var lista = document.querySelector(".a-lista");
+  if (!grupo || !lista) return;
+  var botoes = Array.prototype.slice.call(grupo.querySelectorAll("button[data-visao]"));
+
+  function aplicarVisao(modo) {
+    var grade = modo === "grade";
+    lista.classList.toggle("modo-grade", grade);
+    botoes.forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.visao === (grade ? "grade" : "lista")));
+    });
+  }
+
+  try {
+    var salvo = localStorage.getItem("visao_anuncios");
+    if (salvo === "grade" || salvo === "lista") aplicarVisao(salvo);
+  } catch (_) { /* ignore */ }
+
+  grupo.addEventListener("click", function (ev) {
+    var btn = ev.target.closest && ev.target.closest("button[data-visao]");
+    if (!btn) return;
+    var modo = btn.dataset.visao === "grade" ? "grade" : "lista";
+    aplicarVisao(modo);
+    try { localStorage.setItem("visao_anuncios", modo); } catch (_) { /* ignore */ }
   });
 })();

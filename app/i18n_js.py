@@ -43,6 +43,8 @@ TEXTOS_JS = (
     N_("Escreva o que deseja filtrar antes de traduzir."),
     N_("Traduzindo…"),
     N_("Filtros preenchidos. Confira os campos e salve."),
+    N_("Mudar para tema claro"),
+    N_("Mudar para tema escuro"),
 )
 
 # Plural pairs, extracted from the templates that pass them to `ngettext`.
