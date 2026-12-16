@@ -252,3 +252,17 @@ def test_painel_salva_filtros_e_traduz_com_ia(web):
     dados = tr.json()
     assert dados["ok"] is True
     assert dados["filtros"] == {"bateria_min_pct": 82, "bloquear_traseira": True}
+
+
+def test_modelos_por_perfil_casam_variantes_sem_vazar_modelos_vizinhos():
+    from app.ai.portao import casa_variante
+    from app.filtros_busca import MODELOS_POR_PERFIL
+
+    iphone_padroes = dict(MODELOS_POR_PERFIL["iphone"])
+    assert "iphone_15_pro_[0-9]*" in iphone_padroes
+    assert "iphone_15_pro_max*" in iphone_padroes
+    assert casa_variante("iphone_15_pro_[0-9]*", "iphone_15_pro_256", None) is True
+    assert casa_variante("iphone_15_pro_[0-9]*", "iphone_15_pro_max_256", None) is False
+    assert casa_variante("iphone_15_pro_max*", "iphone_15_pro_max_256", None) is True
+    assert casa_variante("iphone_15_[0-9]*", "iphone_15_256", None) is True
+    assert casa_variante("iphone_15_[0-9]*", "iphone_15_pro_256", None) is False

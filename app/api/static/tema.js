@@ -7,7 +7,7 @@
       document.documentElement.dataset.tema = tema;
     }
     var visao = localStorage.getItem("visao_anuncios");
-    if (visao === "grade" || visao === "lista") {
+    if (visao === "lista" || visao === "grade") {
       document.documentElement.dataset.visao = visao;
     }
   } catch (_) {

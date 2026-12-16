@@ -14,7 +14,7 @@ TEXTOS_JS = (
     N_("fechar %(nome)s"),
     N_("abrir %(nome)s"),
     N_("fechar"),
-    N_("abrir"),
+    N_("ver mais"),
     N_("anúncios de %(nome)s"),
     N_("Retomar"),
     N_("Pausar"),

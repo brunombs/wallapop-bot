@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf-token" content="{{ token_csrf(request) }}">
 <title>{% block titulo %}{{ _("Painel") }}{% endblock %} · Wallapop Bot</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <script src="/static/tema.js"></script>
 <link rel="stylesheet" href="/static/style.css">
 <script type="application/json" id="textos">{{ textos_js()|tojson }}</script>

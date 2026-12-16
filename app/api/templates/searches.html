@@ -19,6 +19,21 @@
 
 <datalist id="municipios"></datalist>
 <script id="filtros-padrao" type="application/json">{{ filtros_padrao|tojson }}</script>
+<script id="modelos-catalogo" type="application/json">{{ modelos_por_perfil|tojson }}</script>
+
+{% macro bloco_modelos(perfil_atual) %}
+<div class="seletor-modelos"{% if perfil_atual not in modelos_por_perfil %} hidden{% endif %}>
+  <div class="seletor-modelos-topo">
+    <span class="rotulo">{{ _("Modelos aceitos") }} {{ dica("variantes") }}</span>
+    <span class="ajuda seletor-modelos-resumo">{{ _("nenhum selecionado = todos do perfil") }}</span>
+  </div>
+  <div class="modelos-chips">
+    {% for padrao, rotulo in modelos_por_perfil.get(perfil_atual, ()) %}
+    <button type="button" class="chip-modelo" data-padrao="{{ padrao }}" aria-pressed="false">{{ rotulo }}</button>
+    {% endfor %}
+  </div>
+</div>
+{% endmacro %}
 
 {% macro bloco_filtros(prefixo, perfil_atual, valores, mostrar_salvar=false) %}
 <details class="secao secao-filtros">
@@ -96,6 +111,7 @@
         <input id="nb-teto" name="teto_eur" type="number" inputmode="numeric" min="0" placeholder="{{ _("sem teto") }}"></div>
     </div>
     <p class="hint atencao" id="nb-aviso-teto" role="status" hidden>{{ _('Atenção: com teto e sem variantes, qualquer modelo abaixo do teto alerta. Preencha "Variantes permitidas" em "Avançado".') }}</p>
+    {{ bloco_modelos("") }}
 
     <label class="check"><input type="checkbox" id="nb-local" name="criar_local"> {{ _("Criar também a versão local") }} {{ dica("busca_local") }}</label>
     <div class="campo campo-raio" id="nb-raio-campo">
@@ -142,20 +158,25 @@
 {% for l in linhas %}{% set s = l.s %}{% set d = l.d %}
   <li class="b" data-id="{{ s.id }}" data-nome="{{ s.name|lower }}" data-estado="{{ d.estado }}">
     <div class="b-linha">
-      <span class="ponto {{ d.ponto }}" aria-hidden="true"></span><span class="vis-oculto b-sr">{{ d.sr }}</span>
-      <button type="button" class="b-nome" aria-expanded="false" aria-controls="det-{{ s.id }}">{{ s.name }}</button>
+      <form method="post" action="/searches/{{ s.id }}/toggle" class="b-pausar-form">{{ csrf() }}
+        <button type="submit" class="switch b-pausar" role="switch" aria-checked="{{ 'false' if d.pausada else 'true' }}" aria-label="{{ (_('Retomar %(nome)s') if d.pausada else _('Pausar %(nome)s')) % {'nome': s.name} }}">
+          <span class="switch-trilha" aria-hidden="true"></span>
+          <span class="vis-oculto b-pausar-txt">{{ _("Retomar") if d.pausada else _("Pausar") }}</span>
+        </button>
+      </form>
+      <span class="ponto {{ d.ponto }} vis-oculto" aria-hidden="true"></span><span class="vis-oculto b-sr">{{ d.sr }}</span>
+      <div class="b-ident">
+        <button type="button" class="b-nome" aria-expanded="false" aria-controls="det-{{ s.id }}">{{ s.name }}</button>
+        <span class="b-estado {{ d.cls }}">{% if d.texto %}{{ d.texto }}{% if d.estado in ("baseline", "sensor") %} {{ dica(d.estado) }}{% endif %}{% endif %}</span>
+        <span class="b-status" role="status"></span>
+      </div>
       <div class="b-meta">
         <a class="b-anuncios" href="/listings?search_id={{ s.id }}" aria-label="{{ _('anúncios de %(nome)s') % {'nome': s.name} }}">{{ _("anúncios →") }}</a>
-        <span class="b-status" role="status"></span>
         <span class="b-resumo">{{ d.resumo }}</span>
-        <span class="b-estado {{ d.cls }}">{% if d.texto %}{{ d.texto }}{% if d.estado in ("baseline", "sensor") %} {{ dica(d.estado) }}{% endif %}{% endif %}</span>
         <span class="b-alertas{{ ' zero' if d.alertas == 0 }}">{{ d.alertas_texto }}</span>
         <span class="b-quando" title="{{ d.quando_titulo }}">{{ d.quando }}</span>
       </div>
-      <form method="post" action="/searches/{{ s.id }}/toggle" class="b-pausar-form">{{ csrf() }}
-        <button type="submit" class="pequeno b-pausar" aria-label="{{ (_('Retomar %(nome)s') if d.pausada else _('Pausar %(nome)s')) % {'nome': s.name} }}">{{ _("Retomar") if d.pausada else _("Pausar") }}</button>
-      </form>
-      <button type="button" class="pequeno b-abrir" aria-expanded="false" aria-controls="det-{{ s.id }}" aria-label="{{ _('abrir %(nome)s') % {'nome': s.name} }}">{{ _("abrir") }} </button>
+      <button type="button" class="pequeno b-abrir" aria-expanded="false" aria-controls="det-{{ s.id }}" aria-label="{{ _('abrir %(nome)s') % {'nome': s.name} }}">{{ _("ver mais") }} </button>
     </div>
 
     <div class="b-detalhe" id="det-{{ s.id }}" hidden>
@@ -168,6 +189,7 @@
           <div class="campo"><label for="e{{ s.id }}-margem">{{ _("Margem %") }} {{ dica("margem") }}</label><input id="e{{ s.id }}-margem" name="margem_pct" type="number" inputmode="numeric" min="0" max="100" value="{{ s.margem_pct }}"></div>
           <div class="campo"><label for="e{{ s.id }}-int">{{ _("A cada (min)") }} {{ dica("intervalo") }}</label><input id="e{{ s.id }}-int" name="interval_minutes" type="number" inputmode="numeric" min="1" value="{{ s.interval_minutes }}"></div>
         </div>
+        {{ bloco_modelos(s.profile_key) }}
         <details class="secao">
           <summary>{{ _("Avançado") }}</summary>
           <div class="corpo">

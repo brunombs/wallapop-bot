@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-16 00:01+0000\n"
+"POT-Creation-Date: 2026-12-16 20:10+0000\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pt_BR\n"
@@ -677,6 +677,12 @@ msgstr ""
 msgid "Configuração"
 msgstr ""
 
+msgid "Configuração do bot"
+msgstr ""
+
+msgid "Configurações ↓"
+msgstr ""
+
 msgid "Configure a chave do Gemini antes de testar."
 msgstr ""
 
@@ -800,6 +806,9 @@ msgid "Devia avisar"
 msgstr ""
 
 msgid "Dia vigente (fuso do provedor)"
+msgstr ""
+
+msgid "Diagnóstico"
 msgstr ""
 
 msgid "Digitar o id"
@@ -1115,6 +1124,9 @@ msgstr ""
 msgid "Modelo"
 msgstr ""
 
+msgid "Modelos aceitos"
+msgstr ""
+
 msgid ""
 "Modelos baratos que leem o anúncio e extraem os dados (modelo, estado, "
 "defeitos). Formato de cada linha: "
@@ -1365,6 +1377,9 @@ msgstr ""
 msgid ""
 "O tópico do fórum onde os alertas desta busca caem. Vazio = herda o "
 "tópico global. 0 = raiz do grupo, fora de tópicos."
+msgstr ""
+
+msgid "Operação"
 msgstr ""
 
 msgid "Os alertas chegam num grupo do Telegram, enviados por um bot seu."
@@ -1994,9 +2009,6 @@ msgstr ""
 msgid "a queda mínima é 1%"
 msgstr ""
 
-msgid "abrir"
-msgstr ""
-
 #, python-format
 msgid "abrir %(nome)s"
 msgstr ""
@@ -2420,6 +2432,9 @@ msgstr ""
 msgid "nenhum envio incerto"
 msgstr ""
 
+msgid "nenhum selecionado = todos do perfil"
+msgstr ""
+
 msgid "nenhuma"
 msgstr ""
 
@@ -2800,6 +2815,9 @@ msgid "vendidos ou removidos"
 msgstr ""
 
 msgid "ver em página própria"
+msgstr ""
+
+msgid "ver mais"
 msgstr ""
 
 msgid "verificado agora"

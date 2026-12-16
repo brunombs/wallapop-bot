@@ -24,7 +24,7 @@ SESSAO_S = 30 * 24 * 3600
 SENHA_MINIMA = 8
 
 # Routes reachable without a session. `/static` is a mount, outside dependencies.
-LIVRES = {"/login", "/setup/conta", "/health"}
+LIVRES = {"/login", "/setup/conta", "/health", "/favicon.ico"}
 
 # Stored inside each hash, so they can be raised without breaking old ones.
 _N, _R, _P = 2**14, 8, 1
