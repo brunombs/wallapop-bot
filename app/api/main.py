@@ -59,7 +59,7 @@ def _iniciar_estado(app: FastAPI, cfg: Config, sf) -> None:
     app.state.send_test_fn = None
     app.state.telegram_http = None
     app.state.ia_pool_fn = None
-    app.state.ia_test_last = 0.0  # cooldown for the AI test button
+    app.state.ia_test_last = float("-inf")  # cooldown for the AI test button
     app.state.tentativas = auth.Tentativas()
     app.state.token_instalacao = auth.token_de_instalacao(sf) if cfg.auth else None
 

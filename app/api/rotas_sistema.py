@@ -430,7 +430,9 @@ def executar_teste_ia(request: Request) -> tuple[bool, str]:
     # With a bad key, one click can spend a request on every model in the
     # chain, so repeated clicks could burn the daily quota.
     agora = time.monotonic()
-    ultimo = getattr(request.app.state, "ia_test_last", 0.0) or 0.0
+    ultimo = getattr(request.app.state, "ia_test_last", None)
+    if ultimo is None:
+        ultimo = float("-inf")
     if agora - ultimo < IA_TEST_COOLDOWN_S:
         faltam = int(IA_TEST_COOLDOWN_S - (agora - ultimo)) + 1
         return True, _(

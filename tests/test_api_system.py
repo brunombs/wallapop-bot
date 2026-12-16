@@ -428,9 +428,21 @@ def test_ia_test_endpoint_tem_cooldown_para_nao_queimar_cota(web):
     resp = client.post("/system/ia/test", follow_redirects=False)
     assert "Espere" in resp.headers["location"]
     assert len(pool.calls) == 1
-    app.state.ia_test_last = 0.0  # cooldown expired
+    app.state.ia_test_last = float("-inf")  # cooldown expired
     client.post("/system/ia/test", follow_redirects=False)
     assert len(pool.calls) == 2
+
+
+def test_ia_test_funciona_em_maquina_recem_ligada(web, monkeypatch):
+    from app.api import rotas_sistema
+
+    client, app = web
+    pool = _FakePool(result=({"ok": True}, "gemini-3.6-flash"))
+    app.state.ia_pool_fn = lambda: pool
+    monkeypatch.setattr(rotas_sistema.time, "monotonic", lambda: 10.0)
+    resp = client.post("/system/ia/test", follow_redirects=False)
+    assert "Espere" not in resp.headers["location"]
+    assert len(pool.calls) == 1
 
 
 def test_system_mostra_as_cadeias_da_config_e_nao_um_pool_velho(web):
