@@ -330,3 +330,11 @@ def test_saude_agora_ignora_o_cache_do_menu(web):
         s.commit()
     assert menu.resumo_do_menu(req)["nivel"] == "ok"  # still cached
     assert menu.saude_agora(req)["nivel"] == "atencao"
+
+
+def test_favicon_responde_svg_sem_exigir_sessao(web):
+    client, _app = web
+    resp = client.get("/favicon.ico")
+    assert resp.status_code == 200
+    assert "image/svg+xml" in resp.headers["content-type"]
+    assert "<svg" in resp.text

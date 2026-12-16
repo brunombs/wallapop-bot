@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-16 00:01+0000\n"
+"POT-Creation-Date: 2026-12-16 20:10+0000\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -763,6 +763,12 @@ msgstr "Configured"
 msgid "Configuração"
 msgstr "Settings"
 
+msgid "Configuração do bot"
+msgstr "Bot settings"
+
+msgid "Configurações ↓"
+msgstr "Settings ↓"
+
 msgid "Configure a chave do Gemini antes de testar."
 msgstr "Set the Gemini key before testing."
 
@@ -901,6 +907,9 @@ msgstr "Should notify"
 
 msgid "Dia vigente (fuso do provedor)"
 msgstr "Current day (provider time zone)"
+
+msgid "Diagnóstico"
+msgstr "Diagnostics"
 
 msgid "Digitar o id"
 msgstr "Type the id"
@@ -1241,6 +1250,9 @@ msgstr "Invalid margin: %(valor)s (use 0 to 100)"
 msgid "Modelo"
 msgstr "Model"
 
+msgid "Modelos aceitos"
+msgstr "Accepted models"
+
 msgid ""
 "Modelos baratos que leem o anúncio e extraem os dados (modelo, estado, "
 "defeitos). Formato de cada linha: "
@@ -1557,6 +1569,9 @@ msgid ""
 msgstr ""
 "The forum topic that receives this search's alerts. Empty = inherits the "
 "global topic. 0 = group root, outside topics."
+
+msgid "Operação"
+msgstr "Operations"
 
 msgid "Os alertas chegam num grupo do Telegram, enviados por um bot seu."
 msgstr "Alerts arrive in a Telegram group, sent by a bot of your own."
@@ -2223,9 +2238,6 @@ msgstr "the score goes from 0 to 100"
 msgid "a queda mínima é 1%"
 msgstr "the minimum drop is 1%"
 
-msgid "abrir"
-msgstr "open"
-
 #, python-format
 msgid "abrir %(nome)s"
 msgstr "open %(nome)s"
@@ -2649,6 +2661,9 @@ msgstr "no backups yet"
 msgid "nenhum envio incerto"
 msgstr "no uncertain messages"
 
+msgid "nenhum selecionado = todos do perfil"
+msgstr "none selected = all models in profile"
+
 msgid "nenhuma"
 msgstr "none"
 
@@ -3030,6 +3045,9 @@ msgstr "sold or removed"
 
 msgid "ver em página própria"
 msgstr "open as its own page"
+
+msgid "ver mais"
+msgstr "more"
 
 msgid "verificado agora"
 msgstr "checked just now"

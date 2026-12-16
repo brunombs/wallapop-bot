@@ -5,13 +5,13 @@
 <div class="anuncios-topo">
   <h1>{{ _("Anúncios") }} <span class="total">{{ _("%(n)s nesta página") % {"n": rows|length} }}{% if pagina %} · {{ _("página %(n)s") % {"n": pagina + 1} }}{% endif %}{% if sem_lixo %} · {{ _("%(n)s ocultos") % {"n": ocultos} }}{% endif %}</span></h1>
   <div class="a-visao" id="a-visao" role="group" aria-label="{{ _("Modo de visualização") }}">
-    <button type="button" data-visao="lista" aria-pressed="true" title="{{ _("Lista") }}">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
-      <span>{{ _("Lista") }}</span>
-    </button>
-    <button type="button" data-visao="grade" aria-pressed="false" title="{{ _("Grade") }}">
+    <button type="button" data-visao="grade" aria-pressed="true" title="{{ _("Grade") }}">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
       <span>{{ _("Grade") }}</span>
+    </button>
+    <button type="button" data-visao="lista" aria-pressed="false" title="{{ _("Lista") }}">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+      <span>{{ _("Lista") }}</span>
     </button>
   </div>
 </div>
@@ -65,8 +65,10 @@
     <div class="a-corpo">
       <div class="a-principal">
         <a class="a-titulo" href="/listings/{{ r.id }}">{{ r.title }}</a>
-        <span class="a-preco">{{ "%.0f"|format(r.price) }}€</span>
-        {% if r.score is not none %}<span class="nota {{ 'quente' if r.score >= 85 else ('boa' if r.score >= 70 else 'fraca') }}"><span class="vis-oculto">{{ _("nota") }} </span>{{ r.score }}</span>{% else %}<span class="nota sem">{{ _("sem nota") }}</span>{% endif %}
+        <div class="a-valor">
+          <span class="a-preco">{{ "%.0f"|format(r.price) }}€</span>
+          {% if r.score is not none %}<span class="nota {{ 'quente' if r.score >= 85 else ('boa' if r.score >= 70 else 'fraca') }}"><span class="vis-oculto">{{ _("nota") }} </span>{{ r.score }}</span>{% else %}<span class="nota sem">{{ _("sem nota") }}</span>{% endif %}
+        </div>
       </div>
       <div class="a-meta">
         {% if r.city %}<span>{{ r.city }}</span>{% endif %}

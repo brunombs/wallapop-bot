@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-16 00:01+0000\n"
+"POT-Creation-Date: 2026-12-16 20:10+0000\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -771,6 +771,12 @@ msgstr "Configurado"
 msgid "Configuração"
 msgstr "Configuración"
 
+msgid "Configuração do bot"
+msgstr "Configuración del bot"
+
+msgid "Configurações ↓"
+msgstr "Configuración ↓"
+
 msgid "Configure a chave do Gemini antes de testar."
 msgstr "Configura la clave de Gemini antes de probar."
 
@@ -909,6 +915,9 @@ msgstr "Debería avisar"
 
 msgid "Dia vigente (fuso do provedor)"
 msgstr "Día vigente (zona horaria del proveedor)"
+
+msgid "Diagnóstico"
+msgstr "Diagnóstico"
 
 msgid "Digitar o id"
 msgstr "Escribir el id"
@@ -1253,6 +1262,9 @@ msgstr "Margen no válido: %(valor)s (usa de 0 a 100)"
 msgid "Modelo"
 msgstr "Modelo"
 
+msgid "Modelos aceitos"
+msgstr "Modelos aceptados"
+
 msgid ""
 "Modelos baratos que leem o anúncio e extraem os dados (modelo, estado, "
 "defeitos). Formato de cada linha: "
@@ -1577,6 +1589,9 @@ msgid ""
 msgstr ""
 "El tema del grupo donde caen las alertas de esta búsqueda. Vacío = hereda"
 " el tema global. 0 = raíz del grupo, fuera de temas."
+
+msgid "Operação"
+msgstr "Operación"
 
 msgid "Os alertas chegam num grupo do Telegram, enviados por um bot seu."
 msgstr "Las alertas llegan a un grupo de Telegram, enviadas por un bot tuyo."
@@ -2265,9 +2280,6 @@ msgstr "la nota va de 0 a 100"
 msgid "a queda mínima é 1%"
 msgstr "la bajada mínima es del 1%"
 
-msgid "abrir"
-msgstr "abrir"
-
 #, python-format
 msgid "abrir %(nome)s"
 msgstr "abrir %(nome)s"
@@ -2693,6 +2705,9 @@ msgstr "todavía no hay copias"
 msgid "nenhum envio incerto"
 msgstr "ningún envío dudoso"
 
+msgid "nenhum selecionado = todos do perfil"
+msgstr "ninguno seleccionado = todos los del perfil"
+
 msgid "nenhuma"
 msgstr "ninguna"
 
@@ -3074,6 +3089,9 @@ msgstr "vendidos o retirados"
 
 msgid "ver em página própria"
 msgstr "ver en página aparte"
+
+msgid "ver mais"
+msgstr "ver más"
 
 msgid "verificado agora"
 msgstr "comprobado ahora"

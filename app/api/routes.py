@@ -156,6 +156,7 @@ def searches_page(request: Request, msg: str = ""):
             "definicoes_filtros": filtros_busca.DEFINICOES,
             "filtros_por_busca": filtros_por_busca,
             "filtros_padrao": filtros_padrao,
+            "modelos_por_perfil": filtros_busca.MODELOS_POR_PERFIL,
         },
     )
 

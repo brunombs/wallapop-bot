@@ -149,7 +149,7 @@ function t(texto, valores) {
     nomeBtn.setAttribute("aria-expanded", String(abrir));
     abrirBtn.setAttribute("aria-expanded", String(abrir));
     rotuloAbrir(abrirBtn, abrir, nomeBtn.textContent);
-    abrirBtn.firstChild.nodeValue = (abrir ? t("fechar") : t("abrir")) + " ";
+    abrirBtn.firstChild.nodeValue = (abrir ? t("fechar") : t("ver mais")) + " ";
   }
   lista.addEventListener("click", function (ev) {
     var li = ev.target.closest("li.b");
@@ -163,7 +163,7 @@ function t(texto, valores) {
     li.dataset.nome = b.nome.toLowerCase();
     if (b.estado) li.dataset.estado = b.estado;
     li.querySelector(".b-nome").textContent = b.nome;
-    li.querySelector(".ponto").className = "ponto " + b.ponto;
+    li.querySelector(".ponto").className = "ponto " + b.ponto + " vis-oculto";
     li.querySelector(".b-sr").textContent = b.sr;
     var est = li.querySelector(".b-estado");
     est.className = "b-estado" + (b.cls ? " " + b.cls : "");
@@ -181,7 +181,10 @@ function t(texto, valores) {
     quando.title = b.quando_titulo;
     li.querySelector(".b-anuncios").setAttribute("aria-label", t("anúncios de %(nome)s", { nome: b.nome }));
     var pausar = li.querySelector(".b-pausar");
-    pausar.textContent = b.pausada ? t("Retomar") : t("Pausar");
+    var txtPausar = pausar.querySelector(".b-pausar-txt");
+    if (txtPausar) txtPausar.textContent = b.pausada ? t("Retomar") : t("Pausar");
+    else pausar.textContent = b.pausada ? t("Retomar") : t("Pausar");
+    pausar.setAttribute("aria-checked", String(!b.pausada));
     pausar.setAttribute("aria-label",
       b.pausada ? t("Retomar %(nome)s", { nome: b.nome }) : t("Pausar %(nome)s", { nome: b.nome }));
     var abrirBtn = li.querySelector(".b-abrir");
@@ -468,6 +471,95 @@ function t(texto, valores) {
   sugerir();
   avisarTeto();
   mostraRaio();
+
+  // Friendly model selector chips synced with `variantes_permitidas`.
+  var catalogoEl = document.getElementById("modelos-catalogo");
+  var CATALOGO_MODELOS = catalogoEl ? JSON.parse(catalogoEl.textContent || "{}") : {};
+
+  function partesDeVariantes(valor) {
+    return (valor || "").split(/[\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+
+  function sincronizarChips(form) {
+    var box = form.querySelector(".seletor-modelos");
+    var inp = form.querySelector('input[name="variantes_permitidas"]');
+    if (!box || !inp) return;
+    var ativos = partesDeVariantes(inp.value).map(function (s) { return s.toLowerCase(); });
+    box.querySelectorAll(".chip-modelo").forEach(function (btn) {
+      var pad = (btn.dataset.padrao || "").toLowerCase();
+      var base = pad.replace(/\[0-9\]\*$/, "*");
+      var marcado = ativos.indexOf(pad) !== -1 || (base !== pad && ativos.indexOf(base) !== -1);
+      btn.setAttribute("aria-pressed", String(marcado));
+    });
+  }
+
+  function desenharModelos(form, perfil) {
+    var box = form.querySelector(".seletor-modelos");
+    if (!box) return;
+    var lista = CATALOGO_MODELOS[perfil] || [];
+    var cont = box.querySelector(".modelos-chips");
+    if (!cont) return;
+    box.hidden = lista.length === 0;
+    cont.replaceChildren.apply(cont, lista.map(function (par) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip-modelo";
+      b.dataset.padrao = par[0];
+      b.setAttribute("aria-pressed", "false");
+      b.textContent = par[1];
+      return b;
+    }));
+    sincronizarChips(form);
+  }
+
+  document.querySelectorAll("form").forEach(function (form) {
+    if (form.querySelector(".seletor-modelos")) sincronizarChips(form);
+  });
+
+  document.addEventListener("change", function (ev) {
+    if (ev.target.name === "profile_key") {
+      var form = ev.target.closest("form");
+      if (form) desenharModelos(form, ev.target.value);
+    } else if (ev.target.name === "variantes_permitidas") {
+      var form2 = ev.target.closest("form");
+      if (form2) sincronizarChips(form2);
+    }
+  });
+
+  document.addEventListener("input", function (ev) {
+    if (ev.target.name === "variantes_permitidas") {
+      var form = ev.target.closest("form");
+      if (form) sincronizarChips(form);
+    }
+  });
+
+  document.addEventListener("click", function (ev) {
+    var chip = ev.target.closest && ev.target.closest(".chip-modelo");
+    if (!chip) return;
+    var form = chip.closest("form");
+    var inp = form && form.querySelector('input[name="variantes_permitidas"]');
+    if (!inp) return;
+    var pad = chip.dataset.padrao || "";
+    var padLow = pad.toLowerCase();
+    var baseLow = padLow.replace(/\[0-9\]\*$/, "*");
+    var atuais = partesDeVariantes(inp.value);
+    var jaTem = atuais.some(function (p) {
+      var low = p.toLowerCase();
+      return low === padLow || (baseLow !== padLow && low === baseLow);
+    });
+    if (jaTem) {
+      atuais = atuais.filter(function (p) {
+        var low = p.toLowerCase();
+        return low !== padLow && (baseLow === padLow || low !== baseLow);
+      });
+    } else {
+      atuais.push(pad);
+    }
+    inp.value = atuais.join(", ");
+    sincronizarChips(form);
+    inp.dispatchEvent(new Event("change", { bubbles: true }));
+    if (form.id === "nova" || form.closest("#nova")) avisarTeto();
+  });
 })();
 
 // Listings: select filters submit on change; text fields still use the button.
@@ -686,7 +778,7 @@ function t(texto, valores) {
   atualizarBotao();
 })();
 
-// Listings view toggle (List mode <-> Grid mode), persisted in localStorage.
+// Listings view toggle (Grid default <-> List), persisted in localStorage.
 (function () {
   "use strict";
   var grupo = document.getElementById("a-visao");
@@ -695,22 +787,24 @@ function t(texto, valores) {
   var botoes = Array.prototype.slice.call(grupo.querySelectorAll("button[data-visao]"));
 
   function aplicarVisao(modo) {
-    var grade = modo === "grade";
-    document.documentElement.dataset.visao = grade ? "grade" : "lista";
+    var modoFinal = modo === "lista" ? "lista" : "grade";
+    document.documentElement.dataset.visao = modoFinal;
     botoes.forEach(function (b) {
-      b.setAttribute("aria-pressed", String(b.dataset.visao === (grade ? "grade" : "lista")));
+      b.setAttribute("aria-pressed", String(b.dataset.visao === modoFinal));
     });
   }
 
   try {
     var salvo = localStorage.getItem("visao_anuncios");
-    if (salvo === "grade" || salvo === "lista") aplicarVisao(salvo);
-  } catch (_) { /* ignore */ }
+    aplicarVisao(salvo === "lista" ? "lista" : "grade");
+  } catch (_) {
+    aplicarVisao("grade");
+  }
 
   grupo.addEventListener("click", function (ev) {
     var btn = ev.target.closest && ev.target.closest("button[data-visao]");
     if (!btn) return;
-    var modo = btn.dataset.visao === "grade" ? "grade" : "lista";
+    var modo = btn.dataset.visao === "lista" ? "lista" : "grade";
     aplicarVisao(modo);
     try { localStorage.setItem("visao_anuncios", modo); } catch (_) { /* ignore */ }
   });

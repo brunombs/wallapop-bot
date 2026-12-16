@@ -53,20 +53,45 @@
 {% set qtd = saude.problemas|length %}
 <div class="sistema">
 <section class="saude" aria-labelledby="saude-titulo">
-  <h1 id="saude-titulo">{{ _("Sistema") }}</h1>
-  <p class="saude-linha">
-    <span class="saude-rot">{{ _("Saúde") }}</span>
-    <span class="ponto {{ saude.nivel }}" aria-hidden="true"></span>
-    <strong>{% if saude.nivel == "desconhecido" %}{{ _("sem dado: o worker não está rodando neste processo") }}{% elif qtd == 0 %}{{ _("tudo funcionando") }}{% else %}{{ ngettext("%(num)s problema", "%(num)s problemas", qtd) }}{% endif %}</strong>
-    <span class="fraco">{{ _("verificado agora") }}</span>
-  </p>
+  <div class="saude-topo">
+    <div>
+      <h1 id="saude-titulo">{{ _("Sistema") }}</h1>
+      <p class="saude-linha">
+        <span class="saude-rot">{{ _("Saúde") }}</span>
+        <span class="ponto {{ saude.nivel }}" aria-hidden="true"></span>
+        <strong>{% if saude.nivel == "desconhecido" %}{{ _("sem dado: o worker não está rodando neste processo") }}{% elif qtd == 0 %}{{ _("tudo funcionando") }}{% else %}{{ ngettext("%(num)s problema", "%(num)s problemas", qtd) }}{% endif %}</strong>
+        <span class="fraco">{{ _("verificado agora") }}</span>
+      </p>
+    </div>
+    <a class="btn pequeno" href="#configuracao">{{ _("Configurações ↓") }}</a>
+  </div>
   {% if saude.detalhes %}
   <ul class="saude-lista">
     {% for d in saude.detalhes %}<li><a href="#{{ d.secao }}">{{ d.frase }}</a></li>{% endfor %}
   </ul>
   {% endif %}
   {% if worker_ausente and saude.nivel != "desconhecido" %}<p class="fraco">{{ _("Sem dado do worker: ele não está rodando neste processo.") }}</p>{% endif %}
+  <dl class="saude-resumo">
+    <div>
+      <dt>{{ _("Worker") }}</dt>
+      <dd class="{{ 'ruim' if not worker_vivo and not worker_ausente }}">{% if worker_ausente %}{{ _("ausente") }}{% elif worker_vivo %}{{ _("vivo") }}{% else %}{{ _("parado") }}{% endif %}{% if heartbeat_idade_s is not none %} <small>{{ _("há %(s)s s") % {"s": heartbeat_idade_s} }}</small>{% endif %}</dd>
+    </div>
+    <div>
+      <dt>{{ _("Fila de IA") }}</dt>
+      <dd class="{{ 'aviso' if fila.ia_pendentes > 50 }}">{{ fila.ia_pendentes }}</dd>
+    </div>
+    <div>
+      <dt>{{ _("Fila do Telegram") }}</dt>
+      <dd class="{{ 'aviso' if fila.tg_pendentes > 10 }}">{{ fila.tg_pendentes }}</dd>
+    </div>
+    <div>
+      <dt>{{ _("Cota de vendedores hoje") }}</dt>
+      <dd>{{ seller_usage }}/{{ seller_limit }}</dd>
+    </div>
+  </dl>
 </section>
+
+<h2 class="sis-grupo">{{ _("Operação") }}</h2>
 
 {% call secao("envios-incertos", _("Envios incertos (%(n)s)") % {"n": unknown_count}, aberta=unknown_count > 0) %}
   <p class="hint">{{ _("Alertas que podem ou não ter chegado ao Telegram.") }} {{ dica("envios_incertos") }}</p>
@@ -140,6 +165,8 @@
   </div>
 {% endcall %}
 
+<h2 class="sis-grupo">{{ _("Diagnóstico") }}</h2>
+
 {{ secao("perfis", _("Perfis"), fragmento="/system/secao/perfis") }}
 
 {{ secao("silencio", _("Silêncio contável"), fragmento="/system/secao/silencio") }}
@@ -174,6 +201,8 @@
   </tbody></table>
   </div>
 {% endcall %}
+
+<h2 class="sis-grupo">{{ _("Configuração do bot") }}</h2>
 
 {% call secao("configuracao", _("Configuração")) %}
   <p class="hint">{{ _("Cada bloco tem o próprio Salvar, que grava só aquele bloco. Os valores mostrados são os que valem agora, com a origem ao lado.") }} {{ dica("origem") }}</p>

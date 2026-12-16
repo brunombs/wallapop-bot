@@ -287,3 +287,70 @@ def traduzir_texto(pool, profile_key: str | None, texto: str) -> dict[str, bool 
         if valor is not None:
             validado[defn.chave] = valor
     return validado
+
+
+# Human-friendly model chips shown in the search form so users do not need to
+# type wildcard patterns by hand. Patterns match `casa_variante` in `portao.py`.
+MODELOS_POR_PERFIL: dict[str, tuple[tuple[str, str], ...]] = {
+    "iphone": (
+        ("iphone_12_pro_[0-9]*", "12 Pro"),
+        ("iphone_12_pro_max*", "12 Pro Max"),
+        ("iphone_13_mini*", "13 mini"),
+        ("iphone_13_[0-9]*", "13"),
+        ("iphone_13_pro_[0-9]*", "13 Pro"),
+        ("iphone_13_pro_max*", "13 Pro Max"),
+        ("iphone_14_[0-9]*", "14"),
+        ("iphone_14_plus*", "14 Plus"),
+        ("iphone_14_pro_[0-9]*", "14 Pro"),
+        ("iphone_14_pro_max*", "14 Pro Max"),
+        ("iphone_15_[0-9]*", "15"),
+        ("iphone_15_plus*", "15 Plus"),
+        ("iphone_15_pro_[0-9]*", "15 Pro"),
+        ("iphone_15_pro_max*", "15 Pro Max"),
+        ("iphone_16_[0-9]*", "16"),
+        ("iphone_16_plus*", "16 Plus"),
+        ("iphone_16_pro_[0-9]*", "16 Pro"),
+        ("iphone_16_pro_max*", "16 Pro Max"),
+        ("iphone_16_e*", "16e"),
+        ("iphone_17_[0-9]*", "17"),
+        ("iphone_17_pro_[0-9]*", "17 Pro"),
+        ("iphone_17_pro_max*", "17 Pro Max"),
+        ("iphone_air*", "Air"),
+    ),
+    "macbook": (
+        ("air_m1*", "Air M1"),
+        ("air_m2*", "Air M2"),
+        ("air_m3*", "Air M3"),
+        ("air_m4*", "Air M4"),
+        ("air_m5*", "Air M5"),
+        ("pro_m1*", "Pro M1"),
+        ("pro_m2*", "Pro M2"),
+        ("pro_m3*", "Pro M3"),
+        ("pro_m4*", "Pro M4"),
+        ("pro_m5*", "Pro M5"),
+        ("neo_*", "Neo"),
+    ),
+    "ipad": (
+        ("ipad_10*", "iPad 10"),
+        ("ipad_11*", "iPad 11"),
+        ("ipad_air_5*", "Air 5 (M1)"),
+        ("ipad_air_6*", "Air 6 (M2)"),
+        ("ipad_air_7*", "Air 7 (M3)"),
+        ("ipad_pro_m1*", "Pro M1"),
+        ("ipad_pro_m2*", "Pro M2"),
+        ("ipad_pro_m4*", "Pro M4"),
+        ("ipad_pro_m5*", "Pro M5"),
+        ("ipad_mini_7*", "mini 7"),
+    ),
+    "watch": (
+        ("watch_series_10*", "Series 10"),
+        ("watch_series_11*", "Series 11"),
+        ("watch_ultra_1*", "Ultra 1"),
+        ("watch_ultra_2*", "Ultra 2"),
+        ("watch_ultra_3*", "Ultra 3"),
+    ),
+    "rayban": (
+        ("rayban_meta_2*", "Meta Gen 2"),
+        ("rayban_meta_3*", "Meta Gen 3"),
+    ),
+}
