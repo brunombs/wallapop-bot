@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ _("Entrar") if modo == "login" else _("Primeiro acesso") }} · Wallapop Bot</title>
+<script src="/static/tema.js"></script>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <main class="acesso">
-  <p class="brand"><span class="dot"></span><span class="nome">Wallapop Bot</span></p>
+  <p class="brand"><svg class="brand-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="nome">Wallapop Bot</span></p>
   <h1>{{ _("Entrar") if modo == "login" else _("Primeiro acesso") }}</h1>
   {% if erro %}<div role="alert" class="flash erro">{{ erro }}</div>{% endif %}
   {% if sem_https %}<p class="hint atencao">{{ _("Conexão sem HTTPS: a senha trafega em claro. Use uma VPN ou um proxy com HTTPS.") }}</p>{% endif %}

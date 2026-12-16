@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-15 23:20+0000\n"
+"POT-Creation-Date: 2026-12-16 00:01+0000\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -348,6 +348,9 @@ msgstr ""
 
 msgid "Alertas que podem ou não ter chegado ao Telegram."
 msgstr "Alertas que pueden haber llegado o no a Telegram."
+
+msgid "Alternar tema"
+msgstr "Cambiar tema"
 
 msgid "Analisados"
 msgstr "Analizados"
@@ -1102,6 +1105,9 @@ msgstr "Foto principal del anuncio"
 msgid "Fotos guardadas:"
 msgstr "Fotos guardadas:"
 
+msgid "Grade"
+msgstr "Cuadrícula"
+
 msgid "Grupo"
 msgstr "Grupo"
 
@@ -1193,6 +1199,9 @@ msgstr "Limpiar filtros"
 msgid "Linhas"
 msgstr "Filas"
 
+msgid "Lista"
+msgstr "Lista"
+
 msgid ""
 "Lista de modelos em ordem de preferência. Quando um esgota a cota ou "
 "falha, o bot passa para o próximo."
@@ -1253,6 +1262,9 @@ msgstr ""
 "defectos). Formato de cada línea: "
 "modelo:peticiones_por_dia:segundos[:razonamiento]."
 
+msgid "Modo de visualização"
+msgstr "Modo de vista"
+
 msgid "Motivo"
 msgstr "Motivo"
 
@@ -1261,6 +1273,12 @@ msgstr "Motivo (exacto)"
 
 msgid "Motivos dos últimos 7 dias"
 msgstr "Motivos de los últimos 7 días"
+
+msgid "Mudar para tema claro"
+msgstr "Cambiar a tema claro"
+
+msgid "Mudar para tema escuro"
+msgstr "Cambiar a tema oscuro"
 
 msgid "Muitas tentativas. Espere 15 minutos."
 msgstr "Demasiados intentos. Espera 15 minutos."

@@ -47,12 +47,14 @@
       <div class="acoes">
         <input id="{{ prefixo }}-ia-filtros" type="text" class="filtro-texto-ia" placeholder="{{ _('ex: sem tela trincada, bateria acima de 82%, sem lojas') }}" autocomplete="off">
         <button type="button" class="pequeno btn-traduzir-filtros">{{ _("Traduzir") }}</button>
-        {% if mostrar_salvar %}
-        <button type="submit" class="pequeno primario btn-salvar-filtros" hidden>{{ _("Salvar filtros") }}</button>
-        {% endif %}
       </div>
       <span class="ajuda filtro-ia-status" role="status" aria-live="polite"></span>
     </div>
+    {% if mostrar_salvar %}
+    <div class="acoes filtro-acoes">
+      <button type="submit" class="pequeno primario btn-salvar-filtros" hidden>{{ _("Salvar filtros") }}</button>
+    </div>
+    {% endif %}
   </div>
 </details>
 {% endmacro %}
@@ -138,7 +140,7 @@
 <!-- Search list -->
 <ul class="lista-linhas b-lista" id="lista-buscas"{% if not linhas %} hidden{% endif %}>
 {% for l in linhas %}{% set s = l.s %}{% set d = l.d %}
-  <li class="b" data-id="{{ s.id }}" data-nome="{{ s.name|lower }}">
+  <li class="b" data-id="{{ s.id }}" data-nome="{{ s.name|lower }}" data-estado="{{ d.estado }}">
     <div class="b-linha">
       <span class="ponto {{ d.ponto }}" aria-hidden="true"></span><span class="vis-oculto b-sr">{{ d.sr }}</span>
       <button type="button" class="b-nome" aria-expanded="false" aria-controls="det-{{ s.id }}">{{ s.name }}</button>
