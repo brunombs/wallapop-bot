@@ -815,7 +815,7 @@ li.b.aberta .b-linha { background: var(--sup-2); }
 .arquivadas .ajuda { flex: 1 1 100%; margin: 0; }
 
 /* ==========================================================================
-   Listings page (List OLX mode + Grid Cards mode) & Detail page
+   Listings page (List mode + Grid mode) & Detail page
    ========================================================================== */
 .anuncios-topo {
   display: flex;
@@ -894,7 +894,7 @@ fieldset.periodo legend { padding: 0; font-size: 13px; font-weight: 500; color: 
 .a-mais { margin: 12px 0 0; background: var(--bg); }
 .a-mais .campos { grid-template-columns: repeat(auto-fit, minmax(170px, 240px)); }
 
-/* Listings: Default OLX List view */
+/* Listings: Default list view */
 .a-lista { margin-bottom: 16px; }
 .a-item {
   display: grid;
@@ -968,13 +968,13 @@ fieldset.periodo legend { padding: 0; font-size: 13px; font-weight: 500; color: 
 }
 .a-meta:empty { display: none; }
 
-/* Listings: Wallapop/Amazon Card Grid mode — clean photo, score inline with price */
-.a-lista.modo-grade {
+/* Listings: Card grid mode — clean photo, score inline with price */
+:root[data-visao="grade"] .a-lista {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
   gap: 14px;
 }
-.a-lista.modo-grade > li.a-item {
+:root[data-visao="grade"] .a-lista > li.a-item {
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -982,7 +982,7 @@ fieldset.periodo legend { padding: 0; font-size: 13px; font-weight: 500; color: 
   overflow: hidden;
   align-items: stretch;
 }
-.a-lista.modo-grade .a-foto-wrap {
+:root[data-visao="grade"] .a-lista .a-foto-wrap {
   width: 100%;
   height: auto;
   aspect-ratio: 4 / 3;
@@ -990,22 +990,22 @@ fieldset.periodo legend { padding: 0; font-size: 13px; font-weight: 500; color: 
   border-bottom: 1px solid var(--linha);
   flex: 0 0 auto;
 }
-.a-lista.modo-grade .a-corpo {
+:root[data-visao="grade"] .a-lista .a-corpo {
   padding: 12px 14px 13px;
   flex: 1;
   display: flex;
   flex-direction: column;
   gap: 7px;
 }
-.a-lista.modo-grade .a-principal {
+:root[data-visao="grade"] .a-lista .a-principal {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: baseline;
   gap: 6px 8px;
 }
-.a-lista.modo-grade .a-preco { grid-column: 1; grid-row: 1; font-size: 19px; }
-.a-lista.modo-grade .nota { grid-column: 2; grid-row: 1; justify-self: end; font-size: 12.5px; }
-.a-lista.modo-grade .a-titulo {
+:root[data-visao="grade"] .a-lista .a-preco { grid-column: 1; grid-row: 1; font-size: 19px; }
+:root[data-visao="grade"] .a-lista .nota { grid-column: 2; grid-row: 1; justify-self: end; font-size: 12.5px; }
+:root[data-visao="grade"] .a-lista .a-titulo {
   grid-column: 1 / -1;
   grid-row: 2;
   flex: none;
@@ -1016,14 +1016,14 @@ fieldset.periodo legend { padding: 0; font-size: 13px; font-weight: 500; color: 
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.a-lista.modo-grade .a-meta {
+:root[data-visao="grade"] .a-lista .a-meta {
   margin-top: auto;
   padding-top: 8px;
   border-top: 1px solid var(--linha);
   gap: 4px 8px;
   font-size: 12px;
 }
-.a-lista.modo-grade .a-meta .badge { padding: 0 6px; font-size: 11px; }
+:root[data-visao="grade"] .a-lista .a-meta .badge { padding: 0 6px; font-size: 11px; }
 
 .a-vazio {
   background: var(--sup);
@@ -1478,10 +1478,10 @@ ul.limpa li:last-child { border-bottom: 0; }
   .a-botoes .btn, .a-botoes button { flex: 1; }
   .a-item { grid-template-columns: 84px minmax(0, 1fr); gap: 12px; }
   .a-foto-wrap { width: 84px; height: 84px; flex-basis: 84px; }
-  .a-lista.modo-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .a-lista.modo-grade .a-corpo { padding: 10px; }
-  .a-lista.modo-grade .a-preco { font-size: 17px; }
-  .a-lista.modo-grade .a-titulo { font-size: 13.5px; }
+  :root[data-visao="grade"] .a-lista { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  :root[data-visao="grade"] .a-lista .a-corpo { padding: 10px; }
+  :root[data-visao="grade"] .a-lista .a-preco { font-size: 17px; }
+  :root[data-visao="grade"] .a-lista .a-titulo { font-size: 13.5px; }
   .r-item { grid-template-columns: 60px minmax(0, 1fr); gap: 0 12px; }
   .r-corpo { display: contents; }
   .r-foto { width: 60px; height: 60px; grid-column: 1; grid-row: 1 / span 3; }

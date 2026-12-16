@@ -686,7 +686,7 @@ function t(texto, valores) {
   atualizarBotao();
 })();
 
-// Listings view toggle (List OLX mode <-> Card Grid mode), persisted in localStorage.
+// Listings view toggle (List mode <-> Grid mode), persisted in localStorage.
 (function () {
   "use strict";
   var grupo = document.getElementById("a-visao");
@@ -696,7 +696,7 @@ function t(texto, valores) {
 
   function aplicarVisao(modo) {
     var grade = modo === "grade";
-    lista.classList.toggle("modo-grade", grade);
+    document.documentElement.dataset.visao = grade ? "grade" : "lista";
     botoes.forEach(function (b) {
       b.setAttribute("aria-pressed", String(b.dataset.visao === (grade ? "grade" : "lista")));
     });
