@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from sqlalchemy import DDL, ForeignKey, Index, String, Text, event, func, text
+from sqlalchemy import ForeignKey, Index, String, Text, func, text
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -152,25 +152,14 @@ class Listing(Base):
     posted_at: Mapped[datetime | None] = mapped_column(default=None)
     first_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
-    # Score and discount of the latest finished analysis, kept by triggers on
-    # `analyses` so the listings page can sort by them with an index.
-    nota_atual: Mapped[int | None] = mapped_column(default=None)
-    desconto_atual: Mapped[float | None] = mapped_column(default=None)
 
 
 Index("ix_listings_status", Listing.status)
 # The partial indexes cover only rows that still have raw payloads to prune.
 Index("ix_listings_status_first_seen", Listing.status, Listing.first_seen_at)
 Index("ix_listings_first_seen", Listing.first_seen_at)
-# One index per sort order of the listings page, ending in its tie-breakers.
+# Price order of the listings page, ending in its tie-breakers.
 Index("ix_listings_ordem_preco", Listing.price, Listing.first_seen_at.desc(), Listing.id)
-Index("ix_listings_ordem_nota", Listing.nota_atual.desc(), Listing.first_seen_at.desc(), Listing.id)
-Index(
-    "ix_listings_ordem_desconto",
-    Listing.desconto_atual.desc(),
-    Listing.first_seen_at.desc(),
-    Listing.id,
-)
 Index("ix_listings_raw_pendente", Listing.first_seen_at, sqlite_where=text("raw IS NOT NULL"))
 Index(
     "ix_listings_detail_raw_pendente",
@@ -434,46 +423,3 @@ class Owner(Base):
     senha_hash: Mapped[str]
     criado_em: Mapped[datetime] = mapped_column(default=utcnow)
     senha_trocada_em: Mapped[datetime] = mapped_column(default=utcnow)
-
-
-# Keeps `listings.nota_atual` and `desconto_atual` equal to the latest finished
-# analysis. The guard skips the write when nothing changed, since a listing row
-# carries the raw payloads.
-_RECALCULAR = """
-    UPDATE listings SET
-      nota_atual = (SELECT score FROM analyses
-                    WHERE listing_id = {ref}.listing_id AND status = 'done'
-                    ORDER BY id DESC LIMIT 1),
-      desconto_atual = (SELECT discount_pct FROM analyses
-                        WHERE listing_id = {ref}.listing_id AND status = 'done'
-                        ORDER BY id DESC LIMIT 1)
-    WHERE id = {ref}.listing_id AND (
-      nota_atual IS NOT (SELECT score FROM analyses
-                         WHERE listing_id = {ref}.listing_id AND status = 'done'
-                         ORDER BY id DESC LIMIT 1)
-      OR desconto_atual IS NOT (SELECT discount_pct FROM analyses
-                                WHERE listing_id = {ref}.listing_id AND status = 'done'
-                                ORDER BY id DESC LIMIT 1));
-"""
-TRIGGERS_DA_ULTIMA_NOTA = {
-    "trg_analyses_nota_ins": "AFTER INSERT ON analyses",
-    "trg_analyses_nota_upd": "AFTER UPDATE OF status, score, discount_pct, listing_id ON analyses",
-    "trg_analyses_nota_del": "AFTER DELETE ON analyses",
-}
-
-
-def sql_dos_triggers() -> list[str]:
-    """CREATE TRIGGER statements, shared by `create_all` and the migration."""
-    out = []
-    for nome, quando in TRIGGERS_DA_ULTIMA_NOTA.items():
-        ref = "OLD" if nome.endswith("del") else "NEW"
-        out.append(
-            f"CREATE TRIGGER IF NOT EXISTS {nome} {quando} BEGIN "
-            + _RECALCULAR.format(ref=ref)
-            + " END"
-        )
-    return out
-
-
-for _sql in sql_dos_triggers():
-    event.listen(Analysis.__table__, "after_create", DDL(_sql).execute_if(dialect="sqlite"))

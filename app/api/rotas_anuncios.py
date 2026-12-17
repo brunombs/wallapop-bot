@@ -95,11 +95,10 @@ def _ordem_de(ordem: str, c, nota, desconto) -> list:
     desempate = [c.first_seen_at.desc(), c.id]
     if ordem == "preco":
         return [c.price.asc(), *desempate]
-    # In SQLite NULL is the smallest value, so DESC already puts it last.
     if ordem == "nota":
-        return [nota.desc(), *desempate]
+        return [nota.desc().nulls_last(), *desempate]
     if ordem == "desconto":
-        return [desconto.desc(), *desempate]
+        return [desconto.desc().nulls_last(), *desempate]
     return desempate
 
 
@@ -136,7 +135,7 @@ def _filtrar(
     if q:
         inner = inner.where(Listing.title.icontains(q, autoescape=True))
     if min_score:
-        inner = inner.where(Listing.nota_atual >= min_score)
+        inner = inner.where(_ultima_nota(Listing.id) >= min_score)
     if sem_lixo:
         inner = inner.where(~_e_lixo())
     return inner
@@ -155,10 +154,11 @@ def consulta_de_anuncios(
 ):
     """Build the list query without running it (used by the query plan test).
 
-    Selects columns only, since `raw` and `detail_raw` are ~8 KB per row. Every
-    sort order has an index on `listings` ending in the tie-breakers, so the
-    LIMIT stops the read early; the score and price drop subqueries then run
-    only for the page's rows.
+    Selects columns only, since `raw` and `detail_raw` are ~8 KB per row. The
+    recent and price orders read an index, so the LIMIT stops early and the
+    score and price drop subqueries run only for the page's rows. The score and
+    discount orders run their subquery for every listing before the LIMIT
+    (~100 ms a page at 150k listings).
     """
     inner = _filtrar(
         select(
@@ -184,8 +184,8 @@ def consulta_de_anuncios(
             *_ordem_de(
                 ordem,
                 Listing,
-                Listing.nota_atual,
-                Listing.desconto_atual,
+                _ultima_nota(Listing.id),
+                _ultimo_valor("discount_pct", Listing.id),
             )
         )
         .limit(POR_PAGINA + 1)
