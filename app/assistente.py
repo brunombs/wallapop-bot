@@ -79,10 +79,10 @@ def _tem_telegram(session: Session) -> bool:
 
 
 def faltando(session: Session, cfg: Config) -> list[tuple[str, str]]:
-    """(step, label) of what the bot needs to alert and does not have."""
+    """(step, translated label) of what the bot needs to alert and does not have."""
     falta = []
     if not config_efetiva(session, cfg).gemini_api_key:
-        falta.append(("ia", "IA"))
+        falta.append(("ia", i18n._("IA")))
     if not _tem_telegram(session):
-        falta.append(("telegram", "Telegram"))
+        falta.append(("telegram", i18n._("Telegram")))
     return falta

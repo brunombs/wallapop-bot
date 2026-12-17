@@ -14,7 +14,7 @@ from dataclasses import replace
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import Config, load_config
+from app.config import Config, limitar_backup, load_config
 from app.models import Setting
 
 log = logging.getLogger(__name__)
@@ -97,7 +97,7 @@ def config_efetiva(session: Session, cfg: Config | None = None) -> Config:
                 chave_de(campo),
                 bruto,
             )
-    return replace(cfg, **mudancas) if mudancas else cfg
+    return limitar_backup(replace(cfg, **mudancas) if mudancas else cfg)
 
 
 def cfg_do_cliente(sf, cfg: Config) -> Config:

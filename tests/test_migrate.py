@@ -40,6 +40,11 @@ def _indices(db_path: str) -> set[str]:
     return nomes
 
 
+def _gatilhos(db_path: str) -> set[str]:
+    with sqlite3.connect(db_path) as con:
+        return {r[0] for r in con.execute("select name from sqlite_master where type='trigger'")}
+
+
 def _revision(db_path: str) -> str:
     with sqlite3.connect(db_path) as con:
         return con.execute("select version_num from alembic_version").fetchone()[0]
@@ -222,6 +227,7 @@ def test_upgrade_cria_o_mesmo_schema_que_create_all(tmp_path):
     assert _schema(via_alembic) == _schema(via_create_all)
     # The batch mode recreates indexes, so a forgotten one must show up here.
     assert _indices(via_alembic) == _indices(via_create_all)
+    assert _gatilhos(via_alembic) == _gatilhos(via_create_all)
 
 
 def test_017_adiciona_alvos_preservando_o_comportamento_de_hoje(tmp_path):
@@ -822,3 +828,35 @@ def test_041_remove_tabelas_e_colunas_legadas(tmp_path):
         )
         cols_notifications = {c[1] for c in con.execute("PRAGMA table_info(notifications)")}
         assert "juiz_no_envio" not in cols_notifications
+
+
+def test_042_preenche_a_ultima_nota_dos_anuncios_existentes(tmp_path):
+    db = str(tmp_path / "antes.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "041")
+    with sqlite3.connect(db) as con:
+        con.execute(
+            "insert into listings (id, title, description, price, currency, attrs, refurbished, reserved, views, "
+            "favorites, web_url, status, discarded, detail_fetched, first_seen_at, last_seen_at) "
+            "values ('a', 't', '', 1, 'EUR', '{}', 0, 0, 0, 0, '', 'active', 0, 0, "
+            "'2026-01-01', '2026-01-01')"
+        )
+        for status, score, desconto in (
+            ("done", 80, 30.0),
+            ("done", 20, 5.0),
+            ("pending", 99, 9.0),
+        ):
+            con.execute(
+                "insert into analyses (listing_id, trigger, status, profile_key, is_product, "
+                "attempts, extracted, verdict, created_at, score, discount_pct) "
+                "values ('a', 'new', ?, 'iphone', 1, 0, '{}', 'x', '2026-01-01', ?, ?)",
+                (status, score, desconto),
+            )
+    run_migrations(engine)
+    with sqlite3.connect(db) as con:
+        assert con.execute("select nota_atual, desconto_atual from listings").fetchone() == (
+            20,
+            5.0,
+        )
+        con.execute("update analyses set score = 55 where score = 20")
+        assert con.execute("select nota_atual from listings").fetchone() == (55,)

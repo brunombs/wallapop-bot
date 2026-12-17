@@ -31,6 +31,7 @@ from app.api.rotas_status import (
     _perfis_com_saude,
     _recusas,
 )
+from app.config import MAX_COPIAS, MAX_HORAS_DE_BACKUP
 from app.config_dinamica import ENV_DE_CAMPO, chave_de, config_efetiva, origens
 from app.db import utcnow
 from app.i18n import N_, _, lista
@@ -38,7 +39,7 @@ from app.models import Analysis, Notification
 from app.settings_store import get_setting, set_setting, set_settings
 from app.telegram import send_test
 from app.wallapop.client import proxy_sem_senha
-from app.worker import run_backup
+from app.worker import ordem_do_backup, run_backup
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -88,8 +89,6 @@ ROTULOS_DE_BACKUP = {
     "mensal": N_("mensal"),
     "horas": N_("a cada tantas horas"),
 }
-MAX_HORAS_DE_BACKUP = 8760
-MAX_COPIAS = 100
 
 
 def _intervalo_de_backup(frequencia: str, horas: str) -> int:
@@ -138,7 +137,7 @@ def _ctx_banco(request: Request, s, cfg) -> dict:
         }
         for campo, rotulo in CAMPOS_ESPACO.items()
     ]
-    backups = sorted(Path(cfg.backup_dir).glob("wallapop-*.db"), reverse=True)
+    backups = sorted(Path(cfg.backup_dir).glob("wallapop-*.db"), key=ordem_do_backup, reverse=True)
     return {
         "banco": espaco.retrato(s, cfg),
         "espaco_cfg": espaco_cfg,
@@ -439,7 +438,9 @@ def save_ia(request: Request, form: dict = Depends(_formulario)):
 
 def _volta_segura(volta: str) -> str | None:
     """A same-site path from the language selector, without any flash message."""
-    if not volta.startswith("/") or volta.startswith("//") or set(volta) & set("\\\r\n"):
+    if not volta.startswith("/") or volta.startswith("//") or "\\" in volta:
+        return None
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in volta):
         return None
     caminho, _sep, consulta = volta.partition("?")
     resto = [(k, v) for k, v in parse_qsl(consulta) if k not in ("msg", "erro")]
@@ -543,7 +544,7 @@ def resolve_uncertain_notification(request: Request, notification_id: int, actio
 def manual_backup(request: Request):
     with _sf(request)() as s:
         cfg = config_efetiva(s, request.app.state.cfg)
-    dest = run_backup(cfg.db_path, cfg.backup_dir, cfg.backup_keep)
+    dest = run_backup(cfg.db_path, cfg.backup_dir, cfg.backup_keep, com_hora=True)
     return _redirect("/system", _("Backup criado: %(nome)s", nome=dest.name))
 
 

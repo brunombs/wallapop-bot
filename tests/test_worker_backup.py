@@ -149,3 +149,37 @@ def test_backup_espera_a_hora_do_backup(sf, cfg, monkeypatch):
     worker.loop_once()
 
     assert list(Path(cfg.backup_dir).glob("wallapop-*.db")) == []
+
+
+def test_backup_novo_nunca_e_podado_mesmo_ordenando_antes_dos_outros(cfg, sf):
+    backup_dir = Path(cfg.backup_dir)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    hoje = datetime.now(MADRID).strftime("%Y-%m-%d")
+    for hora in ("0000", "0600", "1200"):
+        (backup_dir / f"wallapop-{hoje}T{hora}.db").write_text("x")
+    dest = run_backup(cfg.db_path, cfg.backup_dir, keep=3, com_hora=True)
+    assert dest.exists()
+    assert len(list(backup_dir.glob("wallapop-*.db"))) == 3
+
+
+def test_poda_ordena_pelo_momento_e_mantem_os_nomes_antigos(cfg, sf):
+    backup_dir = Path(cfg.backup_dir)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    for nome in (
+        "wallapop-2026-01-01.db",
+        "wallapop-2026-01-02T0600.db",
+        "wallapop-2026-01-02.db",
+        "wallapop-2026-01-03.db",
+    ):
+        (backup_dir / nome).write_text("x")
+    dest = run_backup(cfg.db_path, cfg.backup_dir, keep=3)
+    restantes = {p.name for p in backup_dir.glob("wallapop-*.db")}
+    assert restantes == {"wallapop-2026-01-02T0600.db", "wallapop-2026-01-03.db", dest.name}
+
+
+def test_dois_backups_no_mesmo_minuto_nao_se_sobrescrevem(cfg, sf):
+    primeiro = run_backup(cfg.db_path, cfg.backup_dir, keep=10, com_hora=True)
+    segundo = run_backup(cfg.db_path, cfg.backup_dir, keep=10, com_hora=True)
+    terceiro = run_backup(cfg.db_path, cfg.backup_dir, keep=10, com_hora=True)
+    assert len({primeiro, segundo, terceiro}) == 3
+    assert all(p.exists() for p in (primeiro, segundo, terceiro))

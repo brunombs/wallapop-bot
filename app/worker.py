@@ -5,6 +5,7 @@ from __future__ import annotations
 import faulthandler
 import logging
 import os
+import re
 import sqlite3
 import sys
 import threading
@@ -101,6 +102,7 @@ def backup_devido(agora: datetime, ultimo: datetime | None, intervalo_h: int) ->
     Under a day it counts the hours since the last one. From a day up it counts
     whole calendar days and waits for `BACKUP_HORA`, so it runs at night.
     """
+    intervalo_h = max(1, intervalo_h)
     if intervalo_h < 24:
         return ultimo is None or agora.astimezone(UTC) - ultimo.astimezone(UTC) >= timedelta(
             hours=intervalo_h
@@ -110,13 +112,40 @@ def backup_devido(agora: datetime, ultimo: datetime | None, intervalo_h: int) ->
     return ultimo is None or (agora.date() - ultimo.date()).days >= intervalo_h // 24
 
 
+_NOME_DE_BACKUP = re.compile(r"wallapop-(\d{4}-\d{2}-\d{2})(?:T(\d{4})(\d{2})?)?(?:-(\d+))?\.db")
+
+
+def ordem_do_backup(path: Path) -> tuple:
+    """Sort key by the moment in the name; the plain `wallapop-DATE.db` counts as 00:00."""
+    achou = _NOME_DE_BACKUP.fullmatch(path.name)
+    if not achou:
+        return ("", "", 0, path.name)
+    dia, hm, seg, seq = achou.groups()
+    return (dia, (hm or "0000") + (seg or "00"), int(seq or 0), path.name)
+
+
+def _destino_do_backup(directory: Path, com_hora: bool) -> Path:
+    """A path that does not exist yet when the name carries the time."""
+    agora = now_madrid()
+    dia = today_madrid()
+    if not com_hora:
+        return directory / f"wallapop-{dia}.db"
+    dest = directory / f"wallapop-{dia}{agora.strftime('T%H%M')}.db"
+    if dest.exists():
+        dest = directory / f"wallapop-{dia}{agora.strftime('T%H%M%S')}.db"
+    n = 2
+    while dest.exists():
+        dest = directory / f"wallapop-{dia}{agora.strftime('T%H%M%S')}-{n}.db"
+        n += 1
+    return dest
+
+
 def run_backup(db_path: str, backup_dir: str, keep: int = 7, *, com_hora: bool = False) -> Path:
     """Copy the database; `com_hora` keeps several copies in the same day apart."""
     directory = Path(backup_dir)
     directory.mkdir(parents=True, exist_ok=True)
-    # "T" sorts after the plain date name, so the newest still sorts last.
-    sufixo = now_madrid().strftime("T%H%M") if com_hora else ""
-    dest = directory / f"wallapop-{today_madrid()}{sufixo}.db"
+    keep = max(1, keep)
+    dest = _destino_do_backup(directory, com_hora)
     temporary = directory / f".wallapop-{uuid4().hex}.tmp"
     try:
         conn = sqlite3.connect(db_path)
@@ -133,9 +162,10 @@ def run_backup(db_path: str, backup_dir: str, keep: int = 7, *, com_hora: bool =
         # Same directory, so the replace is atomic.
         os.replace(temporary, dest)
 
-        backups = sorted(directory.glob("wallapop-*.db"))
+        backups = sorted(directory.glob("wallapop-*.db"), key=ordem_do_backup)
         for old in backups[:-keep]:
-            old.unlink()
+            if old != dest:
+                old.unlink()
         return dest
     except Exception:
         temporary.unlink(missing_ok=True)

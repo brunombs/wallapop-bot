@@ -3,7 +3,19 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+MAX_HORAS_DE_BACKUP = 8760
+MAX_COPIAS = 100
+
+
+def limitar_backup(cfg: Config) -> Config:
+    """Clamp the backup fields to the same limits the panel enforces."""
+    horas = min(max(cfg.backup_intervalo_horas, 1), MAX_HORAS_DE_BACKUP)
+    copias = min(max(cfg.backup_keep, 1), MAX_COPIAS)
+    if (horas, copias) == (cfg.backup_intervalo_horas, cfg.backup_keep):
+        return cfg
+    return replace(cfg, backup_intervalo_horas=horas, backup_keep=copias)
 
 
 @dataclass(frozen=True)
@@ -72,6 +84,10 @@ def _get(name: str, default, cast):
 
 
 def load_config() -> Config:
+    return limitar_backup(_ler_config())
+
+
+def _ler_config() -> Config:
     return Config(
         db_path=_get("DB_PATH", "data/wallapop.db", str),
         backup_dir=_get("BACKUP_DIR", "data/backups", str),

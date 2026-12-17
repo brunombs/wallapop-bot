@@ -1,6 +1,7 @@
 """Language selector, search row wording, listing order, review flag and backup schedule."""
 
 import re
+import sqlite3
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -13,9 +14,9 @@ from app.api.main import create_app
 from app.api.rotas_anuncios import _url_da_lista
 from app.config import load_config
 from app.config_dinamica import config_efetiva
-from app.db import MADRID, utcnow
+from app.db import MADRID, today_madrid, utcnow
 from app.models import Analysis
-from app.settings_store import get_setting
+from app.settings_store import get_setting, set_settings
 from app.worker import backup_devido
 from tests.conftest import SENHA, USUARIO, entrar, token_csrf
 from tests.factories import make_listing, make_search, make_worker
@@ -389,3 +390,72 @@ def test_motivos_gravados_no_banco_seguem_com_o_texto_original(web):
     html = client.get("/calados?marca=todos&dias=0").text
     assert "busca que só coleta preços" in html
     assert "já estava à venda na primeira leitura" in html
+
+
+@pytest.mark.parametrize("volta", ["/\t/evil.com", "/\x00x", "/a\x0bb", "/a\x7fb", " /x", "\t/x"])
+def test_volta_recusa_caracteres_de_controle(web, volta):
+    client, _app = web
+    resp = client.post(
+        "/system/idioma", data={"idioma": "es", "volta": volta}, follow_redirects=False
+    )
+    assert resp.headers["location"].startswith("/system?msg=")
+
+
+@pytest.mark.parametrize("volta", ["/%09/evil.com", "/listings?q=a+b", "/searches"])
+def test_volta_aceita_caminhos_normais(web, volta):
+    client, _app = web
+    resp = client.post(
+        "/system/idioma", data={"idioma": "es", "volta": volta}, follow_redirects=False
+    )
+    assert resp.headers["location"].startswith(volta.split("?")[0])
+
+
+def test_backup_manual_nao_e_podado_com_agenda_por_horas(web):
+    client, app = web
+    backup_dir = Path(app.state.cfg.backup_dir)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    hoje = today_madrid()
+    for hora in ("0000", "0600", "1200"):
+        (backup_dir / f"wallapop-{hoje}T{hora}.db").write_text("x")
+    with app.state.sf() as s:
+        set_settings(s, {"backup_keep": "3", "backup_intervalo_horas": "6"})
+    client.post("/system/backup", follow_redirects=False)
+    nomes = sorted(p.name for p in backup_dir.glob("wallapop-*.db"))
+    assert len(nomes) == 3
+    assert f"wallapop-{hoje}T0000.db" not in nomes
+
+
+def test_valores_do_ambiente_fora_do_limite_sao_corrigidos(monkeypatch):
+    from app.config import load_config
+
+    monkeypatch.setenv("BACKUP_INTERVALO_HORAS", "0")
+    monkeypatch.setenv("BACKUP_KEEP", "0")
+    cfg = load_config()
+    assert (cfg.backup_intervalo_horas, cfg.backup_keep) == (1, 1)
+    monkeypatch.setenv("BACKUP_INTERVALO_HORAS", "999999")
+    monkeypatch.setenv("BACKUP_KEEP", "-4")
+    cfg = load_config()
+    assert (cfg.backup_intervalo_horas, cfg.backup_keep) == (8760, 1)
+
+
+def test_valores_gravados_a_mao_no_banco_tambem_tem_piso(sf, cfg):
+    from app.config_dinamica import config_efetiva
+
+    with sf() as s:
+        set_settings(s, {"backup_intervalo_horas": "0", "backup_keep": "0"})
+        efetiva = config_efetiva(s, cfg)
+    assert (efetiva.backup_intervalo_horas, efetiva.backup_keep) == (1, 1)
+
+
+def test_backup_devido_e_poda_se_defendem_de_valores_menores_que_um(tmp_path):
+    from app.worker import backup_devido, run_backup
+
+    agora = datetime(2026, 12, 1, 12, 0, tzinfo=MADRID)
+    assert not backup_devido(agora, agora, 0)
+    assert not backup_devido(agora, agora - timedelta(minutes=30), -3)
+    db = tmp_path / "a.db"
+    sqlite3.connect(db).execute("create table t (x)").connection.commit()
+    for dia in ("01", "02"):
+        (tmp_path / f"wallapop-2026-01-{dia}.db").write_text("x")
+    run_backup(str(db), str(tmp_path), keep=0)
+    assert len(list(tmp_path.glob("wallapop-*.db"))) == 1

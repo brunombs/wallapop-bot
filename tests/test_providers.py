@@ -73,7 +73,7 @@ def _um_modelo(cfg, sf, responses, *, clock=None, wall_clock=None):
     )
 
 
-def test_parse_chain_ignora_campos_extras_do_formato_olx():
+def test_parse_chain_ignora_campos_alem_dos_tres_primeiros():
     chain = parse_chain("gemma-4-31b-it:14400:30:16:120,x:5:1")
     assert chain[0] == ModelSpec("gemma-4-31b-it", 14400, 30.0, "gemini")
     assert chain[1].name == "x"

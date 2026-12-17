@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
 from sqlalchemy import event, text
 
 from app import espaco, fila_vendedores, retencao
@@ -177,3 +178,40 @@ def test_tamanho_por_tabela_e_medido_no_maximo_uma_vez_por_hora(sf, cfg, monkeyp
         relogio[0] += 2
         espaco.retrato(s, cfg)
     assert len(medicoes) == 2
+
+
+@pytest.mark.parametrize("ordem", ["recentes", "preco", "nota", "desconto"])
+@pytest.mark.parametrize("dias", [0, 7])
+def test_ordens_da_lista_de_anuncios_nao_varrem_a_tabela(sf, ordem, dias):
+    from app.api.rotas_anuncios import consulta_de_anuncios
+
+    consulta = consulta_de_anuncios(dias=dias, ordem=ordem)
+    vistos = _capturar(sf, lambda: sf().execute(consulta).all())
+    (sql, parametros) = next(v for v in vistos if "FROM listings" in v[0])
+    passos = _plano(sf, sql, parametros).split(" | ")
+    lidos = [p for p in passos[: passos.index("SCAN pg")] if "listings" in p]
+    assert lidos and all("USING INDEX" in p for p in lidos), passos
+    if ordem != "recentes":
+        # The index already delivers the order, so the page needs no sort.
+        assert not any("TEMP B-TREE" in p for p in passos[: passos.index("SCAN pg")]), passos
+
+
+def test_ordem_por_nota_e_desconto_acompanha_a_ultima_analise_concluida(sf):
+    with sf() as s:
+        a = make_listing(s, id="a")
+        b = make_listing(s, id="b")
+        _analise(s, a.id, score=90, discount_pct=40.0)
+        ultima = _analise(s, a.id, score=10, discount_pct=5.0)
+        _analise(s, a.id, score=99, status="pending")
+        _analise(s, b.id, score=50, discount_pct=20.0)
+        s.commit()
+        s.refresh(a)
+        assert (a.nota_atual, a.desconto_atual) == (10, 5.0)
+        s.get(Analysis, ultima).score = 60
+        s.commit()
+        s.refresh(a)
+        assert a.nota_atual == 60
+        s.delete(s.get(Analysis, ultima))
+        s.commit()
+        s.refresh(a)
+        assert (a.nota_atual, a.desconto_atual) == (90, 40.0)
