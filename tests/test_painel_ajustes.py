@@ -368,3 +368,24 @@ def test_backup_manual_respeita_as_copias_do_painel(web):
     (backup_dir / "wallapop-2026-01-01.db").write_text("velho")
     client.post("/system/backup", follow_redirects=False)
     assert len(list(backup_dir.glob("wallapop-*.db"))) == 1
+
+
+# ----------------------------------------------- stored silence reasons
+
+
+def test_motivos_gravados_no_banco_seguem_com_o_texto_original(web):
+    from app import silencios
+    from app.models import Silencio
+
+    client, app = web
+    assert silencios.MOTIVO_SENSOR == "busca sensor"
+    assert silencios.MOTIVO_ANTES_DA_BASELINE == "acervo anterior a baseline"
+    with app.state.sf() as s:
+        b = make_search(s, name="b-silencio", teto_eur=500)
+        for motivo in ("busca sensor", "acervo anterior a baseline"):
+            a = make_listing(s, b, title=motivo, price=100.0)
+            s.add(Silencio(listing_id=a.id, search_id=b.id, motivo=motivo, price_at=100.0))
+        s.commit()
+    html = client.get("/calados?marca=todos&dias=0").text
+    assert "busca que só coleta preços" in html
+    assert "já estava à venda na primeira leitura" in html

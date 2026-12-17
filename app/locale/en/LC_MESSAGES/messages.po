@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-17 18:23+0100\n"
+"POT-Creation-Date: 2026-12-17 18:38+0100\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -2297,6 +2297,9 @@ msgstr "the minimum drop is 1%"
 msgid "acao invalida"
 msgstr "invalid action"
 
+msgid "acervo anterior a baseline"
+msgstr "already for sale at the first read"
+
 msgid "agora"
 msgstr "now"
 
@@ -2401,11 +2404,11 @@ msgstr "good condition"
 msgid "bom negócio"
 msgstr "good deal"
 
-msgid "busca que só coleta preços"
-msgstr "search that only collects prices"
-
 msgid "busca sem chat de destino"
 msgstr "search without a destination chat"
+
+msgid "busca sensor"
+msgstr "search that only collects prices"
 
 msgid "calados que devia avisar"
 msgstr "silenced that should have alerted"
@@ -2643,9 +2646,6 @@ msgstr "iCloud, carrier, IMEI or MDM locked"
 
 msgid "ja avisado neste preco"
 msgstr "already notified at this price"
-
-msgid "já estava à venda na primeira leitura"
-msgstr "already for sale at the first read"
 
 msgid "latitude do centro"
 msgstr "centre latitude"
