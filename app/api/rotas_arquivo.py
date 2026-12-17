@@ -97,7 +97,7 @@ def _recusa_do_restauro(session, search: Search) -> str | None:
     )
     if outra is not None:
         return _(
-            'Nao deu para restaurar "%(nome)s": a origem ja tem outra versao local.',
+            'Nao deu para restaurar "%(nome)s": a origem ja tem outra busca perto de mim.',
             nome=search.name,
         )
     return None
@@ -212,7 +212,7 @@ def apagar_search(request: Request, search_id: int, topico: str = Form("apagar")
     # After commit: no network calls inside an open transaction.
     encerrados = _encerrar_topicos(alvos, token, apagar=(topico == "apagar"))
     apagada = (
-        _('Busca "%(nome)s" apagada (com %(n)s versao local)', nome=nome, n=r.buscas - 1)
+        _('Busca "%(nome)s" apagada (com %(n)s busca perto de mim)', nome=nome, n=r.buscas - 1)
         if r.buscas > 1
         else _('Busca "%(nome)s" apagada', nome=nome)
     )

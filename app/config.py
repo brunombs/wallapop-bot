@@ -11,6 +11,8 @@ class Config:
     db_path: str = "data/wallapop.db"
     backup_dir: str = "data/backups"
     backup_keep: int = 3
+    # Hours between backups; the panel can override it.
+    backup_intervalo_horas: int = 24
     request_delay_min: float = 2.0
     request_delay_max: float = 4.0
     max_pages: int = 100
@@ -58,6 +60,8 @@ class Config:
     auth: bool = True
     # Signs the session cookie; empty means a key generated beside the database.
     secret_key: str = ""
+    # Sent/Silenced/Summary review pages; off by default.
+    revisao: bool = False
 
 
 def _get(name: str, default, cast):
@@ -72,6 +76,7 @@ def load_config() -> Config:
         db_path=_get("DB_PATH", "data/wallapop.db", str),
         backup_dir=_get("BACKUP_DIR", "data/backups", str),
         backup_keep=_get("BACKUP_KEEP", 3, int),
+        backup_intervalo_horas=_get("BACKUP_INTERVALO_HORAS", 24, int),
         request_delay_min=_get("REQUEST_DELAY_MIN", 2.0, float),
         request_delay_max=_get("REQUEST_DELAY_MAX", 4.0, float),
         max_pages=_get("MAX_PAGES", 100, int),
@@ -98,4 +103,5 @@ def load_config() -> Config:
         wallapop_proxy=_get("WALLAPOP_PROXY", "", str),
         auth=os.environ.get("AUTH", "").strip().lower() != "off",
         secret_key=_get("SECRET_KEY", "", str),
+        revisao=os.environ.get("REVISAO", "").strip().lower() in ("on", "1", "true"),
     )

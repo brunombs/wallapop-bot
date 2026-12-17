@@ -69,7 +69,7 @@ def criar_topico_da_busca(request: Request, search_id: int):
     with sf() as s:
         search = s.get(Search, search_id)
         if search is not None and not search.notify_enabled:
-            msg = _("Busca sensor nunca notifica, entao nao ganha topico.")
+            msg = _("Busca que so coleta precos nao avisa, entao nao ganha topico.")
             return _redirect("/searches", msg)
     topico = _abrir_topico_da_busca(sf, search_id)
     if topico:

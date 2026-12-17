@@ -23,7 +23,7 @@ ESPERADOS = {
     "pt-BR": (
         "🔻 PRECO CAIU\n"
         f'✨ <b>78/100</b> <a href="{URL}">Seat Ibiza</a>\n'
-        "<b>2500€</b> · 45% abaixo da mediana (4545€)\n"
+        "<b>2500€</b> · 45% abaixo do preço de comparação (4545€)\n"
         "como novo\n"
         "Baixou de 3000€ para 2500€\n"
         "⚠️ Muito abaixo do mercado: confira defeito escondido ou golpe antes de pagar\n"
@@ -36,7 +36,7 @@ ESPERADOS = {
     "es": (
         "🔻 PRECIO REBAJADO\n"
         f'✨ <b>78/100</b> <a href="{URL}">Seat Ibiza</a>\n'
-        "<b>2500 €</b> · 45 % por debajo de la mediana (4545 €)\n"
+        "<b>2500 €</b> · 45 % por debajo del precio de comparación (4545 €)\n"
         "como nuevo\n"
         "Rebajado de 3000 € a 2500 €\n"
         "⚠️ Muy por debajo del mercado: comprueba que no haya un defecto oculto "
@@ -50,7 +50,7 @@ ESPERADOS = {
     "en": (
         "🔻 PRICE DROP\n"
         f'✨ <b>78/100</b> <a href="{URL}">Seat Ibiza</a>\n'
-        "<b>€2500</b> · 45% below the median (€4545)\n"
+        "<b>€2500</b> · 45% below the comparison price (€4545)\n"
         "like new\n"
         "Down from €3000 to €2500\n"
         "⚠️ Far below market price: check for hidden defects or a scam before paying\n"

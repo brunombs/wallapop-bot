@@ -579,7 +579,7 @@ class TestBotaoCriarSomeParaSensor:
 
 
 class TestRotaTopicoRecusaSensorComMensagemHonesta:
-    """The route explains that sensor searches get no topic."""
+    """The route explains that price-only searches get no topic."""
 
     def test_post_topico_em_busca_sensor_menciona_sensor(self, web):
         client, app = web
@@ -590,7 +590,7 @@ class TestRotaTopicoRecusaSensorComMensagemHonesta:
         resp = client.post(f"/searches/{busca_id}/topico", follow_redirects=True)
         # "sensor" also appears in the table, so check the flash message only.
         flash = resp.text.split('class="flash">')[1].split("</div>")[0]
-        assert "sensor" in flash.lower()
+        assert "coleta" in flash.lower()
 
 
 class TestRotulosDoTelegramSaoVisiveis:

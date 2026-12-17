@@ -22,7 +22,7 @@ from app.ai.analyze import fila_pendente, process_pending, repontuar_pendentes
 from app.assistente import no_idioma_do_dono
 from app.config import Config
 from app.config_dinamica import assinatura_de_config, config_efetiva
-from app.db import now_madrid, today_madrid, utcnow
+from app.db import MADRID, now_madrid, today_madrid, utcnow
 from app.fila_vendedores import (
     SELLER_BACKFILL_INTERVAL_SECONDS,
     backfill_um_vendedor,
@@ -73,7 +73,7 @@ def incremental_due(search: Search, now: datetime) -> bool:
     )
 
 
-# Madrid hour after which the daily backup runs.
+# Madrid hour after which a backup of a day or longer runs.
 BACKUP_HORA = 4
 # Full sweeps are spread over this many hours ending at `full_sweep_hour`.
 HORAS_DE_ESCALONAMENTO = 6
@@ -95,10 +95,28 @@ def full_sweep_due(search: Search, madrid_now: datetime, hour: int) -> bool:
     return last_madrid.date() < madrid_now.date()
 
 
-def run_backup(db_path: str, backup_dir: str, keep: int = 7) -> Path:
+def backup_devido(agora: datetime, ultimo: datetime | None, intervalo_h: int) -> bool:
+    """Whether a backup is due; both times are in Madrid, `ultimo` None if none yet.
+
+    Under a day it counts the hours since the last one. From a day up it counts
+    whole calendar days and waits for `BACKUP_HORA`, so it runs at night.
+    """
+    if intervalo_h < 24:
+        return ultimo is None or agora.astimezone(UTC) - ultimo.astimezone(UTC) >= timedelta(
+            hours=intervalo_h
+        )
+    if agora.hour < BACKUP_HORA:
+        return False
+    return ultimo is None or (agora.date() - ultimo.date()).days >= intervalo_h // 24
+
+
+def run_backup(db_path: str, backup_dir: str, keep: int = 7, *, com_hora: bool = False) -> Path:
+    """Copy the database; `com_hora` keeps several copies in the same day apart."""
     directory = Path(backup_dir)
     directory.mkdir(parents=True, exist_ok=True)
-    dest = directory / f"wallapop-{today_madrid()}.db"
+    # "T" sorts after the plain date name, so the newest still sorts last.
+    sufixo = now_madrid().strftime("T%H%M") if com_hora else ""
+    dest = directory / f"wallapop-{today_madrid()}{sufixo}.db"
     temporary = directory / f".wallapop-{uuid4().hex}.tmp"
     try:
         conn = sqlite3.connect(db_path)
@@ -122,6 +140,19 @@ def run_backup(db_path: str, backup_dir: str, keep: int = 7) -> Path:
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def _ultimo_backup(session) -> datetime | None:
+    """When the last scheduled backup ran, in Madrid time."""
+    gravado = get_setting(session, "last_backup_at")
+    try:
+        if gravado:
+            return datetime.fromisoformat(gravado).replace(tzinfo=UTC).astimezone(MADRID)
+        # Instances that predate the interval stored only the day.
+        legado = get_setting(session, "last_backup_date")
+        return datetime.fromisoformat(legado).replace(tzinfo=MADRID) if legado else None
+    except ValueError:
+        return None
 
 
 class _ClienteContado:
@@ -864,17 +895,20 @@ class Worker(threading.Thread):
             )
 
     def _maybe_backup(self) -> None:
+        cfg = self.cfg_efetiva
+        agora = now_madrid()
         with self._sf() as s:
-            last = get_setting(s, "last_backup_date")
-        if last == today_madrid():
-            return
-        if now_madrid().hour < BACKUP_HORA:
+            ultimo = _ultimo_backup(s)
+        if not backup_devido(agora, ultimo, cfg.backup_intervalo_horas):
             return
         run_backup(
-            self.cfg_efetiva.db_path, self.cfg_efetiva.backup_dir, self.cfg_efetiva.backup_keep
+            cfg.db_path,
+            cfg.backup_dir,
+            cfg.backup_keep,
+            com_hora=cfg.backup_intervalo_horas < 24,
         )
         with self._sf() as s:
-            set_setting(s, "last_backup_date", today_madrid())
+            set_setting(s, "last_backup_at", agora.astimezone(UTC).replace(tzinfo=None).isoformat())
             s.commit()
 
     def _faxina_de_espaco(self) -> None:

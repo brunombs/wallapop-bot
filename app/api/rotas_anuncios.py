@@ -62,20 +62,44 @@ def price_svg(points: list[tuple[datetime, float]]) -> str:
 
 # Date filter periods in days; 0 means all. The first is the default.
 PERIODOS = ((7, N_("7 dias")), (15, N_("15 dias")), (30, N_("30 dias")), (0, N_("todos")))
+# Sort orders, the first being the default.
+ORDENS = (
+    ("recentes", N_("mais recentes")),
+    ("preco", N_("menor preço")),
+    ("nota", N_("maior nota")),
+    ("desconto", N_("maior desconto")),
+)
+ORDEM_PADRAO = ORDENS[0][0]
 POR_PAGINA = 50
 _PAGINA_MAXIMA = 10_000
 
 
-def _ultima_nota(corr):
-    """Score of the latest finished analysis of `corr` (correlated subquery)."""
+def _ultimo_valor(coluna: str, corr):
+    """A column of the latest finished analysis of `corr` (correlated subquery)."""
     a = Analysis.__table__.alias()
     return (
-        select(a.c.score)
+        select(a.c[coluna])
         .where(a.c.listing_id == corr, a.c.status == "done")
         .order_by(a.c.id.desc())
         .limit(1)
         .scalar_subquery()
     )
+
+
+def _ultima_nota(corr):
+    return _ultimo_valor("score", corr)
+
+
+def _ordem_de(ordem: str, c, nota, desconto) -> list:
+    """ORDER BY terms over columns `c`; ties break on newest, then id."""
+    desempate = [c.first_seen_at.desc(), c.id]
+    if ordem == "preco":
+        return [c.price.asc(), *desempate]
+    if ordem == "nota":
+        return [nota.desc().nulls_last(), *desempate]
+    if ordem == "desconto":
+        return [desconto.desc().nulls_last(), *desempate]
+    return desempate
 
 
 def _e_lixo():
@@ -126,6 +150,7 @@ def consulta_de_anuncios(
     dias: int = 7,
     sem_lixo: bool = False,
     pagina: int = 0,
+    ordem: str = ORDEM_PADRAO,
 ):
     """Build the list query without running it (used by the query plan test).
 
@@ -152,17 +177,26 @@ def consulta_de_anuncios(
         sem_lixo=sem_lixo,
     )
     pg = (
-        inner.order_by(Listing.first_seen_at.desc())
+        inner.order_by(
+            *_ordem_de(
+                ordem,
+                Listing,
+                _ultima_nota(Listing.id),
+                _ultimo_valor("discount_pct", Listing.id),
+            )
+        )
         .limit(POR_PAGINA + 1)
         .offset(pagina * POR_PAGINA)
         .subquery("pg")
     )
     pp = PricePoint.__table__.alias("pp")
+    nota = _ultima_nota(pg.c.id)
+    desconto = _ultimo_valor("discount_pct", pg.c.id)
     return select(
         pg,
-        _ultima_nota(pg.c.id).label("score"),
+        nota.label("score"),
         exists(select(1).where(pp.c.listing_id == pg.c.id).limit(1).offset(1)).label("queda"),
-    ).order_by(pg.c.first_seen_at.desc())
+    ).order_by(*_ordem_de(ordem, pg.c, nota, desconto))
 
 
 def pagina_de_anuncios(
@@ -175,6 +209,7 @@ def pagina_de_anuncios(
     dias: int = 7,
     sem_lixo: bool = False,
     pagina: int = 0,
+    ordem: str = ORDEM_PADRAO,
 ):
     """One page as `(rows, has_next)`; fetches one extra row instead of a COUNT."""
     linhas = session.execute(
@@ -186,6 +221,7 @@ def pagina_de_anuncios(
             dias=dias,
             sem_lixo=sem_lixo,
             pagina=pagina,
+            ordem=ordem,
         )
     ).all()
     return linhas[:POR_PAGINA], len(linhas) > POR_PAGINA
@@ -222,13 +258,23 @@ def _url_da_lista(filtros: dict, **troca) -> str:
     Empty and zero values are omitted, except `dias`, where 0 means all.
     """
     dados = {**filtros, **troca}
-    partes = {k: v for k, v in dados.items() if k != "dias" and v not in ("", 0, None)}
+    partes = {
+        k: v
+        for k, v in dados.items()
+        if k != "dias" and v not in ("", 0, None) and not (k == "ordem" and v == ORDEM_PADRAO)
+    }
     partes["dias"] = dados["dias"]
     return "/listings?" + urlencode(partes)
 
 
 def _filtros_do_pedido(
-    search_id: str, status: str, min_score: str, q: str, dias: str, sem_lixo: str = ""
+    search_id: str,
+    status: str,
+    min_score: str,
+    q: str,
+    dias: str,
+    sem_lixo: str = "",
+    ordem: str = "",
 ) -> dict:
     """Query string values made safe, in the shape `pagina_de_anuncios` takes."""
     return {
@@ -238,6 +284,7 @@ def _filtros_do_pedido(
         "q": q.strip()[:100],
         "dias": _inteiro(dias, 7) if dias.strip() in {"0", "7", "15", "30"} else 7,
         "sem_lixo": 1 if sem_lixo.strip() == "1" else 0,
+        "ordem": ordem if ordem in dict(ORDENS) else ORDEM_PADRAO,
     }
 
 
@@ -252,8 +299,9 @@ def listings_page(
     dias: str = "",
     sem_lixo: str = "",
     pagina: str = "",
+    ordem: str = "",
 ):
-    filtros = _filtros_do_pedido(search_id, status, min_score, q, dias, sem_lixo)
+    filtros = _filtros_do_pedido(search_id, status, min_score, q, dias, sem_lixo, ordem)
     pagina = _inteiro(pagina, 0, maximo=_PAGINA_MAXIMA)
     with _sf(request)() as s:
         searches = s.execute(
@@ -273,6 +321,7 @@ def listings_page(
             "rows": rows,
             "searches": searches,
             "periodos": PERIODOS,
+            "ordens": ORDENS,
             **filtros,
             "pagina": pagina,
             "tem_proxima": tem_proxima,
@@ -289,6 +338,7 @@ def listings_page(
                     "min_score": 0,
                     "q": "",
                     "sem_lixo": 0,
+                    "ordem": filtros["ordem"],
                     "dias": filtros["dias"],
                 }
             ),

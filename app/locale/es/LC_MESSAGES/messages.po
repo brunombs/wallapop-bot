@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-16 20:10+0000\n"
+"POT-Creation-Date: 2026-12-17 18:23+0100\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -75,10 +75,10 @@ msgid "%(n)s ocultos"
 msgstr "%(n)s ocultos"
 
 #, python-format
-msgid "%(num)s alerta · 7 dias"
-msgid_plural "%(num)s alertas · 7 dias"
-msgstr[0] "%(num)s alerta · 7 días"
-msgstr[1] "%(num)s alertas · 7 días"
+msgid "%(num)s alerta em 7 dias"
+msgid_plural "%(num)s alertas em 7 dias"
+msgstr[0] "%(num)s alerta en 7 días"
+msgstr[1] "%(num)s alertas en 7 días"
 
 #, python-format
 msgid "%(num)s anúncio na primeira página."
@@ -115,12 +115,12 @@ msgid "%(pct)s%% do teto do banco"
 msgstr "%(pct)s%% del límite de la base de datos"
 
 #, python-format
-msgid "%(preco)s · %(pct)s%% abaixo da mediana (%(mediana)s)"
-msgstr "%(preco)s · %(pct)s %% por debajo de la mediana (%(mediana)s)"
+msgid "%(preco)s · %(pct)s%% abaixo do preço de comparação (%(mediana)s)"
+msgstr "%(preco)s · %(pct)s %% por debajo del precio de comparación (%(mediana)s)"
 
 #, python-format
-msgid "%(preco)s · %(pct)s%% acima da mediana (%(mediana)s)"
-msgstr "%(preco)s · %(pct)s %% por encima de la mediana (%(mediana)s)"
+msgid "%(preco)s · %(pct)s%% acima do preço de comparação (%(mediana)s)"
+msgstr "%(preco)s · %(pct)s %% por encima del precio de comparación (%(mediana)s)"
 
 #, python-format
 msgid "%(s)ss entre chamadas"
@@ -199,11 +199,19 @@ msgid "A IA não está disponível agora (cota ou erro no provedor)."
 msgstr "La IA no está disponible ahora (cuota o error del proveedor)."
 
 msgid ""
-"A IA reconheceu o produto mas não conseguiu montar a variante. Sem "
-"variante não há mediana, então não há nota."
+"A IA reconheceu o produto mas não conseguiu identificar o modelo exato "
+"(variante). Sem variante não há preço de comparação, então não há nota."
 msgstr ""
-"La IA reconoció el producto pero no pudo formar la variante. Sin variante"
-" no hay mediana, así que no hay nota."
+"La IA reconoció el producto pero no pudo identificar el modelo exacto "
+"(variante). Sin variante no hay precio de comparación, así que no hay "
+"nota."
+
+msgid ""
+"A IA reconheceu o tipo de produto, mas o modelo ou a capacidade não está "
+"na lista do perfil."
+msgstr ""
+"La IA reconoció el tipo de producto, pero el modelo o la capacidad no "
+"está en la lista del perfil."
 
 msgid ""
 "A URL da busca no es.wallapop.com, com os filtros (preço, envio, "
@@ -225,6 +233,10 @@ msgstr ""
 "referencia. Para recuperarla, usa Archivadas, al final de la página: "
 "vuelve en pausa."
 
+#, python-format
+msgid "A busca perto de mim nao foi criada: %(motivo)s"
+msgstr "No se creó la búsqueda cerca de mí: %(motivo)s"
+
 msgid "A cada (min)"
 msgstr "Cada (min)"
 
@@ -236,22 +248,18 @@ msgstr ""
 "Solo se comparan entre sí anuncios de la misma variante."
 
 msgid ""
-"A mediana de preço dos anúncios da mesma variante, que é a régua da nota."
-" n = quantos anúncios entraram na conta."
+"A primeira leitura da busca: grava tudo o que já está à venda SEM "
+"alertar, para que só anúncios novos, publicados depois, virem alerta. "
+"Enquanto ela não termina, a busca aparece como \"primeira leitura em "
+"andamento\"."
 msgstr ""
-"La mediana de precio de los anuncios de la misma variante, que es la vara"
-" de medir de la nota. n = cuántos anuncios entraron en el cálculo."
+"La primera lectura de la búsqueda: guarda todo lo que ya está en venta "
+"SIN avisar, para que solo los anuncios nuevos publicados después generen "
+"alerta. Mientras no termina, la búsqueda aparece como «primera lectura en"
+" curso»."
 
-msgid ""
-"A primeira leitura completa da busca. Ela grava tudo o que já está à "
-"venda SEM alertar, para que só anúncios novos, publicados depois, virem "
-"alerta. Enquanto a baseline não termina, a busca aparece como \"baseline "
-"pendente\"."
-msgstr ""
-"La primera lectura completa de la búsqueda. Guarda todo lo que ya está en"
-" venta SIN avisar, para que solo los anuncios nuevos publicados después "
-"generen alerta. Mientras la baseline no termina, la búsqueda aparece como"
-" \"baseline pendiente\"."
+msgid "A primeira leitura sera refeita no proximo ciclo."
+msgstr "La primera lectura se repetirá en el próximo ciclo."
 
 msgid ""
 "A saúde de cada perfil de produto. Criar ou remover um perfil é mudança "
@@ -289,10 +297,6 @@ msgstr ""
 "dejó en el próximo ciclo."
 
 #, python-format
-msgid "A versao local nao foi criada: %(motivo)s"
-msgstr "No se creó la versión local: %(motivo)s"
-
-#, python-format
 msgid "Abrir no Wallapop (outra aba): %(titulo)s"
 msgstr "Abrir en Wallapop (otra pestaña): %(titulo)s"
 
@@ -309,6 +313,9 @@ msgstr ""
 "Añade el bot a un grupo, envía <span class=\"mono\">/start</span> allí y "
 "pulsa detectar."
 
+msgid "Agenda de backup salva."
+msgstr "Programación de copias guardada."
+
 msgid "Aguardando vendedor"
 msgstr "Esperando al vendedor"
 
@@ -319,13 +326,13 @@ msgid "Alerta do banco (MB)"
 msgstr "Aviso de la base de datos (MB)"
 
 msgid ""
-"Alerta: avisa no Telegram. Sensor: varre e alimenta o preço de "
-"referência, mas nunca avisa. Acervo: alerta também o que a baseline "
-"encontrar."
+"Alerta: avisa no Telegram. Só coleta preços: varre e alimenta o preço de "
+"comparação, mas nunca avisa. Avisar o que já estava à venda: alerta "
+"também o que a primeira leitura encontrar."
 msgstr ""
-"Alerta: avisa en Telegram. Sensor: barre y alimenta el precio de "
-"referencia, pero nunca avisa. Ya publicados: avisa también de lo que "
-"encuentre la lectura inicial."
+"Alerta: avisa en Telegram. Solo recoge precios: barre y alimenta el "
+"precio de comparación, pero nunca avisa. Avisar de lo que ya estaba en "
+"venta: avisa también de lo que encuentre la primera lectura."
 
 msgid "Alertas esperando para sair no Telegram."
 msgstr "Alertas esperando para salir en Telegram."
@@ -352,8 +359,14 @@ msgstr "Alertas que pueden haber llegado o no a Telegram."
 msgid "Alternar tema"
 msgstr "Cambiar tema"
 
-msgid "Analisados"
-msgstr "Analizados"
+msgid ""
+"Além da busca normal (só anúncios com envio), procura também anúncios sem"
+" envio a até X km da sua cidade, para comprar em mãos. O mesmo anúncio "
+"avisa uma vez só."
+msgstr ""
+"Además de la búsqueda normal (solo anuncios con envío), busca también "
+"anuncios sin envío a hasta X km de tu ciudad, para comprar en mano. El "
+"mismo anuncio avisa una sola vez."
 
 msgid "Anuncio descartado, nao sera mais notificado."
 msgstr "Anuncio descartado, no se volverá a avisar."
@@ -400,8 +413,24 @@ msgstr ""
 msgid "Anúncios que o bot viu e decidiu não alertar, contados por motivo."
 msgstr "Anuncios que el bot vio y decidió no avisar, contados por motivo."
 
-msgid "Anúncios sem chave, por perfil"
-msgstr "Anuncios sin clave, por perfil"
+msgid "Anúncios sem modelo identificado, por perfil"
+msgstr "Anuncios sin modelo identificado, por perfil"
+
+msgid "Anúncios vistos"
+msgstr "Anuncios vistos"
+
+msgid ""
+"Anúncios vistos: os das buscas do perfil. Lidos pela IA: os que passaram "
+"por ela. Modelo reconhecido: a IA identificou o modelo exato. Com preço "
+"de comparação: já dá para calcular a nota. Descartados pelo título: nem "
+"foram à IA. Mudo: leu muito e nunca reconheceu o modelo (perfil mal "
+"configurado)."
+msgstr ""
+"Anuncios vistos: los de las búsquedas del perfil. Leídos por la IA: los "
+"que pasaron por ella. Modelo reconocido: la IA identificó el modelo "
+"exacto. Con precio de comparación: ya se puede calcular la nota. "
+"Descartados por el título: ni llegaron a la IA. Mudo: leyó mucho y nunca "
+"reconoció el modelo (perfil mal configurado)."
 
 msgid ""
 "Apaga a busca de vez, junto com os anúncios que só ela via (com análises "
@@ -422,18 +451,19 @@ msgstr "Borrar búsqueda"
 msgid ""
 "Apagar esta busca de vez?\n"
 "\n"
-"Sai do banco: a busca e a versão local dela, os anúncios que só ela via "
-"(com análises e histórico de preço), os avisos e o tópico do Telegram.\n"
+"Sai do banco: a busca e a versão dela perto de mim (sem envio), os "
+"anúncios que só ela via (com análises e histórico de preço), os avisos e "
+"o tópico do Telegram.\n"
 "\n"
 "Não tem volta. Para só esconder, use Arquivar."
 msgstr ""
 "¿Borrar esta búsqueda definitivamente?\n"
 "\n"
-"Se elimina de la base de datos: la búsqueda y su versión local, los "
-"anuncios que solo ella veía (con análisis e historial de precios), los "
-"avisos y el tema de Telegram.\n"
+"Se elimina de la base de datos: la búsqueda y su versión cerca de mí (sin"
+" envío), los anuncios que solo ella veía (con análisis e historial de "
+"precios), los avisos y el tema de Telegram.\n"
 "\n"
-"No se puede deshacer. Para ocultarla sin más, usa Archivar."
+"No hay vuelta atrás. Para solo ocultarla, usa Archivar."
 
 msgid ""
 "Apagar esta busca de vez?\n"
@@ -470,6 +500,13 @@ msgstr "¿Archivar esta búsqueda?"
 msgid "As duas senhas são diferentes."
 msgstr "Las dos contraseñas no coinciden."
 
+msgid ""
+"As horas só valem em “a cada tantas horas”. De 24 horas para cima o "
+"backup conta em dias e roda de madrugada."
+msgstr ""
+"Las horas solo cuentan con «cada cierto número de horas». Desde 24 horas,"
+" la copia cuenta en días y se hace de madrugada."
+
 msgid "Assistente"
 msgstr "Asistente"
 
@@ -500,6 +537,9 @@ msgstr "Autofreno: %(fator)s%%"
 msgid "Avançado"
 msgstr "Avanzado"
 
+msgid "Avisar também o que já estava à venda"
+msgstr "Avisar también de lo que ya estaba en venta"
+
 msgid "Avisos operacionais recentes"
 msgstr "Avisos de funcionamiento recientes"
 
@@ -526,9 +566,6 @@ msgstr "Base de datos, disco y copias"
 msgid "Barra"
 msgstr "Barra"
 
-msgid "Baseline sera refeita no proximo ciclo."
-msgstr "La lectura inicial se repetirá en el próximo ciclo."
-
 msgid "Bateria mínima (%)"
 msgstr "Batería mínima (%)"
 
@@ -549,8 +586,8 @@ msgid "Busca \"%(nome)s\" apagada"
 msgstr "Búsqueda «%(nome)s» borrada"
 
 #, python-format
-msgid "Busca \"%(nome)s\" apagada (com %(n)s versao local)"
-msgstr "Búsqueda «%(nome)s» borrada (con %(n)s versión local)"
+msgid "Busca \"%(nome)s\" apagada (com %(n)s busca perto de mim)"
+msgstr "Búsqueda «%(nome)s» borrada (con %(n)s búsqueda cerca de mí)"
 
 #, python-format
 msgid "Busca \"%(nome)s\" restaurada, pausada."
@@ -568,25 +605,17 @@ msgstr "Búsqueda actualizada."
 
 #, python-format
 msgid ""
-"Busca criada, %(num)s anuncio na primeira pagina. Baseline comeca no "
-"proximo ciclo."
+"Busca criada, %(num)s anuncio na primeira pagina. A primeira leitura "
+"comeca no proximo ciclo."
 msgid_plural ""
-"Busca criada, %(num)s anuncios na primeira pagina. Baseline comeca no "
-"proximo ciclo."
+"Busca criada, %(num)s anuncios na primeira pagina. A primeira leitura "
+"comeca no proximo ciclo."
 msgstr[0] ""
-"Búsqueda creada, %(num)s anuncio en la primera página. La baseline "
-"empieza en el próximo ciclo."
+"Búsqueda creada, %(num)s anuncio en la primera página. La primera lectura"
+" empieza en el próximo ciclo."
 msgstr[1] ""
-"Búsqueda creada, %(num)s anuncios en la primera página. La baseline "
-"empieza en el próximo ciclo."
-
-#, python-format
-msgid ""
-"Busca local criada (%(raio)s km), %(n)s anuncios de hoje na previa. "
-"Baseline comeca no proximo ciclo."
-msgstr ""
-"Búsqueda local creada (%(raio)s km), %(n)s anuncios de hoy en la vista "
-"previa. La lectura inicial empieza en el próximo ciclo."
+"Búsqueda creada, %(num)s anuncios en la primera página. La primera "
+"lectura empieza en el próximo ciclo."
 
 msgid "Busca nao encontrada."
 msgstr "Búsqueda no encontrada."
@@ -594,20 +623,28 @@ msgstr "Búsqueda no encontrada."
 msgid "Busca pausada."
 msgstr "Búsqueda en pausa."
 
+#, python-format
+msgid ""
+"Busca perto de mim criada (%(raio)s km), %(n)s anuncios de hoje na "
+"previa. A primeira leitura comeca no proximo ciclo."
+msgstr ""
+"Búsqueda cerca de mí creada (%(raio)s km), %(n)s anuncios de hoy en la "
+"vista previa. La primera lectura empieza en el próximo ciclo."
+
 msgid ""
 "Busca que nunca avisa no Telegram. Serve para coletar preços de mais "
-"anúncios e deixar a mediana (o preço de referência) mais confiável para "
-"as buscas que alertam."
+"anúncios e deixar o preço de comparação (a mediana, o valor do meio) mais"
+" confiável para as buscas que alertam."
 msgstr ""
 "Búsqueda que nunca avisa en Telegram. Sirve para recoger precios de más "
-"anuncios y hacer la mediana (el precio de referencia) más fiable para las"
-" búsquedas que avisan."
+"anuncios y hacer el precio de comparación (la mediana, el valor del "
+"medio) más fiable para las búsquedas que avisan."
+
+msgid "Busca que so coleta precos nao avisa, entao nao ganha topico."
+msgstr "Una búsqueda que solo recoge precios no avisa, así que no tiene tema."
 
 msgid "Busca retomada."
 msgstr "Búsqueda reanudada."
-
-msgid "Busca sensor nunca notifica, entao nao ganha topico."
-msgstr "Una búsqueda sensor nunca avisa, así que no tiene tema."
 
 msgid "Buscas"
 msgstr "Búsquedas"
@@ -624,19 +661,6 @@ msgid ""
 msgstr ""
 "Cada bloque tiene su propio Guardar, que guarda solo ese bloque. Los "
 "valores que ves son los que valen ahora, con su origen al lado."
-
-msgid "Cadeia"
-msgstr "Cadena"
-
-msgid "Cadeia de análise (triagem)"
-msgstr "Cadena de análisis (triaje)"
-
-msgid "Cadeia de modelos"
-msgstr "Cadena de modelos"
-
-#, python-format
-msgid "Cadeia invalida no banco: %(erro)s"
-msgstr "Cadena no válida en la base de datos: %(erro)s"
 
 msgid "Calados"
 msgstr "Silenciados"
@@ -720,25 +744,8 @@ msgstr "Ciudad"
 msgid "Cidade desconhecida: %(cidade)s (escolha uma da lista)"
 msgstr "Ciudad desconocida: %(cidade)s (elige una de la lista)"
 
-msgid "Coletados"
-msgstr "Recogidos"
-
-msgid ""
-"Coletados: anúncios das buscas do perfil. Analisados: passaram pela IA. "
-"Com chave: viraram variante. Com referência: já têm mediana para dar "
-"nota. Cortados pelo título: nem foram à IA. Mudo: analisou muito e nunca "
-"montou chave (perfil mal configurado)."
-msgstr ""
-"Recogidos: anuncios de las búsquedas del perfil. Analizados: pasaron por "
-"la IA. Con clave: tienen variante. Con referencia: ya tienen mediana para"
-" puntuar. Cortados por el título: ni llegaron a la IA. Mudo: analizó "
-"mucho y nunca formó clave (perfil mal configurado)."
-
-msgid "Com chave"
-msgstr "Con clave"
-
-msgid "Com referência"
-msgstr "Con referencia"
+msgid "Com preço de comparação"
+msgstr "Con precio de comparación"
 
 msgid "Comentados"
 msgstr "Comentados"
@@ -802,27 +809,20 @@ msgstr "¿Continuar de todos modos?"
 msgid "Coordenadas"
 msgstr "Coordenadas"
 
-msgid "Cortados pelo título"
-msgstr "Cortados por el título"
-
 msgid "Cota de vendedores hoje"
 msgstr "Cuota de vendedores hoy"
-
-msgid ""
-"Cria uma busca irmã só perto de casa, com ou sem envio. O mesmo anúncio "
-"avisa uma vez só entre as duas."
-msgstr ""
-"Crea una búsqueda hermana solo cerca de casa, con o sin envío. El mismo "
-"anuncio avisa una sola vez entre las dos."
-
-msgid "Cria uma irmã desta busca presa a um raio, sem exigir envio."
-msgstr "Crea una hermana de esta búsqueda limitada a un radio, sin exigir envío."
 
 msgid "Criar a busca"
 msgstr "Crear la búsqueda"
 
 msgid "Criar a chave no Google AI Studio"
 msgstr "Crear la clave en Google AI Studio"
+
+msgid "Criar busca perto de mim"
+msgstr "Crear búsqueda cerca de mí"
+
+msgid "Criar busca perto de mim (sem envio)"
+msgstr "Crear búsqueda cerca de mí (sin envío)"
 
 msgid "Criar conta"
 msgstr "Crear cuenta"
@@ -842,13 +842,15 @@ msgstr "Crear tema de rutina"
 msgid "Criar tópico"
 msgstr "Crear tema"
 
-msgid "Criar versão local"
-msgstr "Crear versión local"
-
-msgid "Cópias do banco feitas pelo bot. Ficam só as mais recentes."
+msgid ""
+"Cópias do banco feitas pelo bot, na frequência que você escolher. Ficam "
+"só as mais recentes."
 msgstr ""
-"Copias de la base de datos hechas por el bot. Solo se guardan las más "
-"recientes."
+"Copias de la base de datos hechas por el bot, con la frecuencia que "
+"elijas. Solo se conservan las más recientes."
+
+msgid "Cópias guardadas"
+msgstr "Copias conservadas"
 
 msgid ""
 "De onde vem o valor que vale agora: gravado pelo painel (no banco), do "
@@ -876,6 +878,9 @@ msgid ""
 msgstr ""
 "Tras bloqueos de Wallapop, el bot reduce solo las páginas por día. 100% ="
 " sin reducción. Vuelve poco a poco."
+
+msgid "Descartados pelo título"
+msgstr "Descartados por el título"
 
 msgid "Descartar"
 msgstr "Descartar"
@@ -1010,11 +1015,11 @@ msgstr ""
 msgid "Esqueceu a senha? No servidor:"
 msgstr "¿Has olvidado la contraseña? En el servidor:"
 
-msgid "Esta busca ja e local."
-msgstr "Esta búsqueda ya es local."
+msgid "Esta busca ja e perto de mim."
+msgstr "Esta búsqueda ya es de cerca de mí."
 
-msgid "Esta busca ja tem uma versao local."
-msgstr "Esta búsqueda ya tiene una versión local."
+msgid "Esta busca ja tem uma busca perto de mim."
+msgstr "Esta búsqueda ya tiene una búsqueda cerca de mí."
 
 msgid "Estas outras seções têm alterações que NÃO serão salvas:"
 msgstr "Estas otras secciones tienen cambios que NO se guardarán:"
@@ -1099,20 +1104,24 @@ msgstr "Filtros rellenados. Revisa los campos y guarda."
 
 msgid ""
 "Folga de negociação acima do teto, em %. Entre o teto e teto + margem o "
-"anúncio só alerta se estiver abaixo da mediana. Só vale quando há teto."
+"anúncio só alerta se estiver abaixo do preço de comparação. Só vale "
+"quando há teto."
 msgstr ""
 "Margen de negociación por encima del tope, en %. Entre el tope y tope + "
-"margen el anuncio solo avisa si está por debajo de la mediana. Solo vale "
-"cuando hay tope."
-
-msgid "Fora de catálogo (unknown por valor)"
-msgstr "Fuera de catálogo (unknown por valor)"
+"margen el anuncio solo avisa si está por debajo del precio de "
+"comparación. Solo vale cuando hay tope."
 
 msgid "Foto principal do anúncio"
 msgstr "Foto principal del anuncio"
 
 msgid "Fotos guardadas:"
 msgstr "Fotos guardadas:"
+
+msgid "Frequência"
+msgstr "Frecuencia"
+
+msgid "Função"
+msgstr "Función"
 
 msgid "Grade"
 msgstr "Cuadrícula"
@@ -1144,6 +1153,9 @@ msgstr "Grupo propio"
 
 msgid "Histórico de preço"
 msgstr "Historial de precios"
+
+msgid "Horas entre backups"
+msgstr "Horas entre copias"
 
 msgid ""
 "Há quanto tempo o alerta mais velho espera para ser enviado. Alto = algo "
@@ -1192,6 +1204,9 @@ msgstr "Inteligencia artificial"
 msgid "Latitude"
 msgstr "Latitud"
 
+msgid "Lidos pela IA"
+msgstr "Leídos por la IA"
+
 msgid ""
 "Limites do banco de dados: teto de tamanho, quando avisar, e por quantos "
 "dias guardar anúncios e dados brutos."
@@ -1212,23 +1227,28 @@ msgid "Lista"
 msgstr "Lista"
 
 msgid ""
-"Lista de modelos em ordem de preferência. Quando um esgota a cota ou "
-"falha, o bot passa para o próximo."
+"Lista de modelos de IA em ordem de preferência. Quando um esgota a cota "
+"ou falha, o bot passa para o próximo."
 msgstr ""
-"Lista de modelos en orden de preferencia. Cuando uno agota la cuota o "
-"falla, el bot pasa al siguiente."
+"Lista de modelos de IA en orden de preferencia. Cuando uno agota la cuota"
+" o falla, el bot pasa al siguiente."
+
+#, python-format
+msgid "Lista de modelos invalida no banco: %(erro)s"
+msgstr "Lista de modelos no válida en la base de datos: %(erro)s"
 
 msgid "Longitude"
 msgstr "Longitud"
 
 msgid ""
 "Lê a busca inteira de novo, em silêncio, no próximo ciclo. Use quando a "
-"busca ficou muito tempo parada ou o acervo ficou desatualizado. Não apaga"
-" nada e não alerta o que já estava à venda."
+"busca ficou muito tempo parada ou o que já estava à venda ficou "
+"desatualizado. Não apaga nada e não alerta o que já estava à venda."
 msgstr ""
 "Vuelve a leer la búsqueda entera, en silencio, en el próximo ciclo. Úsalo"
-" cuando la búsqueda haya estado mucho tiempo parada o los datos estén "
-"desfasados. No borra nada ni avisa de lo que ya estaba a la venta."
+" cuando la búsqueda haya estado mucho tiempo parada o lo que ya estaba en"
+" venta esté desfasado. No borra nada ni avisa de lo que ya estaba en "
+"venta."
 
 msgid "MacBook com teclado, trackpad ou Touch ID com falha"
 msgstr "MacBook con fallo en el teclado, el trackpad o Touch ID"
@@ -1262,6 +1282,12 @@ msgstr "Margen no válido: %(valor)s (usa de 0 a 100)"
 msgid "Modelo"
 msgstr "Modelo"
 
+msgid "Modelo não reconhecido"
+msgstr "Modelo no reconocido"
+
+msgid "Modelo reconhecido"
+msgstr "Modelo reconocido"
+
 msgid "Modelos aceitos"
 msgstr "Modelos aceptados"
 
@@ -1273,6 +1299,12 @@ msgstr ""
 "Modelos baratos que leen el anuncio y sacan los datos (modelo, estado, "
 "defectos). Formato de cada línea: "
 "modelo:peticiones_por_dia:segundos[:razonamiento]."
+
+msgid "Modelos de IA, em ordem"
+msgstr "Modelos de IA, en orden"
+
+msgid "Modelos para ler os anúncios"
+msgstr "Modelos para leer los anuncios"
 
 msgid "Modo de visualização"
 msgstr "Modo de vista"
@@ -1350,8 +1382,12 @@ msgstr ""
 "Restaura primero la de origen."
 
 #, python-format
-msgid "Nao deu para restaurar \"%(nome)s\": a origem ja tem outra versao local."
-msgstr "No se pudo restaurar «%(nome)s»: la original ya tiene otra versión local."
+msgid ""
+"Nao deu para restaurar \"%(nome)s\": a origem ja tem outra busca perto de"
+" mim."
+msgstr ""
+"No se pudo restaurar «%(nome)s»: la original ya tiene otra búsqueda cerca"
+" de mí."
 
 msgid "Nenhum alerta enviado com esses filtros."
 msgstr "Ninguna alerta enviada con esos filtros."
@@ -1384,8 +1420,8 @@ msgstr ""
 "Todavía no hay ningún grupo: envía /start en el grupo donde está el bot y"
 " vuelve a detectar."
 
-msgid "Nenhuma análise concluída (item da baseline ou aguardando a fila)."
-msgstr "Ningún análisis terminado (es de la lectura inicial o espera en la cola)."
+msgid "Nenhuma análise concluída (item da primeira leitura ou aguardando a fila)."
+msgstr "Ningún análisis terminado (es de la primera lectura o espera en la cola)."
 
 msgid ""
 "Nenhuma busca ainda. O assistente configura a IA, o Telegram e a primeira"
@@ -1429,34 +1465,35 @@ msgstr "Nombre"
 
 msgid ""
 "Normalmente o que já estava à venda quando a busca nasceu fica calado. "
-"Marcado, esses anúncios também são analisados e podem alertar. Ligar "
-"depois de a primeira leitura terminar não tem efeito sem refazer "
-"baseline."
+"Marcado, esses anúncios também são lidos pela IA e podem alertar. Ligar "
+"depois de a primeira leitura terminar não tem efeito sem refazer a "
+"primeira leitura."
 msgstr ""
-"Normalmente lo que ya estaba a la venta cuando se creó la búsqueda se "
-"silencia. Si lo marcas, esos anuncios también se analizan y pueden "
-"avisar. Activarlo cuando la primera lectura ya ha terminado no hace nada "
-"sin repetir la lectura inicial."
+"Normalmente lo que ya estaba en venta cuando se creó la búsqueda se "
+"silencia. Si lo marcas, esos anuncios también los lee la IA y pueden "
+"avisar. Activarlo cuando la primera lectura ya ha terminado no tiene "
+"efecto sin repetir la primera lectura."
 
 msgid ""
-"Nota de 0 a 100: o quanto o preço está abaixo da mediana de anúncios "
-"iguais. Desconto exagerado baixa a nota, porque costuma ser golpe ou "
-"defeito."
+"Nota de 0 a 100: o quanto o preço está abaixo do preço de comparação (o "
+"valor do meio dos anúncios iguais). Desconto exagerado baixa a nota, "
+"porque costuma ser golpe ou defeito."
 msgstr ""
-"Nota de 0 a 100: cuánto está el precio por debajo de la mediana de "
-"anuncios iguales. Un descuento exagerado baja la nota, porque suele ser "
-"estafa o defecto."
+"Nota de 0 a 100: cuánto está el precio por debajo del precio de "
+"comparación (el valor del medio de anuncios iguales). Un descuento "
+"exagerado baja la nota, porque suele ser estafa o defecto."
 
 msgid "Nota mínima"
 msgstr "Nota mínima"
 
 msgid ""
 "Nota mínima (0 a 100) para alertar. A nota mede o quanto o preço está "
-"abaixo da mediana de anúncios iguais. Sem teto, só a nota decide."
+"abaixo do preço de comparação (o valor do meio dos anúncios iguais). Sem "
+"teto, só a nota decide."
 msgstr ""
 "Nota mínima (de 0 a 100) para avisar. La nota mide cuánto está el precio "
-"por debajo de la mediana de anuncios iguales. Sin tope, solo decide la "
-"nota."
+"por debajo del precio de comparación (el valor del medio de anuncios "
+"iguales). Sin tope, solo decide la nota."
 
 msgid "Notificar acervo"
 msgstr "Avisar de los ya publicados"
@@ -1512,6 +1549,15 @@ msgid ""
 msgstr ""
 "El valor por defecto ya funciona. Un modelo por línea: "
 "modelo:peticiones_por_dia:segundos[:razonamiento]."
+
+msgid ""
+"O preço de comparação: o valor do meio (mediana) dos preços dos anúncios "
+"da mesma variante, que é a régua da nota. n = quantos anúncios entraram "
+"na conta."
+msgstr ""
+"El precio de comparación: el valor del medio (mediana) de los precios de "
+"los anuncios de la misma variante, que es la vara de medir de la nota. n "
+"= cuántos anuncios entraron en el cálculo."
 
 msgid "O preço deste anúncio já mudou desde que o bot o viu pela primeira vez."
 msgstr ""
@@ -1593,6 +1639,9 @@ msgstr ""
 msgid "Operação"
 msgstr "Operación"
 
+msgid "Ordem"
+msgstr "Orden"
+
 msgid "Os alertas chegam num grupo do Telegram, enviados por um bot seu."
 msgstr "Las alertas llegan a un grupo de Telegram, enviadas por un bot tuyo."
 
@@ -1660,8 +1709,8 @@ msgstr ""
 msgid "Poda de payload (dias)"
 msgstr "Limpieza de datos en bruto (días)"
 
-msgid "Ponto de referência das distâncias e das buscas locais."
-msgstr "Punto de referencia de las distancias y de las búsquedas locales."
+msgid "Ponto de referência das distâncias e das buscas perto de mim."
+msgstr "Punto de referencia de las distancias y de las búsquedas cerca de mí."
 
 msgid "Por busca"
 msgstr "Por búsqueda"
@@ -1692,15 +1741,15 @@ msgstr "Primer acceso"
 msgid "Principal"
 msgstr "Principal"
 
+msgid ""
+"Procura também anúncios sem envio, dentro do raio abaixo, a partir da sua"
+" cidade."
+msgstr ""
+"Busca también anuncios sin envío, dentro del radio de abajo, desde tu "
+"ciudad."
+
 msgid "Procurar no título"
 msgstr "Buscar en el título"
-
-msgid ""
-"Produto reconhecido, mas com um valor (modelo, capacidade) que o perfil "
-"não conhece."
-msgstr ""
-"Producto reconocido, pero con un valor (modelo, capacidad) que el perfil "
-"no conoce."
 
 msgid "Produtos (geral)"
 msgstr "Productos (general)"
@@ -1778,11 +1827,11 @@ msgstr "Rechazos de la IA: %(num)s"
 msgid "Recusas por motivo"
 msgstr "Rechazos por motivo"
 
-msgid "Refazer baseline"
-msgstr "Repetir la lectura inicial"
-
 msgid "Refazer o assistente"
 msgstr "Repetir el asistente"
+
+msgid "Refazer primeira leitura"
+msgstr "Repetir la primera lectura"
 
 msgid "Referência"
 msgstr "Referencia"
@@ -1864,6 +1913,9 @@ msgstr "Guardar"
 
 msgid "Salvar Gemini"
 msgstr "Guardar Gemini"
+
+msgid "Salvar agenda"
+msgstr "Guardar programación"
 
 msgid "Salvar bot e grupo"
 msgstr "Guardar bot y grupo"
@@ -1947,13 +1999,16 @@ msgstr ""
 "Tu ciudad: pasa a ser el punto (latitud y longitud) de las búsquedas de "
 "Wallapop."
 
+msgid "Só coletar preços (não avisa)"
+msgstr "Solo recoger precios (no avisa)"
+
 msgid "Só leitura aqui: muda pelo banco ou pelo ambiente do contêiner."
 msgstr ""
 "Aquí solo se lee: se cambia en la base de datos o en el entorno del "
 "contenedor."
 
-msgid "Só os modelos da cadeia em uso."
-msgstr "Solo los modelos de la cadena en uso."
+msgid "Só os modelos em uso."
+msgstr "Solo los modelos en uso."
 
 msgid "Tabela"
 msgstr "Tabla"
@@ -2265,6 +2320,9 @@ msgstr "la URL tiene que ser de wallapop.com"
 msgid "a busca precisa ter palavras-chave ou categoria"
 msgstr "la búsqueda necesita palabras clave o categoría"
 
+msgid "a cada tantas horas"
+msgstr "cada cierto número de horas"
+
 msgid "a latitude do centro"
 msgstr "la latitud del centro"
 
@@ -2280,15 +2338,8 @@ msgstr "la nota va de 0 a 100"
 msgid "a queda mínima é 1%"
 msgstr "la bajada mínima es del 1%"
 
-#, python-format
-msgid "abrir %(nome)s"
-msgstr "abrir %(nome)s"
-
 msgid "acao invalida"
 msgstr "acción no válida"
-
-msgid "acervo anterior a baseline"
-msgstr "publicado antes de la lectura inicial"
 
 msgid "agora"
 msgstr "ahora"
@@ -2299,6 +2350,9 @@ msgstr "ahora %(preco)s€"
 
 msgid "ainda ha margem"
 msgstr "todavía queda margen"
+
+msgid "ainda não verificada"
+msgstr "aún sin revisar"
 
 msgid "alerta"
 msgstr "alerta"
@@ -2346,9 +2400,6 @@ msgstr "análisis"
 msgid "anúncios de %(nome)s"
 msgstr "anuncios de %(nome)s"
 
-msgid "anúncios →"
-msgstr "anuncios →"
-
 msgid "apagar a chave gravada no painel (volta a valer a do .env, se houver)"
 msgstr ""
 "borrar la clave guardada en el panel (vuelve a valer la del .env, si la "
@@ -2356,6 +2407,12 @@ msgstr ""
 
 msgid "arquivos,"
 msgstr "archivos,"
+
+msgid "as copias guardadas"
+msgstr "las copias conservadas"
+
+msgid "as horas entre backups"
+msgstr "las horas entre copias"
 
 msgid "atenção"
 msgstr "atención"
@@ -2366,15 +2423,8 @@ msgstr "activa"
 msgid "ativos"
 msgstr "activos"
 
-#, python-format
-msgid "até %(teto)s €"
-msgstr "hasta %(teto)s €"
-
 msgid "ausente"
 msgstr "ausente"
-
-msgid "baseline em andamento"
-msgstr "lectura inicial en curso"
 
 #, python-format
 msgid "bateria %(pct)s%%"
@@ -2397,14 +2447,11 @@ msgstr "buen estado"
 msgid "bom negócio"
 msgstr "buen chollo"
 
+msgid "busca que só coleta preços"
+msgstr "búsqueda que solo recoge precios"
+
 msgid "busca sem chat de destino"
 msgstr "búsqueda sin chat de destino"
-
-msgid "busca sensor"
-msgstr "búsqueda sensor"
-
-msgid "cadeia de analise"
-msgstr "cadena de análisis"
 
 msgid "calados que devia avisar"
 msgstr "silenciados que debían avisar"
@@ -2430,8 +2477,8 @@ msgstr "chat id para el mensaje de prueba"
 msgid "chave do Gemini"
 msgstr "clave de Gemini"
 
-msgid "chave do Gemini e a cadeia"
-msgstr "la clave de Gemini y la cadena"
+msgid "chave do Gemini e os modelos"
+msgstr "la clave de Gemini y los modelos"
 
 msgid "cidade"
 msgstr "ciudad"
@@ -2537,6 +2584,9 @@ msgstr "escribe y elige de la lista"
 msgid "direta"
 msgstr "directa"
 
+msgid "diário"
+msgstr "diaria"
+
 msgid "embreagem trocada"
 msgstr "embrague cambiado"
 
@@ -2576,13 +2626,6 @@ msgstr "error desconocido"
 msgid "faz uma prévia no Wallapop antes de gravar"
 msgstr "hace una vista previa en Wallapop antes de guardar"
 
-msgid "fechar"
-msgstr "cerrar"
-
-#, python-format
-msgid "fechar %(nome)s"
-msgstr "cerrar %(nome)s"
-
 #, python-format
 msgid "fila de IA com %(n)s itens"
 msgstr "cola de IA con %(n)s elementos"
@@ -2606,8 +2649,12 @@ msgstr "freno automático activo"
 msgid "freio automático em nível crítico"
 msgstr "freno automático en nivel crítico"
 
-msgid "gasta 1 chamada da cadeia de analise"
-msgstr "gasta 1 llamada de la cadena de análisis"
+#, python-format
+msgid "frequencia desconhecida: %(valor)s"
+msgstr "frecuencia desconocida: %(valor)s"
+
+msgid "gasta 1 chamada de IA"
+msgstr "gasta 1 llamada de IA"
 
 #, python-format
 msgid "grava só: %(campos)s"
@@ -2643,6 +2690,9 @@ msgstr "iCloud, operadora, IMEI o MDM bloqueado"
 msgid "ja avisado neste preco"
 msgstr "ya avisado a este precio"
 
+msgid "já estava à venda na primeira leitura"
+msgstr "ya estaba en venta en la primera lectura"
+
 msgid "latitude do centro"
 msgstr "latitud del centro"
 
@@ -2655,18 +2705,36 @@ msgstr "libre"
 msgid "longitude do centro"
 msgstr "longitud del centro"
 
+msgid "maior desconto"
+msgstr "mayor descuento"
+
+msgid "maior nota"
+msgstr "mejor nota"
+
 #, python-format
 msgid "mais de %(mil)s mil km"
 msgstr "más de %(mil)s mil km"
 
+msgid "mais recentes"
+msgstr "más recientes"
+
+msgid "menor preço"
+msgstr "menor precio"
+
 msgid "mensagem enviada"
 msgstr "mensaje enviado"
+
+msgid "mensal"
+msgstr "mensual"
 
 msgid "modelo errado"
 msgstr "modelo equivocado"
 
 msgid "modelo:req_por_dia:segundos[:raciocinio], um por linha"
 msgstr "modelo:peticiones_por_dia:segundos[:razonamiento], uno por línea"
+
+msgid "modelos de analise"
+msgstr "modelos de análisis"
 
 msgid "mostrar variante fora da lista"
 msgstr "mostrar variante fuera de la lista"
@@ -2685,7 +2753,7 @@ msgid "na banda de negociacao, score nao confirmou"
 msgstr "en el margen de negociación, la nota no lo confirmó"
 
 msgid "na banda de negociacao, sem mediana para dar nota"
-msgstr "en el margen de negociación, sin mediana para puntuar"
+msgstr "en el margen de negociación, sin precio de comparación para puntuar"
 
 msgid "nada calado ainda."
 msgstr "todavía no se ha silenciado nada."
@@ -2809,6 +2877,10 @@ msgstr "ok"
 msgid "padrao do codigo"
 msgstr "predeterminado del código"
 
+#, python-format
+msgid "paga até %(teto)s €"
+msgstr "paga hasta %(teto)s €"
+
 msgid "parado"
 msgstr "parado"
 
@@ -2834,7 +2906,9 @@ msgid "preco acima do teto mais a margem"
 msgstr "precio por encima del tope más el margen"
 
 msgid "preco de golpe: menos da metade da mediana (iPhone caro)"
-msgstr "precio de estafa: menos de la mitad de la mediana (iPhone caro)"
+msgstr ""
+"precio de estafa: menos de la mitad del precio de comparación (iPhone "
+"caro)"
 
 #, python-format
 msgid "preco simbolico: abaixo de 10% do teto"
@@ -2846,6 +2920,9 @@ msgstr "precio %(score)s · %(ajuste)s"
 
 msgid "preço não compensa"
 msgstr "el precio no compensa"
+
+msgid "primeira leitura em andamento"
+msgstr "primera lectura en curso"
 
 msgid "problema"
 msgstr "problema"
@@ -2871,6 +2948,9 @@ msgstr "desglose por tabla no disponible (falta dbstat)"
 
 msgid "queda de preço"
 msgstr "bajada de precio"
+
+msgid "quinzenal"
+msgstr "quincenal"
 
 #, python-format
 msgid "raciocinio %(nivel)s"
@@ -2973,8 +3053,8 @@ msgstr "sin tope: nota en el umbral o por encima"
 msgid "sem texto"
 msgstr "sin texto"
 
-msgid "sensor"
-msgstr "sensor"
+msgid "semanal"
+msgstr "semanal"
 
 msgid "sessão expirada: recarregue a página e entre de novo"
 msgstr "sesión caducada: recarga la página y vuelve a entrar"
@@ -2988,6 +3068,9 @@ msgstr "tus reglas %(ajuste)s"
 
 msgid "sucata: score 0"
 msgstr "chatarra: nota 0"
+
+msgid "só coleta preços"
+msgstr "solo recoge precios"
 
 msgid "tela trincada, com defeito ou trocada"
 msgstr "pantalla rota, con defecto o cambiada"
@@ -3087,11 +3170,15 @@ msgstr "vendido o retirado"
 msgid "vendidos ou removidos"
 msgstr "vendidos o retirados"
 
+msgid "ver anúncios"
+msgstr "ver anuncios"
+
 msgid "ver em página própria"
 msgstr "ver en página aparte"
 
-msgid "ver mais"
-msgstr "ver más"
+#, python-format
+msgid "verificada %(quando)s"
+msgstr "revisada %(quando)s"
 
 msgid "verificado agora"
 msgstr "comprobado ahora"
@@ -3167,10 +3254,10 @@ msgstr "● cambios sin guardar"
 
 #, python-format
 msgid ""
-"⚠️ Espaco: o banco esta em %(banco)s, acima do teto, e nao ha mais acervo"
-" antigo o bastante para apagar (o piso e %(dias)s dias, e abaixo dele o "
-"que se perde e a regua que compara os precos). A varredura continua. "
-"Aumente o teto no painel ou libere disco."
+"⚠️ Espaco: o banco esta em %(banco)s, acima do teto, e nao ha mais "
+"anuncios antigos o bastante para apagar (o piso e %(dias)s dias, e abaixo"
+" dele o que se perde e a regua que compara os precos). A varredura "
+"continua. Aumente o teto no painel ou libere disco."
 msgstr ""
 "⚠️ Espacio: la base de datos ocupa %(banco)s, por encima del límite, y ya"
 " no quedan anuncios lo bastante antiguos para borrar (el mínimo son "
@@ -3202,9 +3289,9 @@ msgstr "📍 %(lugar)sa %(km)s km: puedes verlo en persona"
 #, python-format
 msgid ""
 "🔴 Banco de dados em %(banco)s, acima do teto de %(teto)s. A partir de "
-"agora o bot apaga o acervo mais antigo, do mais velho para o mais novo, "
-"ate uma vez por dia. Nenhum anuncio com menos de %(dias)s dias e tocado, "
-"e a varredura continua normalmente."
+"agora o bot apaga os anuncios mais antigos, do mais velho para o mais "
+"novo, ate uma vez por dia. Nenhum anuncio com menos de %(dias)s dias e "
+"tocado, e a varredura continua normalmente."
 msgstr ""
 "🔴 La base de datos ocupa %(banco)s, por encima del límite de %(teto)s. A "
 "partir de ahora el bot borra los anuncios más antiguos, del más viejo al "
@@ -3229,13 +3316,13 @@ msgstr "🟢 La base de datos vuelve a la normalidad: %(banco)s."
 #, python-format
 msgid ""
 "🧹 Espaco: %(num)s anuncios antigos apagados para o banco voltar ao teto "
-"(%(banco)s contra %(teto)s). So acervo inativo com mais de %(dias)s dias,"
-" do mais velho para o mais novo. A varredura nao parou."
+"(%(banco)s contra %(teto)s). So anuncios inativos com mais de %(dias)s "
+"dias, do mais velho para o mais novo. A varredura nao parou."
 msgstr ""
 "🧹 Espacio: %(num)s anuncios antiguos borrados para que la base de datos "
 "vuelva al límite (%(banco)s frente a %(teto)s). Solo anuncios inactivos "
-"de más de %(dias)s días, del más viejo al más nuevo. El rastreo no se ha "
-"detenido."
+"de más de %(dias)s días, del más viejo al más nuevo. El rastreo no se "
+"detuvo."
 
 msgid ""
 "🪦 o feed emudeceu: 3 varreduras seguidas sem nenhum item; o contrato da "

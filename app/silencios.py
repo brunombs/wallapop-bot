@@ -17,8 +17,8 @@ from app.i18n import N_
 from app.models import Silencio
 
 MOTIVO_SEM_ENVIO = N_("anuncio sem envio e a busca exige")
-MOTIVO_SENSOR = N_("busca sensor")
-MOTIVO_ANTES_DA_BASELINE = N_("acervo anterior a baseline")
+MOTIVO_SENSOR = N_("busca que só coleta preços")
+MOTIVO_ANTES_DA_BASELINE = N_("já estava à venda na primeira leitura")
 MOTIVO_DESCARTADO_NA_MAO = N_("descartado no painel")
 MOTIVO_RESERVADO = N_("anuncio reservado")
 MOTIVO_SUMIU = N_("anuncio fora do ar")

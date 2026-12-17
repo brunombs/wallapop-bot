@@ -35,6 +35,7 @@ def cfg(tmp_path) -> Config:
         backup_dir=str(tmp_path / "backups"),
         request_delay_min=0.0,
         request_delay_max=0.0,
+        revisao=True,
     )
 
 

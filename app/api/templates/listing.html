@@ -22,7 +22,7 @@
       <span class="nota grande {{ 'quente' if nota >= 85 else ('boa' if nota >= 70 else 'fraca') }}"><span class="vis-oculto">{{ _("nota") }} </span>{{ nota }}</span>
       {% else %}<span class="nota sem">{{ _("sem nota") }}</span>{% endif %}
       {% if atual and atual.a.verdict %}<span class="det-veredito">{{ _(atual.a.verdict) }}</span>
-      {% elif not atual %}<span class="det-veredito">{{ _("Nenhuma análise concluída (item da baseline ou aguardando a fila).") }}</span>{% endif %}
+      {% elif not atual %}<span class="det-veredito">{{ _("Nenhuma análise concluída (item da primeira leitura ou aguardando a fila).") }}</span>{% endif %}
     </div>
     {% if atual and atual.defects %}<p class="det-defeitos">{{ _("Defeitos: %(lista)s") % {"lista": atual.defects|join("; ")} }}</p>{% endif %}
 

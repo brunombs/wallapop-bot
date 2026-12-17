@@ -60,6 +60,7 @@ def _campo_csrf(context) -> Markup:
     return Markup('<input type="hidden" name="{}" value="{}">').format(CAMPO, token)
 
 
+templates.env.globals["idiomas_do_painel"] = assistente.IDIOMAS
 templates.env.globals["csrf"] = _campo_csrf
 templates.env.globals["token_csrf"] = token_csrf
 

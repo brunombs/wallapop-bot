@@ -355,7 +355,7 @@ def _avisar_virada_de_faixa(session: Session, faixa_agora: str, banco: int, cfg:
         elif faixa_agora == "alerta":
             texto = _(
                 "🔴 Banco de dados em %(banco)s, acima do teto de %(teto)s. A partir de "
-                "agora o bot apaga o acervo mais antigo, do mais velho para o mais novo, "
+                "agora o bot apaga os anuncios mais antigos, do mais velho para o mais novo, "
                 "ate uma vez por dia. Nenhum anuncio com menos de %(dias)s dias e tocado, "
                 "e a varredura continua normalmente.",
                 banco=_tamanho_legivel(banco),
@@ -393,7 +393,7 @@ def faxina_de_espaco(session: Session, cfg: Config) -> None:
                 session,
                 _(
                     "🧹 Espaco: %(num)s anuncios antigos apagados para o banco voltar ao "
-                    "teto (%(banco)s contra %(teto)s). So acervo inativo com mais de "
+                    "teto (%(banco)s contra %(teto)s). So anuncios inativos com mais de "
                     "%(dias)s dias, do mais velho para o mais novo. A varredura nao parou.",
                     num=passagem.apagados,
                     banco=_tamanho_legivel(passagem.banco_bytes),
@@ -411,7 +411,7 @@ def faxina_de_espaco(session: Session, cfg: Config) -> None:
                 session,
                 _(
                     "⚠️ Espaco: o banco esta em %(banco)s, acima do teto, e nao ha mais "
-                    "acervo antigo o bastante para apagar (o piso e %(dias)s dias, e abaixo "
+                    "anuncios antigos o bastante para apagar (o piso e %(dias)s dias, e abaixo "
                     "dele o que se perde e a regua que compara os precos). A varredura "
                     "continua. Aumente o teto no painel ou libere disco.",
                     banco=_tamanho_legivel(passagem.banco_bytes),

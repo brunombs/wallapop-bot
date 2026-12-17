@@ -25,11 +25,22 @@
     <nav class="tabs" aria-label="{{ _("Principal") }}">
       <a href="/searches" {% if caminho.startswith('/searches') %}class="ativo" aria-current="page"{% endif %}>{{ _("Buscas") }}</a>
       <a href="/listings" {% if caminho.startswith('/listings') %}class="ativo" aria-current="page"{% endif %}>{{ _("Anúncios") }}</a>
-      <a href="/enviados" {% if caminho.startswith(('/enviados', '/calados', '/revisao')) %}class="ativo" aria-current="page"{% endif %}{% if m.sem_revisao %} aria-label="{{ ngettext('Revisar, %(num)s alerta sem comentário', 'Revisar, %(num)s alertas sem comentário', m.sem_revisao) }}"{% endif %}>{{ _("Revisar") }}{% if m.sem_revisao %} <span class="conta">{{ m.sem_revisao }}</span>{% endif %}</a>
+      {% if request.app.state.cfg.revisao %}<a href="/enviados" {% if caminho.startswith(('/enviados', '/calados', '/revisao')) %}class="ativo" aria-current="page"{% endif %}{% if m.sem_revisao %} aria-label="{{ ngettext('Revisar, %(num)s alerta sem comentário', 'Revisar, %(num)s alertas sem comentário', m.sem_revisao) }}"{% endif %}>{{ _("Revisar") }}{% if m.sem_revisao %} <span class="conta">{{ m.sem_revisao }}</span>{% endif %}</a>{% endif %}
       {% set saude_texto = m.problemas|join('; ') if m.problemas else rotulos_saude[m.nivel] %}
       <a href="/system" {% if caminho.startswith(('/system', '/status')) %}class="ativo" aria-current="page"{% endif %} title="{{ saude_texto if m.problemas else _('Saúde: %(estado)s') % {'estado': saude_texto} }}" aria-label="{{ _('Sistema, saúde: %(estado)s') % {'estado': saude_texto} }}">{{ _("Sistema") }} <span class="ponto {{ m.nivel }}" aria-hidden="true"></span><span class="vis-oculto">{{ _("saúde: %(estado)s") % {"estado": ngettext("%(num)s aviso", "%(num)s avisos", m.problemas|length) if m.problemas else rotulos_saude[m.nivel]} }}</span></a>
     </nav>
     <div class="topbar-acoes">
+      {% set idioma_ativo = idioma_atual() %}
+      <form method="post" action="/system/idioma" class="idiomas" role="group" aria-label="{{ _("Idioma") }}">{{ csrf() }}
+        <input type="hidden" name="volta" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
+        {% for chave, nome in idiomas_do_painel.items() %}
+        <button type="submit" name="idioma" value="{{ chave }}" class="bandeira{{ ' ativo' if chave == idioma_ativo }}" aria-label="{{ nome }}" title="{{ nome }}"{% if chave == idioma_ativo %} aria-current="true"{% endif %}>
+          {% if chave == "es" %}<svg viewBox="0 0 24 16" width="24" height="16" aria-hidden="true"><rect width="24" height="16" fill="#aa151b"/><rect y="4" width="24" height="8" fill="#f1bf00"/></svg>
+          {% elif chave == "pt-BR" %}<svg viewBox="0 0 24 16" width="24" height="16" aria-hidden="true"><rect width="24" height="16" fill="#009c3b"/><path d="M12 2 21.5 8 12 14 2.5 8Z" fill="#ffdf00"/><circle cx="12" cy="8" r="3.4" fill="#002776"/></svg>
+          {% else %}<svg viewBox="0 0 24 16" width="24" height="16" aria-hidden="true"><rect width="24" height="16" fill="#fff"/><path d="M0 1h24M0 5h24M0 9h24M0 13h24" stroke="#b22234" stroke-width="2"/><rect width="11" height="9" fill="#3c3b6e"/></svg>{% endif %}
+        </button>
+        {% endfor %}
+      </form>
       <button type="button" id="btn-tema" class="btn-icone" aria-label="{{ _("Alternar tema") }}" title="{{ _("Alternar tema") }}">
         <svg class="ico-sol" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         <svg class="ico-lua" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>

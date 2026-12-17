@@ -4,7 +4,7 @@
 {# Works without JS: panels start open and every action is a POST + redirect. #}
 <noscript><style>
   .nova[hidden], .b-detalhe[hidden] { display: block; }
-  .buscas-topo .acoes, .b-abrir { display: none; }
+  .buscas-topo .acoes, .b-seta { display: none; }
   .b-nome { pointer-events: none; }
 </style></noscript>
 
@@ -75,7 +75,7 @@
 {% endmacro %}
 
 {% set confirma_apagar = _("Apagar esta busca de vez?\n\nSai do banco: a busca, os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram.\n\nNão tem volta. Para só esconder, use Arquivar.") %}
-{% set confirma_apagar_local = _("Apagar esta busca de vez?\n\nSai do banco: a busca e a versão local dela, os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram.\n\nNão tem volta. Para só esconder, use Arquivar.") %}
+{% set confirma_apagar_local = _("Apagar esta busca de vez?\n\nSai do banco: a busca e a versão dela perto de mim (sem envio), os anúncios que só ela via (com análises e histórico de preço), os avisos e o tópico do Telegram.\n\nNão tem volta. Para só esconder, use Arquivar.") %}
 
 {% if not linhas %}
 <div class="card primeira-vez">
@@ -166,17 +166,16 @@
       </form>
       <span class="ponto {{ d.ponto }} vis-oculto" aria-hidden="true"></span><span class="vis-oculto b-sr">{{ d.sr }}</span>
       <div class="b-ident">
-        <button type="button" class="b-nome" aria-expanded="false" aria-controls="det-{{ s.id }}">{{ s.name }}</button>
+        <button type="button" class="b-nome" aria-expanded="false" aria-controls="det-{{ s.id }}"><span class="b-nome-txt">{{ s.name }}</span><svg class="b-seta" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg></button>
         <span class="b-estado {{ d.cls }}">{% if d.texto %}{{ d.texto }}{% if d.estado in ("baseline", "sensor") %} {{ dica(d.estado) }}{% endif %}{% endif %}</span>
         <span class="b-status" role="status"></span>
       </div>
       <div class="b-meta">
-        <a class="b-anuncios" href="/listings?search_id={{ s.id }}" aria-label="{{ _('anúncios de %(nome)s') % {'nome': s.name} }}">{{ _("anúncios →") }}</a>
+        <a class="b-anuncios" href="/listings?search_id={{ s.id }}" aria-label="{{ _('anúncios de %(nome)s') % {'nome': s.name} }}">{{ _("ver anúncios") }}</a>
         <span class="b-resumo">{{ d.resumo }}</span>
         <span class="b-alertas{{ ' zero' if d.alertas == 0 }}">{{ d.alertas_texto }}</span>
         <span class="b-quando" title="{{ d.quando_titulo }}">{{ d.quando }}</span>
       </div>
-      <button type="button" class="pequeno b-abrir" aria-expanded="false" aria-controls="det-{{ s.id }}" aria-label="{{ _('abrir %(nome)s') % {'nome': s.name} }}">{{ _("ver mais") }} </button>
     </div>
 
     <div class="b-detalhe" id="det-{{ s.id }}" hidden>
@@ -220,10 +219,10 @@
             <div class="campo"><label for="e{{ s.id }}-raio">{{ _("Raio (km)") }} {{ dica("raio") }}</label><input id="e{{ s.id }}-raio" name="raio_km" type="number" inputmode="numeric" min="1" max="2000" value="{{ raios[s.id] }}"></div>
             {% endif %}
             <label class="check"><input type="checkbox" name="bloquear_vendedor_suspeito" {{ "checked" if s.bloquear_vendedor_suspeito else "" }}> {{ _("Calar vendedor suspeito") }} {{ dica("vendedor_suspeito") }}</label>
-            <label class="check"><input type="checkbox" name="sensor" {{ "checked" if not s.notify_enabled else "" }}> {{ _("Sensor (nunca alerta)") }} {{ dica("sensor") }}</label>
-            <label class="check"><input type="checkbox" name="notify_backlog" {{ "checked" if s.notify_backlog else "" }}> {{ _("Notificar acervo") }} {{ dica("acervo") }} <span class="ajuda">{{ _("alerta também o que já está à venda quando a busca nasce") }}</span></label>
+            <label class="check"><input type="checkbox" name="sensor" {{ "checked" if not s.notify_enabled else "" }}> {{ _("Só coletar preços (não avisa)") }} {{ dica("sensor") }}</label>
+            <label class="check"><input type="checkbox" name="notify_backlog" {{ "checked" if s.notify_backlog else "" }}> {{ _("Avisar também o que já estava à venda") }} {{ dica("acervo") }}</label>
             <div class="acoes acoes-baseline">
-              <button type="submit" class="pequeno" formaction="/searches/{{ s.id }}/rebaseline">{{ _("Refazer baseline") }}</button> {{ dica("refazer_baseline") }}
+              <button type="submit" class="pequeno" formaction="/searches/{{ s.id }}/rebaseline">{{ _("Refazer primeira leitura") }}</button> {{ dica("refazer_baseline") }}
               {% if s.telegram_topic_id is none and s.notify_enabled %}
               <button type="submit" class="pequeno" formaction="/searches/{{ s.id }}/topico">{{ _("Criar tópico") }}</button> {{ dica("topico") }}
               {% endif %}
@@ -236,17 +235,17 @@
 
       {% if s.origem_id is none and s.id not in com_local %}
       <details class="secao">
-        <summary>{{ _("Criar versão local") }}</summary>
+        <summary>{{ _("Criar busca perto de mim (sem envio)") }}</summary>
         <div class="corpo">
           <form method="post" action="/searches/{{ s.id }}/local">{{ csrf() }}
-            <p class="ajuda ajuda-local">{{ _("Cria uma irmã desta busca presa a um raio, sem exigir envio.") }} {{ dica("busca_local") }}</p>
+            <p class="ajuda ajuda-local">{{ _("Procura também anúncios sem envio, dentro do raio abaixo, a partir da sua cidade.") }} {{ dica("busca_local") }}</p>
             <div class="campo"><label for="e{{ s.id }}-ln">{{ _("Nome") }}</label><input id="e{{ s.id }}-ln" name="name" value="{{ nomes_locais[s.id] }}" required></div>
             <div class="campos tres">
               <div class="campo"><label for="e{{ s.id }}-lr">{{ _("Raio (km)") }} {{ dica("raio") }}</label><input id="e{{ s.id }}-lr" name="raio_km" type="number" inputmode="numeric" min="1" max="2000" value="{{ raio_padrao }}" required></div>
               <div class="campo"><label for="e{{ s.id }}-lt">{{ _("Teto €") }}</label><input id="e{{ s.id }}-lt" name="teto_eur" type="number" inputmode="numeric" min="0" value="{{ '' if s.teto_eur is none else s.teto_eur }}" placeholder="{{ _("sem teto") }}"></div>
               <div class="campo"><label for="e{{ s.id }}-li">{{ _("A cada (min)") }}</label><input id="e{{ s.id }}-li" name="interval_minutes" type="number" inputmode="numeric" min="1" value="{{ intervalo_local }}" required></div>
             </div>
-            <button type="submit" class="primario">{{ _("Criar versão local") }}</button>
+            <button type="submit" class="primario">{{ _("Criar busca perto de mim") }}</button>
           </form>
         </div>
       </details>

@@ -22,32 +22,31 @@ DICAS: dict[str, str] = {
         "da lista)."
     ),
     "baseline": N_(
-        "A primeira leitura completa da busca. Ela grava tudo o que "
-        "já está à venda SEM alertar, para que só anúncios novos, "
-        "publicados depois, virem alerta. Enquanto a baseline não "
-        'termina, a busca aparece como "baseline pendente".'
+        "A primeira leitura da busca: grava tudo o que já está à venda SEM "
+        "alertar, para que só anúncios novos, publicados depois, virem alerta. "
+        'Enquanto ela não termina, a busca aparece como "primeira leitura em '
+        'andamento".'
     ),
     "refazer_baseline": N_(
-        "Lê a busca inteira de novo, em silêncio, no próximo "
-        "ciclo. Use quando a busca ficou muito tempo parada ou "
-        "o acervo ficou desatualizado. Não apaga nada e não "
-        "alerta o que já estava à venda."
+        "Lê a busca inteira de novo, em silêncio, no próximo ciclo. Use quando "
+        "a busca ficou muito tempo parada ou o que já estava à venda ficou "
+        "desatualizado. Não apaga nada e não alerta o que já estava à venda."
     ),
     "papel": N_(
-        "Alerta: avisa no Telegram. Sensor: varre e alimenta o preço de "
-        "referência, mas nunca avisa. Acervo: alerta também o que a "
-        "baseline encontrar."
+        "Alerta: avisa no Telegram. Só coleta preços: varre e alimenta o preço "
+        "de comparação, mas nunca avisa. Avisar o que já estava à venda: alerta "
+        "também o que a primeira leitura encontrar."
     ),
     "sensor": N_(
-        "Busca que nunca avisa no Telegram. Serve para coletar preços "
-        "de mais anúncios e deixar a mediana (o preço de referência) "
+        "Busca que nunca avisa no Telegram. Serve para coletar preços de mais "
+        "anúncios e deixar o preço de comparação (a mediana, o valor do meio) "
         "mais confiável para as buscas que alertam."
     ),
     "acervo": N_(
-        "Normalmente o que já estava à venda quando a busca nasceu fica "
-        "calado. Marcado, esses anúncios também são analisados e podem "
-        "alertar. Ligar depois de a primeira leitura terminar não tem "
-        "efeito sem refazer baseline."
+        "Normalmente o que já estava à venda quando a busca nasceu fica calado. "
+        "Marcado, esses anúncios também são lidos pela IA e podem alertar. "
+        "Ligar depois de a primeira leitura terminar não tem efeito sem refazer "
+        "a primeira leitura."
     ),
     "perfil": N_(
         "O tipo de produto (iPhone, MacBook, genérico...). Define o que "
@@ -55,9 +54,9 @@ DICAS: dict[str, str] = {
         "variante é montada para comparar preços."
     ),
     "score_min": N_(
-        "Nota mínima (0 a 100) para alertar. A nota mede o quanto o "
-        "preço está abaixo da mediana de anúncios iguais. Sem teto, "
-        "só a nota decide."
+        "Nota mínima (0 a 100) para alertar. A nota mede o quanto o preço está "
+        "abaixo do preço de comparação (o valor do meio dos anúncios iguais). "
+        "Sem teto, só a nota decide."
     ),
     "teto": N_(
         "O máximo que você pagaria, em euros. Anúncio abaixo do teto "
@@ -71,13 +70,14 @@ DICAS: dict[str, str] = {
         "distância). Só soma o que o anúncio afirma."
     ),
     "margem": N_(
-        "Folga de negociação acima do teto, em %. Entre o teto e "
-        "teto + margem o anúncio só alerta se estiver abaixo da mediana. "
-        "Só vale quando há teto."
+        "Folga de negociação acima do teto, em %. Entre o teto e teto + margem "
+        "o anúncio só alerta se estiver abaixo do preço de comparação. Só vale "
+        "quando há teto."
     ),
     "busca_local": N_(
-        "Cria uma busca irmã só perto de casa, com ou sem envio. "
-        "O mesmo anúncio avisa uma vez só entre as duas."
+        "Além da busca normal (só anúncios com envio), procura também anúncios "
+        "sem envio a até X km da sua cidade, para comprar em mãos. O mesmo "
+        "anúncio avisa uma vez só."
     ),
     "raio": N_("Distância máxima, em km, a partir da cidade da busca."),
     "cidade": N_(
@@ -119,14 +119,15 @@ DICAS: dict[str, str] = {
     ),
     # Listings
     "score": N_(
-        "Nota de 0 a 100: o quanto o preço está abaixo da mediana de "
-        "anúncios iguais. Desconto exagerado baixa a nota, porque costuma "
-        "ser golpe ou defeito."
+        "Nota de 0 a 100: o quanto o preço está abaixo do preço de comparação "
+        "(o valor do meio dos anúncios iguais). Desconto exagerado baixa a "
+        "nota, porque costuma ser golpe ou defeito."
     ),
     "queda_preco": N_("O preço deste anúncio já mudou desde que o bot o viu pela primeira vez."),
     "referencia": N_(
-        "A mediana de preço dos anúncios da mesma variante, que é a "
-        "régua da nota. n = quantos anúncios entraram na conta."
+        "O preço de comparação: o valor do meio (mediana) dos preços dos "
+        "anúncios da mesma variante, que é a régua da nota. n = quantos "
+        "anúncios entraram na conta."
     ),
     "variante": N_(
         "A chave que identifica o modelo exato (ex.: "
@@ -187,7 +188,7 @@ DICAS: dict[str, str] = {
         "é o de requisições, não o de tokens."
     ),
     "cadeia": N_(
-        "Lista de modelos em ordem de preferência. Quando um esgota a "
+        "Lista de modelos de IA em ordem de preferência. Quando um esgota a "
         "cota ou falha, o bot passa para o próximo."
     ),
     "cadeia_analise": N_(
@@ -225,7 +226,9 @@ DICAS: dict[str, str] = {
         "Limites do banco de dados: teto de tamanho, quando avisar, e "
         "por quantos dias guardar anúncios e dados brutos."
     ),
-    "backups": N_("Cópias do banco feitas pelo bot. Ficam só as mais recentes."),
+    "backups": N_(
+        "Cópias do banco feitas pelo bot, na frequência que você escolher. Ficam só as mais recentes."
+    ),
     "avisos_ops": N_("Os últimos avisos que o bot mandou (ou tentou mandar) ao chat de ops."),
     # Status
     "heartbeat": N_(
@@ -268,11 +271,13 @@ DICAS: dict[str, str] = {
         "A IA disse que o anúncio não é o produto do perfil (acessório, outro modelo, peça)."
     ),
     "fora_catalogo": N_(
-        "Produto reconhecido, mas com um valor (modelo, capacidade) que o perfil não conhece."
+        "A IA reconheceu o tipo de produto, mas o modelo ou a capacidade não "
+        "está na lista do perfil."
     ),
     "sem_chave": N_(
-        "A IA reconheceu o produto mas não conseguiu montar a "
-        "variante. Sem variante não há mediana, então não há nota."
+        "A IA reconheceu o produto mas não conseguiu identificar o modelo exato "
+        "(variante). Sem variante não há preço de comparação, então não há "
+        "nota."
     ),
     "banco": N_(
         "Tamanho do banco de dados contra o teto. Faixa: ok, atenção "
@@ -280,11 +285,11 @@ DICAS: dict[str, str] = {
     ),
     # Profiles
     "saude_perfil": N_(
-        "Coletados: anúncios das buscas do perfil. Analisados: "
-        "passaram pela IA. Com chave: viraram variante. Com "
-        "referência: já têm mediana para dar nota. Cortados pelo "
-        "título: nem foram à IA. Mudo: analisou muito e nunca "
-        "montou chave (perfil mal configurado)."
+        "Anúncios vistos: os das buscas do perfil. Lidos pela IA: os que "
+        "passaram por ela. Modelo reconhecido: a IA identificou o modelo exato. "
+        "Com preço de comparação: já dá para calcular a nota. Descartados pelo "
+        "título: nem foram à IA. Mudo: leu muito e nunca reconheceu o modelo "
+        "(perfil mal configurado)."
     ),
 }
 

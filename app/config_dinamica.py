@@ -33,6 +33,8 @@ CAMPOS_NO_BANCO: dict[str, tuple[str, type]] = {
     "poda_payload_dias": ("poda_payload_dias", int),
     # Read when the Wallapop client is built, so a change needs a restart.
     "wallapop_proxy": ("wallapop_proxy", str),
+    "backup_keep": ("backup_keep", int),
+    "backup_intervalo_horas": ("backup_intervalo_horas", int),
 }
 
 # `telegram_token` and `error_chat_id` also live in `settings`, but
@@ -56,6 +58,8 @@ ENV_DE_CAMPO: dict[str, str] = {
     "retencao_dias": "RETENCAO_DIAS",
     "poda_payload_dias": "PODA_PAYLOAD_DIAS",
     "wallapop_proxy": "WALLAPOP_PROXY",
+    "backup_keep": "BACKUP_KEEP",
+    "backup_intervalo_horas": "BACKUP_INTERVALO_HORAS",
 }
 
 

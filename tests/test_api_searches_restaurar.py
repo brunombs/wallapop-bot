@@ -163,7 +163,7 @@ def test_restaurar_local_quando_a_origem_ja_tem_outra_local_viva(web):
         app, name="local antiga", origem_id=origem, api_params='{"distance_in_km": "25"}'
     )
     resp = client.post(f"/searches/{antiga}/restaurar", follow_redirects=False)
-    assert "outra versao local" in unquote_plus(resp.headers["location"])
+    assert "outra busca perto de mim" in unquote_plus(resp.headers["location"])
     with app.state.sf() as s:
         assert s.get(Search, antiga).archived is True
 
@@ -186,7 +186,7 @@ def test_criar_com_criar_local_cria_as_duas(web):
         assert '"distance_in_km": "40"' in local.api_params
         assert principal.origem_id is None
     msg = unquote_plus(resp.headers["location"])
-    assert "Busca criada" in msg and "Busca local criada (40 km)" in msg
+    assert "Busca criada" in msg and "Busca perto de mim criada (40 km)" in msg
 
 
 def test_criar_sem_criar_local_nao_cria_a_local(web):
@@ -231,7 +231,7 @@ def test_falha_da_local_mantem_a_principal_e_diz_o_que_faltou(web):
     assert resp.status_code == 303
     msg = unquote_plus(resp.headers["location"])
     assert "Busca criada" in msg
-    assert "versao local nao foi criada" in msg and "a API recusou" in msg
+    assert "busca perto de mim nao foi criada" in msg and "a API recusou" in msg
     with app.state.sf() as s:
         [unica] = s.query(Search).all()
         assert unica.origem_id is None

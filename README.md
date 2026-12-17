@@ -68,7 +68,7 @@ docker compose up -d
 
 Las migraciones se aplican solas al arrancar, con copia previa.
 
-Todo está en `data/`, incluidas las claves de Gemini y Telegram sin cifrar, así que trátala como sensible. Hay una copia diaria en `data/backups` (se guardan 3) y un botón en Sistema. Para restaurar, para el contenedor, copia el archivo elegido sobre `data/wallapop.db`, borra los `-wal` y `-shm` si existen y vuelve a arrancar.
+Todo está en `data/`, incluidas las claves de Gemini y Telegram sin cifrar, así que trátala como sensible. Hay una copia diaria en `data/backups` (se guardan 3, y en Sistema puedes cambiar la frecuencia y cuántas conservar) y un botón para hacerla al momento. Para restaurar, para el contenedor, copia el archivo elegido sobre `data/wallapop.db`, borra los `-wal` y `-shm` si existen y vuelve a arrancar.
 
 ## Problemas comunes
 
