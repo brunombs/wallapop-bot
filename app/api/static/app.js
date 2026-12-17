@@ -25,6 +25,7 @@ function t(texto, valores) {
       var url = new URL(window.location.href);
       url.searchParams.delete("msg");
       url.searchParams.delete("erro");
+      url.searchParams.delete("ver");
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     }
   }
@@ -331,46 +332,6 @@ function t(texto, valores) {
     btnNova.textContent = t("× Fechar");
   }
 
-  var url = document.getElementById("nb-url"), nome = document.getElementById("nb-nome"),
-      perfil = document.getElementById("nb-perfil"), sug = document.getElementById("nb-sugestao"),
-      teto = document.getElementById("nb-teto"), vari = document.getElementById("nb-var"),
-      avTeto = document.getElementById("nb-aviso-teto"), local = document.getElementById("nb-local"),
-      raioCampo = document.getElementById("nb-raio-campo");
-
-  function params() {
-    try { return new URL(url.value.trim()).searchParams; } catch (e) { return null; }
-  }
-  function textoDaUrl() {
-    var q = params();
-    if (!q) return "";
-    var cat = q.get("category_id") || q.get("category_ids") || "";
-    return ((q.get("keywords") || "") + " categoria=" + cat.split(",")[0] + ";").toLowerCase();
-  }
-  function sugerir() {
-    var q = params(), kw = q && (q.get("keywords") || "").trim();
-    // Only suggest a name until the user types one.
-    if (kw && nome.dataset.tocado !== "1") {
-      nome.value = kw.replace(/\b\w/g, function (c) { return c.toUpperCase(); });
-    }
-    var texto = textoDaUrl();
-    var achada = Array.prototype.find.call(perfil.options, function (o) {
-      return o.dataset.sugere && o.dataset.sugere.split(",").some(function (t) {
-        return texto.indexOf(t) !== -1;
-      });
-    });
-    sug.hidden = !achada || achada.value === perfil.value;
-    sug.textContent = sug.hidden ? "" :
-      t("Pela URL, parece ser %(tipo)s. Confira o Nome e o Tipo de produto.", { tipo: achada.text });
-  }
-  nome.addEventListener("input", function () { nome.dataset.tocado = nome.value ? "1" : ""; });
-  url.addEventListener("input", sugerir);
-  perfil.addEventListener("change", sugerir);
-  function avisarTeto() { avTeto.hidden = !(teto.value.trim() && !vari.value.trim()); }
-  teto.addEventListener("input", avisarTeto);
-  vari.addEventListener("input", avisarTeto);
-  function mostraRaio() { raioCampo.hidden = !local.checked; }
-  local.addEventListener("change", mostraRaio);
-
   var formNova = painel.querySelector("form"), sujo = document.getElementById("nb-sujo");
   formNova.addEventListener("input", function () { sujo.textContent = t("● alterações não salvas"); });
   formNova.addEventListener("submit", function () { sujo.textContent = ""; });
@@ -395,7 +356,6 @@ function t(texto, valores) {
       }
     });
   }
-  perfil.addEventListener("change", function () { atualizarFiltrosDoForm(formNova, true); });
   atualizarFiltrosDoForm(formNova, false);
   Array.prototype.forEach.call(lista.querySelectorAll("form.editar"), function (f) {
     var sel = f.querySelector('select[name="profile_key"]');
@@ -455,11 +415,6 @@ function t(texto, valores) {
       btn.disabled = false;
     });
   });
-
-  // The browser may restore the fields on back navigation.
-  sugerir();
-  avisarTeto();
-  mostraRaio();
 
   // Friendly model selector chips synced with `variantes_permitidas`.
   var catalogoEl = document.getElementById("modelos-catalogo");
@@ -547,8 +502,137 @@ function t(texto, valores) {
     inp.value = atuais.join(", ");
     sincronizarChips(form);
     inp.dispatchEvent(new Event("change", { bubbles: true }));
-    if (form.id === "nova" || form.closest("#nova")) avisarTeto();
+    if (form.closest("#nova")) { tocados.modelos = true; avisarModelos(); }
   });
+
+  // Click on "limpar" drops the stored patterns that no model button writes.
+  document.addEventListener("click", function (ev) {
+    var botao = ev.target.closest && ev.target.closest(".btn-limpar-variantes");
+    if (!botao) return;
+    var bloco = botao.closest(".variantes-extras");
+    var form = botao.closest("form");
+    var inp = form && form.querySelector('input[name="variantes_permitidas"]');
+    if (!inp || !bloco) return;
+    var extras = JSON.parse(bloco.dataset.extras || "[]").map(function (e) { return e.toLowerCase(); });
+    inp.value = partesDeVariantes(inp.value).filter(function (p) {
+      return extras.indexOf(p.toLowerCase()) === -1;
+    }).join(", ");
+    bloco.remove();
+    sincronizarChips(form);
+    inp.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  // New search: one field; the server reads it and fills in the rest.
+  var url = document.getElementById("nb-url"), nome = document.getElementById("nb-nome"),
+      perfil = document.getElementById("nb-perfil"), sug = document.getElementById("nb-sugestao"),
+      teto = document.getElementById("nb-teto"), avPreco = document.getElementById("nb-aviso-preco"),
+      avModelos = document.getElementById("nb-aviso-modelos"), local = document.getElementById("nb-local"),
+      raio = document.getElementById("nb-raio"),
+      variantes = formNova.querySelector('input[name="variantes_permitidas"]');
+  var tocados = { nome: false, perfil: false, teto: false, modelos: false };
+  var trazidos = [], ultimoPerfil = "", pedido = 0, espera = 0;
+
+  nome.addEventListener("input", function () { tocados.nome = nome.value !== ""; });
+  teto.addEventListener("input", function () { tocados.teto = teto.value !== ""; });
+  perfil.addEventListener("change", function () {
+    tocados.perfil = perfil.value !== "";
+    tocados.modelos = false;
+    variantes.value = "";
+    pedir(false);
+  });
+
+  function marcados() {
+    return Array.prototype.filter.call(formNova.querySelectorAll(".chip-modelo"), function (b) {
+      return b.getAttribute("aria-pressed") === "true";
+    }).map(function (b) { return b.dataset.padrao; });
+  }
+  // A text search also brings models the user did not pick: say they will not alert.
+  function avisarModelos() {
+    var escolhidos = marcados();
+    var faltam = escolhidos.length ? trazidos.filter(function (p) { return escolhidos.indexOf(p) === -1; }) : [];
+    var rotulos = (CATALOGO_MODELOS[perfil.value] || []).filter(function (par) {
+      return faltam.indexOf(par[0]) !== -1;
+    }).map(function (par) { return par[1]; });
+    avModelos.hidden = rotulos.length === 0;
+    avModelos.textContent = rotulos.length
+      ? t("Também aparecem nesta busca, mas não vão avisar: %(modelos)s.", { modelos: rotulos.join(", ") }) : "";
+  }
+
+  function mostrarSugestao(texto, classe, busca) {
+    sug.textContent = texto;
+    sug.className = "ajuda" + (classe ? " " + classe : "");
+    if (busca) {
+      var a = document.createElement("a");
+      a.href = "#b-" + busca.id;
+      a.className = "ver-busca";
+      a.dataset.abre = busca.id;
+      a.textContent = t("Ver a busca que já existe");
+      sug.appendChild(document.createTextNode(" "));
+      sug.appendChild(a);
+    }
+    sug.hidden = !texto;
+  }
+
+  function aplicarLeitura(j, mostrarErro) {
+    if (!j.ok) { mostrarSugestao(mostrarErro ? j.msg : "", "erro"); return; }
+    mostrarSugestao(j.duplicada ? t("Você já tem esta busca: %(nome)s.", { nome: j.duplicada.nome }) : "",
+                    "", j.duplicada);
+    // What the user typed is never overwritten.
+    if (!tocados.nome) nome.value = j.nome;
+    if (!tocados.perfil) perfil.value = j.perfil;
+    if (!tocados.teto) teto.value = j.teto == null ? "" : String(j.teto);
+    avPreco.textContent = j.aviso_preco;
+    avPreco.hidden = !j.aviso_preco;
+    var mudou = perfil.value !== ultimoPerfil;
+    if (mudou) { ultimoPerfil = perfil.value; desenharModelos(formNova, perfil.value); }
+    trazidos = j.trazidos;
+    if (mudou || !tocados.modelos) {
+      variantes.value = j.marcar.join(", ");
+      tocados.modelos = false;
+      sincronizarChips(formNova);
+    }
+    avisarModelos();
+  }
+
+  function pedir(mostrarErro) {
+    var texto = url.value.trim();
+    var n = ++pedido;
+    if (!texto) { mostrarSugestao("", ""); avPreco.hidden = true; avModelos.hidden = true; return; }
+    var q = "texto=" + encodeURIComponent(texto) +
+      (tocados.perfil && perfil.value ? "&perfil=" + encodeURIComponent(perfil.value) : "");
+    fetch("/searches/interpretar?" + q, { credentials: "same-origin", headers: { "Accept": "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (n === pedido) aplicarLeitura(j, mostrarErro); }, function () {});
+  }
+  url.addEventListener("input", function () {
+    clearTimeout(espera);
+    espera = setTimeout(function () { pedir(false); }, 350);
+  });
+  url.addEventListener("change", function () { clearTimeout(espera); pedir(true); });
+
+  function mostraRaio() { raio.disabled = !local.checked; }
+  local.addEventListener("change", mostraRaio);
+
+  // The browser may restore the fields on back navigation.
+  ultimoPerfil = perfil.value;
+  mostraRaio();
+  if (url.value.trim()) pedir(false);
+
+  // Links to an existing search open its row.
+  function abrirBusca(id) {
+    var li = document.getElementById("b-" + id);
+    if (!li) return;
+    alterna(li, true);
+    li.scrollIntoView({ block: "center" });
+  }
+  document.addEventListener("click", function (ev) {
+    var link = ev.target.closest && ev.target.closest(".ver-busca");
+    if (!link) return;
+    ev.preventDefault();
+    abrirBusca(link.dataset.abre);
+  });
+  var daHash = /^#b-(\d+)$/.exec(window.location.hash);
+  if (daHash) abrirBusca(daHash[1]);
 })();
 
 // Listings: select filters submit on change; text fields still use the button.

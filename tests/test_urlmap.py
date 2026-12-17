@@ -1,7 +1,12 @@
 import pytest
 
 from app.config import Config
-from app.wallapop.urlmap import params_for_sweep, search_url_to_params
+from app.wallapop.urlmap import (
+    interpretar,
+    normalizar_entrada,
+    params_for_sweep,
+    search_url_to_params,
+)
 
 URL = (
     "https://es.wallapop.com/search?is_shippable=true&time_filter=lastWeek"
@@ -12,8 +17,8 @@ URL = (
 def test_url_do_site_vira_parametros_da_api():
     p = search_url_to_params(URL)
     assert p["keywords"] == "iphone 13 pro"
-    assert p["min_sale_price"] == "150"
-    assert p["max_sale_price"] == "300"
+    # price filters never reach the sweep
+    assert "min_sale_price" not in p and "max_sale_price" not in p
     assert p["is_shippable"] == "true"
     assert p["source"] == "search_box"
     assert p["latitude"] == "40.4168"
@@ -184,3 +189,200 @@ def test_distance_respeita_os_limites_da_api(metros, esperado):
     p = search_url_to_params(BASE + f"&distance={metros}")
     assert p.get("distance_in_km") == esperado
     assert "distance" not in p
+
+
+# ---------------------------------------------------------------- typed input
+
+ALVO = "https://es.wallapop.com/search?keywords=iphone"
+
+
+@pytest.mark.parametrize(
+    "entrada",
+    [
+        "es.wallapop.com/search?keywords=iphone",
+        "  https://es.wallapop.com/search?keywords=iphone  \n",
+        "\n\thttp://es.wallapop.com/search?keywords=iphone\n",
+        "https://es.wallapop.com/search/?keywords=iphone",
+        "https://ES.Wallapop.com./search?keywords=iphone",
+        "https://es.wallapop.com:443/search?keywords=iphone",
+        "https://es.wallapop.com/search?keywords=iphone#resultados",
+    ],
+)
+def test_aceita_url_sem_esquema_com_espacos_e_fragmento(entrada):
+    url = normalizar_entrada(entrada)
+    assert url.startswith("https://es.wallapop.com/search")
+    assert url.endswith("?keywords=iphone")
+    assert "#" not in url
+
+
+@pytest.mark.parametrize(
+    "entrada", ["https://wallapop.com/search?keywords=x", "wallapop.com/app/search?keywords=x"]
+)
+def test_dominio_sem_subdominio_e_www_passam(entrada):
+    assert "wallapop.com" in normalizar_entrada(entrada)
+
+
+def test_texto_solto_vira_busca_por_palavras():
+    assert normalizar_entrada("  iphone   13 pro \n") == (
+        "https://es.wallapop.com/search?keywords=iphone+13+pro"
+    )
+    assert search_url_to_params("iphone 13 pro")["keywords"] == "iphone 13 pro"
+
+
+def test_texto_com_simbolos_e_codificado():
+    p = search_url_to_params("ps5 & jogos=2 #1")
+    assert p["keywords"] == "ps5 & jogos=2 #1"
+
+
+def test_texto_longo_demais_e_recusado():
+    with pytest.raises(ValueError, match="longo demais"):
+        normalizar_entrada("a " * 300)
+
+
+@pytest.mark.parametrize("entrada", ["", "   ", "\n\n"])
+def test_entrada_vazia_e_recusada(entrada):
+    with pytest.raises(ValueError, match="Escreva o que você procura"):
+        normalizar_entrada(entrada)
+
+
+@pytest.mark.parametrize(
+    "entrada",
+    [
+        "http://exemplo.com/x",
+        "www.google.com",
+        "qualquercoisa.com/busca?q=x",
+        "exemplo.com",
+        "ftp://es.wallapop.com/search?keywords=x",
+        "https://wallapop.com.evil.com/search?keywords=x",
+        "https://evilwallapop.com/search?keywords=x",
+        "https://notwallapop.com/search?keywords=x",
+        "wallapop.com@evil.com/search?keywords=x",
+        "https://es.wallapop.com@evil.com/search?keywords=x",
+        "https://user:senha@es.wallapop.com/search?keywords=x",
+        "https://es.wallapop.com\\@evil.com/search?keywords=x",
+        "https://xn--wallapop-9ya.com/search?keywords=x",
+        "https://wаllapop.com/search?keywords=x",
+        "https://es.wallapop.com:8080/search?keywords=x",
+        "https://es.wallapop.com:abc/search?keywords=x",
+        "https://es.wallapop.com /search?keywords=x",
+        "https://[::1/search",
+        "https://api.wallapop.com/search?keywords=x",
+        "https://%77allapop.com/search?keywords=x",
+    ],
+)
+def test_endereco_que_nao_e_do_wallapop_e_recusado(entrada):
+    with pytest.raises(ValueError, match="não é do Wallapop"):
+        normalizar_entrada(entrada)
+
+
+@pytest.mark.parametrize("pais", ["it", "pt", "fr", "uk", "nl"])
+def test_outros_paises_ficam_para_depois(pais):
+    with pytest.raises(ValueError, match="só a Espanha"):
+        normalizar_entrada(f"https://{pais}.wallapop.com/search?keywords=x")
+
+
+@pytest.mark.parametrize(
+    "url, trecho",
+    [
+        ("https://es.wallapop.com/item/iphone-13-123", "de um anúncio"),
+        ("https://es.wallapop.com/app/item/iphone-13-123", "de um anúncio"),
+        ("https://es.wallapop.com/user/maria-123", "de um perfil de vendedor"),
+        ("https://es.wallapop.com/app/user/maria-123", "de um perfil de vendedor"),
+        ("https://es.wallapop.com/", "não é de uma busca"),
+        ("https://es.wallapop.com/coches-segunda-mano/", "não é de uma busca"),
+    ],
+)
+def test_pagina_que_nao_e_busca_diz_o_que_fazer(url, trecho):
+    with pytest.raises(ValueError, match=trecho) as exc:
+        normalizar_entrada(url)
+    assert "copie o endereço da barra" in str(exc.value)
+
+
+def test_filtro_de_preco_sai_da_coleta_e_o_maximo_vira_teto_sugerido():
+    lida = interpretar(URL)
+    assert "min_sale_price" not in lida.params
+    assert "max_sale_price" not in lida.params
+    assert lida.teto_sugerido == 300
+    assert lida.tinha_preco is True
+    # the stored URL keeps what the site showed
+    assert "max_sale_price=300" in lida.url
+
+
+def test_so_preco_minimo_nao_sugere_teto():
+    lida = interpretar(ALVO + "&min_sale_price=100")
+    assert lida.teto_sugerido is None and lida.tinha_preco is True
+    assert "min_sale_price" not in lida.params
+
+
+@pytest.mark.parametrize("valor", ["abc", "0", "-5", "inf", "nan", ""])
+def test_preco_maximo_ilegivel_nao_vira_teto(valor):
+    lida = interpretar(ALVO + f"&max_sale_price={valor}")
+    assert lida.teto_sugerido is None
+    assert "max_sale_price" not in lida.params
+
+
+def test_preco_maximo_com_virgula_e_decimal():
+    assert interpretar(ALVO + "&max_sale_price=299.9").teto_sugerido == 299
+    assert interpretar(ALVO + "&max_sale_price=299,9").teto_sugerido == 299
+
+
+def test_sem_filtro_de_preco_nada_a_avisar():
+    lida = interpretar(ALVO)
+    assert lida.teto_sugerido is None and lida.tinha_preco is False
+
+
+@pytest.mark.parametrize(
+    "consulta",
+    [
+        "latitude=abc&longitude=-3.7",
+        "latitude=91&longitude=-3.7",
+        "latitude=40.4&longitude=181",
+        "latitude=nan&longitude=2",
+        "latitude=inf&longitude=2",
+        "latitude=40.4",
+        "longitude=2.1",
+        "latitude=&longitude=",
+    ],
+)
+def test_coordenadas_invalidas_caem_no_centro_da_instancia(consulta, cfg):
+    from dataclasses import replace
+
+    p = search_url_to_params(
+        ALVO + "&" + consulta, cfg=replace(cfg, center_lat="41.3874", center_lon="2.1686")
+    )
+    assert (p["latitude"], p["longitude"]) == ("41.3874", "2.1686")
+
+
+def test_coordenadas_validas_da_url_valem():
+    p = search_url_to_params(ALVO + "&latitude=-33.9&longitude=151.2")
+    assert (p["latitude"], p["longitude"]) == ("-33.9", "151.2")
+
+
+def test_order_by_e_time_filter_da_url_nao_chegam_a_coleta():
+    p = search_url_to_params(ALVO + "&order_by=price_low_to_high&time_filter=lastMonth")
+    for incremental, esperado in ((True, "today"), (False, None)):
+        coleta = params_for_sweep(p, incremental=incremental)
+        assert coleta["order_by"] == "newest"
+        assert coleta.get("time_filter") == esperado
+
+
+def test_chave_repetida_vale_a_ultima():
+    p = search_url_to_params("https://es.wallapop.com/search?keywords=iphone&keywords=ipad")
+    assert p["keywords"] == "ipad"
+    p = search_url_to_params(ALVO + "&category_ids=1&category_ids=2")
+    assert p["category_id"] == "2"
+
+
+def test_fragmento_nao_entra_nos_parametros():
+    p = search_url_to_params("https://es.wallapop.com/search?keywords=iphone#keywords=ipad")
+    assert p["keywords"] == "iphone"
+
+
+def test_parametro_desconhecido_segue_para_a_api_sem_mudar():
+    p = search_url_to_params(ALVO + "&condition=as_good_as_new&xyz=1")
+    assert p["condition"] == "as_good_as_new" and p["xyz"] == "1"
+
+
+def test_palavras_ganham_espacos_normalizados():
+    p = search_url_to_params("https://es.wallapop.com/search?keywords=%20iphone%20%20%2013%20")
+    assert p["keywords"] == "iphone 13"

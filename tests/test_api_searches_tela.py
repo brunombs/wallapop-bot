@@ -274,7 +274,7 @@ def test_pagina_tem_noscript_com_salvar_dicas_e_pausar_por_formulario(web):
         "score_min",
         "margem",
         "intervalo",
-        "variantes",
+        "modelos",
         "regras",
         "grupo",
         "topico",
@@ -365,7 +365,8 @@ def test_nova_busca_tem_a_caixa_de_versao_local_e_o_raio_padrao(web):
     client, _app = web
     pagina = client.get("/searches").text
     assert 'name="criar_local"' in pagina
-    assert "Criar também a versão local" in pagina
+    assert "Incluir também anúncios sem envio perto de mim" in pagina
+    assert "versão local" not in pagina
     assert DICAS["busca_local"] in pagina
     assert re.search(r'name="raio_km"[^>]*value="25"', pagina)
     assert "Criar e validar" in pagina

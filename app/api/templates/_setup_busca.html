@@ -1,14 +1,14 @@
-<p class="hint">{{ _("Faça a busca no es.wallapop.com com os filtros que quiser e copie o endereço.") }}</p>
+<p class="hint">{{ _("Escreva o que você procura, ou faça a busca no es.wallapop.com com os filtros que quiser e copie o endereço.") }}</p>
 {% if erro %}<div role="alert" class="flash erro">{{ erro }}</div>{% endif %}
 <form class="card" method="post" action="/setup/busca">{{ csrf() }}
   <div class="campo">
-    <label for="url">{{ _("URL da busca") }} {{ dica("url_busca") }}</label>
-    <input id="url" name="url" type="url" inputmode="url" value="{{ busca.url if busca }}" placeholder="{{ _("https://es.wallapop.com/search?…") }}" required autocomplete="off">
+    <label for="url">{{ _("O que você procura?") }} {{ dica("url_busca") }}</label>
+    <input id="url" name="url" type="text" inputmode="search" value="{{ busca.url if busca }}" placeholder="{{ _("ex: iphone 13 pro, ou cole o endereço de uma busca do es.wallapop.com") }}" required maxlength="2000" autocomplete="off">
   </div>
   <div class="campo">
     <label for="profile_key">{{ _("Tipo de produto") }} {{ dica("perfil") }}</label>
-    <select id="profile_key" name="profile_key" required>
-      <option value="">{{ _("escolha…") }}</option>
+    <select id="profile_key" name="profile_key">
+      <option value="">{{ _("detectar pelo que escrevi") }}</option>
       {% for p in perfis %}<option value="{{ p.key }}"{% if busca and busca.profile_key == p.key %} selected{% endif %}>{{ p.display_name }}</option>{% endfor %}
     </select>
   </div>

@@ -30,7 +30,9 @@ The panel is at <http://localhost:8000>.
 
 ## First run
 
-Create your account with the token printed by `docker compose logs bot` (line `INSTALL TOKEN:`; if you restart before creating it, use the latest one). An assistant then asks for language and city, a [Google AI Studio](https://aistudio.google.com/apikey) key (Gemini has a free tier), a Telegram bot made with [@BotFather](https://t.me/BotFather) and the URL of a search on es.wallapop.com. Without AI the bot collects but does not score; without Telegram everything stays in the panel.
+Create your account with the token printed by `docker compose logs bot` (line `INSTALL TOKEN:`; if you restart before creating it, use the latest one). An assistant then asks for language and city, a [Google AI Studio](https://aistudio.google.com/apikey) key (Gemini has a free tier), a Telegram bot made with [@BotFather](https://t.me/BotFather) and what you want to find (for example `iphone 13 pro`) or the address of a search on es.wallapop.com. Without AI the bot collects but does not score; without Telegram everything stays in the panel.
+
+Adding another search takes one field: type what you are looking for or paste the address of a search on es.wallapop.com. The panel suggests a name, product type and models, and you can correct them before creating. The price filter in the address is not used when collecting (it would skew the comparison price); its maximum becomes the suggested cap. Spain only for now.
 
 ## How it works
 

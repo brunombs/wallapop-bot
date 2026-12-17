@@ -16,6 +16,7 @@ from app.centro import centro_da_instancia, centro_da_propria_busca
 from app.db import MADRID, utcnow
 from app.i18n import _, data_curta, ngettext
 from app.models import Notification, Search
+from app.nova_busca import variantes_fora_dos_botoes
 from app.products import all_profiles
 
 router = APIRouter()
@@ -117,7 +118,7 @@ def dados_da_busca(session, search: Search, alertas: int = 0) -> dict:
 
 
 @router.get("/searches")
-def searches_page(request: Request, msg: str = ""):
+def searches_page(request: Request, msg: str = "", ver: int = 0):
     with _sf(request)() as s:
         searches = (
             s.execute(select(Search).where(Search.archived.is_(False)).order_by(Search.created_at))
@@ -143,6 +144,9 @@ def searches_page(request: Request, msg: str = ""):
     com_local = {x.origem_id for x in searches if x.origem_id is not None}
     raios = {x.id: busca_local.raio_de(x.api_params) for x in searches if x.origem_id is not None}
     filtros_por_busca = {x.id: filtros_busca.filtros_efetivos(x) for x in searches}
+    extras_variantes = {
+        x.id: variantes_fora_dos_botoes(x.profile_key, x.variantes_permitidas) for x in searches
+    }
     filtros_padrao = {
         p.key: {d.chave: d.valor_padrao(p.key) for d in filtros_busca.DEFINICOES}
         for p in all_profiles()
@@ -152,6 +156,8 @@ def searches_page(request: Request, msg: str = ""):
         name="searches.html",
         context={
             "msg": msg,
+            "ver": ver if any(x.id == ver for x in searches) else 0,
+            "extras_variantes": extras_variantes,
             "linhas": linhas,
             "arquivadas": arquivadas,
             "perfis": all_profiles(),

@@ -339,25 +339,43 @@ def test_criar_busca_sem_tipo_de_produto_recusa_com_erro_claro(web, extra):
     """Without a profile choice nothing is saved: defaulting to "generico" would
     alert the wrong models."""
     client, app = web
-    resp = _create(client, app, **extra)
+    resp = _create(client, app, url="https://es.wallapop.com/search?keywords=bicicleta", **extra)
     assert resp.status_code == 303
     assert "Escolha o tipo de produto" in unquote_plus(resp.headers["location"])
     with app.state.sf() as s:
         assert s.query(Search).count() == 0
 
 
-def test_formulario_avisa_sobre_teto_sem_variantes(web):
-    client, _app = web
-    page = client.get("/searches").text
-    assert 'id="nb-aviso-teto"' in page
-    assert "qualquer modelo abaixo do teto alerta" in page
+def test_tipo_de_produto_em_branco_e_detectado_pelas_palavras(web):
+    client, app = web
+    _create(client, app, profile_key="")
+    with app.state.sf() as s:
+        assert s.query(Search).one().profile_key == "iphone"
 
 
-def test_formulario_tem_lugar_para_sugerir_o_tipo_pela_url(web):
+def test_formulario_novo_tem_um_campo_so_e_o_resto_preenchido_por_ele(web):
     client, _app = web
     page = client.get("/searches").text
+    assert "O que você procura?" in page
     assert 'id="nb-sugestao"' in page
-    assert re.search(r'<option value="iphone" data-sugere="[^"]*iphone', page)
+    assert 'id="nb-aviso-modelos"' in page
+    assert "Quanto você pagaria no máximo?" in page
+    form = page.split('<section class="nova"')[1].split("</section>")[0]
+    # nothing of the old advanced block or filters is left in the creation form
+    for nome in (
+        "min_score",
+        "margem_pct",
+        "interval_minutes",
+        "price_drop_pct",
+        "cidade",
+        "chat_id",
+        "regras",
+        "sensor",
+        "notify_backlog",
+        "bloquear_vendedor_suspeito",
+        "filtros_enviados",
+    ):
+        assert f'name="{nome}"' not in form, nome
 
 
 def test_criar_busca_com_perfil_grava_profile_key(web):

@@ -369,7 +369,10 @@ class TestPainel:
 
     def test_chat_id_da_busca_deixa_de_ser_obrigatorio(self, web):
         """An empty chat_id means the global forum, so the form must not require it."""
-        client, _app = web
+        client, app = web
+        with app.state.sf() as s:
+            make_search(s)
+            s.commit()
         pagina = client.get("/searches").text
         campo = pagina.split('name="chat_id"')[1].split(">")[0]
         assert "required" not in campo
