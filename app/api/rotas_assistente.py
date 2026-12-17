@@ -7,15 +7,21 @@ from fastapi.responses import RedirectResponse
 
 from app import assistente, telegram_setup
 from app.api.comum import _formulario, _redirect, _sf, mascarar, templates
-from app.api.rotas_cadastro import NovaBusca, criar_busca, erro_antes_da_previa, previa_da_url
+from app.api.rotas_cadastro import (
+    NovaBusca,
+    criar_busca,
+    erro_antes_da_previa,
+    interpretar_da_request,
+    previa_da_url,
+)
 from app.api.rotas_sistema import executar_teste_ia, salvar_config_ia
 from app.config_dinamica import config_efetiva
 from app.i18n import N_, _, ngettext
+from app.nova_busca import detectar_perfil
 from app.products import all_profiles
 from app.settings_store import get_setting, set_settings
 from app.telegram import send_test
 from app.wallapop.client import WallapopError
-from app.wallapop.urlmap import search_url_to_params
 
 router = APIRouter()
 
@@ -235,17 +241,6 @@ def salvar_telegram_do_assistente(
     return _seguir(request, "telegram")
 
 
-def _nome_da_busca(nova: NovaBusca) -> str:
-    """The typed name, else the keywords of the URL."""
-    if nova.name.strip():
-        return nova.name.strip()
-    try:
-        palavras = search_url_to_params(nova.url).get("keywords", "")
-    except ValueError:
-        palavras = ""
-    return palavras.title() or _("Primeira busca")
-
-
 @router.post("/setup/busca")
 def salvar_busca_do_assistente(
     request: Request,
@@ -264,15 +259,20 @@ def salvar_busca_do_assistente(
     )
     preenchido = {"url": url, "name": name, "profile_key": profile_key, "teto_eur": teto_eur}
     if acao == "criar":
-        nova.name = _nome_da_busca(nova)
-        criada, msg = criar_busca(request, nova)
-        if criada:
-            return _seguir(request, "busca", msg)
-        return _tela(request, "busca", erro=msg, busca=preenchido)
-    if erro := erro_antes_da_previa(nova):
-        return _tela(request, "busca", erro=erro, busca=preenchido)
+        criacao = criar_busca(request, nova)
+        if criacao.ok:
+            return _seguir(request, "busca", criacao.msg)
+        return _tela(request, "busca", erro=criacao.msg, busca=preenchido)
     sem_cidade = {"centro_lat": None, "centro_lon": None}
     try:
+        lida = interpretar_da_request(request, url, sem_cidade)
+        if not nova.profile_key:
+            nova.profile_key = detectar_perfil(
+                lida.params.get("keywords", ""), lida.params.get("category_id", "")
+            )
+            preenchido["profile_key"] = nova.profile_key
+        if erro := erro_antes_da_previa(nova):
+            return _tela(request, "busca", erro=erro, busca=preenchido)
         _params, anuncios = previa_da_url(request, url, sem_cidade)
     except (ValueError, WallapopError) as exc:
         return _tela(request, "busca", erro=_("Erro: %(erro)s", erro=exc), busca=preenchido)

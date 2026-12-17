@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-17 18:38+0100\n"
+"POT-Creation-Date: 2026-12-17 18:58+0100\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pt_BR\n"
@@ -200,12 +200,6 @@ msgstr ""
 msgid ""
 "A IA reconheceu o tipo de produto, mas o modelo ou a capacidade não está "
 "na lista do perfil."
-msgstr ""
-
-msgid ""
-"A URL da busca no es.wallapop.com, com os filtros (preço, envio, "
-"palavras). Ela não muda depois: para outros filtros, arquive e crie de "
-"novo."
 msgstr ""
 
 msgid ""
@@ -431,11 +425,6 @@ msgid "Assistente"
 msgstr ""
 
 msgid "Assistente encerrado. Dá para refazer em Sistema."
-msgstr ""
-
-msgid ""
-"Atenção: com teto e sem variantes, qualquer modelo abaixo do teto alerta."
-" Preencha \"Variantes permitidas\" em \"Avançado\"."
 msgstr ""
 
 msgid ""
@@ -729,9 +718,6 @@ msgstr ""
 msgid "Criar e validar"
 msgstr ""
 
-msgid "Criar também a versão local"
-msgstr ""
-
 msgid "Criar topico de alarmes"
 msgstr ""
 
@@ -888,6 +874,21 @@ msgstr ""
 msgid "Escreva o que deseja filtrar antes de traduzir."
 msgstr ""
 
+msgid ""
+"Escreva o que procura (iphone 13 pro) ou cole o endereço de uma busca do "
+"es.wallapop.com. O endereço não muda depois: para outros filtros, arquive"
+" e crie de novo. O filtro de preço do endereço não vale na busca, e o "
+"máximo vira o teto sugerido."
+msgstr ""
+
+msgid "Escreva o que você procura ou cole o endereço de uma busca."
+msgstr ""
+
+msgid ""
+"Escreva o que você procura, ou faça a busca no es.wallapop.com com os "
+"filtros que quiser e copie o endereço."
+msgstr ""
+
 msgid "Espaço em disco"
 msgstr ""
 
@@ -896,6 +897,26 @@ msgid "Espere %(s)ss para testar de novo (cada teste gasta cota dos modelos)."
 msgstr ""
 
 msgid "Esqueceu a senha? No servidor:"
+msgstr ""
+
+msgid ""
+"Esse endereço não é de uma busca. Abra a busca no site e copie o endereço"
+" da barra do navegador."
+msgstr ""
+
+msgid ""
+"Esse endereço não é do Wallapop. Cole o endereço de uma busca do "
+"es.wallapop.com ou escreva só o que procura."
+msgstr ""
+
+msgid ""
+"Esse endereço é de um anúncio, não de uma busca. Abra a busca no site e "
+"copie o endereço da barra do navegador."
+msgstr ""
+
+msgid ""
+"Esse endereço é de um perfil de vendedor, não de uma busca. Abra a busca "
+"no site e copie o endereço da barra do navegador."
 msgstr ""
 
 msgid "Esta busca ja e perto de mim."
@@ -932,11 +953,6 @@ msgstr ""
 msgid "Fazer backup agora"
 msgstr ""
 
-msgid ""
-"Faça a busca no es.wallapop.com com os filtros que quiser e copie o "
-"endereço."
-msgstr ""
-
 msgid "Fechar aviso"
 msgstr ""
 
@@ -966,11 +982,6 @@ msgid "Filtrar"
 msgstr ""
 
 msgid "Filtrar buscas pelo nome"
-msgstr ""
-
-msgid ""
-"Filtro de modelos aceitos, pela chave da variante. * é curinga e ! "
-"exclui. Ex.: iphone_13_pro*, !*mini*. Vazio = qualquer variante."
 msgstr ""
 
 msgid "Filtros do anúncio"
@@ -1020,9 +1031,6 @@ msgid ""
 "esgotada, erro."
 msgstr ""
 
-msgid "Grupo próprio"
-msgstr ""
-
 msgid "Histórico de preço"
 msgstr ""
 
@@ -1061,6 +1069,9 @@ msgid "Idioma e região"
 msgstr ""
 
 msgid "Idioma salvo."
+msgstr ""
+
+msgid "Incluir também anúncios sem envio perto de mim"
 msgstr ""
 
 msgid "Informe o usuário."
@@ -1312,9 +1323,6 @@ msgid ""
 "teto, só a nota decide."
 msgstr ""
 
-msgid "Notificar acervo"
-msgstr ""
-
 msgid "Nova busca"
 msgstr ""
 
@@ -1332,12 +1340,30 @@ msgid ""
 " para não duplicar: você decide."
 msgstr ""
 
+msgid ""
+"O Wallapop busca por texto: procurar iphone 12 pro já traz o 12 Pro e o "
+"12 Pro Max. Os botões só decidem quais modelos podem gerar alerta. Nenhum"
+" marcado = todos do tipo de produto."
+msgstr ""
+
 msgid "O chat de ops nao esta em modo forum."
 msgstr ""
 
 msgid ""
 "O chat do Telegram desta busca (o número -100... do grupo). Vazio = usa o"
 " fórum principal configurado em Sistema."
+msgstr ""
+
+msgid ""
+"O filtro de preço do endereço não vale na busca, para o preço de "
+"comparação não ficar distorcido."
+msgstr ""
+
+#, python-format
+msgid ""
+"O filtro de preço do endereço não vale na busca, para o preço de "
+"comparação não ficar distorcido. O máximo de %(valor)s € virou o teto "
+"sugerido."
 msgstr ""
 
 msgid "O grupo (fórum) onde caem os alertas das buscas que não têm grupo próprio."
@@ -1377,6 +1403,13 @@ msgstr ""
 msgid ""
 "O que está esperando para ser analisado ou enviado, e quanto da cota de "
 "IA já foi hoje."
+msgstr ""
+
+msgid "O que você procura?"
+msgstr ""
+
+#, python-format
+msgid "O texto da busca é longo demais (até %(max)s letras)."
 msgstr ""
 
 msgid ""
@@ -1432,6 +1465,9 @@ msgstr ""
 msgid "Os últimos avisos que o bot mandou ao chat de ops."
 msgstr ""
 
+msgid "Padrão avançado desta busca"
+msgstr ""
+
 msgid "Painel"
 msgstr ""
 
@@ -1451,10 +1487,6 @@ msgid "Pausar %(nome)s"
 msgstr ""
 
 msgid "Pedido recusado: a página expirou. Recarregue e tente de novo."
-msgstr ""
-
-#, python-format
-msgid "Pela URL, parece ser %(tipo)s. Confira o Nome e o Tipo de produto."
 msgstr ""
 
 #, python-format
@@ -1485,6 +1517,9 @@ msgid "Ponto de referência das distâncias e das buscas perto de mim."
 msgstr ""
 
 msgid "Por busca"
+msgstr ""
+
+msgid "Por enquanto só a Espanha (es.wallapop.com)."
 msgstr ""
 
 msgid ""
@@ -1537,12 +1572,18 @@ msgstr ""
 msgid "Páginas/hora"
 msgstr ""
 
+msgid "Quais modelos te interessam?"
+msgstr ""
+
 msgid "Quando cada busca foi lida pela última vez e se o Wallapop a bloqueou."
 msgstr ""
 
 msgid ""
 "Quando o bot olhou esta busca pela última vez (varredura incremental, a "
 "rápida, que lê só o topo da lista)."
+msgstr ""
+
+msgid "Quanto você pagaria no máximo? (€)"
 msgstr ""
 
 msgid "Quantos"
@@ -1562,9 +1603,6 @@ msgid ""
 msgstr ""
 
 msgid "Raio (km)"
-msgstr ""
-
-msgid "Raio da versão local (km)"
 msgstr ""
 
 #, python-format
@@ -1725,9 +1763,6 @@ msgstr ""
 msgid "Senha"
 msgstr ""
 
-msgid "Sensor (nunca alerta)"
-msgstr ""
-
 msgid "Silêncio contável"
 msgstr ""
 
@@ -1765,6 +1800,10 @@ msgstr ""
 msgid ""
 "Tamanho do banco de dados contra o teto. Faixa: ok, atenção (passou do "
 "aviso) ou alerta (passou do teto, o bot faz faxina)."
+msgstr ""
+
+#, python-format
+msgid "Também aparecem nesta busca, mas não vão avisar: %(modelos)s."
 msgstr ""
 
 #, python-format
@@ -1918,9 +1957,6 @@ msgid ""
 "Vazio = raiz do grupo."
 msgstr ""
 
-msgid "URL da busca"
-msgstr ""
-
 msgid ""
 "Um modelo por linha: "
 "modelo:req_por_dia:segundos_entre_chamadas[:raciocinio]. Raciocinio e "
@@ -1946,12 +1982,6 @@ msgid "Valor"
 msgstr ""
 
 msgid "Variante"
-msgstr ""
-
-msgid "Variantes"
-msgstr ""
-
-msgid "Variantes permitidas"
 msgstr ""
 
 msgid ""
@@ -1983,6 +2013,9 @@ msgstr ""
 msgid "Vendedores"
 msgstr ""
 
+msgid "Ver a busca que já existe"
+msgstr ""
+
 msgid "Ver a prévia"
 msgstr ""
 
@@ -1996,6 +2029,10 @@ msgid "Visto em"
 msgstr ""
 
 msgid "Visualizações"
+msgstr ""
+
+#, python-format
+msgid "Você já tem esta busca: %(nome)s."
 msgstr ""
 
 msgid ""
@@ -2027,12 +2064,6 @@ msgstr ""
 
 #, python-format
 msgid "a %(km)s km de você"
-msgstr ""
-
-msgid "a URL precisa ser de uma busca (caminho /search)"
-msgstr ""
-
-msgid "a URL precisa ser do wallapop.com"
 msgstr ""
 
 msgid "a busca precisa ter palavras-chave ou categoria"
@@ -2079,9 +2110,6 @@ msgid "alerta"
 msgstr ""
 
 msgid "alerta ja na fila"
-msgstr ""
-
-msgid "alerta também o que já está à venda quando a busca nasce"
 msgstr ""
 
 msgid "alertando"
@@ -2140,6 +2168,9 @@ msgid "ativa"
 msgstr ""
 
 msgid "ativos"
+msgstr ""
+
+msgid "até"
 msgstr ""
 
 msgid "ausente"
@@ -2221,9 +2252,6 @@ msgstr ""
 msgid "colar para trocar"
 msgstr ""
 
-msgid "cole a URL da busca do es.wallapop.com"
-msgstr ""
-
 msgid "comentados"
 msgstr ""
 
@@ -2291,6 +2319,9 @@ msgstr ""
 msgid "detalhe do anúncio"
 msgstr ""
 
+msgid "detectar pelo que escrevi"
+msgstr ""
+
 msgid "devia avisar"
 msgstr ""
 
@@ -2327,7 +2358,7 @@ msgstr ""
 msgid "ex: iPhone 13 Pro"
 msgstr ""
 
-msgid "ex: iphone_12_pro*, !*mini*"
+msgid "ex: iphone 13 pro, ou cole o endereço de uma busca do es.wallapop.com"
 msgstr ""
 
 msgid "ex: sem tela trincada, bateria acima de 82%, sem lojas"
@@ -2382,9 +2413,6 @@ msgstr ""
 msgid "herda o global"
 msgstr ""
 
-msgid "https://es.wallapop.com/search?…"
-msgstr ""
-
 #, python-format
 msgid "há %(n)s h"
 msgstr ""
@@ -2407,6 +2435,9 @@ msgid "iCloud, operadora, IMEI ou MDM bloqueado"
 msgstr ""
 
 msgid "ja avisado neste preco"
+msgstr ""
+
+msgid "km"
 msgstr ""
 
 msgid "latitude do centro"
@@ -2487,6 +2518,9 @@ msgid "nenhum backup ainda"
 msgstr ""
 
 msgid "nenhum envio incerto"
+msgstr ""
+
+msgid "nenhum marcado = todos"
 msgstr ""
 
 msgid "nenhum selecionado = todos do perfil"
@@ -2867,9 +2901,6 @@ msgid "vazio = fórum global"
 msgstr ""
 
 msgid "vazio = o que você buscou"
-msgstr ""
-
-msgid "vazio = todas"
 msgstr ""
 
 msgid "vem do .env"

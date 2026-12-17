@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse
@@ -18,10 +19,17 @@ from app.centro import centro_efetivo, coordenadas_da_api
 from app.config_dinamica import config_efetiva
 from app.i18n import _, ngettext
 from app.models import Search
+from app.nova_busca import (
+    aviso_de_preco,
+    buscar_duplicada,
+    detectar_perfil,
+    modelos_da_busca,
+    nome_sugerido,
+)
 from app.preferencias import CONJUNTOS
 from app.products import get_profile
 from app.wallapop.client import WallapopError
-from app.wallapop.urlmap import params_for_sweep, search_url_to_params
+from app.wallapop.urlmap import UrlInterpretada, interpretar, params_for_sweep
 
 router = APIRouter()
 
@@ -52,8 +60,8 @@ def _cidade_do_form(texto: str) -> dict:
     return {"centro_nome": m.rotulo, "centro_lat": m.lat, "centro_lon": m.lon}
 
 
-def previa_da_url(request: Request, url: str, cidade: dict) -> tuple[dict, list[dict]]:
-    """API params of the URL and the items of its first page."""
+def interpretar_da_request(request: Request, entrada: str, cidade: dict) -> UrlInterpretada:
+    """The typed text or URL as a stored URL and API params, without any network call."""
     with _sf(request)() as s:
         # The effective regional center is stored in api_params.
         cfg = config_efetiva(s, request.app.state.cfg)
@@ -61,9 +69,18 @@ def previa_da_url(request: Request, url: str, cidade: dict) -> tuple[dict, list[
         cfg = replace(
             cfg, center_lat=str(cidade["centro_lat"]), center_lon=str(cidade["centro_lon"])
         )
-    params = search_url_to_params(url, cfg=cfg)
+    return interpretar(entrada, cfg=cfg)
+
+
+def _primeira_pagina(request: Request, params: dict[str, str]) -> list[dict]:
     items, _token = _client(request).search_page(params_for_sweep(params, incremental=True))
-    return params, items
+    return items
+
+
+def previa_da_url(request: Request, url: str, cidade: dict) -> tuple[dict, list[dict]]:
+    """API params of the URL and the items of its first page."""
+    params = interpretar_da_request(request, url, cidade).params
+    return params, _primeira_pagina(request, params)
 
 
 def _gravar_busca(request: Request, busca: Search) -> int:
@@ -138,22 +155,47 @@ def erro_antes_da_previa(nova: NovaBusca) -> str | None:
     return None
 
 
-def criar_busca(request: Request, nova: NovaBusca) -> tuple[bool, str]:
-    """Validate, preview and save a search; returns (created, message)."""
-    if erro := erro_antes_da_previa(nova):
-        return False, erro
+class Criacao(NamedTuple):
+    ok: bool
+    msg: str
+    # Set when the search already exists, so the page can link to it.
+    duplicada_id: int | None = None
+
+
+def criar_busca(request: Request, nova: NovaBusca) -> Criacao:
+    """Validate, preview and save a search."""
     try:
         local_da_busca = _cidade_do_form(nova.cidade)
+        lida = interpretar_da_request(request, nova.url, local_da_busca)
     except ValueError as exc:
-        return False, str(exc)
+        return Criacao(False, _("Erro: %(erro)s", erro=exc))
+    palavras = lida.params.get("keywords", "")
+    # The cap the user typed wins over the one the URL carried.
+    teto_digitado = nova.teto_eur.strip()
+    teto_da_url = lida.teto_sugerido if not teto_digitado else None
+    nova = replace(
+        nova,
+        name=nova.name.strip() or nome_sugerido(palavras) or _("Nova busca"),
+        profile_key=nova.profile_key
+        or detectar_perfil(palavras, lida.params.get("category_id", "")),
+        teto_eur=teto_digitado or ("" if teto_da_url is None else str(teto_da_url)),
+    )
+    if erro := erro_antes_da_previa(nova):
+        return Criacao(False, erro)
+    with _sf(request)() as s:
+        duplicada = buscar_duplicada(s, lida.params)
+    if duplicada is not None:
+        return Criacao(
+            False, _("Você já tem esta busca: %(nome)s.", nome=duplicada.name), duplicada.id
+        )
     try:
-        params, anuncios = previa_da_url(request, nova.url, local_da_busca)
+        anuncios = _primeira_pagina(request, lida.params)
     except (ValueError, WallapopError) as exc:
-        return False, _("Erro: %(erro)s", erro=exc)
+        return Criacao(False, _("Erro: %(erro)s", erro=exc))
     busca = Search(
-        name=nova.name.strip(),
-        url=nova.url.strip(),
-        api_params=json.dumps(params, ensure_ascii=False),
+        name=nova.name,
+        url=lida.url,
+        api_params=json.dumps(lida.params, ensure_ascii=False),
         chat_id=nova.chat_id.strip(),
         min_score=min(max(nova.min_score, 0), 100),
         interval_minutes=min(max(nova.interval_minutes, 1), 525_600),
@@ -177,17 +219,48 @@ def criar_busca(request: Request, nova: NovaBusca) -> tuple[bool, str]:
         "Busca criada, %(num)s anuncios na primeira pagina. A primeira leitura comeca no proximo ciclo.",
         len(anuncios),
     )
+    if lida.tinha_preco:
+        recado += " " + aviso_de_preco(teto_da_url)
     if nova.criar_local:
         recado += _criar_local_junto(request, search_id, nova.name, nova.raio_km, nova.teto_eur)
-    return True, recado
+    return Criacao(True, recado)
+
+
+@router.get("/searches/interpretar")
+def interpretar_busca(request: Request, texto: str = "", perfil: str = ""):
+    """What the creation form fills in for the typed text or URL (no Wallapop call)."""
+    try:
+        lida = interpretar_da_request(request, texto, {"centro_lat": None, "centro_lon": None})
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "msg": str(exc)})
+    palavras = lida.params.get("keywords", "")
+    if not (perfil and _profile_key_valida(perfil)):
+        perfil = detectar_perfil(palavras, lida.params.get("category_id", ""))
+    marcar, trazidos = modelos_da_busca(perfil, palavras)
+    with _sf(request)() as s:
+        duplicada = buscar_duplicada(s, lida.params)
+    return JSONResponse(
+        {
+            "ok": True,
+            "nome": nome_sugerido(palavras),
+            "perfil": perfil,
+            "teto": lida.teto_sugerido,
+            "aviso_preco": aviso_de_preco(lida.teto_sugerido) if lida.tinha_preco else "",
+            "marcar": marcar,
+            "trazidos": trazidos,
+            "duplicada": (
+                {"id": duplicada.id, "nome": duplicada.name} if duplicada is not None else None
+            ),
+        }
+    )
 
 
 @router.post("/searches")
 def create_search(
     request: Request,
-    name: str = Form(...),
+    name: str = Form(""),
     url: str = Form(...),
-    chat_id: str = Form(...),
+    chat_id: str = Form(""),
     min_score: int = Form(70),
     interval_minutes: int = Form(5),
     price_drop_pct: int = Form(10),
@@ -196,7 +269,7 @@ def create_search(
     margem_pct: int = Form(25),
     variantes_permitidas: str = Form(""),
     regras: str = Form(""),
-    bloquear_vendedor_suspeito: bool = Form(False),
+    bloquear_vendedor_suspeito: bool = Form(True),
     sensor: bool = Form(False),
     notify_backlog: bool = Form(False),
     criar_local: bool = Form(False),
@@ -225,8 +298,11 @@ def create_search(
         raio_km=raio_km,
         cidade=cidade,
     )
-    ok, msg = criar_busca(request, nova)
-    return _redirect("/searches", msg, erro=not ok)
+    criacao = criar_busca(request, nova)
+    resposta = _redirect("/searches", criacao.msg, erro=not criacao.ok)
+    if criacao.duplicada_id:
+        resposta.headers["location"] += f"&ver={criacao.duplicada_id}"
+    return resposta
 
 
 def _topico_do_formulario(bruto: str) -> int | None:

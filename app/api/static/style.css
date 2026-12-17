@@ -671,8 +671,22 @@ form.inline { display: inline; }
 .nova h2 { margin-bottom: 14px; font-size: 16px; }
 .nova .campo-url input { font-size: 14.5px; padding: 9px 11px; }
 .nova details.secao { background: var(--bg); margin: 8px 0 12px; }
-.nova .campo-raio[hidden] { display: none; }
-.nova .campo-raio { max-width: 240px; margin-top: 6px; }
+.nova .linha-local { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0 4px; }
+.nova .linha-local .check { margin: 0; flex-wrap: nowrap; }
+.raio-inline { display: inline-flex; align-items: center; gap: 6px; color: var(--suave); font-size: 13px; }
+.raio-inline input { width: 72px; }
+.raio-inline input:disabled { opacity: 0.5; }
+.campo .ajuda.erro { color: var(--verm); }
+.variantes-extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 4px 0 10px;
+  font-size: 12.5px;
+  color: var(--suave);
+}
+.variantes-extras code { font: 12.5px var(--mono); color: var(--texto); overflow-wrap: anywhere; }
 .aviso-sujo { color: var(--ambar); font-size: 13px; }
 .aviso-sujo:empty { display: none; }
 
@@ -836,7 +850,7 @@ li.b.aberta .b-linha { background: var(--sup-2); }
 .chip-modelo {
   min-height: 30px;
   padding: 4px 11px;
-  border-radius: 999px;
+  border-radius: var(--raio);
   border: 1px solid var(--linha-forte);
   background: var(--bg);
   color: var(--suave);

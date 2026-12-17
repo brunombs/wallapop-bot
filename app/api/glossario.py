@@ -92,10 +92,10 @@ DICAS: dict[str, str] = {
         "Queda mínima de preço, em %, para avisar de novo sobre um "
         "anúncio que já foi analisado ou alertado."
     ),
-    "variantes": N_(
-        "Filtro de modelos aceitos, pela chave da variante. * é "
-        "curinga e ! exclui. Ex.: iphone_13_pro*, !*mini*. Vazio = "
-        "qualquer variante."
+    "modelos": N_(
+        "O Wallapop busca por texto: procurar iphone 12 pro já traz o 12 Pro e o "
+        "12 Pro Max. Os botões só decidem quais modelos podem gerar alerta. "
+        "Nenhum marcado = todos do tipo de produto."
     ),
     "vendedor_suspeito": N_(
         "Marcado (o padrão), cala anúncio de conta suspeita: "
@@ -113,9 +113,10 @@ DICAS: dict[str, str] = {
         "herda o tópico global. 0 = raiz do grupo, fora de tópicos."
     ),
     "url_busca": N_(
-        "A URL da busca no es.wallapop.com, com os filtros (preço, "
-        "envio, palavras). Ela não muda depois: para outros filtros, "
-        "arquive e crie de novo."
+        "Escreva o que procura (iphone 13 pro) ou cole o endereço de uma busca do "
+        "es.wallapop.com. O endereço não muda depois: para outros filtros, "
+        "arquive e crie de novo. O filtro de preço do endereço não vale na "
+        "busca, e o máximo vira o teto sugerido."
     ),
     # Listings
     "score": N_(

@@ -273,7 +273,7 @@ def test_criar_a_primeira_busca_encerra_o_assistente(painel):
     resp = _post(client, "/setup/busca", acao="criar", **_busca())
     assert _destino(resp) == "/searches"
     (busca,) = _buscas(app)
-    assert busca.name == "Iphone 13 Pro"
+    assert busca.name == "iPhone 13 Pro"
     assert busca.profile_key == "iphone"
     assert busca.teto_eur == 300
     assert busca.chat_id == ""
@@ -281,7 +281,13 @@ def test_criar_a_primeira_busca_encerra_o_assistente(painel):
     assert _lido(app, "setup_passo") == "fim"
 
 
-@pytest.mark.parametrize("mudanca", [{"profile_key": ""}, {"url": "https://exemplo.com/x"}])
+@pytest.mark.parametrize(
+    "mudanca",
+    [
+        {"profile_key": "", "url": "https://es.wallapop.com/search?keywords=bicicleta"},
+        {"url": "https://exemplo.com/x"},
+    ],
+)
 def test_busca_invalida_fica_no_passo(painel, mudanca):
     client, app = painel
     resp = _post(client, "/setup/busca", acao="criar", **_busca(**mudanca))
