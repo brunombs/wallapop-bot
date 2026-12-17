@@ -13,7 +13,9 @@ from app.api.rotas_cadastro import (
     erro_antes_da_previa,
     interpretar_da_request,
     previa_da_url,
+    sem_lixo_na_previa,
 )
+from app.api.rotas_local import _teto_do_form
 from app.api.rotas_sistema import executar_teste_ia, salvar_config_ia
 from app.config_dinamica import config_efetiva
 from app.i18n import N_, _, ngettext
@@ -273,8 +275,10 @@ def salvar_busca_do_assistente(
             preenchido["profile_key"] = nova.profile_key
         if erro := erro_antes_da_previa(nova):
             return _tela(request, "busca", erro=erro, busca=preenchido)
+        teto = _teto_do_form(teto_eur) if teto_eur.strip() else lida.teto_sugerido
         _params, anuncios = previa_da_url(request, url, sem_cidade)
     except (ValueError, WallapopError) as exc:
         return _tela(request, "busca", erro=_("Erro: %(erro)s", erro=exc), busca=preenchido)
-    previa = {"total": len(anuncios), "itens": anuncios[:AMOSTRA]}
+    uteis, escondidos = sem_lixo_na_previa(anuncios, teto)
+    previa = {"total": len(anuncios), "escondidos": escondidos, "itens": uteis[:AMOSTRA]}
     return _tela(request, "busca", previa=previa, busca=preenchido)

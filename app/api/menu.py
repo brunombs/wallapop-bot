@@ -13,10 +13,10 @@ from datetime import timedelta
 from fastapi import Request
 from sqlalchemy import func, select
 
-from app import limites
+from app import assistente, limites
 from app.api.dados_saude import _batida_mais_velha, _fila_status, _por_busca
 from app.db import utcnow
-from app.i18n import _, idioma_atual
+from app.i18n import _, idioma_atual, lista
 from app.models import Notification
 from app.worker import watchdog_stale
 
@@ -117,7 +117,12 @@ def _calcular_com_dados(
         sem_revisao = _sem_revisao(s, agora) if app.state.cfg.revisao else 0
         if incertos is None:
             incertos = _contar_incertos(s)
+        falta = assistente.faltando(s, app.state.cfg)
     sinais += _sinais_do_banco(freio, fila, incertos, buscas)
+    if falta:
+        partes = lista([rotulo for _passo, rotulo in falta])
+        frase = _("configuração incompleta: falta %(partes)s", partes=partes)
+        sinais.append(("atencao", frase, "configuracao"))
 
     nivel = max((n for n, _frase, _secao in sinais), key=_ORDEM.__getitem__, default="ok")
     if nivel == "ok" and app.state.worker is None:

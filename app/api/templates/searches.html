@@ -100,7 +100,7 @@
   <form method="post" action="/searches">{{ csrf() }}
     <div class="campo campo-url">
       <label for="nb-url">{{ _("O que você procura?") }} {{ dica("url_busca") }}</label>
-      <input id="nb-url" name="url" type="text" inputmode="search" placeholder="{{ _("ex: iphone 13 pro, ou cole o endereço de uma busca do es.wallapop.com") }}" required maxlength="2000" autocomplete="off">
+      <input id="nb-url" name="url" type="text" inputmode="search" placeholder="{{ _("ex: iphone 13 pro ou um link") }}" required maxlength="2000" autocomplete="off">
       <span class="ajuda" id="nb-sugestao" role="status" aria-live="polite" hidden></span>
     </div>
     <div class="campos">

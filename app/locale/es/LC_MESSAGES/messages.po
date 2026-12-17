@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-17 18:58+0100\n"
+"POT-Creation-Date: 2026-12-17 20:04+0100\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -79,6 +79,12 @@ msgid "%(num)s alerta em 7 dias"
 msgid_plural "%(num)s alertas em 7 dias"
 msgstr[0] "%(num)s alerta en 7 días"
 msgstr[1] "%(num)s alertas en 7 días"
+
+#, python-format
+msgid "%(num)s anúncio escondido na prévia (peças, capinhas, preço 0)."
+msgid_plural "%(num)s anúncios escondidos na prévia (peças, capinhas, preço 0)."
+msgstr[0] "%(num)s anuncio oculto en la vista previa (piezas, fundas, precio 0)."
+msgstr[1] "%(num)s anuncios ocultos en la vista previa (piezas, fundas, precio 0)."
 
 #, python-format
 msgid "%(num)s anúncio na primeira página."
@@ -2656,8 +2662,8 @@ msgstr "p. ej.: Madrid (Madrid)"
 msgid "ex: iPhone 13 Pro"
 msgstr "p. ej.: iPhone 13 Pro"
 
-msgid "ex: iphone 13 pro, ou cole o endereço de uma busca do es.wallapop.com"
-msgstr "ej: iphone 13 pro, o pega la dirección de una búsqueda de es.wallapop.com"
+msgid "ex: iphone 13 pro ou um link"
+msgstr "ej: iphone 13 pro o un enlace"
 
 msgid "ex: sem tela trincada, bateria acima de 82%, sem lojas"
 msgstr "ej.: sin pantalla rota, batería por encima del 82%, sin tiendas"

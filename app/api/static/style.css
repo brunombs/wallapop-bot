@@ -266,7 +266,22 @@ code {
   font-size: 13px;
   text-align: center;
 }
-.incompleta a { font-weight: 600; margin-left: 6px; white-space: nowrap; color: var(--texto); }
+/* One fixed-height line, so the page never shifts or wraps because of it. */
+.incompleta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 30px;
+  padding-block: 0;
+  box-sizing: border-box;
+}
+.incompleta span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.incompleta a { font-weight: 600; white-space: nowrap; color: var(--texto); }
+@media (max-width: 600px) {
+  .incompleta { padding-inline: 12px; font-size: 12px; }
+}
+input::placeholder { text-overflow: ellipsis; }
 
 /* Shared pieces */
 .vis-oculto {

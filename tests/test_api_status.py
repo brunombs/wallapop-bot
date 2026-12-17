@@ -8,6 +8,9 @@ import json
 import re
 from datetime import timedelta
 
+import pytest
+
+from app.api import menu
 from app.db import utcnow
 from app.models import Analysis, Notification
 from tests.factories import make_listing, make_search
@@ -33,6 +36,12 @@ class _Laco:
 
     def is_alive(self):
         return self._vivo
+
+
+@pytest.fixture(autouse=True)
+def _configuracao_completa(monkeypatch):
+    """Health tests start from a complete setup."""
+    monkeypatch.setattr(menu.assistente, "faltando", lambda _s, _cfg: [])
 
 
 def _incerto(s, search):
@@ -113,7 +122,7 @@ def test_um_problema_so_diz_problema_no_singular(web):
     with app.state.sf() as s:
         _incerto(s, make_search(s))
         s.commit()
-    assert "1 problema<" in client.get("/system").text
+    assert "1 aviso<" in client.get("/system").text
 
 
 def test_a_saude_da_pagina_nao_usa_o_cache_do_menu(web):
@@ -125,7 +134,7 @@ def test_a_saude_da_pagina_nao_usa_o_cache_do_menu(web):
         _incerto(s, make_search(s))
         s.commit()
     page = client.get("/system").text
-    assert "1 problema<" in page and "entrega incerta" in page
+    assert "1 aviso<" in page and "entrega incerta" in page
 
 
 def test_worker_ausente_com_outro_sinal_avisa_que_nao_ha_dado_dele(web):
@@ -134,7 +143,7 @@ def test_worker_ausente_com_outro_sinal_avisa_que_nao_ha_dado_dele(web):
         _incerto(s, make_search(s))
         s.commit()
     page = client.get("/system").text
-    assert "Sem dado do worker" in page and "1 problema<" in page
+    assert "Sem dado do worker" in page and "1 aviso<" in page
 
 
 def test_secao_com_problema_ganha_o_quadradinho(web):
