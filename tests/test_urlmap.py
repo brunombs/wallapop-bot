@@ -251,7 +251,6 @@ def test_entrada_vazia_e_recusada(entrada):
         "http://exemplo.com/x",
         "www.google.com",
         "qualquercoisa.com/busca?q=x",
-        "exemplo.com",
         "ftp://es.wallapop.com/search?keywords=x",
         "https://wallapop.com.evil.com/search?keywords=x",
         "https://evilwallapop.com/search?keywords=x",
@@ -386,3 +385,27 @@ def test_parametro_desconhecido_segue_para_a_api_sem_mudar():
 def test_palavras_ganham_espacos_normalizados():
     p = search_url_to_params("https://es.wallapop.com/search?keywords=%20iphone%20%20%2013%20")
     assert p["keywords"] == "iphone 13"
+
+
+@pytest.mark.parametrize(
+    "entrada", ["3.0tdi", "usb3.0", "iphone 13.0", "macbook.air", '2.5"', "evil.com", "v1.2.3"]
+)
+def test_palavra_com_ponto_e_busca_por_texto(entrada):
+    url = normalizar_entrada(entrada)
+    assert url.startswith("https://es.wallapop.com/search?keywords=")
+    assert "keywords=" + entrada.replace(" ", "+").replace('"', "%22") in url
+
+
+def test_endereco_sem_esquema_do_wallapop_continua_valendo():
+    assert normalizar_entrada("es.wallapop.com/search?keywords=x") == (
+        "https://es.wallapop.com/search?keywords=x"
+    )
+
+
+@pytest.mark.parametrize(
+    "entrada",
+    ["www.evil.com", "evil.com/search", "wallapop.com.evil.com/search", "wallapop.com.evil.com"],
+)
+def test_endereco_estrangeiro_sem_esquema_continua_recusado(entrada):
+    with pytest.raises(ValueError, match="não é do Wallapop"):
+        normalizar_entrada(entrada)

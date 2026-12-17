@@ -177,3 +177,15 @@ def test_tamanho_por_tabela_e_medido_no_maximo_uma_vez_por_hora(sf, cfg, monkeyp
         relogio[0] += 2
         espaco.retrato(s, cfg)
     assert len(medicoes) == 2
+
+
+def test_ordem_por_preco_da_lista_de_anuncios_le_o_indice_sem_ordenar(sf):
+    from app.api.rotas_anuncios import consulta_de_anuncios
+
+    consulta = consulta_de_anuncios(dias=0, ordem="preco")
+    vistos = _capturar(sf, lambda: sf().execute(consulta).all())
+    (sql, parametros) = next(v for v in vistos if "FROM listings" in v[0])
+    passos = _plano(sf, sql, parametros).split(" | ")
+    pagina = passos[: passos.index("SCAN pg")]
+    assert "SCAN listings USING INDEX ix_listings_ordem_preco" in pagina, passos
+    assert not any("TEMP B-TREE" in p for p in pagina), passos

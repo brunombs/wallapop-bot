@@ -41,8 +41,6 @@ def _km(metros: str) -> int | None:
     return min(RAIO_MAXIMO_KM, max(1, math.ceil(valor / 1000)))
 
 
-# What the user pasted looks like an address: a scheme, "www." or "host.tld/...".
-_PARECE_ENDERECO = re.compile(r"^[\w-]+(?:\.[\w-]+)+\.?(?:[/:?#@]|$)")
 _HOST_VALIDO = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$")
 _PAIS = re.compile(r"^[a-z]{2}$")
 _DOMINIO = "wallapop.com"
@@ -65,7 +63,9 @@ def _parece_endereco(texto: str) -> bool:
         return True
     if any(c.isspace() for c in texto):
         return False
-    return texto.lower().startswith("www.") or bool(_PARECE_ENDERECO.match(texto))
+    # A bare "word.word" ("3.0tdi", "usb3.0") is a search; it needs a clearer sign.
+    minusculo = texto.lower()
+    return minusculo.startswith("www.") or "wallapop" in minusculo or any(c in texto for c in "/?")
 
 
 def normalizar_entrada(texto: str) -> str:

@@ -158,6 +158,8 @@ Index("ix_listings_status", Listing.status)
 # The partial indexes cover only rows that still have raw payloads to prune.
 Index("ix_listings_status_first_seen", Listing.status, Listing.first_seen_at)
 Index("ix_listings_first_seen", Listing.first_seen_at)
+# Price order of the listings page, ending in its tie-breakers.
+Index("ix_listings_ordem_preco", Listing.price, Listing.first_seen_at.desc(), Listing.id)
 Index("ix_listings_raw_pendente", Listing.first_seen_at, sqlite_where=text("raw IS NOT NULL"))
 Index(
     "ix_listings_detail_raw_pendente",

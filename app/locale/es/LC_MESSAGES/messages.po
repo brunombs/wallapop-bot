@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-17 20:04+0100\n"
+"POT-Creation-Date: 2026-12-17 21:25+0100\n"
 "PO-Revision-Date: 2026-12-14 17:24+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -2078,6 +2078,9 @@ msgstr ""
 #, python-format
 msgid "Também aparecem nesta busca, mas não vão avisar: %(modelos)s."
 msgstr "También aparecen en esta búsqueda, pero no avisarán: %(modelos)s."
+
+msgid "Telegram"
+msgstr "Telegram"
 
 #, python-format
 msgid "Telegram recusou %(vezes)s vezes o alerta %(id)s (%(erro)s); desisti dele."

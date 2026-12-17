@@ -154,8 +154,11 @@ def consulta_de_anuncios(
 ):
     """Build the list query without running it (used by the query plan test).
 
-    Selects columns only, since `raw` and `detail_raw` are ~8 KB per row, and
-    applies LIMIT before the score and price drop subqueries.
+    Selects columns only, since `raw` and `detail_raw` are ~8 KB per row. The
+    recent and price orders read an index, so the LIMIT stops early and the
+    score and price drop subqueries run only for the page's rows. The score and
+    discount orders run their subquery for every listing before the LIMIT
+    (~100 ms a page at 150k listings).
     """
     inner = _filtrar(
         select(

@@ -472,3 +472,27 @@ def test_previa_esconde_lixo_e_preco_zero_e_conta(painel):
         r'class="hint">([^<]*prévia[^<]*|[^<]*vista previa[^<]*)<', resp.text
     ).group(1)
     assert _buscas(app) == []
+
+
+@pytest.mark.parametrize(
+    ("idioma", "texto"), [("en", "Products (general)"), ("es", "Productos (general)")]
+)
+def test_perfis_do_passo_da_busca_saem_no_idioma_do_painel(painel, idioma, texto):
+    from app.settings_store import set_settings
+
+    client, app = painel
+    with app.state.sf() as s:
+        set_settings(s, {"idioma": idioma})
+    html = client.get("/setup/busca").text
+    assert texto in html
+    assert "Produtos (geral)" not in html
+
+
+def test_rotulo_do_que_falta_sai_traduzido(sf, cfg):
+    from app.assistente import faltando, no_idioma_do_dono
+    from app.settings_store import set_settings
+
+    with sf() as s:
+        set_settings(s, {"idioma": "en"})
+        with no_idioma_do_dono(s):
+            assert [r for _passo, r in faltando(s, cfg)] == ["AI", "Telegram"]

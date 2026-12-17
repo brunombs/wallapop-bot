@@ -9,7 +9,7 @@
     <label for="profile_key">{{ _("Tipo de produto") }} {{ dica("perfil") }}</label>
     <select id="profile_key" name="profile_key">
       <option value="">{{ _("detectar pelo que escrevi") }}</option>
-      {% for p in perfis %}<option value="{{ p.key }}"{% if busca and busca.profile_key == p.key %} selected{% endif %}>{{ p.display_name }}</option>{% endfor %}
+      {% for p in perfis %}<option value="{{ p.key }}"{% if busca and busca.profile_key == p.key %} selected{% endif %}>{{ _(p.display_name) }}</option>{% endfor %}
     </select>
   </div>
   <div class="campos">
