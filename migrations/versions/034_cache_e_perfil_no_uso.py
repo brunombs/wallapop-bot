@@ -1,6 +1,6 @@
 """ai_uso: tokens em cache e anuncios por chamada
 
-Onda D (12/2026). Sem isto nao ha como saber se o cache implicito do Google
+Sem isto nao ha como saber se o cache implicito do Google
 acerta nem quanto cada perfil gasta por anuncio (o perfil vai em `cadeia`).
 
 DDL congelado, fotografia de app/models.py na data desta revisao.

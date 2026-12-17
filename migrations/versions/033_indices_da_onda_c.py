@@ -1,10 +1,10 @@
-"""Indices da Onda C: repontuacao, backfill de vendedor e poda de payload
+"""Indices para repontuacao, backfill de vendedor e poda de payload
 
 Sem eles a repontuacao lia todas as analises concluidas a cada ~5 s e o
 backfill e a poda liam `listings` inteira. Sem ANALYZE de proposito: medido
 na copia da producao, ele nao melhorou nada e piorou uma consulta do Status.
 
-Numerada 033 mas aplicada DEPOIS da 034 (as duas ondas andaram em paralelo).
+Numerada 033 mas aplicada DEPOIS da 034 (as duas andaram em paralelo).
 
 Revision ID: 033
 Revises: 034

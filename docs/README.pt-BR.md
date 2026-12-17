@@ -62,8 +62,8 @@ O painel só escuta em `127.0.0.1` e não tem HTTPS. Para usar no celular, coloq
 ## Atualizar e backup
 
 ```bash
-git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
 As migrações rodam sozinhas no boot, com backup antes.

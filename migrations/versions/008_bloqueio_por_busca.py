@@ -1,7 +1,7 @@
 """bloqueio_por_busca: searches ganha blocked_until, block_level,
 full_sweep_cursor e total_remoto
 
-T1.17 (operacao anti-ban). As quatro colunas sao por busca porque as tres
+Operacao anti-ban. As quatro colunas sao por busca porque as tres
 decisoes que elas carregam sao por busca:
 
 - `blocked_until`/`block_level`: um 403 numa varredura pausa SO aquela busca,

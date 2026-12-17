@@ -1,6 +1,6 @@
 """perfis_criados: custom_profiles e profile_overrides
 
-T1.20 (geracao assistida de perfil pelos dois caminhos). Duas tabelas novas,
+Geracao assistida de perfil pelos dois caminhos. Duas tabelas novas,
 sem tocar em nenhuma existente:
 
 `custom_profiles` e o perfil de produto criado pelo painel sem codigo

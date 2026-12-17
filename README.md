@@ -62,8 +62,8 @@ El panel escucha solo en `127.0.0.1` y no trae HTTPS. Para usarlo desde el móvi
 ## Actualizar y copias de seguridad
 
 ```bash
-git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
 Las migraciones se aplican solas al arrancar, con copia previa.

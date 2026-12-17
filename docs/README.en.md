@@ -62,8 +62,8 @@ The panel listens on `127.0.0.1` only and has no HTTPS. To use it from your phon
 ## Updates and backups
 
 ```bash
-git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
 Migrations run on startup, after a backup.

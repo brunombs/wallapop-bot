@@ -1,6 +1,6 @@
 """Revisao dos alertas: colunas em notifications e tabela silencios
 
-Onda B (12/2026). `notifications` ganha motivo do aviso, comentario do dono
+`notifications` ganha motivo do aviso, comentario do dono
 e estado da foto; `silencios` guarda o anuncio abaixo do teto que nao alertou.
 
 DDL congelado, fotografia de app/models.py na data desta revisao.

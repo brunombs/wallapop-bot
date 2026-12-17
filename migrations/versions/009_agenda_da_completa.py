@@ -9,7 +9,7 @@ diferentes, e um campo so nao consegue servir aos dois:
   fim aqui marcaria como morto o anuncio que a propria busca acabou de ver, ja
   que o `last_seen_at` de todo item da varredura e anterior ao fim dela.
 - `full_sweep_done_at` (esta revisao) e o FIM, e e AGENDA: uma volta completa
-  por dia. Com a retomada parcial da T1.17, uma varredura pode comecar as 23h40
+  por dia. Com a retomada parcial da varredura, uma varredura pode comecar as 23h40
   e terminar as 00h20; agendar pelo inicio faria `full_sweep_due` ver "ontem",
   dar a volta por vencida e disparar uma segunda completa no mesmo dia, no pior
   momento possivel para o orcamento anti-ban.

@@ -1,6 +1,6 @@
 """auto_vacuum incremental: o arquivo do banco passa a poder encolher
 
-T1.18 (retencao, ADR 0034 adaptado a SQLite). Nao mexe em nenhuma tabela: a
+Retencao, adaptada a SQLite. Nao mexe em nenhuma tabela: a
 revisao existe para trocar uma propriedade do ARQUIVO.
 
 O PROBLEMA. No SQLite o `DELETE` manda a pagina para a lista livre do proprio

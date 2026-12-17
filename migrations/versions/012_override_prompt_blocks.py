@@ -1,6 +1,6 @@
 """profile_overrides ganha prompt_blocks
 
-T1.21 (aba de perfis: saude + overrides editaveis). `ProductProfile.prompt_blocks`
+Aba de perfis: saude + overrides editaveis. `ProductProfile.prompt_blocks`
 existe desde sempre (app/products/base.py), mas nenhum perfil de codigo o usa
 ainda; esta coluna e o que deixa o painel acrescentar blocos condicionais
 (gatilho de titulo -> texto) a um perfil de codigo sem editar app/products/*.py.
