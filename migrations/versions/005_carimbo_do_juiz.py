@@ -1,6 +1,6 @@
 """carimbo do juiz: notifications ganha juiz_no_envio
 
-A confirmacao premium (T1.14) precisa registrar, por notificacao ENTREGUE, se
+A confirmacao premium precisa registrar, por notificacao ENTREGUE, se
 o juiz confirmou o anuncio ou se o alerta saiu fail-open (cota esgotada,
 resposta malformada, ou o juiz nunca chegou a rodar). `juiz_no_envio` guarda
 "premium" | "sem_juiz" | NULL (linhas anteriores a esta coluna). A fonte unica

@@ -1,9 +1,8 @@
 services:
   bot:
-    # Built from this checkout. To use a published image instead, replace
-    # `build: .` with a line like this one (not available yet):
-    # image: ghcr.io/brunombs/wallapop-bot:v1.0.0
-    build: .
+    # Published image. To build from this checkout instead, replace this line
+    # with `build: .`.
+    image: ghcr.io/brunombs/wallapop-bot:latest
     restart: unless-stopped
     # Optional file: the bot starts without it. See .env.example.
     env_file:
@@ -18,13 +17,3 @@ services:
     volumes:
       - ./data:/app/data
     mem_limit: 512m
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import json, sys, urllib.request; sys.exit(0 if json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=8)).get('ok') else 1)"
-      interval: 60s
-      timeout: 10s
-      start_period: 30s
-      retries: 5

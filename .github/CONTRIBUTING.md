@@ -20,6 +20,8 @@ python3.12 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 ```
 
+Para probar tus cambios en Docker, cambia `image:` por `build: .` en `docker-compose.yml` y ejecuta `docker compose up -d --build`.
+
 Panel sin recogida ni IA, para tocar las pantallas:
 
 ```bash
@@ -94,6 +96,8 @@ python3.12 -m venv .venv
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
 ```
+
+To try your changes in Docker, swap `image:` for `build: .` in `docker-compose.yml` and run `docker compose up -d --build`.
 
 Panel without collection or AI, to work on the screens:
 

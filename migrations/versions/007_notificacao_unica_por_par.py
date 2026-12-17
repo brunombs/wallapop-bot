@@ -1,6 +1,6 @@
 """notificacao_unica_por_par: indice unico (listing_id, search_id) em notifications
 
-Porte de reaberturas.py da OLX (T1.16): a queda de preco realerta reutilizando
+Porte de reaberturas.py da OLX: a queda de preco realerta reutilizando
 A MESMA linha de Notification por par (anuncio, busca), nunca duplicando. O
 indice unico e a trava estrutural desse anti-spam, no banco, e nao so na
 politica: sem ele, app.telegram.enqueue_alert poderia inserir uma segunda
@@ -15,7 +15,7 @@ linhas nunca colidem entre si nem com as demais.
 
 DEDUP DEFENSIVO antes do indice (regra do projeto desde a T0.1: migracao tem
 que ser correta contra banco POPULADO, nao so contra banco vazio). O codigo
-anterior a T1.16 produzia pares duplicados de verdade: o caminho antigo de
+anterior a esta revisao produzia pares duplicados de verdade: o caminho antigo de
 queda de preco reenfileirava uma NOVA `Analysis` a cada ciclo acima do
 limiar, e o `enqueue_alert` de entao inseria cego, sem checar se o par
 (anuncio, busca) ja tinha uma linha "sent" num preco diferente. Cria-se o
