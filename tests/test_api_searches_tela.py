@@ -40,9 +40,9 @@ def test_update_em_json_devolve_o_resumo_da_linha(web):
     corpo = resp.json()
     assert corpo["ok"] is True and corpo["msg"] == "Busca atualizada."
     assert corpo["busca"]["id"] == sid
-    assert corpo["busca"]["resumo"] == "até 300 €"
+    assert corpo["busca"]["resumo"] == "paga até 300 €"
     assert corpo["busca"]["estado"] == "ativa"
-    assert corpo["busca"]["alertas_texto"] == "0 alertas · 7 dias"
+    assert corpo["busca"]["alertas_texto"] == "0 alertas em 7 dias"
     with app.state.sf() as s:
         assert s.get(Search, sid).teto_eur == 300
 
@@ -215,8 +215,8 @@ def test_alertas_de_7_dias_contam_so_enviados_dentro_da_janela(web):
     assert contagem == {a_id: 2}
     assert b_id not in contagem
     pagina = client.get("/searches").text
-    assert "2 alertas · 7 dias" in pagina
-    assert "0 alertas · 7 dias" in pagina
+    assert "2 alertas em 7 dias" in pagina
+    assert "0 alertas em 7 dias" in pagina
 
 
 def test_um_alerta_fica_no_singular(web):
@@ -236,7 +236,7 @@ def test_um_alerta_fica_no_singular(web):
             )
         )
         s.commit()
-    assert "1 alerta · 7 dias" in client.get("/searches").text
+    assert "1 alerta em 7 dias" in client.get("/searches").text
 
 
 # ------------------------------------------------------------ the page
@@ -252,8 +252,8 @@ def test_pagina_escreve_o_estado_so_quando_nao_e_o_normal(web):
     pagina = client.get("/searches").text
     assert ">pausada<" in pagina
     assert "bloqueada até " in pagina
-    assert "baseline em andamento" in pagina
-    assert re.search(r'class="b-estado sensor">sensor', pagina)
+    assert "primeira leitura em andamento" in pagina
+    assert re.search(r'class="b-estado sensor">só coleta preços', pagina)
     # normal: no text (only "alertando" for screen readers)
     assert '<span class="vis-oculto b-sr">alertando</span>' in pagina
     assert pagina.count("alertando") == 1

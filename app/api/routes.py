@@ -64,7 +64,7 @@ def _hora_de_madri(quando, agora=None) -> str:
 
 def _resumo_da_busca(search: Search) -> str:
     if search.teto_eur is not None:
-        return _("até %(teto)s €", teto=search.teto_eur)
+        return _("paga até %(teto)s €", teto=search.teto_eur)
     return _("nota ≥ %(nota)s", nota=search.min_score)
 
 
@@ -82,9 +82,14 @@ def dados_da_busca(session, search: Search, alertas: int = 0) -> dict:
         estado, ponto = "bloqueada", "atencao"
         texto = _("bloqueada até %(quando)s", quando=_hora_de_madri(search.blocked_until, agora))
     elif not search.baseline_done:
-        estado, ponto, texto, dica = "baseline", "atencao", _("baseline em andamento"), "baseline"
+        estado, ponto, texto, dica = (
+            "baseline",
+            "atencao",
+            _("primeira leitura em andamento"),
+            "baseline",
+        )
     elif not search.notify_enabled:
-        estado, ponto, texto, dica = "sensor", "sensor", _("sensor"), "sensor"
+        estado, ponto, texto, dica = "sensor", "sensor", _("só coleta preços"), "sensor"
     else:
         estado, ponto, texto = "ativa", "ok", ""
     quando = search.last_incremental_at
@@ -100,8 +105,10 @@ def dados_da_busca(session, search: Search, alertas: int = 0) -> dict:
         "sr": _("alertando") if estado == "ativa" else "",
         "resumo": _resumo_da_busca(search),
         "alertas": alertas,
-        "alertas_texto": ngettext("%(num)s alerta · 7 dias", "%(num)s alertas · 7 dias", alertas),
-        "quando": ha(quando),
+        "alertas_texto": ngettext("%(num)s alerta em 7 dias", "%(num)s alertas em 7 dias", alertas),
+        "quando": _("verificada %(quando)s", quando=ha(quando))
+        if quando
+        else _("ainda não verificada"),
         "quando_titulo": _data_de_madri(quando) if quando else "",
         "pausada": not search.active,
         "topico": "" if topico is None else str(topico),
@@ -196,4 +203,4 @@ def rebaseline_search(request: Request, search_id: int):
             return _redirect("/searches", _("Busca nao encontrada."))
         search.baseline_done = False
         s.commit()
-    return _redirect("/searches", _("Baseline sera refeita no proximo ciclo."))
+    return _redirect("/searches", _("A primeira leitura sera refeita no proximo ciclo."))

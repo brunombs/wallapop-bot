@@ -114,7 +114,7 @@ def _calcular_com_dados(
             freio = limites.estado_freio(s, agora)
         if buscas is None:
             buscas = _por_busca(s, agora, {})
-        sem_revisao = _sem_revisao(s, agora)
+        sem_revisao = _sem_revisao(s, agora) if app.state.cfg.revisao else 0
         if incertos is None:
             incertos = _contar_incertos(s)
     sinais += _sinais_do_banco(freio, fila, incertos, buscas)

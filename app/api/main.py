@@ -80,6 +80,7 @@ def _montar_telas(app: FastAPI) -> None:
         routes,
     )
 
+    telas_de_revisao = (rotas_revisao,) if app.state.cfg.revisao else ()
     for tela in (
         routes,
         rotas_cadastro,
@@ -89,7 +90,7 @@ def _montar_telas(app: FastAPI) -> None:
         rotas_anuncios,
         rotas_status,
         rotas_sistema,
-        rotas_revisao,
+        *telas_de_revisao,
         rotas_acesso,
         # After `rotas_acesso`: its `/setup/{passo}` would shadow `/setup/conta`.
         rotas_assistente,

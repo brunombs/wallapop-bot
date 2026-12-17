@@ -379,9 +379,9 @@ def _linha_de_mercado(listing: Listing, analysis: Analysis) -> str:
         return linha
     pct = round(analysis.discount_pct * 100)
     modelo = (
-        _("%(preco)s · %(pct)s%% abaixo da mediana (%(mediana)s)")
+        _("%(preco)s · %(pct)s%% abaixo do preço de comparação (%(mediana)s)")
         if pct >= 0
-        else _("%(preco)s · %(pct)s%% acima da mediana (%(mediana)s)")
+        else _("%(preco)s · %(pct)s%% acima do preço de comparação (%(mediana)s)")
     )
     return modelo % {"preco": linha, "pct": abs(pct), "mediana": _preco(analysis.ref_price)}
 

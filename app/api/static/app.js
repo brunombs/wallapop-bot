@@ -135,25 +135,16 @@ function t(texto, valores) {
     return s;
   }
 
-  function rotuloAbrir(botao, aberta, nome) {
-    botao.setAttribute("aria-label",
-      aberta ? t("fechar %(nome)s", { nome: nome }) : t("abrir %(nome)s", { nome: nome }));
-  }
-
   // Open / close a row.
   function alterna(li, abrir) {
-    var det = li.querySelector(".b-detalhe"), abrirBtn = li.querySelector(".b-abrir"),
-        nomeBtn = li.querySelector(".b-nome");
+    var det = li.querySelector(".b-detalhe"), nomeBtn = li.querySelector(".b-nome");
     det.hidden = !abrir;
     li.classList.toggle("aberta", abrir);
     nomeBtn.setAttribute("aria-expanded", String(abrir));
-    abrirBtn.setAttribute("aria-expanded", String(abrir));
-    rotuloAbrir(abrirBtn, abrir, nomeBtn.textContent);
-    abrirBtn.firstChild.nodeValue = (abrir ? t("fechar") : t("ver mais")) + " ";
   }
   lista.addEventListener("click", function (ev) {
     var li = ev.target.closest("li.b");
-    if (!li || !ev.target.closest(".b-nome, .b-abrir")) return;
+    if (!li || !ev.target.closest(".b-nome")) return;
     alterna(li, li.querySelector(".b-detalhe").hidden);
   });
 
@@ -162,7 +153,7 @@ function t(texto, valores) {
     if (!b) return;
     li.dataset.nome = b.nome.toLowerCase();
     if (b.estado) li.dataset.estado = b.estado;
-    li.querySelector(".b-nome").textContent = b.nome;
+    li.querySelector(".b-nome-txt").textContent = b.nome;
     li.querySelector(".ponto").className = "ponto " + b.ponto + " vis-oculto";
     li.querySelector(".b-sr").textContent = b.sr;
     var est = li.querySelector(".b-estado");
@@ -187,8 +178,6 @@ function t(texto, valores) {
     pausar.setAttribute("aria-checked", String(!b.pausada));
     pausar.setAttribute("aria-label",
       b.pausada ? t("Retomar %(nome)s", { nome: b.nome }) : t("Pausar %(nome)s", { nome: b.nome }));
-    var abrirBtn = li.querySelector(".b-abrir");
-    rotuloAbrir(abrirBtn, abrirBtn.getAttribute("aria-expanded") === "true", b.nome);
     // The server may have cleared or created the topic.
     var top = li.querySelector('input[name="telegram_topic_id"]');
     if (top && top !== document.activeElement) top.value = b.topico;
@@ -569,7 +558,7 @@ function t(texto, valores) {
   if (!form) return;
   form.addEventListener("change", function (ev) {
     var c = ev.target;
-    if (c.name === "search_id" || c.name === "dias" || c.name === "status") form.submit();
+    if (c.name === "search_id" || c.name === "dias" || c.name === "status" || c.name === "ordem") form.submit();
   });
 })();
 

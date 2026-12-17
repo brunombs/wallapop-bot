@@ -6,8 +6,10 @@ import logging
 import re
 import time
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 
 from app import assistente, espaco, i18n, limites, municipios
@@ -29,7 +31,7 @@ from app.api.rotas_status import (
     _perfis_com_saude,
     _recusas,
 )
-from app.config_dinamica import ENV_DE_CAMPO, config_efetiva, origens
+from app.config_dinamica import ENV_DE_CAMPO, chave_de, config_efetiva, origens
 from app.db import utcnow
 from app.i18n import N_, _, lista
 from app.models import Analysis, Notification
@@ -61,7 +63,7 @@ CAMPOS_TELEGRAM = {
 # Label of each AI field in the "saved" message.
 ROTULOS_IA = {
     "gemini_api_key": N_("chave do Gemini"),
-    "gemini_analyze_models": N_("cadeia de analise"),
+    "gemini_analyze_models": N_("modelos de analise"),
     "centro_nome": N_("cidade"),
     "center_lat": N_("latitude do centro"),
     "center_lon": N_("longitude do centro"),
@@ -75,6 +77,33 @@ CAMPOS_ESPACO = {
     "retencao_dias": N_("Retencao (dias)"),
     "poda_payload_dias": N_("Poda de payload (dias)"),
 }
+
+
+# Backup frequencies offered in the panel, in hours; anything else is custom.
+FREQUENCIAS_DE_BACKUP = {"diario": 24, "semanal": 168, "quinzenal": 336, "mensal": 720}
+ROTULOS_DE_BACKUP = {
+    "diario": N_("diário"),
+    "semanal": N_("semanal"),
+    "quinzenal": N_("quinzenal"),
+    "mensal": N_("mensal"),
+    "horas": N_("a cada tantas horas"),
+}
+MAX_HORAS_DE_BACKUP = 8760
+MAX_COPIAS = 100
+
+
+def _intervalo_de_backup(frequencia: str, horas: str) -> int:
+    """Hours between backups from the form; raises ValueError when invalid."""
+    if frequencia in FREQUENCIAS_DE_BACKUP:
+        return FREQUENCIAS_DE_BACKUP[frequencia]
+    if frequencia != "horas":
+        raise ValueError(_("frequencia desconhecida: %(valor)s", valor=frequencia))
+    _numero(horas, int, _("as horas entre backups"), minimo=1, maximo=MAX_HORAS_DE_BACKUP)
+    return int(horas)
+
+
+def _frequencia_de(intervalo_h: int) -> str:
+    return next((k for k, v in FREQUENCIAS_DE_BACKUP.items() if v == intervalo_h), "horas")
 
 
 # These sections take ~150 ms each on a large database, so they are loaded
@@ -110,7 +139,15 @@ def _ctx_banco(request: Request, s, cfg) -> dict:
         for campo, rotulo in CAMPOS_ESPACO.items()
     ]
     backups = sorted(Path(cfg.backup_dir).glob("wallapop-*.db"), reverse=True)
-    return {"banco": espaco.retrato(s, cfg), "espaco_cfg": espaco_cfg, "backups": backups}
+    return {
+        "banco": espaco.retrato(s, cfg),
+        "espaco_cfg": espaco_cfg,
+        "backups": backups,
+        "frequencias": ROTULOS_DE_BACKUP,
+        "frequencia": _frequencia_de(cfg.backup_intervalo_horas),
+        "horas": cfg.backup_intervalo_horas,
+        "copias": cfg.backup_keep,
+    }
 
 
 _CONTEXTOS_PESADAS = {"perfis": _ctx_perfis, "silencio": _ctx_silencio, "banco": _ctx_banco}
@@ -400,13 +437,25 @@ def save_ia(request: Request, form: dict = Depends(_formulario)):
     return _redirect("/system", msg, erro=not ok)
 
 
+def _volta_segura(volta: str) -> str | None:
+    """A same-site path from the language selector, without any flash message."""
+    if not volta.startswith("/") or volta.startswith("//") or set(volta) & set("\\\r\n"):
+        return None
+    caminho, _sep, consulta = volta.partition("?")
+    resto = [(k, v) for k, v in parse_qsl(consulta) if k not in ("msg", "erro")]
+    return f"{caminho}?{urlencode(resto)}" if resto else caminho
+
+
 @router.post("/system/idioma")
-def save_idioma(request: Request, idioma: str = Form("")):
+def save_idioma(request: Request, idioma: str = Form(""), volta: str = Form("")):
     if idioma not in assistente.IDIOMAS:
         msg = _("Erro: idioma desconhecido: %(idioma)s", idioma=idioma)
         return _redirect("/system", msg, erro=True)
     with _sf(request)() as s:
         set_settings(s, {assistente.CHAVE_IDIOMA: idioma})
+    destino = _volta_segura(volta)
+    if destino:
+        return RedirectResponse(destino, status_code=303)
     # This answer is already in the new language.
     i18n.definir(idioma)
     return _redirect("/system", _("Idioma salvo."))
@@ -492,6 +541,27 @@ def resolve_uncertain_notification(request: Request, notification_id: int, actio
 
 @router.post("/system/backup")
 def manual_backup(request: Request):
-    cfg = request.app.state.cfg
+    with _sf(request)() as s:
+        cfg = config_efetiva(s, request.app.state.cfg)
     dest = run_backup(cfg.db_path, cfg.backup_dir, cfg.backup_keep)
     return _redirect("/system", _("Backup criado: %(nome)s", nome=dest.name))
+
+
+@router.post("/system/backup/agenda")
+def salvar_agenda_de_backup(
+    request: Request, frequencia: str = Form(""), horas: str = Form(""), copias: str = Form("")
+):
+    try:
+        intervalo = _intervalo_de_backup(frequencia, horas.strip())
+        _numero(copias.strip(), int, _("as copias guardadas"), minimo=1, maximo=MAX_COPIAS)
+    except ValueError as exc:
+        return _redirect("/system", _("Erro: %(erro)s", erro=exc), erro=True)
+    with _sf(request)() as s:
+        set_settings(
+            s,
+            {
+                chave_de("backup_intervalo_horas"): str(intervalo),
+                chave_de("backup_keep"): str(int(copias)),
+            },
+        )
+    return _redirect("/system", _("Agenda de backup salva."))

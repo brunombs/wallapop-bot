@@ -126,8 +126,8 @@ def _criar_local(
         local_id = local.id
     _abrir_topico_da_busca(_sf(request), local_id)
     return True, _(
-        "Busca local criada (%(raio)s km), %(n)s anuncios "
-        "de hoje na previa. Baseline comeca no proximo ciclo.",
+        "Busca perto de mim criada (%(raio)s km), %(n)s anuncios "
+        "de hoje na previa. A primeira leitura comeca no proximo ciclo.",
         raio=raio,
         n=len(items),
     )
@@ -137,7 +137,7 @@ def _recusa_da_local(session, origem: Search | None) -> str | None:
     if origem is None or origem.archived:
         return _("Busca nao encontrada.")
     if origem.origem_id is not None:
-        return _("Esta busca ja e local.")
+        return _("Esta busca ja e perto de mim.")
     existente = (
         session.execute(
             select(Search.id).where(Search.origem_id == origem.id, Search.archived.is_(False))
@@ -146,5 +146,5 @@ def _recusa_da_local(session, origem: Search | None) -> str | None:
         .first()
     )
     if existente is not None:
-        return _("Esta busca ja tem uma versao local.")
+        return _("Esta busca ja tem uma busca perto de mim.")
     return None

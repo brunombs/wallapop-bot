@@ -321,8 +321,7 @@ def test_pagina_de_buscas_explica_o_que_notificar_acervo_faz(web):
     _create(client, app)  # the edit form also has the select box
     page = client.get("/searches").text
     assert "sem efeito ate o fluxo de acervo existir" not in page
-    assert page.count("alerta também o que já está à venda") == 2
-    assert "refazer baseline" in DICAS["acervo"]
+    assert "refazer a primeira leitura" in DICAS["acervo"]
     assert "Ainda sem efeito" not in DICAS["acervo"]
 
 

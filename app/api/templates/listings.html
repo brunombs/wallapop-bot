@@ -31,6 +31,10 @@
         {% endfor %}
       </div>
     </fieldset>
+    <div class="campo"><label for="f-ordem">{{ _("Ordem") }}</label>
+      <select id="f-ordem" name="ordem">
+        {% for valor, rotulo in ordens %}<option value="{{ valor }}" {% if valor == ordem %}selected{% endif %}>{{ _(rotulo) }}</option>{% endfor %}
+      </select></div>
     <div class="campo"><label for="f-q">{{ _("Procurar no título") }}</label>
       <input id="f-q" name="q" type="search" autocomplete="off" value="{{ q }}"></div>
     <div class="a-botoes">

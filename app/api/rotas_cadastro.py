@@ -89,7 +89,7 @@ def _criar_local_junto(
         busca_local.INTERVALO_PADRAO_MIN,
     )
     return " " + (
-        msg_local if ok else _("A versao local nao foi criada: %(motivo)s", motivo=msg_local)
+        msg_local if ok else _("A busca perto de mim nao foi criada: %(motivo)s", motivo=msg_local)
     )
 
 
@@ -173,8 +173,8 @@ def criar_busca(request: Request, nova: NovaBusca) -> tuple[bool, str]:
     # Outside the session: no network calls inside an open transaction.
     _abrir_topico_da_busca(_sf(request), search_id)
     recado = ngettext(
-        "Busca criada, %(num)s anuncio na primeira pagina. Baseline comeca no proximo ciclo.",
-        "Busca criada, %(num)s anuncios na primeira pagina. Baseline comeca no proximo ciclo.",
+        "Busca criada, %(num)s anuncio na primeira pagina. A primeira leitura comeca no proximo ciclo.",
+        "Busca criada, %(num)s anuncios na primeira pagina. A primeira leitura comeca no proximo ciclo.",
         len(anuncios),
     )
     if nova.criar_local:

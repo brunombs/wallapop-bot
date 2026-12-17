@@ -19,7 +19,7 @@ from tests.test_telegram import _R, FakeHttp, _sender_setup
 def test_backup_diario_so_sai_depois_das_quatro(sf, cfg, monkeypatch, hora, minuto, esperado):
     feitos = []
     monkeypatch.setattr(worker_mod, "now_madrid", lambda: datetime(2026, 12, 10, hora, minuto))
-    monkeypatch.setattr(worker_mod, "run_backup", lambda *a: feitos.append(a))
+    monkeypatch.setattr(worker_mod, "run_backup", lambda *a, **k: feitos.append(a))
     worker = Worker(sf, cfg, client=FakeWallapopClient(pages=[[]]), pool=FakePool([]))
     worker._maybe_backup()
     assert len(feitos) == esperado

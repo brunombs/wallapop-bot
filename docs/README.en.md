@@ -68,7 +68,7 @@ docker compose up -d
 
 Migrations run on startup, after a backup.
 
-Everything lives in `data/`, including the Gemini and Telegram keys in plain text, so treat it as sensitive. There is a daily backup in `data/backups` (the last 3 are kept) and a button under System. To restore, stop the container, copy the chosen file over `data/wallapop.db`, delete the `-wal` and `-shm` files if present and start it again.
+Everything lives in `data/`, including the Gemini and Telegram keys in plain text, so treat it as sensitive. There is a daily backup in `data/backups` (the last 3 are kept; under System you can change how often it runs and how many to keep) and a button to make one on demand. To restore, stop the container, copy the chosen file over `data/wallapop.db`, delete the `-wal` and `-shm` files if present and start it again.
 
 ## Troubleshooting
 

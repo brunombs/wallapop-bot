@@ -12,9 +12,9 @@
 {%- endmacro %}
 <p class="hint">{{ _("Anúncios que o bot viu e decidiu não alertar, contados por motivo.") }} {{ dica("silencio") }}</p>
 {{ contagem(_("Recusas por motivo"), recusas, _("nenhuma recusa registrada"), chave_dica="recusas") }}
-{{ contagem(_("Fora de catálogo (unknown por valor)"), fora_catalogo, _("nenhum"), _("Valor"), "fora_catalogo") }}
+{{ contagem(_("Modelo não reconhecido"), fora_catalogo, _("nenhum"), _("Valor"), "fora_catalogo") }}
 <div class="sub-bloco">
-  <h2>{{ _("Anúncios sem chave, por perfil") }} {{ dica("sem_chave") }}</h2>
+  <h2>{{ _("Anúncios sem modelo identificado, por perfil") }} {{ dica("sem_chave") }}</h2>
   <div class="table-wrap">
   <table><thead><tr><th>{{ _("Perfil") }}</th><th class="num">{{ _("Quantos") }}</th></tr></thead><tbody>
   {% for linha in sem_chave %}<tr><td>{{ linha.perfil }}</td><td class="num">{{ linha.quantos }}</td></tr>

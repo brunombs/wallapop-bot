@@ -69,7 +69,7 @@ def test_alerta_completo_traz_nota_e_escapa_o_titulo(sf):
         text = render_alert(listing, _analysis(listing, defects=["bateria 84%"]), "new", search)
     assert "85/100" in text
     assert "iPhone &lt;13&gt; Pro" in text
-    assert "200€" in text and "30% abaixo da mediana (285€)" in text
+    assert "200€" in text and "30% abaixo do preço de comparação (285€)" in text
     assert "iPhone 13 Pro 128GB" in text and "amostra" not in text
     assert "bateria 84%" in text
 

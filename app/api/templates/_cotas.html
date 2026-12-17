@@ -4,10 +4,10 @@
   "http_429_minuto": _("limite por minuto"), "malformada": _("resposta inválida"),
   "cortada": _("resposta cortada"), "sem_texto": _("sem texto")} %}
 {% set rotulo_cadeia = {"analise": _("análise")} %}
-{% if erro_cadeia %}<p class="erro-txt">{{ _("Cadeia invalida no banco: %(erro)s") % {"erro": erro_cadeia} }}</p>{% endif %}
+{% if erro_cadeia %}<p class="erro-txt">{{ _("Lista de modelos invalida no banco: %(erro)s") % {"erro": erro_cadeia} }}</p>{% endif %}
 <div class="table-wrap fixa">
 <table>
-<thead><tr><th>{{ _("Modelo") }}</th><th>{{ _("Cadeia") }} {{ dica("cadeia") }}</th><th class="num">{{ _("Uso hoje") }}</th><th style="width:18%">{{ _("Barra") }}</th><th>{{ _("Rendeu") }} {{ dica("uso_resultado") }}</th><th class="num">{{ _("Tokens") }} {{ dica("uso_tokens") }}</th><th>{{ _("Dia vigente (fuso do provedor)") }}</th></tr></thead>
+<thead><tr><th>{{ _("Modelo") }}</th><th>{{ _("Função") }} {{ dica("cadeia") }}</th><th class="num">{{ _("Uso hoje") }}</th><th style="width:18%">{{ _("Barra") }}</th><th>{{ _("Rendeu") }} {{ dica("uso_resultado") }}</th><th class="num">{{ _("Tokens") }} {{ dica("uso_tokens") }}</th><th>{{ _("Dia vigente (fuso do provedor)") }}</th></tr></thead>
 <tbody>
 {% for q in quotas %}
 {% set pct = ((100 * q.used / q.rpd) | round(0) | int) if q.rpd else 0 %}

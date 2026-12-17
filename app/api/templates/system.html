@@ -132,10 +132,10 @@
     <div class="sub-cab">
       <h2>{{ _("Uso de IA hoje") }} {{ dica("uso_ia") }}</h2>
       <form method="post" action="/system/ia/test" class="inline" id="testar-ia">{{ csrf() }}
-        <button title="{{ _("gasta 1 chamada da cadeia de analise") }}">{{ _("Testar IA de verdade") }}</button>
+        <button title="{{ _("gasta 1 chamada de IA") }}">{{ _("Testar IA de verdade") }}</button>
       </form>
     </div>
-    <p class="hint">{{ _("Só os modelos da cadeia em uso.") }}</p>
+    <p class="hint">{{ _("Só os modelos em uso.") }}</p>
     {% include "_cotas.html" %}
   </div>
 {% endcall %}
@@ -225,8 +225,8 @@
     {% if origem_bruta.gemini_api_key == "painel" %}
     <label class="check"><input type="checkbox" name="limpar_gemini_api_key"> {{ _("apagar a chave gravada no painel (volta a valer a do .env, se houver)") }}</label>
     {% endif %}
-    {{ cadeia("gemini_analyze_models", _("Cadeia de análise (triagem)"), cfg.gemini_analyze_models,_("Um modelo por linha: modelo:req_por_dia:segundos_entre_chamadas[:raciocinio]. Raciocinio e opcional: minimal, low, medium ou high."), "cadeia_analise") }}
-    {{ rodape(_("Salvar Gemini"), _("chave do Gemini e a cadeia")) }}
+    {{ cadeia("gemini_analyze_models", _("Modelos para ler os anúncios"), cfg.gemini_analyze_models,_("Um modelo por linha: modelo:req_por_dia:segundos_entre_chamadas[:raciocinio]. Raciocinio e opcional: minimal, low, medium ou high."), "cadeia_analise") }}
+    {{ rodape(_("Salvar Gemini"), _("chave do Gemini e os modelos")) }}
   </form>
 
   <h2>Telegram</h2>
@@ -264,7 +264,7 @@
 
   <h2>{{ _("Centro regional") }}</h2>
   <form class="card" method="post" action="/system/ia" data-secao="{{ _("Centro regional") }}">{{ csrf() }}
-    <p class="hint">{{ _("Ponto de referência das distâncias e das buscas locais.") }} {{ dica("centro") }}</p>
+    <p class="hint">{{ _("Ponto de referência das distâncias e das buscas perto de mim.") }} {{ dica("centro") }}</p>
     <div class="campo">
       <label for="centro_nome">{{ _("Cidade") }} {{ dica("cidade") }} {{ origem(origem_ia.centro_nome, origem_bruta.centro_nome) }}</label>
       <input id="centro_nome" name="centro_nome" list="municipios" value="{{ cfg.centro_nome }}" placeholder="{{ _("ex: Madrid (Madrid)") }}" autocomplete="off">

@@ -10,7 +10,7 @@
     <summary>{{ _("Avançado") }}</summary>
     <div class="corpo">
       <div class="campo">
-        <label for="gemini_analyze_models">{{ _("Cadeia de modelos") }} {{ dica("cadeia_analise") }}</label>
+        <label for="gemini_analyze_models">{{ _("Modelos de IA, em ordem") }} {{ dica("cadeia_analise") }}</label>
         <textarea id="gemini_analyze_models" name="gemini_analyze_models" rows="4" spellcheck="false">{{ cadeia | replace(",", ",\n") }}</textarea>
         <input type="hidden" name="orig_gemini_analyze_models" value="{{ cadeia }}">
         <div class="ajuda">{{ _("O padrão já funciona. Um modelo por linha: modelo:req_por_dia:segundos[:raciocinio].") }}</div>
