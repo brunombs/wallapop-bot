@@ -28,9 +28,20 @@ docker compose up -d
 
 O painel fica em <http://localhost:8000>.
 
-## Primeiro acesso
+## Primeiros passos
 
-Crie sua conta com o token que aparece em `docker compose logs bot` (linha `INSTALL TOKEN:`; se reiniciar antes de criar a conta, vale o último). Depois um assistente pede idioma e cidade, uma chave do [Google AI Studio](https://aistudio.google.com/apikey) (o Gemini tem cota gratuita), um bot do Telegram criado no [@BotFather](https://t.me/BotFather) e o que você quer procurar (por exemplo `iphone 13 pro`) ou o endereço de uma busca do es.wallapop.com. Sem IA, o bot coleta mas não dá nota; sem Telegram, tudo fica no painel.
+Ao abrir o painel pela primeira vez, crie sua conta com o token que aparece no log (`docker compose logs bot | grep "INSTALL TOKEN"`; se reiniciar antes de criar, vale o último). Depois um assistente leva você por quatro passos, e cada um pode ser pulado e refeito depois em Sistema.
+
+1. **Idioma e cidade.** A cidade é o ponto de onde os anúncios são buscados.
+2. **IA.** Entre no [Google AI Studio](https://aistudio.google.com/apikey), crie uma chave (a cota grátis do Gemini basta) e cole. O botão «Testar» gasta uma chamada. Sem chave o bot coleta anúncios mas não dá nota, então não chega alerta.
+3. **Telegram.**
+   - Fale com o [@BotFather](https://t.me/BotFather), mande `/newbot`, escolha um nome e copie o token que ele dá. Cole e clique em «Testar».
+   - Crie um grupo, adicione o seu bot e escreva `/start` no grupo. No painel, «Detectar o chat» acha o grupo; «Enviar mensagem de teste» confirma que chega.
+   - Opcional: se ativar os tópicos do grupo (Configurações do grupo → Tópicos) e tornar o bot administrador com permissão de gerenciar tópicos, cada busca ganha um tópico próprio. Sem isso, tudo cai no chat geral. Se ativar os tópicos depois, cada busca tem um botão «Criar tópico» ao editá-la.
+   - Sem Telegram, tudo fica no painel.
+4. **Primeira busca.** Escreva o que procura (`iphone 13 pro`) ou cole o endereço de uma busca do es.wallapop.com. «Ver a prévia» mostra os primeiros anúncios antes de criar.
+
+Depois, nada aparece por um tempo: a primeira leitura guarda tudo o que já está à venda sem avisar, para que só o novo gere alerta. Quando ela termina, os anúncios novos entram a cada poucos minutos e, se a nota e o filtro permitirem, o aviso chega no Telegram.
 
 Para adicionar outra busca basta um campo: escreva o que você procura ou cole o endereço de uma busca do es.wallapop.com. O painel sugere nome, tipo de produto e modelos, e você corrige antes de criar. O filtro de preço do endereço não vale na coleta (distorceria o preço de comparação); o máximo dele vira o teto sugerido. Por enquanto só Espanha.
 

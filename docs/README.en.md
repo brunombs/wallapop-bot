@@ -28,9 +28,20 @@ docker compose up -d
 
 The panel is at <http://localhost:8000>.
 
-## First run
+## Getting started
 
-Create your account with the token printed by `docker compose logs bot` (line `INSTALL TOKEN:`; if you restart before creating it, use the latest one). An assistant then asks for language and city, a [Google AI Studio](https://aistudio.google.com/apikey) key (Gemini has a free tier), a Telegram bot made with [@BotFather](https://t.me/BotFather) and what you want to find (for example `iphone 13 pro`) or the address of a search on es.wallapop.com. Without AI the bot collects but does not score; without Telegram everything stays in the panel.
+The first time you open the panel, create your account with the token in the log (`docker compose logs bot | grep "INSTALL TOKEN"`; if you restart before creating it, use the latest). An assistant then walks you through four steps, and each one can be skipped and redone later in System.
+
+1. **Language and city.** The city is the point the listings are searched from.
+2. **AI.** Go to [Google AI Studio](https://aistudio.google.com/apikey), create a key (Gemini's free tier is enough) and paste it. "Test" spends one call. Without a key the bot collects listings but does not score them, so no alerts arrive.
+3. **Telegram.**
+   - Talk to [@BotFather](https://t.me/BotFather), send `/newbot`, pick a name and copy the token it gives you. Paste it and click "Test".
+   - Create a group, add your bot and write `/start` in the group. In the panel, "Detect chat" finds it; "Send test message" confirms it arrives.
+   - Optional: if you turn on topics in the group (group settings → Topics) and make the bot an admin with the right to manage topics, each search gets its own topic. Otherwise everything goes to the general chat. If you turn topics on later, each search has a "Create topic" button when you edit it.
+   - Without Telegram, everything stays in the panel.
+4. **First search.** Type what you are looking for (`iphone 13 pro`) or paste the address of a search on es.wallapop.com. "Preview" shows the first listings before you create it.
+
+Then nothing shows for a while: the first read saves everything already for sale without alerting, so only what is new triggers alerts. Once it finishes, new listings come in every few minutes and, if the score and filter allow it, the alert reaches Telegram.
 
 Adding another search takes one field: type what you are looking for or paste the address of a search on es.wallapop.com. The panel suggests a name, product type and models, and you can correct them before creating. The price filter in the address is not used when collecting (it would skew the comparison price); its maximum becomes the suggested cap. Spain only for now.
 
