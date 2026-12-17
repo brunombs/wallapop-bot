@@ -414,7 +414,7 @@ def test_linha_de_configuracao_incompleta(painel, monkeypatch):
     assert "falta Telegram" in html and 'href="/setup/telegram"' in html
 
     _gravar(app, telegram_token=TOKEN, telegram_chat_id="-10")
-    assert "configuração incompleta" not in client.get("/searches").text
+    assert 'class="incompleta"' not in client.get("/searches").text
 
 
 def test_busca_com_grupo_proprio_conta_como_telegram_configurado(painel):
@@ -423,7 +423,7 @@ def test_busca_com_grupo_proprio_conta_como_telegram_configurado(painel):
     with app.state.sf() as s:
         make_search(s)
         s.commit()
-    assert "configuração incompleta" not in client.get("/searches").text
+    assert 'class="incompleta"' not in client.get("/searches").text
 
 
 def test_chave_do_env_conta_como_ia_configurada(cfg):
@@ -449,3 +449,26 @@ def test_formularios_do_assistente_levam_csrf(painel, passo):
     assert all('name="csrf_token"' in f for f in formularios)
     del client.headers["X-CSRF-Token"]
     assert _post(client, f"/setup/{passo}").status_code == 403
+
+
+def test_previa_esconde_lixo_e_preco_zero_e_conta(painel):
+    client, app = painel
+    app.state.client_factory = lambda: FakeWallapopClient(
+        pages=[
+            [
+                item("x1", price=199.0),
+                item("x2", price=0.0, title="Funda iPhone 13 Pro"),
+                item("x3", price=40.0, description="Vendo para piezas"),
+                item("x4", price=5.0),
+            ]
+        ]
+    )
+    resp = _post(client, "/setup/busca", acao="previa", **_busca())
+    assert "iPhone 13 Pro x1" in resp.text
+    for escondido in ("Funda iPhone", "iPhone 13 Pro x3", "iPhone 13 Pro x4"):
+        assert escondido not in resp.text
+    assert "4 anúncios na primeira página" in resp.text or "4 anuncios" in resp.text.lower()
+    assert "3" in re.search(
+        r'class="hint">([^<]*prévia[^<]*|[^<]*vista previa[^<]*)<', resp.text
+    ).group(1)
+    assert _buscas(app) == []

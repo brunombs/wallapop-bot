@@ -59,7 +59,7 @@
       <p class="saude-linha">
         <span class="saude-rot">{{ _("Saúde") }}</span>
         <span class="ponto {{ saude.nivel }}" aria-hidden="true"></span>
-        <strong>{% if saude.nivel == "desconhecido" %}{{ _("sem dado: o worker não está rodando neste processo") }}{% elif qtd == 0 %}{{ _("tudo funcionando") }}{% else %}{{ ngettext("%(num)s problema", "%(num)s problemas", qtd) }}{% endif %}</strong>
+        <strong>{% if saude.nivel == "desconhecido" %}{{ _("sem dado: o worker não está rodando neste processo") }}{% elif qtd == 0 %}{{ _("tudo funcionando") }}{% elif saude.nivel == "problema" %}{{ ngettext("%(num)s problema", "%(num)s problemas", qtd) }}{% else %}{{ ngettext("%(num)s aviso", "%(num)s avisos", qtd) }}{% endif %}</strong>
         <span class="fraco">{{ _("verificado agora") }}</span>
       </p>
     </div>

@@ -21,6 +21,12 @@ def _sem_cache(monkeypatch):
     return t
 
 
+@pytest.fixture(autouse=True)
+def _configuracao_completa(monkeypatch):
+    """Health tests start from a complete setup; one test removes it."""
+    monkeypatch.setattr(menu.assistente, "faltando", lambda _s, _cfg: [])
+
+
 def _resumo(app):
     app.state.menu_cache = None
     req = SimpleNamespace(app=app)
@@ -338,3 +344,14 @@ def test_favicon_responde_svg_sem_exigir_sessao(web):
     assert resp.status_code == 200
     assert "image/svg+xml" in resp.headers["content-type"]
     assert "<svg" in resp.text
+
+
+def test_configuracao_incompleta_e_atencao_com_link_para_a_secao(web, monkeypatch):
+    monkeypatch.setattr(
+        menu.assistente, "faltando", lambda _s, _cfg: [("ia", "IA"), ("telegram", "Telegram")]
+    )
+    _client, app = web
+    app.state.worker = _Laco(utcnow())
+    r = _resumo(app)
+    assert r["nivel"] == "atencao"
+    assert any(d["secao"] == "configuracao" and "IA" in d["frase"] for d in r["detalhes"])

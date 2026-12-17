@@ -3,7 +3,7 @@
 <form class="card" method="post" action="/setup/busca">{{ csrf() }}
   <div class="campo">
     <label for="url">{{ _("O que você procura?") }} {{ dica("url_busca") }}</label>
-    <input id="url" name="url" type="text" inputmode="search" value="{{ busca.url if busca }}" placeholder="{{ _("ex: iphone 13 pro, ou cole o endereço de uma busca do es.wallapop.com") }}" required maxlength="2000" autocomplete="off">
+    <input id="url" name="url" type="text" inputmode="search" value="{{ busca.url if busca }}" placeholder="{{ _("ex: iphone 13 pro ou um link") }}" required maxlength="2000" autocomplete="off">
   </div>
   <div class="campo">
     <label for="profile_key">{{ _("Tipo de produto") }} {{ dica("perfil") }}</label>
@@ -27,6 +27,7 @@
       {% for i in previa.itens %}<li><span class="mono">{{ "%g"|format(i.price) if i.price is not none else "?" }} €</span> {{ i.title }}</li>{% endfor %}
     </ul>
     {% endif %}
+    {% if previa.escondidos %}<p class="hint">{{ ngettext("%(num)s anúncio escondido na prévia (peças, capinhas, preço 0).", "%(num)s anúncios escondidos na prévia (peças, capinhas, preço 0).", previa.escondidos) }}</p>{% endif %}
   </div>
   {% endif %}
 

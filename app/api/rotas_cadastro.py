@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse
 
 from app import busca_local, filtros_busca, municipios
+from app.ai.portao import PISO_DO_TETO
 from app.api.comum import _redirect, _responder, _sf, quer_json
 from app.api.rotas_local import _client, _criar_local, _teto_do_form
 from app.api.rotas_topicos import _abrir_topico_da_busca
@@ -18,6 +19,7 @@ from app.api.routes import _busca_json
 from app.centro import centro_efetivo, coordenadas_da_api
 from app.config_dinamica import config_efetiva
 from app.i18n import _, ngettext
+from app.lixo import motivo_de_lixo
 from app.models import Search
 from app.nova_busca import (
     aviso_de_preco,
@@ -81,6 +83,26 @@ def previa_da_url(request: Request, url: str, cidade: dict) -> tuple[dict, list[
     """API params of the URL and the items of its first page."""
     params = interpretar_da_request(request, url, cidade).params
     return params, _primeira_pagina(request, params)
+
+
+def sem_lixo_na_previa(
+    anuncios: list[dict], teto_eur: float | None = None
+) -> tuple[list[dict], int]:
+    """Preview items worth showing, and how many were hidden.
+
+    Same text rules and symbolic-price floor the alert gate uses, plus price 0.
+    Only the preview changes: collection and storage are untouched.
+    """
+    uteis = []
+    for anuncio in anuncios:
+        preco = anuncio.get("price")
+        simbolico = preco is not None and (
+            preco <= 0 or (teto_eur is not None and preco < teto_eur * PISO_DO_TETO)
+        )
+        if simbolico or motivo_de_lixo(anuncio.get("title"), anuncio.get("description")):
+            continue
+        uteis.append(anuncio)
+    return uteis, len(anuncios) - len(uteis)
 
 
 def _gravar_busca(request: Request, busca: Search) -> int:
