@@ -38,7 +38,10 @@ def make_engine(db_path: str):
         # Must run before `journal_mode=WAL`: auto_vacuum only applies to an
         # empty file, and setting WAL writes the header, after which this
         # pragma is silently ignored. Existing databases get it from migration 010.
-        cur.execute("PRAGMA auto_vacuum=INCREMENTAL")
+        # Setting it asks for the write lock even when nothing changes, and a new
+        # connection would wait for whoever is writing.
+        if cur.execute("PRAGMA auto_vacuum").fetchone()[0] != 2:
+            cur.execute("PRAGMA auto_vacuum=INCREMENTAL")
         cur.execute("PRAGMA journal_mode=WAL")
         cur.execute("PRAGMA synchronous=NORMAL")
         # Overrides the connect timeout. Two threads write concurrently and the

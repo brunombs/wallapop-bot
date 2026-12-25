@@ -8,10 +8,10 @@ import sqlite3
 from dataclasses import replace
 from datetime import timedelta
 
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
 
 from app import espaco, retencao
-from app.db import utcnow
+from app.db import make_engine, utcnow
 from app.models import Analysis, Listing, ListingSearch, Notification, PricePoint, Silencio
 from app.settings_store import get_setting, set_setting
 from tests.factories import make_listing, make_search
@@ -753,6 +753,27 @@ def test_auto_vacuum_incremental_esta_ligado_no_banco_novo(sf, cfg):
     """`auto_vacuum` set after `journal_mode=WAL` is silently ignored."""
     with sf() as s:
         assert s.execute(text("pragma auto_vacuum")).scalar() == 2
+
+
+def test_conexao_nova_nao_espera_quem_esta_gravando(sf, cfg):
+    """Setting `auto_vacuum` takes the write lock, even with the value it already has."""
+    outro = sqlite3.connect(cfg.db_path)
+    outro.execute("BEGIN IMMEDIATE")
+    engine = make_engine(cfg.db_path)
+    comandos = []
+
+    @event.listens_for(engine, "connect", insert=True)
+    def _anotar(conexao, _registro):
+        conexao.set_trace_callback(comandos.append)
+
+    try:
+        with engine.connect() as con:
+            con.execute(text("SELECT count(*) FROM settings"))
+    finally:
+        engine.dispose()
+        outro.close()
+    assert "PRAGMA journal_mode=WAL" in comandos
+    assert not [c for c in comandos if c.startswith("PRAGMA auto_vacuum=")]
 
 
 def test_revisao_010_liga_o_auto_vacuum_em_banco_que_ja_existe(tmp_path):
