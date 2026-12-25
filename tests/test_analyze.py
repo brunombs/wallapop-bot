@@ -11,6 +11,7 @@ from app.ai.analyze import (
     fila_por_perfil,
     motivo_do_silencio,
     process_pending,
+    repontuar_pendentes,
 )
 from app.ai.extract import MAX_ATTEMPTS, payload
 from app.ai.providers import AllProvidersExhausted, MalformedResponse
@@ -280,6 +281,14 @@ def test_nota_abaixo_do_corte_da_busca_silencia(sf, cfg):
     assert recorder.calls == []
 
 
+def _passa_a_espera(sf):
+    """Pretend the wait between failed attempts is over."""
+    with sf() as s:
+        for analysis in s.query(Analysis).filter(Analysis.analyzed_at.is_not(None)):
+            analysis.analyzed_at -= timedelta(hours=1)
+        s.commit()
+
+
 def test_exaustao_na_analise_preserva_a_fila(sf, cfg):
     _pendente(sf)
     pool = FakePool([AllProvidersExhausted("fim")])
@@ -292,6 +301,7 @@ def test_exaustao_na_analise_preserva_a_fila(sf, cfg):
 def test_malformada_reenfileira_com_exclude_e_depois_falha(sf, cfg):
     _pendente(sf)
     for _ in range(MAX_ATTEMPTS):
+        _passa_a_espera(sf)
         pool = FakePool([MalformedResponse("fake-analyze", "sem json")])
         process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
         # the retry does not go back to the model that just failed
@@ -299,6 +309,89 @@ def test_malformada_reenfileira_com_exclude_e_depois_falha(sf, cfg):
     with sf() as s:
         analysis = s.query(Analysis).one()
         assert (analysis.status, analysis.attempts) == ("failed", MAX_ATTEMPTS)
+
+
+def test_modelos_ruins_por_uns_minutos_nao_perdem_o_anuncio(sf, cfg):
+    _sid, listing_id = _pendente(sf)
+    chamadas = 0
+    for _ in range(10):
+        pool = FakePool([MalformedResponse("fake-analyze", "sem json")])
+        process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
+        chamadas += len(pool.calls)
+    assert chamadas == 2
+    with sf() as s:
+        assert s.query(Analysis).one().status == "pending"
+
+    _passa_a_espera(sf)
+    recorder = EnqueueRecorder()
+    pool = FakePool([[_extraido(listing_id)]])
+    assert process_pending(sf, pool, cfg, enqueue=recorder, pontuar=nota_fixa(90)) == 1
+    assert len(recorder.calls) == 1
+
+
+def test_anuncio_em_espera_nao_segura_os_outros(sf, cfg):
+    _pendente(sf)
+    for _ in range(2):
+        pool = FakePool([MalformedResponse("fake-analyze", "sem json")])
+        process_pending(sf, pool, cfg, enqueue=EnqueueRecorder())
+    _sid, novo = _pendente(sf)
+    pool = FakePool([[_extraido(novo)]])
+    assert process_pending(sf, pool, cfg, enqueue=EnqueueRecorder()) == 1
+    assert pool.calls[0]["ids"] == [novo]
+
+
+@pytest.mark.parametrize("onde", ["nota", "aviso"])
+def test_processo_morto_no_meio_do_lote_nao_perde_alerta(sf, cfg, onde):
+    """Whatever was not alerted yet must still be on the rescoring queue."""
+    ids = [_pendente(sf)[1] for _ in range(3)]
+    avisados = EnqueueRecorder()
+    pontuados = []
+
+    class Morte(BaseException):
+        pass
+
+    def pontuar(session, cfg, listing, analysis):
+        pontuados.append(listing.id)
+        if onde == "nota" and len(pontuados) == 2:
+            raise Morte
+        nota_fixa(90)(session, cfg, listing, analysis)
+        analysis.score_version = SCORE_VERSION
+
+    def enqueue(session, listing, analysis, reason, search):
+        if onde == "aviso" and len(avisados.calls) == 1:
+            raise Morte
+        avisados(session, listing, analysis, reason=reason, search=search)
+
+    with pytest.raises(Morte):
+        process_pending(
+            sf, FakePool([[_extraido(i) for i in ids]]), cfg, enqueue=enqueue, pontuar=pontuar
+        )
+    assert len(avisados.calls) == 1
+
+    onde = "ja voltou"
+    repontuar_pendentes(sf, cfg, enqueue=enqueue, pontuar=pontuar)
+    assert len(avisados.calls) == 3
+
+
+def test_aviso_que_quebra_nao_derruba_os_outros_nem_a_nota(sf, cfg):
+    ids = [_pendente(sf)[1] for _ in range(3)]
+    avisados = []
+
+    def enqueue(session, listing, analysis, reason, search):
+        if listing.id == ids[0]:
+            raise ValueError("texto impossivel")
+        avisados.append(listing.id)
+
+    process_pending(
+        sf,
+        FakePool([[_extraido(i) for i in ids]]),
+        cfg,
+        enqueue=enqueue,
+        pontuar=nota_fixa(90),
+    )
+    assert sorted(avisados) == sorted(ids[1:])
+    with sf() as s:
+        assert [a.score for a in s.query(Analysis)] == [90, 90, 90]
 
 
 def test_retentativa_exclui_o_provedor_que_falhou(sf, cfg):

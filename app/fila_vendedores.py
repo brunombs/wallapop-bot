@@ -9,7 +9,7 @@ from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import aliased
 
 from app.ai.analyze import motivo_do_silencio
-from app.ai.vendedor import DIAS_DE_CONTA_NOVA
+from app.ai.vendedor import DIAS_DE_CONTA_NOVA, DIAS_DE_CONTA_NOVISSIMA
 from app.assistente import no_idioma_do_dono
 from app.centro import centro_efetivo
 from app.db import utcnow
@@ -205,6 +205,9 @@ def _elegivel_backfill(live_sellers, agora: datetime):
                     Seller.situacao == "ok",
                     Seller.vendas.is_(None),
                     Seller.registrado_em > agora - timedelta(days=DIAS_DE_CONTA_NOVA),
+                    # Same range as `precisa_das_vendas`: a younger account is never
+                    # asked for sales, so it would be picked again forever.
+                    Seller.registrado_em <= agora - timedelta(days=DIAS_DE_CONTA_NOVISSIMA),
                 ),
             ),
         )

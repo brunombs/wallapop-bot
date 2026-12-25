@@ -76,7 +76,7 @@ def test_derivacao_que_quebra_nao_derruba_o_resto_do_lote(sf, cfg, monkeypatch):
     assert (quebrada.status, quebrada.attempts) == ("pending", 1)
     assert quebrada.error == "derivacao quebrou"
     # nothing half-done: the payload stored before the failure was discarded
-    assert payload(quebrada) == {} and quebrada.analyzed_at is None
+    assert payload(quebrada) == {} and quebrada.is_product is None
     assert _analise(sf, ids[1]).status == "done"
 
 

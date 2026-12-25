@@ -27,6 +27,10 @@ logger = logging.getLogger(__name__)
 # Attempts before a listing leaves the queue, so a poison item cannot loop forever.
 MAX_ATTEMPTS = 4
 
+# Wait after the nth failure, in minutes. The first retry is immediate; the
+# others are spread out so a short outage does not use up every attempt.
+ESPERA_ENTRE_TENTATIVAS_MIN = {2: 1, 3: 30}
+
 # Output cap: a looping model once produced tens of thousands of tokens.
 _SAIDA_FIXA, _SAIDA_POR_ANUNCIO = 1024, 256
 
@@ -503,6 +507,7 @@ def _conta_tentativa(analysis: Analysis, motivo: str | None = None) -> None:
     """Record a failed attempt; retire listings that failed too often."""
     analysis.attempts += 1
     analysis.error = motivo
+    analysis.analyzed_at = utcnow()
     if analysis.attempts >= MAX_ATTEMPTS:
         analysis.status = "failed"
 
