@@ -604,3 +604,46 @@ def test_backfill_prioriza_anuncio_aceito_e_ignora_pulado(sf):
     assert backfill_um_vendedor(sf, _ClienteContado(client, sf), agora=now) == 1
     assert backfill_um_vendedor(sf, _ClienteContado(client, sf), agora=now) == 0
     assert client.seller_calls == ["v_aceito", "v_novo"]
+
+
+def test_backfill_nao_empaca_em_conta_com_menos_de_7_dias(sf):
+    """Sales of a very new account are never fetched, so it is already complete."""
+    from app.fila_vendedores import backfill_um_vendedor
+    from app.worker import _ClienteContado
+
+    now = utcnow()
+    with sf() as s:
+        search = make_search(s)
+        make_listing(s, search, seller_id="v_novissimo", first_seen_at=now)
+        make_listing(s, search, seller_id="v_antigo", first_seen_at=now - timedelta(days=1))
+        s.add(
+            Seller(
+                id="v_novissimo",
+                registrado_em=now - timedelta(days=3),
+                visto_em=now - timedelta(hours=1),
+                situacao="ok",
+            )
+        )
+        s.commit()
+    client = FakeWallapopClient()
+    assert backfill_um_vendedor(sf, _ClienteContado(client, sf), agora=now) == 1
+    assert client.seller_calls == ["v_antigo"]
+
+
+def test_backfill_completa_as_vendas_de_conta_entre_7_e_30_dias(sf):
+    from app.fila_vendedores import _elegivel_backfill
+
+    now = utcnow()
+    with sf() as s:
+        search = make_search(s)
+        make_listing(s, search, seller_id="v_dez_dias", first_seen_at=now)
+        s.add(
+            Seller(
+                id="v_dez_dias",
+                registrado_em=now - timedelta(days=10),
+                visto_em=now - timedelta(hours=1),
+                situacao="ok",
+            )
+        )
+        s.commit()
+        assert s.execute(_elegivel_backfill([], now)).scalar_one() == "v_dez_dias"
