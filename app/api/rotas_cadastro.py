@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 
 from app import busca_local, filtros_busca, municipios
 from app.ai.portao import PISO_DO_TETO
-from app.api.comum import _redirect, _responder, _sf, quer_json
+from app.api.comum import _redirect, _responder, _sf, campo_de_texto, quer_json
 from app.api.rotas_local import _client, _criar_local, _teto_do_form
 from app.api.rotas_topicos import _abrir_topico_da_busca
 from app.api.routes import _busca_json
@@ -281,7 +281,7 @@ def interpretar_busca(request: Request, texto: str = "", perfil: str = ""):
 def create_search(
     request: Request,
     name: str = Form(""),
-    url: str = Form(...),
+    url: str = Form(""),
     chat_id: str = Form(""),
     min_score: int = Form(70),
     interval_minutes: int = Form(5),
@@ -413,27 +413,30 @@ def _aplicar_edicao(
 def update_search(
     request: Request,
     search_id: int,
-    name: str = Form(...),
-    chat_id: str = Form(...),
+    name: str = campo_de_texto("name", obrigatorio=True),
+    chat_id: str = campo_de_texto("chat_id", obrigatorio=True),
     min_score: int = Form(...),
     interval_minutes: int = Form(...),
     price_drop_pct: int = Form(...),
     profile_key: str = Form("generico"),
-    teto_eur: str | None = Form(None),
+    teto_eur: str | None = campo_de_texto("teto_eur"),
     margem_pct: int | None = Form(None),
-    variantes_permitidas: str | None = Form(None),
-    regras: str | None = Form(None),
+    variantes_permitidas: str | None = campo_de_texto("variantes_permitidas"),
+    regras: str | None = campo_de_texto("regras"),
     bloquear_vendedor_suspeito: bool = Form(False),
     sensor: bool = Form(False),
     notify_backlog: bool = Form(False),
     telegram_topic_id: str = Form(""),
-    raio_km: str | None = Form(None),
-    cidade: str | None = Form(None),
+    raio_km: str | None = campo_de_texto("raio_km"),
+    cidade: str | None = campo_de_texto("cidade"),
     form=Depends(_ler_form),
 ):
     def recusa(msg: str, status: int | None = None):
         return _responder(request, "/searches", msg, ok=False, status=status)
 
+    # `Form()` turned the blank into None, which would keep the old margin.
+    if form.get("margem_pct") == "":
+        return recusa(_("a margem vai de 0 a 100"))
     # The JS shows what was typed, so in JSON mode out-of-range values are
     # rejected instead of silently clamped.
     if quer_json(request):

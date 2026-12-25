@@ -7,7 +7,8 @@ import math
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import Request
+from fastapi import Depends, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
@@ -170,6 +171,25 @@ def _cotas_das_cadeias(session, cfg) -> tuple[list[dict], str | None]:
             linha["used"] = state.used
         linha["uso"] = uso.get(linha["model"])
     return list(linhas.values()), None
+
+
+def campo_de_texto(nome: str, obrigatorio: bool = False):
+    """A form field where blank and missing mean different things.
+
+    `Form()` reads a blank field as missing, so clearing a value in the panel
+    would never reach the route.
+    """
+
+    async def ler(request: Request) -> str | None:
+        valor = (await request.form()).get(nome)
+        if isinstance(valor, str):
+            return valor
+        if obrigatorio:
+            erro = {"type": "missing", "loc": ("body", nome), "msg": "Field required"}
+            raise RequestValidationError([erro])
+        return None
+
+    return Depends(ler)
 
 
 async def _formulario(request: Request) -> dict[str, str]:

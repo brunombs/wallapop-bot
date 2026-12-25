@@ -1,7 +1,10 @@
 curl_cffi~=0.15.0
 SQLAlchemy~=2.0.41
 alembic~=1.16
-fastapi~=0.116.1
+fastapi~=0.168.5
+# FastAPI already brings it. Listed with an exact version so GitHub knows which
+# one is in use and can warn about vulnerabilities.
+starlette==1.11.2
 uvicorn[standard]~=0.35.0
 jinja2~=3.1.4
 itsdangerous~=2.2
