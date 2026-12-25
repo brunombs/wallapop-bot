@@ -7,8 +7,8 @@ import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy.orm import Session, aliased
 
 from app.ai.analyze import (
     PriceDropWork,
@@ -789,25 +789,6 @@ def _grava_horizontes_incrementais(search: Search, horizontes: list[dict]) -> No
     )
 
 
-def _coberto_por_busca_ativa(session: Session, listing_id: str) -> bool:
-    """True while some active search still sees the listing.
-
-    A listing becomes "gone" only when every active linked search has finished
-    a full sweep after last seeing it. A truncated sweep never stamps
-    `last_full_sweep_at`, so it keeps the listing alive.
-    """
-    linhas = session.execute(
-        select(ListingSearch.last_seen_at, Search.last_full_sweep_at)
-        .join(Search, Search.id == ListingSearch.search_id)
-        .where(
-            ListingSearch.listing_id == listing_id,
-            Search.active.is_(True),
-            Search.archived.is_(False),
-        )
-    ).all()
-    return any(varredura is None or varredura <= visto for visto, varredura in linhas)
-
-
 def _cursor_gravado(
     session: Session, search: Search, agora: datetime
 ) -> tuple[str | None, datetime, int]:
@@ -916,21 +897,43 @@ def _salva_progresso(
 
 
 def _marca_sumidos(session: Session, search_id: int, vistos: set[str]) -> int:
-    """Mark as gone the active listings no search covers anymore; return how many."""
-    vinculados = set(
-        session.execute(
-            select(ListingSearch.listing_id)
-            .join(Listing, Listing.id == ListingSearch.listing_id)
-            .where(ListingSearch.search_id == search_id, Listing.status == "active")
-        ).scalars()
+    """Mark as gone the active listings no search covers anymore; return how many.
+
+    A listing is covered while some active search has not finished a full sweep
+    after last seeing it. A truncated sweep never stamps `last_full_sweep_at`,
+    so it keeps the listing alive.
+    """
+    vinculo = aliased(ListingSearch)
+    coberto = (
+        exists()
+        .where(
+            vinculo.listing_id == Listing.id,
+            Search.id == vinculo.search_id,
+            Search.active.is_(True),
+            Search.archived.is_(False),
+            or_(
+                Search.last_full_sweep_at.is_(None),
+                Search.last_full_sweep_at <= vinculo.last_seen_at,
+            ),
+        )
+        .correlate(Listing)
     )
-    sumidos = 0
-    for listing_id in vinculados - vistos:
-        if _coberto_por_busca_ativa(session, listing_id):
-            continue
-        session.get(Listing, listing_id).status = "gone"
-        sumidos += 1
-    return sumidos
+    # A single JSON parameter: a long sweep sees more ids than SQLite takes as variables.
+    ids_vistos = func.json_each(json.dumps(list(vistos))).table_valued("value")
+    # One statement, so the write lock is not held across a query per listing.
+    return session.execute(
+        update(Listing)
+        .where(
+            Listing.status == "active",
+            Listing.id.in_(
+                select(ListingSearch.listing_id).where(ListingSearch.search_id == search_id)
+            ),
+            Listing.id.not_in(select(ids_vistos.c.value)),
+            ~coberto,
+        )
+        .values(status="gone")
+        .execution_options(synchronize_session="fetch")
+    ).rowcount
 
 
 def _fecha_varredura_completa(sf, search_id: int, inicio: datetime, vistos: set[str]) -> int:
