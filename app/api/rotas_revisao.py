@@ -118,9 +118,16 @@ def foto_do_alerta(request: Request, nid: int):
     cfg = request.app.state.cfg
     caminho = fotos.caminho_da_foto(cfg, nid)
     if status == "ok" and caminho.is_file():
-        return FileResponse(
-            caminho, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"}
+        # SQLite reuses the id of a deleted last row, so this URL may get another
+        # photo: not immutable, and revalidated by ETag once the day is over.
+        cache = {"Cache-Control": "private, max-age=86400"}
+        resposta = FileResponse(
+            caminho, media_type="image/jpeg", headers=cache, stat_result=caminho.stat()
         )
+        etag = resposta.headers["etag"]
+        if etag in request.headers.get("if-none-match", ""):
+            return Response(status_code=304, headers={**cache, "ETag": etag})
+        return resposta
     if fotos.url_permitida(url):
         return RedirectResponse(url, status_code=302)
     return Response(status_code=404)

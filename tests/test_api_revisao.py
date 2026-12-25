@@ -144,6 +144,19 @@ def test_foto_servida_do_arquivo(web, cfg):
     assert r.status_code == 200
     assert r.headers["content-type"] == "image/jpeg"
     assert r.content == b"\xff\xd8jpegfake"
+    assert r.headers["cache-control"] == "private, max-age=86400"
+
+    etag = r.headers["etag"]
+    for enviado in (etag, f'"outro", W/{etag}'):
+        r = client.get(f"/enviados/{nid}/foto", headers={"If-None-Match": enviado})
+        assert r.status_code == 304 and r.content == b""
+        assert r.headers["etag"] == etag
+        assert r.headers["cache-control"] == "private, max-age=86400"
+
+    # Another photo under the same id must not be answered with 304.
+    caminho.write_bytes(b"\xff\xd8outra foto, maior")
+    r = client.get(f"/enviados/{nid}/foto", headers={"If-None-Match": etag})
+    assert r.status_code == 200 and r.content == b"\xff\xd8outra foto, maior"
 
 
 def test_foto_sem_arquivo_redireciona_para_o_cdn(web):
@@ -158,7 +171,10 @@ def test_foto_sem_arquivo_redireciona_para_o_cdn(web):
     r = client.get(f"/enviados/{nid}/foto", follow_redirects=False)
     assert r.status_code == 302
     assert r.headers["location"] == "https://cdn.wallapop.com/images/x.jpg"
-    assert client.get(f"/enviados/{nid2}/foto", follow_redirects=False).status_code == 404
+    # The download may still arrive, so a missing photo is never kept.
+    assert "cache-control" not in r.headers
+    r = client.get(f"/enviados/{nid2}/foto", follow_redirects=False)
+    assert r.status_code == 404 and "cache-control" not in r.headers
     assert client.get("/enviados/99999/foto").status_code == 404
 
 

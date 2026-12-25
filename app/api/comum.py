@@ -14,6 +14,7 @@ from jinja2 import pass_context
 from markupsafe import Markup
 
 from app import assistente, i18n
+from app.api.estaticos import url_estatica
 from app.api.glossario import dica, ha
 from app.api.menu import resumo_do_menu
 from app.api.seguranca import CAMPO, token_csrf
@@ -32,6 +33,7 @@ templates.env.globals["_"] = i18n._
 templates.env.globals["idioma_atual"] = i18n.idioma_atual
 templates.env.globals["lista"] = i18n.lista
 templates.env.globals["textos_js"] = textos_js
+templates.env.globals["estatico"] = url_estatica
 templates.env.filters["decimal"] = i18n.decimal
 templates.env.filters["data_curta"] = i18n.data_curta
 templates.env.filters["data_longa"] = i18n.data_longa

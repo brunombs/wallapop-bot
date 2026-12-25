@@ -6,14 +6,13 @@ import logging
 import os
 import threading
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 
 from app import auth
 from app.api import seguranca
+from app.api.estaticos import PASTA, Estaticos
 from app.api.idioma import Idioma
 from app.config import Config, load_config
 from app.db import make_engine, make_session_factory
@@ -96,12 +95,11 @@ def _montar_telas(app: FastAPI) -> None:
         rotas_assistente,
     ):
         app.include_router(tela.router)
-    static_dir = Path(__file__).parent / "static"
-    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+    app.mount("/static", Estaticos(directory=str(PASTA)), name="static")
 
     @app.get("/favicon.ico", include_in_schema=False)
     def favicon():
-        return FileResponse(static_dir / "favicon.svg", media_type="image/svg+xml")
+        return FileResponse(PASTA / "favicon.svg", media_type="image/svg+xml")
 
 
 class _IgnorarHealth(logging.Filter):
