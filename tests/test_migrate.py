@@ -822,3 +822,53 @@ def test_041_remove_tabelas_e_colunas_legadas(tmp_path):
         )
         cols_notifications = {c[1] for c in con.execute("PRAGMA table_info(notifications)")}
         assert "juiz_no_envio" not in cols_notifications
+
+
+def _indices_dos_avisos(db_path: str) -> dict[str, list[str]]:
+    with sqlite3.connect(db_path) as con:
+        return {
+            r[1]: [c[2] for c in con.execute(f"pragma index_info({r[1]})")]
+            for r in con.execute("pragma index_list(notifications)")
+        }
+
+
+def test_043_troca_o_indice_de_status_e_volta(tmp_path):
+    db = str(tmp_path / "avisos.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "042")
+    antes = _indices_dos_avisos(db)
+    command.upgrade(_cfg(engine), "043")
+    depois = _indices_dos_avisos(db)
+    assert "ix_notifications_status" not in depois
+    assert depois["ix_notifications_status_sent"] == ["status", "sent_at", "id"]
+    assert depois["ix_notifications_listing_status"] == ["listing_id", "status", "sent_at"]
+    command.downgrade(_cfg(engine), "042")
+    assert _indices_dos_avisos(db) == antes
+
+
+@pytest.mark.parametrize(
+    "ja_feito",
+    [
+        [
+            "CREATE INDEX ix_notifications_listing_status "
+            "ON notifications (listing_id, status, sent_at)"
+        ],
+        [
+            "CREATE INDEX ix_notifications_listing_status "
+            "ON notifications (listing_id, status, sent_at)",
+            "CREATE INDEX ix_notifications_status_sent ON notifications (status, sent_at, id)",
+            "DROP INDEX ix_notifications_status",
+        ],
+    ],
+)
+def test_043_interrompida_termina_na_subida_seguinte(tmp_path, ja_feito):
+    db = str(tmp_path / "meio.db")
+    engine = make_engine(db)
+    command.upgrade(_cfg(engine), "042")
+    with sqlite3.connect(db) as con:
+        for sql in ja_feito:
+            con.execute(sql)
+    run_migrations(engine, str(tmp_path / "backups"))
+    novo = str(tmp_path / "novo.db")
+    run_migrations(make_engine(novo))
+    assert _indices_dos_avisos(db) == _indices_dos_avisos(novo)

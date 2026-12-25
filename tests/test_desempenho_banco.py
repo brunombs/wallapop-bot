@@ -8,14 +8,18 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import event, text
+import pytest
+from sqlalchemy import event, select, text
 
-from app import espaco, fila_vendedores, retencao
+from app import espaco, fila_vendedores, retencao, revisao
 from app.ai.analyze import repontuar_pendentes
 from app.ai.score import SCORE_VERSION
+from app.api import menu
 from app.api.rotas_status import _fora_do_catalogo_e_sem_chave, _recusas
 from app.db import utcnow
-from app.models import Analysis
+from app.models import Analysis, Notification
+from app.settings_store import set_setting
+from app.telegram import TelegramSender
 from tests.factories import make_listing, make_search
 
 
@@ -189,3 +193,93 @@ def test_ordem_por_preco_da_lista_de_anuncios_le_o_indice_sem_ordenar(sf):
     pagina = passos[: passos.index("SCAN pg")]
     assert "SCAN listings USING INDEX ix_listings_ordem_preco" in pagina, passos
     assert not any("TEMP B-TREE" in p for p in pagina), passos
+
+
+@pytest.mark.parametrize(
+    "filtros",
+    [{"comentario": "sem"}, {"comentario": "todos"}, {"comentario": "com", "search_id": 1}],
+)
+def test_enviados_le_os_avisos_ja_em_ordem(sf, filtros):
+    def listar():
+        with sf() as s:
+            revisao.enviados(s, **filtros)
+
+    (sql, parametros) = _capturar(sf, listar)[0]
+    passos = _plano(sf, sql, parametros)
+    assert "ix_notifications_status_sent (status=?)" in passos, passos
+    assert "TEMP B-TREE" not in passos, passos
+
+
+def test_contador_sem_revisao_le_so_a_janela_de_dias(sf):
+    def contar():
+        with sf() as s:
+            menu._sem_revisao(s, utcnow())
+
+    passos = _plano(sf, *_capturar(sf, contar)[0])
+    assert "ix_notifications_status_sent (status=? AND sent_at>?)" in passos, passos
+
+
+def test_retencao_procura_o_aviso_recente_pelo_anuncio(sf, cfg):
+    def aplicar():
+        with sf() as s:
+            retencao.aplicar_retencao(s, cfg)
+
+    consultas = [
+        (sql, p)
+        for sql, p in _capturar(sf, aplicar)
+        if sql.startswith("SELECT listings.id") and "notifications" in sql
+    ]
+    assert len(consultas) == 2
+    for sql, parametros in consultas:
+        passos = _plano(sf, sql, parametros)
+        assert "ix_notifications_status_sent" not in passos, passos
+        assert "(listing_id=? AND status=? AND sent_at>?)" in passos, passos
+
+
+def _ordem_dos_avisos(sf, cfg) -> dict:
+    """What the queries that filter by status return, in the order they act on it."""
+    fila = TelegramSender(sf, http=object())._proximos_pendentes()[1]
+    with sf() as s:
+        por_estado = {
+            estado: [
+                n.id
+                for n in s.execute(
+                    select(Notification).where(Notification.status == estado)
+                ).scalars()
+            ]
+            for estado in ("waiting_seller", "pending", "sending", "delivery_unknown")
+        }
+    return {"fila": fila, **por_estado}
+
+
+def test_indices_novos_nao_mudam_a_ordem_da_fila(sf, cfg):
+    quando = utcnow()
+    with sf() as s:
+        set_setting(s, "telegram_token", "t")
+        estados = ("waiting_seller", "pending", "sending", "delivery_unknown", "sent")
+        # Full ties on the queue's sort keys, so only the read order decides.
+        for i in range(60):
+            estado = estados[i % len(estados)]
+            s.add(
+                Notification(
+                    id=(i * 37) % 60 + 1,
+                    chat_id="1",
+                    reason="new",
+                    text="x",
+                    status=estado,
+                    attempts=(i // 20) % 2,
+                    score=70 if i % 3 else None,
+                    created_at=quando,
+                    sent_at=quando if estado == "sent" else None,
+                )
+            )
+        s.commit()
+    novos = _ordem_dos_avisos(sf, cfg)
+    with sf() as s:
+        s.execute(text("DROP INDEX ix_notifications_status_sent"))
+        s.execute(text("DROP INDEX ix_notifications_listing_status"))
+        s.execute(text("CREATE INDEX ix_notifications_status ON notifications (status)"))
+        s.commit()
+    sf.kw["bind"].dispose()
+    assert len(novos["fila"]) == 5
+    assert _ordem_dos_avisos(sf, cfg) == novos

@@ -336,7 +336,16 @@ class Notification(Base):
     foto_status: Mapped[str | None] = mapped_column(String(8), default=None)
 
 
-Index("ix_notifications_status", Notification.status)
+# The sent tab and the menu counter read the sent alerts by date.
+Index("ix_notifications_status_sent", Notification.status, Notification.sent_at, Notification.id)
+# Without it SQLite answers retention's per-listing check with the index above,
+# walking every recent alert once per listing.
+Index(
+    "ix_notifications_listing_status",
+    Notification.listing_id,
+    Notification.status,
+    Notification.sent_at,
+)
 # One row per (listing, search): `enqueue_alert` upserts, so a price drop
 # re-alerts without duplicates. NULLs never collide in SQLite.
 Index(
