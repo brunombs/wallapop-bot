@@ -1,7 +1,6 @@
 """Re-scoring analyses that were waiting for comparables or have an old score version."""
 
 from contextlib import contextmanager
-from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -154,12 +153,11 @@ def test_repontuacao_commit_por_analise_antes_da_proxima(sf, cfg):
     assert pontuadas == ids
 
 
-def test_resolver_enfileira_em_lotes_curtos(sf, cfg):
+def test_resolver_grava_nota_e_aviso_de_um_anuncio_por_vez(sf, cfg):
     from app.ai.analyze import _resolver
 
     criadas = [_repontuavel(sf) for _ in range(3)]
     ids = [analysis_id for analysis_id, _listing_id in criadas]
-    cfg = replace(cfg, ai_batch_size=2)
     with sf() as primeira, sf() as segunda:
         primeira.connection()
         segunda.connection()
@@ -178,10 +176,11 @@ def test_resolver_enfileira_em_lotes_curtos(sf, cfg):
 
     def enfileirar(session, listing, analysis, reason, search):
         sessoes_de_envio.append(session)
-        # The previous batch is visible before the next one starts.
-        if analysis.id == ids[-1]:
+        # The previous listing is visible before the next one starts.
+        posicao = ids.index(analysis.id)
+        if posicao:
             with sf() as leitura:
-                assert leitura.get(Analysis, ids[0]).verdict == "enfileirado"
+                assert leitura.get(Analysis, ids[posicao - 1]).verdict == "enfileirado"
         analysis.verdict = "enfileirado"
 
     _resolver(
@@ -193,10 +192,8 @@ def test_resolver_enfileira_em_lotes_curtos(sf, cfg):
         heartbeat=lambda: pulsos.append(1),
     )
 
-    assert len(pulsos) == 6
-    assert len(sessoes_de_envio) == 3
-    assert sessoes_de_envio[0] is sessoes_de_envio[1]
-    assert sessoes_de_envio[1] is not sessoes_de_envio[2]
+    assert len(pulsos) == 3
+    assert len({id(sessao) for sessao in sessoes_de_envio}) == 3
     assert not abertas
     with sf() as s:
         assert all(s.get(Analysis, i).verdict == "enfileirado" for i in ids)

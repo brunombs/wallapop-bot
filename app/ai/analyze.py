@@ -12,7 +12,7 @@ from datetime import timedelta
 from sqlalchemy import and_, exists, or_, select, text
 from sqlalchemy.orm import aliased
 
-from app.ai.extract import extract_batch
+from app.ai.extract import ESPERA_ENTRE_TENTATIVAS_MIN, extract_batch
 from app.ai.portao import _defeitos_extraidos, explica_alvo
 from app.ai.providers import AllProvidersExhausted
 from app.ai.score import SCORE_VERSION, rescore, score_analysis
@@ -177,7 +177,12 @@ def fila_pendente():
 
     The shipping filter must match the one in `sweeps.enfileirar_analise`.
     """
-    limite_de_espera = utcnow() - timedelta(minutes=ESPERA_POR_DETALHE_MIN)
+    agora = utcnow()
+    limite_de_espera = agora - timedelta(minutes=ESPERA_POR_DETALHE_MIN)
+    entre_tentativas = [
+        and_(Analysis.attempts == n, Analysis.analyzed_at > agora - timedelta(minutes=minutos))
+        for n, minutos in ESPERA_ENTRE_TENTATIVAS_MIN.items()
+    ]
     return (
         select(Analysis)
         .join(Listing, Listing.id == Analysis.listing_id)
@@ -187,6 +192,7 @@ def fila_pendente():
             Listing.discarded.is_(False),
             Listing.status != "gone",
             or_(Listing.detail_fetched.is_(True), Analysis.created_at <= limite_de_espera),
+            or_(Analysis.analyzed_at.is_(None), ~or_(*entre_tentativas)),
         )
     )
 
@@ -641,8 +647,37 @@ def _lotes(analises: list[Analysis], tamanho: int) -> list[list[str]]:
     return lotes
 
 
-def _pontuar_cada_um(sf, cfg: Config, ids: list[int], pontuar, heartbeat=None) -> None:
-    for analysis_id in ids:
+def _avisar_buscas(session, listing: Listing, analysis: Analysis, enqueue) -> None:
+    """Alert or record the silence for every search covering the listing."""
+    for search in buscas_vinculadas(session, listing.id):
+        if not _analise_pode_notificar_busca(session, analysis, search):
+            continue
+        motivo = motivo_do_silencio(session, listing, search, analysis)
+        if motivo is None:
+            reason = "new" if analysis.trigger == "sensor_baseline" else analysis.trigger
+            enqueue(session, listing, analysis, reason=reason, search=search)
+        else:
+            registrar_silencio(session, listing, search, analysis, motivo)
+
+
+def _avisar_sem_perder_a_nota(session, listing: Listing, analysis: Analysis, enqueue) -> None:
+    """A listing that breaks the alert keeps its score, or it would be rescored
+    first on every cycle and hold back the ones behind it."""
+    listing_id = listing.id
+    try:
+        with session.begin_nested():
+            _avisar_buscas(session, listing, analysis, enqueue)
+    except Exception:  # noqa: BLE001
+        logger.exception("Aviso do anuncio %s quebrou; a nota fica salva", listing_id)
+
+
+def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar, heartbeat=None) -> None:
+    """Score and notify what the batch just extracted.
+
+    Score and alert go in one commit per listing: a stored score is not picked
+    up again, so dying between the two would lose the alert.
+    """
+    for analysis_id in sorted(set(ids)):
         if heartbeat is not None:
             heartbeat()
         # No write transaction spans the scoring of the next listing.
@@ -661,48 +696,7 @@ def _pontuar_cada_um(sf, cfg: Config, ids: list[int], pontuar, heartbeat=None) -
                 analysis.profile_key,
                 _defeitos_extraidos(analysis),
             )
-            s.commit()
-
-
-def _avisar_buscas(session, listing: Listing, analysis: Analysis, enqueue) -> None:
-    """Alert or record the silence for every search covering the listing."""
-    for search in buscas_vinculadas(session, listing.id):
-        if not _analise_pode_notificar_busca(session, analysis, search):
-            continue
-        motivo = motivo_do_silencio(session, listing, search, analysis)
-        if motivo is None:
-            reason = "new" if analysis.trigger == "sensor_baseline" else analysis.trigger
-            enqueue(session, listing, analysis, reason=reason, search=search)
-        else:
-            registrar_silencio(session, listing, search, analysis, motivo)
-
-
-def _resolver(sf, cfg: Config, ids: list[int], enqueue, pontuar, heartbeat=None) -> None:
-    """Score and notify what the batch just extracted."""
-    ids = sorted(set(ids))
-    _pontuar_cada_um(sf, cfg, ids, pontuar, heartbeat=heartbeat)
-
-    tamanho = max(1, cfg.ai_batch_size)
-    for inicio in range(0, len(ids), tamanho):
-        with sf() as s:
-            analises = (
-                s.execute(
-                    select(Analysis)
-                    .where(
-                        Analysis.id.in_(ids[inicio : inicio + tamanho]), Analysis.status == "done"
-                    )
-                    .order_by(Analysis.id)
-                )
-                .scalars()
-                .all()
-            )
-            for analysis in analises:
-                if heartbeat is not None:
-                    heartbeat()
-                listing = s.get(Listing, analysis.listing_id)
-                if listing is None:
-                    continue
-                _avisar_buscas(s, listing, analysis, enqueue)
+            _avisar_sem_perder_a_nota(s, listing, analysis, enqueue)
             s.commit()
 
 
