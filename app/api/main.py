@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 
 from app import auth
 from app.api import seguranca
+from app.api.compressao import Compressao
 from app.api.estaticos import PASTA, Estaticos
 from app.api.idioma import Idioma
 from app.config import Config, load_config
@@ -153,6 +154,7 @@ def create_app(cfg: Config | None = None, start_threads: bool | None = None) -> 
     seguranca.instalar(app, auth.chave_de_sessao(cfg))
     # Outermost, so the security refusals are translated too.
     app.add_middleware(Idioma)
+    app.add_middleware(Compressao)
     _montar_telas(app)
     return app
 
