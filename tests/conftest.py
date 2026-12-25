@@ -1,11 +1,13 @@
 import re
+import shutil
 from pathlib import Path
 
 import pytest
 
-from app import i18n
+from app import auth, i18n
 from app.config import Config
 from app.db import make_engine, make_session_factory
+from app.migrate import run_migrations
 from app.models import Base
 
 
@@ -65,14 +67,27 @@ def entrar(client, usuario: str = USUARIO, senha: str = SENHA):
     return client.post("/login", data=dados, follow_redirects=False)
 
 
+@pytest.fixture(scope="session")
+def banco_migrado(tmp_path_factory) -> Path:
+    """An empty database at head: running every migration per test is slow."""
+    caminho = tmp_path_factory.mktemp("modelo") / "migrado.db"
+    engine = make_engine(str(caminho))
+    run_migrations(engine)
+    # Closing the last connection folds the -wal file into the database.
+    engine.dispose()
+    return caminho
+
+
 @pytest.fixture
-def web(cfg):
+def web(cfg, banco_migrado, monkeypatch):
     """Panel client already logged in, sending the CSRF token on every request."""
     from fastapi.testclient import TestClient
 
-    from app import auth
     from app.api.main import create_app
 
+    shutil.copyfile(banco_migrado, cfg.db_path)
+    # The cost is stored in each hash, so a cheap one still goes through scrypt.
+    monkeypatch.setattr(auth, "_N", 2**4)
     app = create_app(cfg=cfg, start_threads=False)
     with app.state.sf() as s:
         auth.criar_dono(s, USUARIO, SENHA)
