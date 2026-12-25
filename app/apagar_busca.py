@@ -213,16 +213,24 @@ def _apagar_dependentes(session, familia: list[int], exclusivos: list, r: Apagad
 
 def _apagar_vendedores_orfaos(session, vendedores: list) -> int:
     """Delete the given sellers that have no listing left; returns how many."""
-    orfaos = []
-    for lote in _em_lotes(vendedores):
-        ainda_usados = set(
-            session.execute(select(Listing.seller_id).where(Listing.seller_id.in_(lote)))
-            .scalars()
-            .all()
-        )
-        orfaos.extend(v for v in lote if v not in ainda_usados)
+    sem_anuncio = set(vendedores)
+    if not sem_anuncio:
+        return 0
+    # seller_id has no index, so read it once instead of scanning the table per batch.
+    usados = session.scalars(
+        select(Listing.seller_id)
+        .where(Listing.seller_id.is_not(None))
+        .execution_options(yield_per=5000)
+    )
+    try:
+        for parte in usados.partitions():
+            sem_anuncio.difference_update(parte)
+            if not sem_anuncio:
+                break
+    finally:
+        usados.close()
     apagados = 0
-    for lote in _em_lotes(orfaos):
+    for lote in _em_lotes(sorted(sem_anuncio)):
         apagados += session.execute(delete(Seller).where(Seller.id.in_(lote))).rowcount
     return apagados
 

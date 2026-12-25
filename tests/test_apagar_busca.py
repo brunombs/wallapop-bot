@@ -3,6 +3,10 @@
 import json
 from pathlib import Path
 
+import pytest
+from sqlalchemy import delete, event, select
+
+from app import apagar_busca as modulo
 from app.apagar_busca import apagar_busca
 from app.api import rotas_arquivo
 from app.models import (
@@ -169,3 +173,106 @@ def test_apagar_busca_sem_comentarios_nao_cria_arquivo(sf, cfg):
         r = apagar_busca(s, ps5)
     assert r.arquivo is None
     assert not (Path(cfg.db_path).parent / "comentarios-arquivados").exists()
+
+
+def _apagar_por_lote(session, vendedores):
+    """The previous implementation: one `listings` read per batch of sellers."""
+    orfaos = []
+    for lote in modulo._em_lotes(vendedores):
+        ainda_usados = set(
+            session.execute(select(Listing.seller_id).where(Listing.seller_id.in_(lote)))
+            .scalars()
+            .all()
+        )
+        orfaos.extend(v for v in lote if v not in ainda_usados)
+    apagados = 0
+    for lote in modulo._em_lotes(orfaos):
+        apagados += session.execute(delete(Seller).where(Seller.id.in_(lote))).rowcount
+    return apagados
+
+
+def _ids_de_vendedores(session) -> set:
+    return set(session.scalars(select(Seller.id)).all())
+
+
+def test_vendedores_apagados_sao_os_mesmos_da_leitura_por_lote(sf, monkeypatch):
+    so_da_busca = {f"so{i:04d}" for i in range(1200)}
+    mantidos = {"compartilhado", "do_anuncio_dividido", "so_da_outra", "orfao_de_antes"}
+    resultados = {}
+    novo = modulo._apagar_vendedores_orfaos
+
+    def comparar(session, vendedores):
+        antes = _ids_de_vendedores(session)
+        ensaio = session.begin_nested()
+        resultados["antigo"] = (
+            _apagar_por_lote(session, vendedores),
+            _ids_de_vendedores(session),
+        )
+        ensaio.rollback()
+        assert _ids_de_vendedores(session) == antes
+        resultados["novo"] = (novo(session, vendedores), _ids_de_vendedores(session))
+        return resultados["novo"][0]
+
+    monkeypatch.setattr(modulo, "_apagar_vendedores_orfaos", comparar)
+    with sf() as s:
+        busca = make_search(s, name="apagada")
+        outra = make_search(s, name="fica")
+        s.add_all(Seller(id=v) for v in so_da_busca | mantidos)
+        for v in sorted(so_da_busca):
+            make_listing(s, busca, seller_id=v)
+        make_listing(s, busca, seller_id="compartilhado")
+        make_listing(s, busca, seller_id=None)
+        make_listing(s, outra, seller_id="compartilhado")
+        make_listing(s, outra, seller_id="so_da_outra")
+        make_listing(s, outra, seller_id=None)
+        dividido = make_listing(s, busca, seller_id="do_anuncio_dividido")
+        s.add(ListingSearch(listing_id=dividido.id, search_id=outra.id))
+        s.commit()
+
+        r = apagar_busca(s, busca.id)
+
+        assert resultados["novo"] == resultados["antigo"] == (len(so_da_busca), mantidos)
+        assert r.vendedores == len(so_da_busca)
+        assert _ids_de_vendedores(s) == mantidos
+
+
+@pytest.mark.parametrize("quantos", [0, 10, 1200])
+def test_limpeza_de_vendedores_le_os_anuncios_uma_vez_so(sf, quantos):
+    vendedores = [f"v{i:04d}" for i in range(quantos)]
+    consultas = []
+
+    def anotar(conn, cursor, sql, *resto):
+        if sql.startswith("SELECT"):
+            consultas.append(sql)
+
+    with sf() as s:
+        s.add_all(Seller(id=v) for v in vendedores)
+        s.commit()
+        event.listen(s.get_bind(), "before_cursor_execute", anotar)
+
+        assert modulo._apagar_vendedores_orfaos(s, vendedores) == quantos
+
+    assert len(consultas) == (1 if quantos else 0)
+
+
+def test_falha_no_meio_nao_apaga_nada(sf, monkeypatch):
+    def tudo(s):
+        modelos = (Search, Listing, Seller, Analysis, PricePoint, Notification)
+        linhas = {m.__name__: {x.id for x in s.query(m).all()} for m in modelos}
+        linhas["vinculos"] = {(v.listing_id, v.search_id) for v in s.query(ListingSearch).all()}
+        return linhas
+
+    limpar = modulo._apagar_vendedores_orfaos
+
+    def falhar_depois(session, vendedores):
+        assert limpar(session, vendedores) == 1
+        raise RuntimeError("falha no meio")
+
+    monkeypatch.setattr(modulo, "_apagar_vendedores_orfaos", falhar_depois)
+    with sf() as s:
+        ps5, *_ = _cenario(s)
+        antes = tudo(s)
+    with sf() as s, pytest.raises(RuntimeError):
+        apagar_busca(s, ps5)
+    with sf() as s:
+        assert tudo(s) == antes
