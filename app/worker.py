@@ -300,6 +300,8 @@ class Worker(threading.Thread):
         self.ia_separada = ia_separada
         # Set by the sweep to wake the AI loop early.
         self.acordar_ia = threading.Event()
+        # Up while a collection runs, the only time peers can join an AI batch.
+        self.coletando = threading.Event()
         # Set after the first DB config read; the AI loop waits for it because
         # in production the DB config overrides the environment.
         self.config_pronta = threading.Event()
@@ -357,8 +359,9 @@ class Worker(threading.Thread):
         """One AI round: queue, rescoring and backlog alert.
 
         Config and pool are refreshed by the Wallapop loop (`_sync_config`).
-        When `janela_lote_s` > 0, small ready batches wait briefly so details
-        landing from the same sweep share a single LLM request.
+        When `janela_lote_s` > 0, small ready batches wait briefly while a
+        collection runs, so details landing from the same sweep share a single
+        LLM request.
         """
         if self._lote_pronto(janela_lote_s):
             with self._etapa("fila de IA"):
@@ -376,8 +379,11 @@ class Worker(threading.Thread):
         self._check_backlog()
 
     def _lote_pronto(self, janela_lote_s: float) -> bool:
-        """True if ready analyses fill a batch or the oldest waited long enough."""
-        if janela_lote_s <= 0:
+        """False only while a collection may still grow the batch.
+
+        Even then a full batch, or an oldest item past the window, goes out.
+        """
+        if janela_lote_s <= 0 or not self.coletando.is_set():
             return True
         lote = max(1, self.cfg_efetiva.ai_batch_size)
         with self._sf() as s:
@@ -493,6 +499,19 @@ class Worker(threading.Thread):
 
     def _coletar(self) -> bool:
         """Sellers and sweeps. False if Wallapop blocked the seller queue."""
+        self.coletando.set()
+        try:
+            if not self._vendedores_e_varreduras():
+                return False
+        finally:
+            # Lowered first, so the woken AI loop closes the batch.
+            self.coletando.clear()
+            self.acordar_ia.set()
+        self._avisar_uso_das_coletas()
+        self._heartbeat()
+        return True
+
+    def _vendedores_e_varreduras(self) -> bool:
         contado = _ClienteContado(self._client, self._sf)
         with self._etapa("vendedores"):
             try:
@@ -511,9 +530,6 @@ class Worker(threading.Thread):
                 return False
         with self._etapa("varreduras"):
             self._run_sweeps()
-        self.acordar_ia.set()
-        self._avisar_uso_das_coletas()
-        self._heartbeat()
         return True
 
     def _ler_buscas_e_saldo(self) -> tuple[list[Search], int, int]:
@@ -969,6 +985,9 @@ class Worker(threading.Thread):
 
 class LacoIA(threading.Thread):
     """The AI loop: extraction queue, rescoring and backlog alert.
+
+    An incomplete batch waits up to `janela_lote_s` only while the Wallapop
+    loop is collecting.
 
     Never talks to Wallapop; it shares only the database and the
     `ProviderPool` (locked per model) with the Wallapop loop. Has its own

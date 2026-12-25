@@ -14,13 +14,18 @@ from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
 
+import pytest
 from sqlalchemy import text
 
+import app.limites as limites
 import app.worker as worker_mod
+from app.ai.analyze import fila_pendente
 from app.ai.providers import ProviderPool
 from app.db import make_engine, utcnow
 from app.models import Analysis, Listing, Notification, ProviderState, Search
+from app.settings_store import set_setting
 from app.telegram import enqueue_alert
+from app.wallapop.client import WallapopBlocked
 from app.worker import LacoIA, Watchdog, Worker
 from tests.factories import make_listing, make_search
 from tests.fakes import FakePool, FakeWallapopClient, item
@@ -315,6 +320,115 @@ def test_laco_de_ia_sobrevive_a_um_erro(sf, cfg, monkeypatch):
     finally:
         worker.stop_event.set()
         laco.join(timeout=ESPERA_S)
+
+
+# ------------------------------------------------------- batch window ----
+
+
+def _lote_incompleto(sf, *, idade_s=0.0):
+    """One ready analysis, far from filling a batch."""
+    with sf() as s:
+        # A full sweep due now would mark the listing as gone and empty the queue.
+        search = make_search(s, baseline_done=True, full_sweep_done_at=utcnow())
+        listing = make_listing(s, search, detail_fetched=True)
+        criada = utcnow() - timedelta(seconds=idade_s)
+        s.add(Analysis(listing_id=listing.id, trigger="new", status="pending", created_at=criada))
+        s.commit()
+
+
+def _anota_o_despertar(worker):
+    """Record, at each wake-up of the AI, whether the batch could already close."""
+    prontos: list[bool] = []
+    acorda = worker.acordar_ia.set
+
+    def anota():
+        prontos.append(worker._lote_pronto(25.0))
+        acorda()
+
+    worker.acordar_ia.set = anota
+    return prontos
+
+
+def test_lote_incompleto_espera_a_coleta_e_fecha_quando_ela_acaba(sf, cfg):
+    durante: list[bool] = []
+
+    class _Cliente(FakeWallapopClient):
+        def search_page(self, params, next_page=None):
+            durante.append(worker._lote_pronto(25.0))
+            return super().search_page(params, next_page)
+
+    _lote_incompleto(sf)
+    worker = _worker(sf, cfg, client=_Cliente(pages=[[]]), ia_separada=True)
+    despertares = _anota_o_despertar(worker)
+
+    worker.volta()
+
+    assert durante and not any(durante)
+    assert despertares == [True]
+    with sf() as s:
+        assert len(s.execute(fila_pendente()).all()) == 1
+
+
+def test_janela_ainda_vence_numa_coleta_longa(sf, cfg):
+    durante: list[bool] = []
+
+    class _Cliente(FakeWallapopClient):
+        def search_page(self, params, next_page=None):
+            durante.append(worker._lote_pronto(25.0))
+            return super().search_page(params, next_page)
+
+    _lote_incompleto(sf, idade_s=30)
+    worker = _worker(sf, cfg, client=_Cliente(pages=[[]]), ia_separada=True)
+
+    worker.volta()
+
+    assert durante and all(durante)
+
+
+def test_bloqueio_na_fila_de_vendedores_fecha_o_lote_e_acorda_a_ia(sf, cfg, monkeypatch):
+    def bloqueia(*_a, **_kw):
+        raise WallapopBlocked("HTTP 429")
+
+    monkeypatch.setattr(worker_mod, "processar_fila_vendedores", bloqueia)
+    _lote_incompleto(sf)
+    worker = _worker(sf, cfg, ia_separada=True)
+    despertares = _anota_o_despertar(worker)
+
+    worker.volta()
+
+    assert despertares == [True]
+    assert worker.acordar_ia.is_set()
+
+
+def test_erro_na_coleta_fecha_o_lote_e_acorda_a_ia(sf, cfg, monkeypatch):
+    def explode():
+        raise RuntimeError("database is locked")
+
+    _lote_incompleto(sf)
+    worker = _worker(sf, cfg, ia_separada=True)
+    monkeypatch.setattr(worker, "_run_sweeps", explode)
+    despertares = _anota_o_despertar(worker)
+
+    with pytest.raises(RuntimeError):
+        worker.volta()
+
+    assert despertares == [True]
+    assert worker.acordar_ia.is_set()
+
+
+def test_coleta_pausada_nao_segura_o_lote(sf, cfg):
+    _lote_incompleto(sf)
+    with sf() as s:
+        ate = utcnow() + timedelta(hours=1)
+        set_setting(s, limites.CHAVE_PAUSA_ATE, ate.isoformat())
+        s.commit()
+    client = FakeWallapopClient(pages=[[]])
+    worker = _worker(sf, cfg, client=client, ia_separada=True)
+
+    worker.volta()
+
+    assert client.search_calls == []
+    assert worker._lote_pronto(25.0) is True
 
 
 # ------------------------------------------------ seller between searches ----

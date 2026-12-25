@@ -31,7 +31,8 @@ def test_lote_de_ia_espera_janela_curta_e_dispara_quando_enche_ou_vence(sf, cfg)
         s.add(a1)
         s.commit()
 
-    # Single recent listing waits for peers in the window.
+    # Single recent listing waits for peers in the window, while a collection runs.
+    worker.coletando.set()
     assert worker._lote_pronto(25.0) is False
 
     # Reaching the batch cap dispatches immediately.
