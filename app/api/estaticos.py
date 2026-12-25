@@ -32,8 +32,7 @@ class Estaticos(StaticFiles):
     def file_response(self, full_path, stat_result, scope, status_code=200):
         resposta = super().file_response(full_path, stat_result, scope, status_code)
         pedida = QueryParams(scope["query_string"]).get("v")
-        # Only the current hash may be kept. `private` because these responses
-        # carry the session cookie.
+        # Only the current hash may be kept, and only by the browser itself.
         resposta.headers["Cache-Control"] = (
             "private, max-age=31536000, immutable"
             if pedida == _versao(full_path, stat_result)

@@ -65,8 +65,12 @@ def test_texto_vai_comprimido_e_igual_ao_original(cheio, url):
 
 def test_cookie_de_sessao_continua_na_resposta_comprimida(cheio):
     client, _app = cheio
-    puro, _ = _pede(client, "/searches", PURO)
-    comprimido, _ = _pede(client, "/searches", GZIP)
+    # The cookie is only sent when the session changes, as in a first visit.
+    client.cookies.clear()
+    puro, _ = _pede(client, "/login", PURO)
+    client.cookies.clear()
+    comprimido, _ = _pede(client, "/login", GZIP)
+    assert comprimido.headers["content-encoding"] == "gzip"
     assert comprimido.headers["set-cookie"].startswith("sessao=")
     assert comprimido.headers["vary"] == puro.headers["vary"]
 

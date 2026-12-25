@@ -73,6 +73,14 @@ def test_pedido_do_js_sem_sessao_recebe_401(anonimo):
     assert resp.json()["ok"] is False
 
 
+def test_host_forjado_nao_passa_por_rota_livre(anonimo):
+    """`request.url` is built from the Host header, and `exigir_dono` reads its path."""
+    client, _app = anonimo
+    r = client.get("/system", headers={"host": "x/login?"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"] == "/login"
+
+
 def test_documentacao_automatica_da_api_fica_desligada(anonimo):
     client, _app = anonimo
     for rota in ("/docs", "/redoc", "/openapi.json"):

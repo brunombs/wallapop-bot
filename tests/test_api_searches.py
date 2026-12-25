@@ -474,3 +474,69 @@ def _busca(app, **kw):
         busca = make_search(s, **kw)
         s.commit()
         return busca.id
+
+
+def _editar(client, sid, **extra):
+    dados = {
+        "name": "busca",
+        "chat_id": "",
+        "min_score": "70",
+        "interval_minutes": "5",
+        "price_drop_pct": "10",
+        "profile_key": "generico",
+        **extra,
+    }
+    return client.post(
+        f"/searches/{sid}/update", data={k: v for k, v in dados.items() if v is not None}
+    )
+
+
+def test_editar_com_campo_em_branco_apaga_o_valor(web):
+    client, app = web
+    sid = _busca(
+        app,
+        chat_id="-100111",
+        teto_eur=350,
+        regras="carro",
+        variantes_permitidas="128GB",
+        centro_nome="Sevilla",
+        centro_lat=37.38,
+        centro_lon=-5.97,
+    )
+    em_branco = {"teto_eur": "", "regras": "", "variantes_permitidas": "", "cidade": ""}
+    assert _editar(client, sid, **em_branco).status_code == 200
+    with app.state.sf() as s:
+        b = s.get(Search, sid)
+        assert (b.chat_id, b.teto_eur, b.regras, b.variantes_permitidas) == ("", None, "", "")
+        assert (b.centro_nome, b.centro_lat, b.centro_lon) == ("", None, None)
+
+
+def test_editar_sem_o_campo_mantem_o_valor(web):
+    client, app = web
+    guardado = {"teto_eur": 350, "regras": "carro", "variantes_permitidas": "128GB"}
+    sid = _busca(app, centro_nome="Sevilla", centro_lat=37.38, centro_lon=-5.97, **guardado)
+    assert _editar(client, sid).status_code == 200
+    with app.state.sf() as s:
+        b = s.get(Search, sid)
+        assert {campo: getattr(b, campo) for campo in guardado} == guardado
+        assert b.centro_nome == "Sevilla"
+
+
+@pytest.mark.parametrize("campo", ["name", "chat_id"])
+def test_editar_sem_campo_obrigatorio_e_recusado(web, campo):
+    client, app = web
+    sid = _busca(app, name="iphone", chat_id="-100111")
+    assert _editar(client, sid, **{campo: None}).status_code == 422
+    with app.state.sf() as s:
+        b = s.get(Search, sid)
+        assert (b.name, b.chat_id) == ("iphone", "-100111")
+
+
+def test_editar_com_margem_ou_raio_em_branco_nao_salva(web):
+    client, app = web
+    sid = _busca(app, name="iphone", margem_pct=30)
+    _editar(client, sid, name="outro", margem_pct="")
+    _editar(client, sid, name="outro", raio_km="")
+    with app.state.sf() as s:
+        b = s.get(Search, sid)
+        assert (b.name, b.margem_pct) == ("iphone", 30)
