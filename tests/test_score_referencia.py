@@ -492,9 +492,11 @@ def test_regua_nunca_varre_analyses_inteira(sf, cfg):
         reference_prices(s, cfg, "iphone_13_128", Analysis.variant_key, "outro", "iphone", ("bom",))
         is_covered(s, cfg, "iphone", "iphone_13_128", Analysis.variant_key)
         is_covered(s, cfg, "iphone", "iphone_13", Analysis.fallback_key)
+        is_covered(s, cfg, "iphone", "iphone_13_128", Analysis.variant_key, 1)
+        is_covered(s, cfg, "iphone", "iphone_13", Analysis.fallback_key, 1)
 
     planos = _planos_das_consultas(sf, _executar)
-    assert len(planos) == 3
+    assert len(planos) == 5
     for plano in planos:
         for linha in plano.splitlines():
             if linha.startswith(("SCAN", "SEARCH")) and "analyses" in linha:

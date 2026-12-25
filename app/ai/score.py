@@ -203,8 +203,16 @@ COVERAGE_WINDOW_DAYS = 30
 COVERAGE_MIN_ADS = 50
 
 
-def is_covered(session: Session, cfg: Config, profile_key: str, key: str, key_col) -> bool:
-    """Whether the variant receives listings continuously."""
+def is_covered(
+    session: Session, cfg: Config, profile_key: str, key: str, key_col, analysis_id=None
+) -> bool:
+    """Whether the variant receives listings continuously.
+
+    `analysis_id` always counts: its new key may not be in the database yet.
+    """
+    tem_a_chave = key_col == key
+    if analysis_id is not None:
+        tem_a_chave = or_(tem_a_chave, Analysis.id == analysis_id)
     cutoff_total = utcnow() - timedelta(days=cfg.ref_window_days)
     cutoff_dias = utcnow() - timedelta(days=COVERAGE_WINDOW_DAYS)
     total, dias = session.execute(
@@ -217,7 +225,7 @@ def is_covered(session: Session, cfg: Config, profile_key: str, key: str, key_co
         .select_from(Listing)
         .join(Analysis, Analysis.listing_id == Listing.id)
         .where(
-            key_col == key,
+            tem_a_chave,
             Analysis.id == _ULTIMA_ANALISE,
             Analysis.profile_key == profile_key,
             Analysis.is_product.is_(True),
@@ -266,7 +274,7 @@ def _tem_cobertura(session: Session, cfg: Config, analysis: Analysis) -> bool:
         key, key_col = analysis.fallback_key, Analysis.fallback_key
     else:
         return False
-    return is_covered(session, cfg, analysis.profile_key, key, key_col)
+    return is_covered(session, cfg, analysis.profile_key, key, key_col, analysis.id)
 
 
 def compute_reference(session: Session, cfg: Config, listing: Listing, analysis: Analysis) -> None:

@@ -9,7 +9,7 @@ import logging
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import and_, exists, or_, select, text
 from sqlalchemy.orm import aliased
 
 from app.ai.extract import extract_batch
@@ -412,13 +412,41 @@ def _candidaturas_da_queda(session, listing, analysis, previous_price):
     return candidatos
 
 
+def _pontuar_sem_travar(session, cfg, listing, analysis, pontuar) -> bool:
+    """Score from plain reads and only then take the write lock. Caller commits.
+
+    The medians are slow, and after a flush they would hold every other writer.
+    Without the lock another thread can store a new price, or the score of a
+    price drop, in the meantime; then score again from fresh rows, holding it.
+    Returns False if the analysis was deleted.
+    """
+    lido = (listing.price, analysis.scored_at)
+    with session.no_autoflush:
+        pontuar(session, cfg, listing, analysis)
+        session.execute(text("BEGIN IMMEDIATE"))
+        atual = session.execute(
+            select(Listing.price, Analysis.scored_at)
+            .join(Analysis, Analysis.listing_id == Listing.id)
+            .where(Analysis.id == analysis.id)
+        ).first()
+        if atual is None:
+            session.rollback()
+            return False
+        if tuple(atual) != lido:
+            session.refresh(listing)
+            session.refresh(analysis)
+            pontuar(session, cfg, listing, analysis)
+    return True
+
+
 def _repontuar_queda(sf, cfg, work, pontuar):
     with sf() as s:
         listing = s.get(Listing, work.listing_id)
         analysis = _ultima_concluida(s, work.listing_id)
         if listing is None or analysis is None or listing.price >= work.previous_price:
             return None
-        pontuar(s, cfg, listing, analysis)
+        if not _pontuar_sem_travar(s, cfg, listing, analysis, pontuar):
+            return None
         candidatos = _candidaturas_da_queda(s, listing, analysis, work.previous_price)
         analysis_id = analysis.id
         s.commit()
@@ -625,7 +653,8 @@ def _pontuar_cada_um(sf, cfg: Config, ids: list[int], pontuar, heartbeat=None) -
             listing = s.get(Listing, analysis.listing_id)
             if listing is None:
                 continue
-            pontuar(s, cfg, listing, analysis)
+            if not _pontuar_sem_travar(s, cfg, listing, analysis, pontuar):
+                continue
             listing.lixo = motivo_do_anuncio(
                 listing.title,
                 listing.description,
