@@ -1,3 +1,4 @@
+import os
 import re
 import shutil
 from pathlib import Path
@@ -20,8 +21,11 @@ def catalogos():
     for po in (Path(__file__).parent.parent / "app" / "locale").glob("*/LC_MESSAGES/*.po"):
         with po.open("rb") as entrada:
             catalogo = read_po(entrada, locale=po.parts[-3])
-        with po.with_suffix(".mo").open("wb") as saida:
+        # Atomic swap: under xdist another worker may be reading the same file.
+        temporario = po.with_suffix(f".{os.getpid()}.tmp")
+        with temporario.open("wb") as saida:
             write_mo(saida, catalogo)
+        temporario.replace(po.with_suffix(".mo"))
 
 
 @pytest.fixture(autouse=True)
