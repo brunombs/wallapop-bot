@@ -102,9 +102,12 @@ def test_oculos_em_bom_estado_passa(descricao):
 
 
 def test_le_os_defeitos_que_a_ia_extraiu():
-    assert (
-        veto_de_oculos("Ray-Ban Meta Gen 2", "", "sin estuche de carga") == (VETOS["sin_estuche"])
-    )
+    assert veto_de_oculos("Ray-Ban Meta Gen 2", "", "patilla rota") == VETOS["patilla_rota"]
+
+
+def test_estojo_que_so_a_ia_deu_por_falta_nao_cala():
+    descricao = "Gafas en prefecto estado, tienen unos 3 meses, estan como nuevas."
+    assert veto_de_oculos("Rayban meta 2 headliner", descricao, "sin estuche de carga") is None
 
 
 def _cenario(descricao, perfil="rayban"):

@@ -10,6 +10,9 @@ from app.models import Analysis, Listing, Search
 from app.tela import problema_de_tela
 
 COM_PROBLEMA = [
+    "Pantalla no reconocida y bateria no dura mucho",
+    "Mensaje de pantalla desconocida",
+    "solo le cambie el chasis y la pantalla todo lo demas es original",
     "Pantalla rota",
     "Tiene la pantalla rota como se aprecia en las fotos",
     "la pantalla está un poco rota y la parte trasera también",
@@ -90,6 +93,9 @@ COM_PROBLEMA = [
 ]
 
 SEM_PROBLEMA = [
+    "le cambié la batería y la pantalla está perfecta",
+    "sin avisos de pantalla desconocida",
+    "Batería no reconocida, pantalla perfecta",
     "iPhone 13 Pro 128GB, todo funciona",
     "Tiene el cristal trasero roto, tal como se aprecia en las fotografías",
     "cristal trasero roto",
