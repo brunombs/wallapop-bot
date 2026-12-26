@@ -447,8 +447,10 @@ def veto_de_oculos(titulo: str | None, descricao: str | None, *defeitos: str) ->
     """Why this pair is not worth alerting, or None."""
     texto = texto_forte(titulo, descricao).lower()
     flags = set(_text_flags(texto))
+    # The model writes "sin estuche" when the listing just does not mention the
+    # case, so that one only counts in the seller's own words.
     for d in defeitos:
-        flags |= set(_text_flags(str(d).lower())) - {"graduada_sin_original"}
+        flags |= set(_text_flags(str(d).lower())) - {"graduada_sin_original", "sin_estuche"}
     for flag, motivo in VETOS.items():
         if flag in flags:
             return motivo

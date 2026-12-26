@@ -52,7 +52,9 @@ _TROCA = (
     r"(?:(?:se\s+tiene\s+que|hay\s+que|para)\s+cambiar|cambiad|cambi[óée]\b|sustituid|reemplazad|reparad|compatib(?:le|ile)"
     r"(?!\s+(?:con|with)\s+(?:el\s+|la\s+)?(?:l[áa]piz|apple\s+pencil|pencil|stylus|surface|s[\s-]*pen))"
     r"|gen[ée]ric|incell|(?:hard|soft)[\s-]*(?:to[\s-]*)?o?led|de\s+copia"
-    r"|no\s+(?:es\s+|son\s+)?(?:la\s+)?original)"
+    r"|no\s+(?:es\s+|son\s+)?(?:la\s+)?original"
+    # iOS warning about a part Apple did not pair
+    r"|no\s+reconocid|desconocid)"
 )
 
 # A sentence about the camera, case or box owns its pixel/stain.
@@ -105,6 +107,10 @@ _REGRAS_TROCA = tuple(
         rf"{_TELA}{_LISTA}{_VAO}{_TROCA}(?!\w*\s+(?:la|el)\s+(?:{_OUTRA_PECA}))",
         rf"(?:(?:re)?cambio\s+de\s+|(?:cambi(?:ad[oa]|ar(?:le)?|[óée]|e)|sustituir"
         rf"|reemplazar|reparar){_ARTIGO}){_TELA}",
+        # "cambié el chasis y la pantalla", but not "cambié la batería y la
+        # pantalla está perfecta"
+        rf"cambi(?:ad[oa]s?|ar(?:le)?|[óée]){_ARTIGO}(?:bater[íi]a|chasis|carcasa|marco|c[áa]mara"
+        rf"|tapa(?:\s+trasera)?)\s+y\s+(?:la\s+)?{_TELA}\s*(?:$|(?:y|por|en|hace|pero|porque|todo)\b)",
         # "pantalla nueva" is a replaced part; "como nueva" is condition
         rf"{_TELA}\s+(?:es\s+|est[áa]\s+)?(?:nueva|nuov[oa]|reci[ée]n\s+(?:puesta|"
         rf"cambiada))",
@@ -121,7 +127,7 @@ _FEITO_NA_APPLE = re.compile(
 )
 _TROCA_SUSPEITA = re.compile(
     r"no\s+(?:es\s+|son\s+)?(?:la\s+)?original|gen[ée]ric|incell|compatib|de\s+copia"
-    r"|o?led\s+(?:hard|soft)|(?:hard|soft)[\s-]*o?led|necesit|hay\s+que|tiene\s+que"
+    r"|no\s+reconocid|desconocid|o?led\s+(?:hard|soft)|(?:hard|soft)[\s-]*o?led|necesit|hay\s+que|tiene\s+que"
     r"|para\s+cambiar|cambiarle|ha\s+de\s+cambiar"
 )
 

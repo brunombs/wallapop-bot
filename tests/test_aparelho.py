@@ -26,6 +26,7 @@ from app.aparelho import (
 from app.models import Analysis, Listing, Search
 
 VIDRO_TRINCADO = [
+    "Presenta daños visibles en la parte trasera",
     "presenta la parte trasera agrietada, yo lo he estado usando así con una funda",
     "todo bien a excepción de que la parte de atrás esta rajada",
     "unico problema la parte de atrás partida",
@@ -44,6 +45,7 @@ VIDRO_TRINCADO = [
 ]
 
 VIDRO_OK = [
+    "La parte trasera no presenta daños visibles",
     "Sin golpes, ni rayones en pantalla ni trasera",
     "parte trasera sin roturas",
     "la cámara tiene el cristal roto y las fotografías salen un poco nubladas",

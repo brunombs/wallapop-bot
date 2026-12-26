@@ -47,7 +47,7 @@ _TRASEIRA = (
 _DANO = (
     r"(?:\brot[oa]s?\b|rotura|rajad|\braja\b|agrietad|grietas?\b"
     r"|estallad|quebrad|fisura|\bpartid[oa]s?\b|trencad|astillad"
-    r"|resquebrajad)"
+    r"|resquebrajad|\bda[ñn]os\s+visibles)"
 )
 # "camara trasera rota" is a camera defect; "protector trasero roto" is none.
 _NAO_E_VIDRO = re.compile(
